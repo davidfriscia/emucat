@@ -76,7 +76,7 @@ export function seekable(locator: EntryLocator): boolean {
 }
 
 /** Checks a locator's own claims, before anything is read for it. */
-function checkLocator(source: ExtractSource, locator: EntryLocator): void {
+export function checkLocator(source: ExtractSource, locator: EntryLocator): void {
   if (locator.format === 'tar') {
     if (
       !Number.isSafeInteger(locator.dataOffset) ||
@@ -119,7 +119,7 @@ function checkLocator(source: ExtractSource, locator: EntryLocator): void {
  * Where a ZIP entry's data starts, from its local header, which must name the same file with the same method, and,
  * where it records them, the same CRC and sizes as the central directory. The data must end before the directory.
  */
-async function zipDataOffset(
+export async function zipDataOffset(
   source: ExtractSource,
   locator: ZipLocator,
   signal?: AbortSignal,

@@ -39,8 +39,8 @@ const problem = (status: number, code: string, message?: string) =>
   new ApiError(status, code, message ?? ARCHIVE_INSPECTION_ERROR_TEXT[code] ?? code);
 
 /** How many bytes are read to tell what a file is. */
-const SNIFF_BYTES = 4096;
-const formatBytes = (bytes: number) =>
+export const SNIFF_BYTES = 4096;
+export const formatBytes = (bytes: number) =>
   bytes >= 1024 * 1024
     ? `${Math.round((bytes / 1024 / 1024) * 10) / 10} MiB`
     : `${Math.round(bytes / 1024)} KiB`;
@@ -134,7 +134,7 @@ export function operationSignal(request: AbortSignal | undefined, timeoutMs: num
   };
 }
 
-function extractProblem(error: unknown): unknown {
+export function extractProblem(error: unknown): unknown {
   if (error instanceof ExtractError) {
     switch (error.kind) {
       case 'encrypted':
@@ -189,6 +189,14 @@ export class ArchiveExplorer {
       'download_busy',
       policy.download.maxQueued,
     );
+  }
+
+  /**
+   * The preview and download slots, which previews and downloads of guest files (decision 0062) share, so that the
+   * memory bound of the preview path holds whichever kind of file is shown.
+   */
+  get slots(): { previews: Slots; downloads: Slots } {
+    return { previews: this.previews, downloads: this.downloads };
   }
 
   get activity(): { previews: number; downloads: number } {
