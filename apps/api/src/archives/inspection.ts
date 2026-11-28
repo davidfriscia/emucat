@@ -369,6 +369,98 @@ export class ArchiveInspection {
   }
 
   /**
+   * Opens the archive of a resolved entry for reading and keeps it open, for Disk Image Explorer (decision 0062),
+   * whose open disks are read by several requests in a row. The same checks as {@link withArchive} are made once,
+   * when it opens; `signal` bounds the opening only. Each read takes its own signal. The caller closes it, which
+   * closes its repository connection; so does the connection going away.
+   */
+  async openArchive(
+    resolved: ResolvedEntry,
+    signal: AbortSignal,
+  ): Promise<{ source: ExtractSource; check: () => Promise<void>; close: () => void }> {
+    const { identity } = resolved;
+    if (!this.access.configured) throw problem(503, 'server_repository_unavailable');
+    const repository = await repositoryRecord(this.pool, identity.repositoryId);
+    if (!repository) throw problem(404, 'remote_object_missing');
+    let session: RepositorySession | null = null;
+    const onAbort = () => session?.close();
+    signal.addEventListener('abort', onAbort, { once: true });
+    try {
+      if (signal.aborted) throw cancelledError();
+      session = await this.access.open(repository.endpoint, signal);
+      if (signal.aborted) throw cancelledError();
+      const reader = await session.openReader(identity.archiveKey);
+      if (
+        reader.sizeBytes !== identity.sizeBytes ||
+        (resolved.remoteModifiedAt !== null && reader.modifiedAt !== resolved.remoteModifiedAt)
+      ) {
+        await reader.close().catch(() => undefined);
+        this.evict(identity.versionId);
+        this.log.warn(
+          { versionId: identity.versionId },
+          'An archive changed in the repository after it was indexed',
+        );
+        throw problem(409, 'archive_changed');
+      }
+      const opened = session;
+      let closed = false;
+      return {
+        source: {
+          sizeBytes: reader.sizeBytes,
+          read: async (offset, length, readSignal) => {
+            try {
+              return await reader.read(offset, length, readSignal);
+            } catch (error) {
+              if (readSignal?.aborted) throw readSignal.reason ?? cancelledError();
+              throw repositoryProblem(error);
+            }
+          },
+        },
+        /**
+         * Checks, on the same connection, that the object is still the one that was opened: for a reader kept open
+         * across requests, which would otherwise never notice an archive replaced in the repository.
+         */
+        check: async () => {
+          let current: Awaited<ReturnType<RepositorySession['stat']>>;
+          try {
+            current = await opened.stat(identity.archiveKey);
+          } catch (error) {
+            throw repositoryProblem(error);
+          }
+          if (
+            current === null ||
+            current.sizeBytes !== identity.sizeBytes ||
+            (resolved.remoteModifiedAt !== null &&
+              current.modifiedAt !== undefined &&
+              current.modifiedAt !== resolved.remoteModifiedAt)
+          ) {
+            this.evict(identity.versionId);
+            this.log.warn(
+              { versionId: identity.versionId },
+              'An archive changed in the repository after it was indexed',
+            );
+            throw problem(409, 'archive_changed');
+          }
+        },
+        close: () => {
+          if (closed) return;
+          closed = true;
+          void reader.close().catch(() => undefined);
+          opened.close();
+        },
+      };
+    } catch (error) {
+      session?.close();
+      if (signal.aborted) {
+        throw signal.reason instanceof ApiError ? signal.reason : cancelledError();
+      }
+      throw repositoryProblem(error);
+    } finally {
+      signal.removeEventListener('abort', onAbort);
+    }
+  }
+
+  /**
    * Opens the archive of a resolved entry for reading, checks that it is still the object that was indexed, and runs
    * `work` with it. The connection is always closed afterwards, and closed at once when `signal` aborts.
    */

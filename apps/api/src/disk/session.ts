@@ -1,0 +1,608 @@
+import type { DiskSummary, FilesystemSummary } from '@emucat/contracts';
+import type { FastifyBaseLogger } from 'fastify';
+import type { ArchiveInspection, ResolvedEntry } from '../archives/inspection.js';
+import { ApiError } from '../errors.js';
+import { openEntrySource, type EntrySource } from './entry-source.js';
+import { DiskError } from './errors.js';
+import { openDisk, type VirtualDisk } from './formats/index.js';
+import { FatFilesystem } from './fs/fat.js';
+import { IsoFilesystem } from './fs/iso.js';
+import { NtfsFilesystem, NtfsWorkers } from './fs/ntfs.js';
+import { probeFilesystem } from './fs/probe.js';
+import type { GuestFilesystem, GuestNode } from './fs/types.js';
+import {
+  CachedSource,
+  MemoryBudget,
+  ReadBudget,
+  SliceSource,
+  type ByteSource,
+  type ReadContext,
+  type Reservation,
+} from './io.js';
+import { readPartitions, type PartitionInfo } from './partitions.js';
+import type { DiskPolicy } from './policy.js';
+
+/**
+ * Open disks (decision 0062). A person browsing a disk image makes many requests in a row; each would otherwise open
+ * a repository connection, find the image in its archive, read the disk's header, tables and partitions, and open the
+ * filesystem again. An open disk keeps that, and its block cache, for `idleMs` after its last request and never
+ * longer than `maxAgeMs`; at most `max` are open, the least recently used idle one closing first.
+ *
+ * Identity. A disk is reused only by a request of the same user that resolved, through the archive index and the
+ * version's row read again for that request, to the same archive (repository, key, size, SHA-256, modification time),
+ * the same view and the same entry. Anything else opens its own.
+ *
+ * Nothing is written anywhere: the image is read through the repository connection, a bounded cache in memory and,
+ * for a small deflated image only, a verified copy in memory.
+ */
+
+export interface OpenFilesystem {
+  fs: GuestFilesystem;
+  /** A directory's listing, cached on the open disk. */
+  listing(handle: unknown, context: ReadContext): Promise<GuestNode[]>;
+}
+
+interface CachedListing {
+  nodes: GuestNode[];
+  reservation: Reservation;
+}
+
+const LISTINGS_KEPT = 64;
+const NODE_WEIGHT_BYTES = 256;
+
+export class DiskSession {
+  readonly createdAt: number;
+  lastUsedAt: number;
+  active = 0;
+  closed = false;
+  private idleTimer: NodeJS.Timeout | null = null;
+  private readonly filesystems = new Map<string, Promise<GuestFilesystem>>();
+  private readonly listings = new Map<string, CachedListing>();
+  private checkedAt: number;
+
+  constructor(
+    readonly key: string,
+    readonly resolved: ResolvedEntry,
+    readonly summary: DiskSummary,
+    readonly disk: VirtualDisk,
+    readonly partitions: PartitionInfo[],
+    private readonly entry: EntrySource,
+    private readonly cache: CachedSource | null,
+    private readonly closeArchive: () => void,
+    private readonly checkArchive: () => Promise<void>,
+    private readonly owner: DiskSessions,
+    now: number,
+  ) {
+    this.createdAt = now;
+    this.lastUsedAt = now;
+    this.checkedAt = now;
+  }
+
+  /**
+   * Checks that the archive is still the object this disk was opened from, at most once every `intervalMs`: a disk
+   * kept open across requests reads through a connection opened before them.
+   */
+  async revalidate(now: number, intervalMs: number): Promise<void> {
+    if (now - this.checkedAt < intervalMs) return;
+    await this.checkArchive();
+    this.checkedAt = now;
+  }
+
+  get cacheStats() {
+    return this.cache?.stats() ?? null;
+  }
+
+  partition(id: string): PartitionInfo {
+    const found = this.partitions.find((partition) => partition.id === id);
+    if (!found) throw new DiskError('partition_not_found');
+    return found;
+  }
+
+  filesystemSummary(id: string): FilesystemSummary {
+    const found = this.summary.partitions.find((partition) => partition.id === id);
+    if (!found) throw new DiskError('partition_not_found');
+    return found.filesystem;
+  }
+
+  /** The partition's filesystem, opened once per open disk (again if its NTFS worker stopped). */
+  async filesystem(id: string, context: ReadContext): Promise<OpenFilesystem> {
+    const partition = this.partition(id);
+    const summary = this.filesystemSummary(id);
+    if (summary.status !== 'supported') {
+      throw new DiskError(
+        summary.status === 'malformed' ? 'filesystem_malformed' : 'filesystem_unsupported',
+      );
+    }
+    let pending = this.filesystems.get(id);
+    if (pending) {
+      const existing = await pending.catch(() => null);
+      if (existing && existing instanceof NtfsFilesystem && !existing.alive) {
+        this.dropFilesystem(id, existing);
+        pending = undefined;
+      } else if (!existing) {
+        this.filesystems.delete(id);
+        pending = undefined;
+      }
+    }
+    if (!pending) {
+      pending = this.owner.openFilesystem(this.disk, partition, summary, context);
+      this.filesystems.set(id, pending);
+      pending.catch(() => this.filesystems.delete(id));
+    }
+    const fs = await pending;
+    if (this.closed) {
+      throw new DiskError('disk_session_expired');
+    }
+    return {
+      fs,
+      listing: (handle, readContext) => this.listing(id, fs, handle, readContext),
+    };
+  }
+
+  private dropFilesystem(id: string, fs: GuestFilesystem): void {
+    this.filesystems.delete(id);
+    fs.close();
+    for (const [key, cached] of this.listings) {
+      if (key.startsWith(`${id}\0`)) {
+        cached.reservation.release();
+        this.listings.delete(key);
+      }
+    }
+  }
+
+  private async listing(
+    id: string,
+    fs: GuestFilesystem,
+    handle: unknown,
+    context: ReadContext,
+  ): Promise<GuestNode[]> {
+    const key = `${id}\0${fs.key(handle)}`;
+    const cached = this.listings.get(key);
+    if (cached) {
+      this.listings.delete(key);
+      this.listings.set(key, cached);
+      return cached.nodes;
+    }
+    const nodes = await fs.list(handle, context);
+    if (!this.closed) {
+      const weight =
+        nodes.reduce((sum, node) => sum + node.entry.name.length * 2, 0) +
+        nodes.length * NODE_WEIGHT_BYTES;
+      const reservation = this.owner.metadata.tryReserve(weight);
+      if (reservation) {
+        this.listings.set(key, { nodes, reservation });
+        while (this.listings.size > LISTINGS_KEPT) {
+          const [oldest, value] = this.listings.entries().next().value!;
+          this.listings.delete(oldest);
+          value.reservation.release();
+        }
+      }
+    }
+    return nodes;
+  }
+
+  /** Marks the start of a request. */
+  begin(now: number): void {
+    this.active += 1;
+    this.lastUsedAt = now;
+    if (this.idleTimer) clearTimeout(this.idleTimer);
+    this.idleTimer = null;
+  }
+
+  /** Marks the end of a request; an idle disk closes after `idleMs`. */
+  end(now: number, idleMs: number): void {
+    this.active -= 1;
+    this.lastUsedAt = now;
+    if (this.active === 0 && !this.closed) {
+      this.idleTimer = setTimeout(() => this.owner.close(this), idleMs);
+      this.idleTimer.unref();
+    }
+  }
+
+  close(): void {
+    if (this.closed) return;
+    this.closed = true;
+    if (this.idleTimer) clearTimeout(this.idleTimer);
+    for (const pending of this.filesystems.values()) {
+      void pending.then((fs) => fs.close()).catch(() => undefined);
+    }
+    this.filesystems.clear();
+    for (const cached of this.listings.values()) cached.reservation.release();
+    this.listings.clear();
+    this.cache?.close();
+    this.disk.close();
+    this.entry.close();
+    this.closeArchive();
+  }
+}
+
+export interface SessionStats {
+  open: number;
+  active: number;
+  opening: number;
+  cacheBytes: number;
+  metadataBytes: number;
+  deflateBytes: number;
+  ntfsWorkers: number;
+}
+
+export class DiskSessions {
+  private readonly sessions = new Map<string, DiskSession>();
+  private readonly opening = new Map<string, Promise<DiskSession>>();
+  readonly cacheMemory: MemoryBudget;
+  readonly deflateMemory: MemoryBudget;
+  readonly metadata: MemoryBudget;
+  /** NTFS workers count against the same budget as everything else they share the process with. */
+  readonly workerMemory: MemoryBudget;
+  readonly ntfs: NtfsWorkers;
+
+  constructor(
+    private readonly inspection: ArchiveInspection,
+    private readonly log: FastifyBaseLogger,
+    readonly policy: DiskPolicy,
+    private readonly now: () => number = Date.now,
+  ) {
+    this.cacheMemory = new MemoryBudget(policy.cache.globalBytes);
+    this.deflateMemory = new MemoryBudget(policy.deflate.globalBytes);
+    this.metadata = new MemoryBudget(policy.sessions.metadataBytes);
+    this.workerMemory = new MemoryBudget(policy.ntfsWorkers * policy.ntfs.reservationBytes);
+    this.ntfs = new NtfsWorkers(policy, this.workerMemory, () => this.closeIdleNtfs());
+  }
+
+  stats(): SessionStats {
+    let active = 0;
+    for (const session of this.sessions.values()) active += session.active;
+    return {
+      open: this.sessions.size,
+      active,
+      opening: this.opening.size,
+      cacheBytes: this.cacheMemory.usedBytes,
+      metadataBytes: this.metadata.usedBytes,
+      deflateBytes: this.deflateMemory.usedBytes,
+      ntfsWorkers: this.ntfs.count,
+    };
+  }
+
+  static keyOf(userId: string, resolved: ResolvedEntry): string {
+    const { identity } = resolved;
+    return [
+      userId,
+      identity.versionId,
+      identity.emulatorType,
+      identity.vmName.toLowerCase(),
+      identity.repositoryId,
+      identity.archiveKey,
+      identity.sizeBytes,
+      identity.sha256,
+      resolved.remoteModifiedAt ?? '',
+      resolved.view,
+      resolved.entry.path,
+    ].join('\0');
+  }
+
+  /**
+   * Runs `work` with the open disk of a resolved entry, opening it when there is none (or the one there is too old).
+   * When a reused disk's repository connection turns out to be gone, it is opened again once.
+   */
+  async use<T>(
+    userId: string,
+    resolved: ResolvedEntry,
+    signal: AbortSignal,
+    work: (session: DiskSession) => Promise<T>,
+  ): Promise<T> {
+    const key = DiskSessions.keyOf(userId, resolved);
+    for (let attempt = 0; ; attempt += 1) {
+      const existing = this.sessions.get(key);
+      const reused = existing !== undefined && !existing.closed;
+      let session: DiskSession;
+      if (
+        existing &&
+        !existing.closed &&
+        this.now() - existing.createdAt < this.policy.sessions.maxAgeMs
+      ) {
+        session = existing;
+      } else {
+        if (existing) this.retire(existing);
+        session = await this.open(key, resolved, signal);
+      }
+      session.begin(this.now());
+      try {
+        if (reused) await session.revalidate(this.now(), this.policy.sessions.revalidateMs);
+        return await work(session);
+      } catch (error) {
+        if (error instanceof ApiError && error.code === 'archive_changed') {
+          this.close(session);
+          throw error;
+        }
+        const connectionLost =
+          reused &&
+          attempt === 0 &&
+          !signal.aborted &&
+          error instanceof Error &&
+          'code' in error &&
+          ((error as { code?: string }).code === 'server_repository_unavailable' ||
+            (error as { code?: string }).code === 'repository_error');
+        if (connectionLost) {
+          this.close(session);
+          continue;
+        }
+        throw error;
+      } finally {
+        session.end(this.now(), this.policy.sessions.idleMs);
+      }
+    }
+  }
+
+  /** Closes a disk that is too old once nothing uses it; it is no longer found by new requests. */
+  private retire(session: DiskSession): void {
+    if (this.sessions.get(session.key) === session) this.sessions.delete(session.key);
+    if (session.active === 0) session.close();
+    else {
+      const wait = setInterval(() => {
+        if (session.active === 0) {
+          clearInterval(wait);
+          session.close();
+        }
+      }, 1000);
+      wait.unref();
+    }
+  }
+
+  close(session: DiskSession): void {
+    if (this.sessions.get(session.key) === session) this.sessions.delete(session.key);
+    if (session.active > 0) {
+      this.retire(session);
+      return;
+    }
+    session.close();
+  }
+
+  closeAll(): void {
+    for (const session of [...this.sessions.values()]) {
+      this.sessions.delete(session.key);
+      session.close();
+    }
+  }
+
+  /** Closes the least recently used idle disk that holds an NTFS worker. */
+  private closeIdleNtfs(): boolean {
+    const idle = [...this.sessions.values()]
+      .filter((session) => session.active === 0)
+      .sort((a, b) => a.lastUsedAt - b.lastUsedAt);
+    const first = idle[0];
+    if (!first) return false;
+    this.close(first);
+    return true;
+  }
+
+  private makeRoom(): void {
+    while (this.sessions.size + this.opening.size >= this.policy.sessions.max) {
+      const idle = [...this.sessions.values()]
+        .filter((session) => session.active === 0)
+        .sort((a, b) => a.lastUsedAt - b.lastUsedAt)[0];
+      if (!idle) throw new DiskError('disk_busy', 'Every open disk is in use');
+      this.close(idle);
+    }
+  }
+
+  private open(key: string, resolved: ResolvedEntry, signal: AbortSignal): Promise<DiskSession> {
+    const pending = this.opening.get(key);
+    if (pending) return pending;
+    this.makeRoom();
+    const promise = this.openNew(key, resolved, signal).finally(() => this.opening.delete(key));
+    this.opening.set(key, promise);
+    return promise;
+  }
+
+  private async openNew(
+    key: string,
+    resolved: ResolvedEntry,
+    signal: AbortSignal,
+  ): Promise<DiskSession> {
+    const archive = await this.inspection.openArchive(resolved, signal);
+    let entry: EntrySource | null = null;
+    try {
+      entry = await openEntrySource(
+        archive.source,
+        resolved.locator,
+        resolved.verifySha256,
+        this.deflateMemory,
+        this.policy,
+        signal,
+      );
+      const image = await openImage(entry, this, signal);
+      const summary: DiskSummary = {
+        entry: {
+          view: resolved.view,
+          path: resolved.entry.path,
+          name: resolved.entry.name,
+          sizeBytes: entry.sizeBytes,
+          source: entry.kind,
+        },
+        ...image.summary,
+      };
+      const session = new DiskSession(
+        key,
+        resolved,
+        summary,
+        image.disk,
+        image.partitions,
+        entry,
+        image.cache,
+        archive.close,
+        archive.check,
+        this,
+        this.now(),
+      );
+      this.sessions.set(key, session);
+      this.log.info(
+        {
+          versionId: resolved.identity.versionId,
+          format: image.disk.format,
+          scheme: summary.scheme,
+          partitions: summary.partitions.length,
+          source: entry.kind,
+          readBytes: image.readBytes,
+          reads: image.reads,
+        },
+        'Disk image opened',
+      );
+      return session;
+    } catch (error) {
+      entry?.close();
+      archive.close();
+      throw error;
+    }
+  }
+
+  /** Opens a partition's filesystem. The caller closes it, or keeps it on its open disk. */
+  openFilesystem(
+    disk: VirtualDisk,
+    partition: PartitionInfo,
+    summary: FilesystemSummary,
+    context: ReadContext,
+  ): Promise<GuestFilesystem> {
+    return openFilesystem(disk, partition, summary, context, this.policy, this.ntfs);
+  }
+}
+
+/** What opening an image found, before it is tied to an archive entry. */
+export interface OpenedImage {
+  cache: CachedSource | null;
+  disk: VirtualDisk;
+  partitions: PartitionInfo[];
+  summary: Omit<DiskSummary, 'entry'>;
+  readBytes: number;
+  reads: number;
+}
+
+/**
+ * Opens a disk image file: its format, its partition table, and a first look at each partition's filesystem (FAT and
+ * ISO 9660 are opened for their label and facts, NTFS only once browsed, since it takes a worker). On failure,
+ * everything it opened is closed again; the entry itself is the caller's.
+ */
+export async function openImage(
+  entry: EntrySource,
+  owner: Pick<DiskSessions, 'policy' | 'cacheMemory' | 'metadata' | 'ntfs'>,
+  signal: AbortSignal,
+): Promise<OpenedImage> {
+  const { policy } = owner;
+  const cache = entry.inMemory
+    ? null
+    : new CachedSource(
+        entry,
+        owner.cacheMemory,
+        policy.cache.blockBytes,
+        policy.cache.perSessionBytes,
+      );
+  const file: ByteSource =
+    cache ?? new CachedSource(entry, owner.cacheMemory, policy.cache.blockBytes, 0);
+  const context = {
+    signal,
+    budget: new ReadBudget(
+      policy.listingReadBytes,
+      policy.readsPerOperation,
+      policy.cache.blockBytes,
+    ),
+    policy,
+    metadata: owner.metadata,
+  };
+  let disk: VirtualDisk | null = null;
+  try {
+    disk = await openDisk(file, context);
+    const layout = await readPartitions(disk, context, policy);
+    if (disk.format === 'raw' && layout.scheme === 'none') {
+      throw new DiskError('disk_not_recognized');
+    }
+    const partitions = [];
+    for (const partition of layout.partitions) {
+      const volume = new SliceSource(
+        disk,
+        partition.startBytes,
+        partition.sizeBytes,
+        'partition_table_malformed',
+      );
+      let filesystem: FilesystemSummary;
+      try {
+        filesystem = await probeFilesystem(volume, context);
+      } catch (error) {
+        if (!(error instanceof DiskError) || error.code === 'disk_read_budget_exceeded')
+          throw error;
+        filesystem = {
+          type: 'unknown',
+          status: 'malformed',
+          reason: error.code,
+          label: null,
+          facts: [],
+        };
+      }
+      if (filesystem.status === 'supported' && filesystem.type !== 'ntfs') {
+        // FAT and ISO 9660 open from a few sectors; their label and facts belong in the summary.
+        try {
+          const fs = await openFilesystem(disk, partition, filesystem, context, policy, owner.ntfs);
+          filesystem = { ...filesystem, label: fs.label, facts: fs.facts };
+          fs.close();
+        } catch (error) {
+          if (!(error instanceof DiskError) || error.code === 'disk_read_budget_exceeded')
+            throw error;
+          filesystem = { ...filesystem, status: 'malformed', reason: error.code };
+        }
+      }
+      partitions.push({ ...partition, filesystem });
+    }
+    return {
+      cache,
+      disk,
+      partitions: layout.partitions,
+      summary: {
+        disk: {
+          format: disk.format,
+          label: disk.label,
+          virtualSizeBytes: disk.sizeBytes,
+          sectorSize: 512,
+          facts: disk.facts,
+        },
+        scheme: layout.scheme,
+        schemeFacts: layout.facts,
+        partitions,
+        warnings: [...disk.warnings, ...layout.warnings],
+        integrity: entry.verified ? 'entry-crc' : 'selective',
+      },
+      readBytes: context.budget.usedBytes,
+      reads: context.budget.usedReads,
+    };
+  } catch (error) {
+    disk?.close();
+    cache?.close();
+    throw error;
+  }
+}
+
+export function openFilesystem(
+  disk: VirtualDisk,
+  partition: PartitionInfo,
+  summary: FilesystemSummary,
+  context: ReadContext,
+  policy: DiskPolicy,
+  ntfs: NtfsWorkers,
+): Promise<GuestFilesystem> {
+  const volume = new SliceSource(
+    disk,
+    partition.startBytes,
+    partition.sizeBytes,
+    'filesystem_malformed',
+  );
+  switch (summary.type) {
+    case 'fat12':
+    case 'fat16':
+    case 'fat32':
+      return FatFilesystem.open(volume, context, policy);
+    case 'iso9660':
+    case 'high-sierra':
+      return IsoFilesystem.open(volume, context, policy);
+    case 'ntfs':
+      return NtfsFilesystem.open(volume, context, policy, ntfs);
+    default:
+      return Promise.reject(new DiskError('filesystem_unsupported'));
+  }
+}

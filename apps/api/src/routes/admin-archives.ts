@@ -26,7 +26,7 @@ import type { BrowserDependencies } from './browser.js';
  */
 
 /** Aborts when the browser goes away before the response is complete. */
-function requestSignal(reply: FastifyReply): AbortSignal {
+export function requestSignal(reply: FastifyReply): AbortSignal {
   const controller = new AbortController();
   reply.raw.once('close', () => {
     if (!reply.raw.writableFinished) controller.abort();
@@ -38,7 +38,7 @@ function requestSignal(reply: FastifyReply): AbortSignal {
  * File contents never belong to this origin's pages: whatever a response holds, opened directly it is inert. Nothing
  * runs (a sandboxed document with no sources), nothing is sniffed, nothing is cached, and nothing loads it cross-site.
  */
-function inertContent(reply: FastifyReply): void {
+export function inertContent(reply: FastifyReply): void {
   reply.header('cache-control', 'no-store');
   reply.header('x-content-type-options', 'nosniff');
   reply.header('content-security-policy', "default-src 'none'; sandbox");
@@ -47,7 +47,7 @@ function inertContent(reply: FastifyReply): void {
 }
 
 /** File contents are requested by this application only, never by another site, even with a plain GET. */
-async function requireSameSiteFetch(request: FastifyRequest): Promise<void> {
+export async function requireSameSiteFetch(request: FastifyRequest): Promise<void> {
   const site = request.headers['sec-fetch-site'];
   if (site !== undefined && site !== 'same-origin' && site !== 'none') {
     throw new ApiError(403, 'cross_origin_rejected', 'Cross-origin request rejected');

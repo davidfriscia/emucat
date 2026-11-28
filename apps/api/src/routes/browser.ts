@@ -25,9 +25,12 @@ import { registerAdminAgentRoutes } from './admin-agents.js';
 import { registerAdminCatalogRoutes } from './admin-catalog.js';
 import { registerAdminCloneRoutes } from './admin-clones.js';
 import { registerAdminArchiveRoutes } from './admin-archives.js';
+import { registerAdminDiskRoutes } from './admin-disks.js';
 import { registerAgentRepositoryRelayRoutes } from './agent-repository-relay.js';
 import type { ArchiveExplorer } from '../archives/explorer.js';
 import type { ArchiveInspection } from '../archives/inspection.js';
+import type { DiskExplorer } from '../disk/explorer.js';
+import type { DiskPolicy } from '../disk/policy.js';
 import type { ArchivePolicy } from '../archives/policy.js';
 import type { ServerCloneRunner } from '../clones/server-runner.js';
 import type { RepositoryAccess } from '../repository-access/ssh.js';
@@ -83,6 +86,8 @@ export interface BrowserDependencies {
   transfers?: TransferPolicy;
   /** Archive inspection and Archive Explorer limits (decision 0056). */
   archives?: ArchivePolicy;
+  /** Disk Image Explorer limits (decision 0062). Tests shorten them. */
+  disks?: DiskPolicy;
 }
 
 /** What the server does in repositories itself (decision 0055). */
@@ -91,6 +96,7 @@ export interface RepositoryServices {
   transfers: TransferService;
   inspection: ArchiveInspection;
   explorer: ArchiveExplorer;
+  disks: DiskExplorer;
   clones: ServerCloneRunner;
   chunkBytes: number;
 }
@@ -139,6 +145,7 @@ export async function registerBrowserRoutes(
     repositories.chunkBytes,
   );
   registerAdminArchiveRoutes(api, dependencies, repositories.inspection, repositories.explorer);
+  registerAdminDiskRoutes(api, dependencies, repositories.disks);
   registerAdminRestoreRoutes(api, dependencies, restores);
   registerAdminExecutionRoutes(api, dependencies, execution, captures);
   registerAdminVersionRoutes(

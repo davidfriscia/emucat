@@ -209,7 +209,8 @@ export interface HealthResult {
 export interface RepositorySession {
   readonly endpoint: RepositoryEndpoint;
   readonly hostKeyFingerprint: string | null;
-  stat(key: string): Promise<{ sizeBytes: number } | null>;
+  /** An object's size and, when the server says, its modification time in seconds (as `ObjectReader.modifiedAt`). */
+  stat(key: string): Promise<{ sizeBytes: number; modifiedAt?: number | null } | null>;
   /** Writes a local file to a staging key, replacing an earlier attempt at that key. Refuses any other key. */
   upload(
     localPath: string,
@@ -466,12 +467,16 @@ class SshSession implements RepositorySession {
     );
   }
 
-  async stat(key: string): Promise<{ sizeBytes: number } | null> {
+  async stat(key: string): Promise<{ sizeBytes: number; modifiedAt: number | null } | null> {
     try {
-      const stats = await this.request<{ size: number; isFile(): boolean }>('Checking', (done) =>
-        this.sftp.stat(this.path(key), done),
+      const stats = await this.request<{ size: number; mtime?: number; isFile(): boolean }>(
+        'Checking',
+        (done) => this.sftp.stat(this.path(key), done),
       );
-      return { sizeBytes: Number(stats.size) };
+      return {
+        sizeBytes: Number(stats.size),
+        modifiedAt: Number.isFinite(Number(stats.mtime)) ? Number(stats.mtime) : null,
+      };
     } catch (error) {
       if (sftpCode(error) === SFTP_NO_SUCH_FILE) return null;
       throw mapSftpError(error, 'Cannot check the object');
