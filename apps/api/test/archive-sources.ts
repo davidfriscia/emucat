@@ -4,6 +4,7 @@
  * with entries beyond 4 GiB, and entries larger than 4 GiB, without allocating gigabytes.
  */
 import { createHash } from 'node:crypto';
+import { readSync } from 'node:fs';
 import { constants, crc32, deflateRawSync } from 'node:zlib';
 import type { ExtractSource } from '../src/archives/extract.js';
 import { sha256 } from './zip-builder.js';
@@ -16,19 +17,34 @@ export interface CountingSource extends ExtractSource {
 }
 
 /** Real bytes, a run of zeros, or one block repeated `count` times. */
-export type Segment = Buffer | { zeros: number } | { repeat: Buffer; count: number };
+/**
+ * A part of a virtual file: bytes, zeros, a repeated block, or a range of a local file read on demand (a real disk
+ * image of the Disk Image Explorer tests, opened read-only, never copied).
+ */
+export type Segment =
+  | Buffer
+  | { zeros: number }
+  | { repeat: Buffer; count: number }
+  | { fd: number; offset: number; length: number };
 
 const segmentLength = (segment: Segment) =>
   Buffer.isBuffer(segment)
     ? segment.length
     : 'zeros' in segment
       ? segment.zeros
-      : segment.repeat.length * segment.count;
+      : 'fd' in segment
+        ? segment.length
+        : segment.repeat.length * segment.count;
 
 /** `length` bytes of a segment from `from`, which must lie within it. */
 function segmentBytes(segment: Segment, from: number, length: number): Buffer {
   if (Buffer.isBuffer(segment)) return segment.subarray(from, from + length);
   if ('zeros' in segment) return Buffer.alloc(length);
+  if ('fd' in segment) {
+    const bytes = Buffer.alloc(length);
+    if (length > 0) readSync(segment.fd, bytes, 0, length, segment.offset + from);
+    return bytes;
+  }
   const out = Buffer.alloc(length);
   const block = segment.repeat;
   for (let done = 0; done < length;) {
@@ -228,6 +244,8 @@ export interface LayoutEntry {
   name: string;
   /** The content, or `zeros` bytes of zeros that are never held in memory (a multiple of 1 MiB when deflated). */
   data?: Buffer;
+  /** Or a local file, stored, read on demand: its descriptor (opened read-only), size, CRC-32 and SHA-256. */
+  file?: { fd: number; size: number; crc32: number; sha256: string };
   zeros?: number;
   stored?: boolean;
   /** Zeros placed before this entry's local header, which no entry describes. */
@@ -285,7 +303,12 @@ export function buildZip64Layout(entries: LayoutEntry[]): VirtualZip {
     let uncompressed: number;
     let crc: number;
     let body: Segment[];
-    if (entry.zeros !== undefined) {
+    if (entry.file !== undefined) {
+      if (method !== 0) throw new Error('A file segment is stored');
+      uncompressed = entry.file.size;
+      crc = entry.file.crc32;
+      body = [{ fd: entry.file.fd, offset: 0, length: entry.file.size }];
+    } else if (entry.zeros !== undefined) {
       uncompressed = entry.zeros;
       crc = cachedZerosCrc(entry.zeros);
       if (method === 0) body = [{ zeros: entry.zeros }];
@@ -426,9 +449,10 @@ export function vmZip64(
     .map((file) => ({
       path: file.name,
       type: 'file' as const,
-      sizeBytes: file.zeros ?? file.data?.length ?? 0,
+      sizeBytes: file.file?.size ?? file.zeros ?? file.data?.length ?? 0,
       sha256:
-        file.zeros === undefined ? sha256(file.data ?? Buffer.alloc(0)) : zerosSha256(file.zeros),
+        file.file?.sha256 ??
+        (file.zeros === undefined ? sha256(file.data ?? Buffer.alloc(0)) : zerosSha256(file.zeros)),
     }))
     .sort((a, b) => Buffer.compare(Buffer.from(a.path), Buffer.from(b.path)));
   const manifest = {

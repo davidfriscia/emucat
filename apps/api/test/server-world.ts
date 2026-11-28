@@ -10,7 +10,7 @@ import { expect } from 'vitest';
 import type { BrowserDependencies } from '../src/routes/browser.js';
 import { SshRepositoryAccess } from '../src/repository-access/ssh.js';
 import { DEFAULT_TRANSFER_POLICY, type TransferPolicy } from '../src/transfers/policy.js';
-import { startSftpServer, type TestSftpServer } from './sftp-server.js';
+import { startSftpServer, type TestSftpServer, type VirtualObject } from './sftp-server.js';
 import { world, type Capabilities, type World } from './version-world.js';
 import { sha256 } from './zip-builder.js';
 
@@ -29,6 +29,15 @@ export interface ServerWorld extends World {
       snapshotName?: string;
       title?: string | null;
     },
+  ): Promise<{ id: string; key: string }>;
+  /**
+   * Registers a version whose archive is a virtual object served by the SFTP server (see `TestSftpServer.serve`):
+   * a large archive around a real disk image, which is never copied.
+   */
+  insertVirtualVersion(
+    object: VirtualObject,
+    archiveSha256: string,
+    options?: { vm?: { emulatorType: EmulatorType; vmName: string } },
   ): Promise<{ id: string; key: string }>;
 }
 
@@ -96,11 +105,14 @@ export async function serverWorld(
     await mkdir(dirname(path), { recursive: true });
     await writeFile(path, data);
   };
-  const insertVersion: ServerWorld['insertVersion'] = async (data, options = {}) => {
-    const vm = options.vm ?? { emulatorType: 'qemu', vmName: 'Win98' };
-    const id = randomUUID();
-    const key = archiveObjectKey(vm, id);
-    await put(key, data);
+  const row = async (
+    id: string,
+    key: string,
+    sha: string,
+    size: number,
+    vm: { emulatorType: EmulatorType; vmName: string },
+    options: Parameters<ServerWorld['insertVersion']>[1] = {},
+  ) => {
     await base.context.pool.execute(
       `INSERT INTO vm_versions
          (id, emulator_type, vm_name, kind, parent_version_id, snapshot_name, title, repository_id, archive_key,
@@ -116,12 +128,31 @@ export async function serverWorld(
         options.title ?? null,
         repository.id,
         key,
-        sha256(data),
-        data.length,
+        sha,
+        size,
         base.paired.agentId,
       ],
     );
+  };
+  const insertVersion: ServerWorld['insertVersion'] = async (data, options = {}) => {
+    const vm = options.vm ?? { emulatorType: 'qemu', vmName: 'Win98' };
+    const id = randomUUID();
+    const key = archiveObjectKey(vm, id);
+    await put(key, data);
+    await row(id, key, sha256(data), data.length, vm, options);
     return { id, key };
   };
-  return { ...base, repository, sftp, access, put, insertVersion };
+  const insertVirtualVersion: ServerWorld['insertVirtualVersion'] = async (
+    object,
+    archiveSha256,
+    options = {},
+  ) => {
+    const vm = options.vm ?? { emulatorType: 'qemu', vmName: 'Win98' };
+    const id = randomUUID();
+    const key = archiveObjectKey(vm, id);
+    sftp.serve(key, object);
+    await row(id, key, archiveSha256, object.sizeBytes, vm);
+    return { id, key };
+  };
+  return { ...base, repository, sftp, access, put, insertVersion, insertVirtualVersion };
 }

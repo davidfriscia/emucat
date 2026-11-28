@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { utils } from 'ssh2';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -70,7 +70,11 @@ describe('the server’s repository connection', () => {
         code: 'archive_exists',
       });
 
-      expect(await session.stat(FINAL)).toEqual({ sizeBytes: data.length });
+      // The size, and the modification time in whole seconds, as the SFTP server reports it (decision 0062).
+      expect(await session.stat(FINAL)).toEqual({
+        sizeBytes: data.length,
+        modifiedAt: Math.floor((await stat(join(server.root, FINAL))).mtimeMs / 1000),
+      });
       expect(await session.stat('archives/none.zip')).toBeNull();
 
       const downloaded = join(server.directory, 'download.bin');

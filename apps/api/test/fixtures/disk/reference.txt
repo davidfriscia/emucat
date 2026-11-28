@@ -1,0 +1,203 @@
+== source files (sha256 path)
+d2c028d9494c6f1d5e5ed33f263e6e36f92b4d1fdbd5940b876fcb71920c9bae A long file name.txt
+fe1df518264ddcc596ac0c741c0fab9cb924b872b977fc732c7edd3a000b61df BIG.TXT
+64896f89fd11190013b70103e603a1c5826e56b7fb7d2197ab279b0690043599 DOCS/DEEP/LEVEL2/LEVEL3/FILE.TXT
+074994a84090eceb4426546c97ff5ee7beee9283cb388f4f7ca83527d0d4554c DOCS/NOTES.MD
+e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 EMPTY.DAT
+c414cd0e204de974f73753c7e28d7638e7b3691bb8b1a2bab6b25bb7fed7ce77 PIXEL.PNG
+018e78e51004a285d6831605cb1c97973a34c87f2e8700126029cbcbc05a574a Program Files/Caffè.txt
+f72ca0d9f06b522ae3d18f9b7c17e1dd87c6d268f2bbac8f982afaaf8ae7ef09 README.TXT
+== floppy mdir
+::/A long file name.txt
+::/BIG.TXT
+::/DOCS/
+::/DOCS/DEEP/
+::/DOCS/DEEP/LEVEL2/
+::/DOCS/DEEP/LEVEL2/LEVEL3/
+::/DOCS/DEEP/LEVEL2/LEVEL3/FILE.TXT
+::/DOCS/NOTES.MD
+::/EMPTY.DAT
+::/FRAG.BIN
+::/KEEP.BIN
+::/PIXEL.PNG
+::/Program Files/
+::/Program Files/Caffè.txt
+::/README.TXT
+== floppy sha256
+f72ca0d9f06b522ae3d18f9b7c17e1dd87c6d268f2bbac8f982afaaf8ae7ef09 /README.TXT
+d2c028d9494c6f1d5e5ed33f263e6e36f92b4d1fdbd5940b876fcb71920c9bae /A long file name.txt
+018e78e51004a285d6831605cb1c97973a34c87f2e8700126029cbcbc05a574a /Program Files/Caffè.txt
+fe1df518264ddcc596ac0c741c0fab9cb924b872b977fc732c7edd3a000b61df /BIG.TXT
+074994a84090eceb4426546c97ff5ee7beee9283cb388f4f7ca83527d0d4554c /DOCS/NOTES.MD
+64896f89fd11190013b70103e603a1c5826e56b7fb7d2197ab279b0690043599 /DOCS/DEEP/LEVEL2/LEVEL3/FILE.TXT
+6ac267209df54a7d4c968f227d137a9d5ebb57b9e57b048d1ecefe8a9ec76566 /FRAG.BIN
+c414cd0e204de974f73753c7e28d7638e7b3691bb8b1a2bab6b25bb7fed7ce77 /PIXEL.PNG
+e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 /EMPTY.DAT
+== fat16-mbr mdir
+::/A long file name.txt
+::/BIG.TXT
+::/DOCS/
+::/DOCS/DEEP/
+::/DOCS/DEEP/LEVEL2/
+::/DOCS/DEEP/LEVEL2/LEVEL3/
+::/DOCS/DEEP/LEVEL2/LEVEL3/FILE.TXT
+::/DOCS/NOTES.MD
+::/EMPTY.DAT
+::/FRAG.BIN
+::/KEEP.BIN
+::/PIXEL.PNG
+::/Program Files/
+::/Program Files/Caffè.txt
+::/README.TXT
+== fat16-mbr sha256
+f72ca0d9f06b522ae3d18f9b7c17e1dd87c6d268f2bbac8f982afaaf8ae7ef09 /README.TXT
+d2c028d9494c6f1d5e5ed33f263e6e36f92b4d1fdbd5940b876fcb71920c9bae /A long file name.txt
+018e78e51004a285d6831605cb1c97973a34c87f2e8700126029cbcbc05a574a /Program Files/Caffè.txt
+fe1df518264ddcc596ac0c741c0fab9cb924b872b977fc732c7edd3a000b61df /BIG.TXT
+074994a84090eceb4426546c97ff5ee7beee9283cb388f4f7ca83527d0d4554c /DOCS/NOTES.MD
+64896f89fd11190013b70103e603a1c5826e56b7fb7d2197ab279b0690043599 /DOCS/DEEP/LEVEL2/LEVEL3/FILE.TXT
+6ac267209df54a7d4c968f227d137a9d5ebb57b9e57b048d1ecefe8a9ec76566 /FRAG.BIN
+c414cd0e204de974f73753c7e28d7638e7b3691bb8b1a2bab6b25bb7fed7ce77 /PIXEL.PNG
+e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 /EMPTY.DAT
+== fat32-gpt mdir
+::/A long file name.txt
+::/BIG.TXT
+::/DOCS/
+::/DOCS/DEEP/
+::/DOCS/DEEP/LEVEL2/
+::/DOCS/DEEP/LEVEL2/LEVEL3/
+::/DOCS/DEEP/LEVEL2/LEVEL3/FILE.TXT
+::/DOCS/NOTES.MD
+::/EMPTY.DAT
+::/FRAG.BIN
+::/KEEP.BIN
+::/PIXEL.PNG
+::/Program Files/
+::/Program Files/Caffè.txt
+::/README.TXT
+== fat32-gpt sha256
+f72ca0d9f06b522ae3d18f9b7c17e1dd87c6d268f2bbac8f982afaaf8ae7ef09 /README.TXT
+d2c028d9494c6f1d5e5ed33f263e6e36f92b4d1fdbd5940b876fcb71920c9bae /A long file name.txt
+018e78e51004a285d6831605cb1c97973a34c87f2e8700126029cbcbc05a574a /Program Files/Caffè.txt
+fe1df518264ddcc596ac0c741c0fab9cb924b872b977fc732c7edd3a000b61df /BIG.TXT
+074994a84090eceb4426546c97ff5ee7beee9283cb388f4f7ca83527d0d4554c /DOCS/NOTES.MD
+64896f89fd11190013b70103e603a1c5826e56b7fb7d2197ab279b0690043599 /DOCS/DEEP/LEVEL2/LEVEL3/FILE.TXT
+6ac267209df54a7d4c968f227d137a9d5ebb57b9e57b048d1ecefe8a9ec76566 /FRAG.BIN
+c414cd0e204de974f73753c7e28d7638e7b3691bb8b1a2bab6b25bb7fed7ce77 /PIXEL.PNG
+e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 /EMPTY.DAT
+== fat32-gpt sgdisk
+   1            2048          145407   70.0 MiB    0700  EmuCat data
+== ebr sfdisk
+ebr.img1 : start=        2048, size=       20480, type=6
+ebr.img2 : start=       22528, size=      108544, type=5
+ebr.img5 : start=       24576, size=       16384, type=6
+ebr.img6 : start=       43008, size=       20480, type=e
+== ebr sha256
+9a18e16b3b1867b476b64f319bc698a32abf0eafe0c1e53e58c118e3a5ae833e p5 /L1.TXT
+bb069d746e693985803b92cee38fc5a9edf1dabb141b83b7c222a460f60ebc61 p6 /L2.TXT
+== cd-rr-joliet isoinfo
+/A long file name.txt
+/BIG.TXT
+/DOCS
+/DOCS/DEEP
+/DOCS/DEEP/LEVEL2
+/DOCS/DEEP/LEVEL2/LEVEL3
+/DOCS/DEEP/LEVEL2/LEVEL3/FILE.TXT
+/DOCS/NOTES.MD
+/EMPTY.DAT
+/LINK.TXT
+/PIXEL.PNG
+/Program Files
+/Program Files/Caffè.txt
+/README.TXT
+== cd-joliet isoinfo
+/A long file name.txt
+/BIG.TXT
+/DOCS
+/DOCS/DEEP
+/DOCS/DEEP/LEVEL2
+/DOCS/DEEP/LEVEL2/LEVEL3
+/DOCS/DEEP/LEVEL2/LEVEL3/FILE.TXT
+/DOCS/NOTES.MD
+/EMPTY.DAT
+/PIXEL.PNG
+/Program Files
+/Program Files/Caff�.txt
+/README.TXT
+== cd-plain isoinfo
+/A_LONG_F.TXT;1
+/BIG.TXT;1
+/DOCS
+/DOCS/DEEP
+/DOCS/DEEP/LEVEL2
+/DOCS/DEEP/LEVEL2/LEVEL3
+/DOCS/DEEP/LEVEL2/LEVEL3/FILE.TXT;1
+/DOCS/NOTES.MD;1
+/EMPTY.DAT;1
+/PIXEL.PNG;1
+/PROGRAM_
+/PROGRAM_/CAFF__.TXT;1
+/README.TXT;1
+== cd-rr-joliet sha256
+f72ca0d9f06b522ae3d18f9b7c17e1dd87c6d268f2bbac8f982afaaf8ae7ef09 /README.TXT
+d2c028d9494c6f1d5e5ed33f263e6e36f92b4d1fdbd5940b876fcb71920c9bae /A long file name.txt
+018e78e51004a285d6831605cb1c97973a34c87f2e8700126029cbcbc05a574a /Program Files/Caffè.txt
+fe1df518264ddcc596ac0c741c0fab9cb924b872b977fc732c7edd3a000b61df /BIG.TXT
+64896f89fd11190013b70103e603a1c5826e56b7fb7d2197ab279b0690043599 /DOCS/DEEP/LEVEL2/LEVEL3/FILE.TXT
+== ntfs-mbr find
+A long file name.txt
+BIG.TXT
+DOCS
+DOCS/DEEP
+DOCS/DEEP/LEVEL2
+DOCS/DEEP/LEVEL2/LEVEL3
+DOCS/DEEP/LEVEL2/LEVEL3/FILE.TXT
+DOCS/NOTES.MD
+EMPTY.DAT
+HARDLINK.TXT
+PIXEL.PNG
+Program Files
+Program Files/Caffè.txt
+README.TXT
+SYMLINK.TXT
+== ntfs-mbr sha256
+f72ca0d9f06b522ae3d18f9b7c17e1dd87c6d268f2bbac8f982afaaf8ae7ef09 /README.TXT
+d2c028d9494c6f1d5e5ed33f263e6e36f92b4d1fdbd5940b876fcb71920c9bae /A long file name.txt
+018e78e51004a285d6831605cb1c97973a34c87f2e8700126029cbcbc05a574a /Program Files/Caffè.txt
+fe1df518264ddcc596ac0c741c0fab9cb924b872b977fc732c7edd3a000b61df /BIG.TXT
+64896f89fd11190013b70103e603a1c5826e56b7fb7d2197ab279b0690043599 /DOCS/DEEP/LEVEL2/LEVEL3/FILE.TXT
+f72ca0d9f06b522ae3d18f9b7c17e1dd87c6d268f2bbac8f982afaaf8ae7ef09 /HARDLINK.TXT
+== qemu-img compare
+fat16-dynamic.vhd identical
+fat16-fixed.vhd identical
+fat16-v2.qcow2 identical
+fat16-v3-4k.qcow2 identical
+fat16-compressed.qcow2 identical
+fat16-dynamic.vdi identical
+fat16-fixed.vdi identical
+ntfs.qcow2 identical
+== image sha256 (uncompressed)
+bdac3bc3ecbab79912cfdd6a7d34c4e89f1cde3c5b1eeda60caa6cdbcef9b205  floppy.img
+ded3c41969a156f914f4119cb9b2151ad53b92c08db6c017e6dcefc991bb695e  fat16-mbr.img
+a70131a37b5f89aa208a711b3ac7731bdd3b1e1cf864d88d53a23d874d3473bf  fat32-gpt.img
+6cfcc8f5f5d21b08e16c87637d93f676fa810048178e1b0dc33791e9fbf5db7e  ebr.img
+74d15298a6ea2ec46b30f51998103871413f39b0b52b380c0fad94cf6b4b8109  cd-rr-joliet.iso
+c6760b05d3b9bb9530e7c1c33d11e25b61b2124ae8047f3ad37a758cc7cc7ebb  cd-joliet.iso
+15dd22a9f0672d24fd5756ae0902fa8b18412a6c4de2830db665d262b19bb37a  cd-plain.iso
+2c3ee5d040dcc600afd47a42a45b2f81abe4090c28446d4e543c85ade932d8e7  ntfs-mbr.img
+b240f40a89ce6f9924f6ce88d88fb4fe27c8e655b4b85df6835c469880b3b950  fat16-dynamic.vhd
+79144ace0cdfea9364d318d3bbccbf7c47bc8d2095ff15c3fbf07955f8b400f2  fat16-fixed.vhd
+e4f1f2af030bd779e0ce359d36b6cb099fb3878ca71b81437ce82c3205a0ef3e  fat16-v2.qcow2
+f3694df37ea984796becf11c4d3bb614d09aef198da84ad04a81a620cf3135d4  fat16-v3-4k.qcow2
+51697f6d771cf1400922b0916f3aa524eeb4492ecf0ab66c7f5b27820315e13b  fat16-compressed.qcow2
+8effc2876a72b4231ba323f571633bb13d1eb0fbe693c26a3593f40b50817f37  fat16-dynamic.vdi
+4f2c153733e0d83303d9a40ce87a193077c3b62065475889df394b0c049ece98  fat16-fixed.vdi
+7813bf42708704d169c7f8796f906d2587f5b8a74ce08c8eb14099cb1b56b284  ntfs.qcow2
+== tools
+qemu-img version 7.2.22 (Debian 1:7.2+dfsg-7+deb12u18+b3)
+mtools (GNU mtools) 4.0.32
+Usage: mkfs.fat [OPTIONS] TARGET [BLOCKS]
+sfdisk from util-linux 2.38.1
+GPT fdisk (sgdisk) version 1.0.9
+genisoimage 1.1.11 (Linux)
+guestfish 1.48.6

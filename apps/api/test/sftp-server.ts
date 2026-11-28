@@ -83,7 +83,18 @@ export interface TestSftpServer {
    */
   holdReads(after?: number): () => void;
   heldReads(): number;
+  /**
+   * Serves an object that is not a file of the repository directory: a virtual archive around a real disk image,
+   * which is read where it lies and never copied. Read-only; counted in `stats` like any other.
+   */
+  serve(key: string, object: VirtualObject): void;
   close(): Promise<void>;
+}
+
+export interface VirtualObject {
+  sizeBytes: number;
+  mtimeMs: number;
+  read(offset: number, length: number): Promise<Buffer>;
 }
 
 /**
@@ -125,6 +136,15 @@ export async function startSftpServer(): Promise<TestSftpServer> {
   };
 
   const state = { hardlinks: true, readDelayMs: 0 };
+  const virtuals = new Map<string, VirtualObject>();
+  const virtualAttrs = (object: VirtualObject) => ({
+    mode: 0o100444,
+    uid: 0,
+    gid: 0,
+    size: object.sizeBytes,
+    atime: Math.floor(object.mtimeMs / 1000),
+    mtime: Math.floor(object.mtimeMs / 1000),
+  });
   let hold: { after: number; seen: number; held: Array<() => void> } | null = null;
   const stats = { bytesRead: 0, reads: [] as Array<[number, number]> };
   let handleCount = 0;
@@ -173,6 +193,7 @@ export async function startSftpServer(): Promise<TestSftpServer> {
             original(id, data);
           };
           const handles = new Map<number, number>();
+          const virtualHandles = new Map<number, VirtualObject>();
           let next = 0;
           // As OpenSSH does: a session that ends closes whatever its client left open.
           const closeAll = () => {
@@ -181,6 +202,8 @@ export async function startSftpServer(): Promise<TestSftpServer> {
               handleCount -= 1;
             }
             handles.clear();
+            handleCount -= virtualHandles.size;
+            virtualHandles.clear();
           };
           sftp.once('close', closeAll);
           sftp.once('end', closeAll);
@@ -208,6 +231,16 @@ export async function startSftpServer(): Promise<TestSftpServer> {
             const path = localPath(filename);
             const mode = utils.sftp.flagsToString(flags);
             if (!path || !mode) return sftp.status(reqid, STATUS.PERMISSION_DENIED);
+            const object = virtuals.get(path);
+            if (object) {
+              if (mode !== 'r') return sftp.status(reqid, STATUS.PERMISSION_DENIED);
+              const id = next++;
+              virtualHandles.set(id, object);
+              handleCount += 1;
+              const buffer = Buffer.alloc(4);
+              buffer.writeUInt32BE(id);
+              return sftp.handle(reqid, buffer);
+            }
             try {
               const fd = openSync(path, mode);
               const id = next++;
@@ -221,6 +254,28 @@ export async function startSftpServer(): Promise<TestSftpServer> {
             }
           });
           sftp.on('READ', (reqid, handle, offset, length) => {
+            const object = virtualHandles.get(handle.readUInt32BE(0));
+            if (object) {
+              void object.read(offset, length).then(
+                (data) => {
+                  stats.bytesRead += data.length;
+                  stats.reads.push([offset, data.length]);
+                  const answer = () => {
+                    try {
+                      if (data.length === 0) sftp.status(reqid, STATUS.EOF);
+                      else sftp.data(reqid, data);
+                    } catch {
+                      // The client went away meanwhile.
+                    }
+                  };
+                  if (hold && hold.seen++ >= hold.after) hold.held.push(answer);
+                  else if (state.readDelayMs > 0) setTimeout(answer, state.readDelayMs);
+                  else answer();
+                },
+                () => sftp.status(reqid, STATUS.FAILURE),
+              );
+              return;
+            }
             const fd = handleOf(handle);
             if (fd === undefined) return sftp.status(reqid, STATUS.FAILURE);
             const buffer = Buffer.alloc(length);
@@ -247,6 +302,10 @@ export async function startSftpServer(): Promise<TestSftpServer> {
           });
           sftp.on('CLOSE', (reqid, handle) => {
             const id = handle.readUInt32BE(0);
+            if (virtualHandles.delete(id)) {
+              handleCount -= 1;
+              return sftp.status(reqid, STATUS.OK);
+            }
             const fd = handles.get(id);
             if (fd !== undefined) {
               closeSync(fd);
@@ -256,6 +315,8 @@ export async function startSftpServer(): Promise<TestSftpServer> {
             sftp.status(reqid, STATUS.OK);
           });
           sftp.on('FSTAT', (reqid, handle) => {
+            const object = virtualHandles.get(handle.readUInt32BE(0));
+            if (object) return sftp.attrs(reqid, virtualAttrs(object));
             const fd = handleOf(handle);
             if (fd === undefined) return sftp.status(reqid, STATUS.FAILURE);
             sftp.attrs(reqid, attrsOf(fstatSync(fd)));
@@ -263,6 +324,8 @@ export async function startSftpServer(): Promise<TestSftpServer> {
           const statHandler = (reqid: number, filename: string) => {
             const path = localPath(filename);
             if (!path) return sftp.status(reqid, STATUS.PERMISSION_DENIED);
+            const object = virtuals.get(path);
+            if (object) return sftp.attrs(reqid, virtualAttrs(object));
             try {
               sftp.attrs(reqid, attrsOf(statSync(path)));
             } catch (error) {
@@ -351,6 +414,11 @@ export async function startSftpServer(): Promise<TestSftpServer> {
       };
     },
     heldReads: () => hold?.held.length ?? 0,
+    serve(key, object) {
+      const path = localPath(`${remoteRoot}/${key}`);
+      if (!path) throw new Error('A key outside the repository');
+      virtuals.set(path, object);
+    },
     openHandles: () => handleCount,
     openConnections: () => connections.size,
     get readDelayMs() {
