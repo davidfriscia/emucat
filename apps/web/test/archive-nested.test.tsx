@@ -304,10 +304,13 @@ describe('Nested archives in Archive Explorer', () => {
     const view = await dialog();
     const utilities = await view.findByRole('treeitem', { name: 'utilities.zip, ZIP archive' });
     expect(utilities.getAttribute('aria-expanded')).toBe('false');
-    // A disk image is a file: it never expands.
+    // A disk image is not an archive the browser opens: it expands as a disk, which the server reads where it lies
+    // (decision 0062), and is collapsed until asked. Nothing below fetches it.
     expect(
-      (await view.findByRole('treeitem', { name: 'disk.img' })).getAttribute('aria-expanded'),
-    ).toBeNull();
+      (await view.findByRole('treeitem', { name: 'disk.img, disk image' })).getAttribute(
+        'aria-expanded',
+      ),
+    ).toBe('false');
     // Selecting an archive shows it as a file, with its own download; nothing is fetched whole.
     const panel = await select('utilities.zip, ZIP archive');
     expect(await panel.findByLabelText('Hexadecimal bytes')).toBeTruthy();

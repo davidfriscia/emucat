@@ -1373,7 +1373,10 @@ describe('view archive contents', () => {
     expect(within(dialog).getByText(/verified when this version was registered/)).toBeTruthy();
 
     fireEvent.click(files.getByRole('treeitem', { name: 'disks, directory' }));
-    expect(await files.findByRole('treeitem', { name: 'hdd0.img' })).toBeTruthy();
+    // A disk image is a row of its own (decision 0062), closed until asked: nothing of the disk is read here.
+    const disk = await files.findByRole('treeitem', { name: 'hdd0.img, disk image' });
+    expect(disk.getAttribute('aria-expanded')).toBe('false');
+    expect(api.calls.some((call) => call.path.endsWith('/archive/disk'))).toBe(false);
     expect(
       files.getByRole('treeitem', { name: 'disks, directory' }).getAttribute('aria-expanded'),
     ).toBe('true');
