@@ -6,15 +6,15 @@ production. The quick reference is in the [README](../README.md#testing-on-windo
 
 ## The suites
 
-| Command                                                      | What it runs                                                                 | Needs                                      | Platform       |
-| ------------------------------------------------------------ | ---------------------------------------------------------------------------- | ------------------------------------------ | -------------- |
-| `pnpm test`                                                  | Contracts, API, web and deployer unit and integration tests                  | MariaDB (`pnpm db:up`)                     | Windows, Linux |
-| `cargo test --manifest-path agent/Cargo.toml --no-fail-fast` | The agent's unit and integration tests                                       | Nothing                                    | Windows, Linux |
-| `pnpm test:sftp`                                             | The agent's SFTP, packaging and restore tests against real OpenSSH, ZIP64    | Docker, `ssh-keygen`                       | Windows, Linux |
-| `pnpm test:e2e`                                              | The compiled agent, the API, a browser and a real OpenSSH server, end to end | MariaDB, Docker, `ssh-keygen`, Edge/Chrome | Windows        |
-| `pnpm test:deploy`                                           | The deployment tooling on disposable hosts, in a Linux container             | Docker                                     | Windows, Linux |
-| `pnpm --filter @emucat/web test:browser`                     | Archive Explorer and Version History, production builds, in a real browser   | Edge, Chrome or `EMUCAT_BROWSER_PATH`      | Windows, Linux |
-| `pnpm test:compose`                                          | The production images under `deploy/compose.yaml`                            | Docker                                     | Windows, Linux |
+| Command                                                      | What it runs                                                                                 | Needs                                      | Platform       |
+| ------------------------------------------------------------ | -------------------------------------------------------------------------------------------- | ------------------------------------------ | -------------- |
+| `pnpm test`                                                  | Contracts, API, web and deployer unit and integration tests                                  | MariaDB (`pnpm db:up`)                     | Windows, Linux |
+| `cargo test --manifest-path agent/Cargo.toml --no-fail-fast` | The agent's unit and integration tests                                                       | Nothing                                    | Windows, Linux |
+| `pnpm test:sftp`                                             | The agent's SFTP, packaging and restore tests against real OpenSSH, ZIP64                    | Docker, `ssh-keygen`                       | Windows, Linux |
+| `pnpm test:e2e`                                              | The compiled agent, the API, a browser and a real OpenSSH server, end to end                 | MariaDB, Docker, `ssh-keygen`, Edge/Chrome | Windows        |
+| `pnpm test:deploy`                                           | The deployment tooling on disposable hosts, in a Linux container                             | Docker                                     | Windows, Linux |
+| `pnpm --filter @emucat/web test:browser`                     | Archive Explorer (disk images too) and Version History, production builds, in a real browser | Edge, Chrome or `EMUCAT_BROWSER_PATH`      | Windows, Linux |
+| `pnpm test:compose`                                          | The production images under `deploy/compose.yaml`                                            | Docker                                     | Windows, Linux |
 
 `pnpm test:e2e` also runs real QEMU and 86Box when they are installed, and skips only those tests otherwise.
 
@@ -291,6 +291,51 @@ interface. Both run with the rest of the web suite:
 pnpm --filter @emucat/web exec vitest run test/archive-local/zip64.test.ts test/archive-nested.test.tsx
 ```
 
+## Disk images
+
+Disk Image Explorer ([decision 0062](decisions/0062-disk-image-explorer.md)) is tested against images made by
+independent tools, never by EmuCat:
+
+| File (`apps/api/test/`)         | What it covers                                                                                                   | Needs                                |
+| ------------------------------- | ---------------------------------------------------------------------------------------------------------------- | ------------------------------------ |
+| `disk-synthetic.test.ts`        | Every format, scheme and filesystem on the images of `fixtures/disk`, against `fixtures/disk/reference.txt`      | Nothing (also in the image `verify`) |
+| `disk-malformed.test.ts`        | Damaged headers, tables, chains and loops; every one a typed error within its budget, never a hang or a crash    | Nothing (also in the image `verify`) |
+| `disk-explorer.test.ts`         | The routes through a real SFTP repository: sources, refusals, sessions, revalidation, cancellation, bytes read   | MariaDB                              |
+| `disk-fixtures.test.ts`         | The seven real images of the acceptance set, read from files, against 7-Zip and libguestfs references            | `EMUCAT_DISK_FIXTURES=1`, the images |
+| `disk-fixtures-archive.test.ts` | The same seven through the API and SFTP, each inside a virtual stored ZIP64 archive                              | `EMUCAT_DISK_FIXTURES=1`, MariaDB    |
+| `../e2e/disk.e2e.test.ts`       | Sign in, expand, browse, preview, download, refusals and cleanup in a real browser against a real OpenSSH server | As `pnpm test:e2e`                   |
+
+The synthetic images are small and gzipped (`fixtures/disk/*.gz`). To make them again, with Docker:
+
+```powershell
+node apps/api/scripts/generate-disk-fixtures.mjs
+```
+
+It runs `fixtures/disk/generate.sh` in a Debian container that has qemu-utils, dosfstools, mtools, fdisk, gdisk,
+genisoimage, ntfs-3g and libguestfs (an image name as its argument; the default, `emucat-assess-diskref:local`, is the
+feasibility assessment's), and writes the images and `reference.txt`, whose values those tools read back.
+
+The real images are private and large, so they are never committed. `disk-references.ts` names their paths (or set
+`EMUCAT_DISK_FIXTURE_<1–7>`) and what 7-Zip and libguestfs read in them. The tests open them read-only and check each
+image's size and modification time before and after. `EMUCAT_DISK_METRICS=<file>` makes the archive test write what
+it measured (time, bytes read, reads) as JSON:
+
+```powershell
+$env:EMUCAT_DISK_FIXTURES = "1"; pnpm --filter @emucat/api exec vitest run test/disk-fixtures.test.ts test/disk-fixtures-archive.test.ts
+```
+
+The NTFS reader is `apps/api/ntfs-wasm` compiled to `apps/api/wasm/ntfs-reader.wasm`, which is committed. After a
+change to the crate, rebuild it with Rust 1.99.0 and the `wasm32-unknown-unknown` target, or in Docker when `cargo`
+is not installed; `--check` rebuilds and fails if the committed module differs (the `ntfs-wasm` CI job runs it):
+
+```powershell
+pnpm --filter @emucat/api build:ntfs-wasm
+```
+
+```powershell
+node apps/api/scripts/build-ntfs-wasm.mjs --check
+```
+
 ## Troubleshooting
 
 | Symptom                                                 | Cause and remedy                                                                                                                                                                                                                             |
@@ -314,6 +359,9 @@ Run from the repository root in PowerShell, with the fnm Node.js on `PATH`:
 # The ZIP64 regressions of decision 0061, server and browser
 pnpm --filter @emucat/api exec vitest run test/zip64.test.ts test/archive-explorer.test.ts test/clones.test.ts
 pnpm --filter @emucat/web exec vitest run test/archive-local/zip64.test.ts test/archive-nested.test.tsx
+# Disk Image Explorer (decision 0062), server and browser; the real images need EMUCAT_DISK_FIXTURES=1
+pnpm --filter @emucat/api exec vitest run test/disk-synthetic.test.ts test/disk-malformed.test.ts test/disk-explorer.test.ts
+pnpm --filter @emucat/web exec vitest run test/disk-explorer.test.tsx test/archive-nested.test.tsx
 # The browser launcher and the screenshot announcement
 pnpm --filter @emucat/web exec vitest run test/e2e-vite-build.test.ts test/capture.test.tsx
 # The agent tests made deterministic in M0.2

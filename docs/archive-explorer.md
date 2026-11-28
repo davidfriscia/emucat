@@ -105,8 +105,71 @@ What can be released explicitly, and what is left to garbage collection:
 The 128 MiB cache budget counts payloads owned and an estimate of the indexes. It is not a measurement of the tab:
 see decision 0058 §6 for the transient buffers outside it.
 
+## Disk images
+
+Decision [0062](decisions/0062-disk-image-explorer.md). The server reads guest filesystems; the browser only shows
+them, and keeps nothing of a disk.
+
+### For administrators
+
+**Opening a disk.** In Archive Explorer, a disk image (`.img`, `.vhd`, `.qcow2`, `.vdi`, `.iso`, a floppy) has a disk
+icon and an arrow: expand it to see its partitions, then a partition to see its folders. Selecting the image shows
+"Browse this disk image". A disk saved without an extension (86Box often does this) is a binary file: open it and
+choose "Browse as a disk image". Guest files open in the usual viewers and can be downloaded one by one. The image
+itself is never downloaded or copied.
+
+| Supported                                              | Not yet                                                          |
+| ------------------------------------------------------ | ---------------------------------------------------------------- |
+| RAW hard disks and floppies, also without an extension | VMDK (VMware, and the disks inside VirtualBox OVA exports), VHDX |
+| VHD fixed and dynamic (86Box, Virtual PC)              | Differencing disks, QCOW2 backing files, snapshot chains         |
+| QCOW2 v2 and v3, also with compressed clusters (QEMU)  | Encrypted QCOW2, external data files                             |
+| VDI fixed and dynamic (VirtualBox)                     | VDI differencing                                                 |
+| MBR with extended partitions, GPT, floppies, CDs       |                                                                  |
+| FAT12, FAT16, FAT32, with long names                   | exFAT, ext2/3/4, UDF, HFS                                        |
+| NTFS: folders, files, times, attributes, short names   | NTFS compressed or encrypted files, alternate streams, links     |
+| ISO 9660, High Sierra, Joliet, Rock Ridge              | UDF-only DVDs                                                    |
+
+**Large Deflated images.** An image stored in the archive with Deflate compression (the archive's Info says
+"Deflated") has no random access: reaching byte N means decompressing everything before it. Images up to 16 MiB
+(floppies, small disks) are decompressed into memory and browsed. Larger ones are refused with a message for now;
+a later release indexes them. Images stored uncompressed, and
+images inside TAR or OVA files, are read in place.
+
+**OVA files.** An OVA is a TAR file, so its members are read in place, but VirtualBox and VMware export their disks
+inside it as VMDK ("stream-optimized"), which is not supported yet. Such a disk is shown and refused with "This disk
+image format is not supported yet."
+
+**Capacity and size.** A disk's **capacity** is what the guest sees (for example 15 GiB); the **image size** is the
+file in the archive. A dynamic VHD, QCOW2 or VDI grows only with what was written, so it can be far smaller than its
+capacity; a RAW or fixed image is as large as its capacity. The disk's Info shows both.
+
+**Read-only.** Nothing is ever written: not to the archive, the repository, the server's disk or the browser's
+storage. No image is mounted, converted or extracted.
+
+**Integrity.** The archive checks cover the whole image, and a guest filesystem records no checksum of its files, so
+a guest file is shown and downloaded as read, **not verified**. If the archive is replaced in the repository while a
+disk is open, the next request says so and the disk is closed.
+
+- **Which rows expand.** A file whose name `isDiskImageCandidate` accepts (`.img`, `.ima`, `.vfd`, `.flp`, `.dsk`,
+  `.raw`, `.hdd`, `.vhd`, `.qcow`, `.qcow2`, `.vdi`, `.iso`, and the recognized but refused `.vhdx`, `.vmdk`)
+  gets an expand arrow and "Browse this disk image". Any other binary file of at least 64 KiB offers "Browse as a disk
+  image", which asks the server (`TreeRequest.asDisk`). Nested archives' files are never browsed as disks.
+- **Rows.** `Tree.tsx` adds two row kinds: `partition` ("Partition 1 · FAT16 · “LABEL”", or "Whole disk · ISO 9660")
+  and `guest` (a guest directory or file). A guest row's key is `G\0image\0partition\0JSON(path)`, so the same name in
+  two partitions or two images never collides. Guest directories load in pages of 200 with "Show more".
+- **Files.** `guestSource` (`source.ts`) is a `FileSource` with `origin: 'guest'` and `integrityScope: 'guest-none'`:
+  the same viewers and download as any file, through `fetchGuestPreview` and `downloadGuestFile` (`api.ts`). A
+  complete read says "read whole, not verified": a guest filesystem records no checksum.
+- **Info.** `DiskFacts` (`FilePanel.tsx`) shows the guest entry's own facts, then its filesystem's, its partition's
+  and the disk image's (format, source in the archive, partition table, warnings).
+- **Errors.** `problems.tsx` merges `DISK_EXPLORER_ERROR_TEXT`. Only passing failures (`disk_busy`, `disk_timeout`,
+  connection errors) offer a retry; every refusal (unsupported, too large, malformed) is final for that row.
+
 ## Testing
 
+- `test/disk-explorer.test.tsx`: disk rows, partitions, guest listings and paging, previews, Info and refusals in
+  jsdom, against stand-in disk routes. `e2e/disk-explorer.browser.test.ts`: the same in a real browser, with the
+  production bundle, including abandoning reads when the dialog closes.
 - `test/archive-local/*.test.ts`: the readers, limits, bombs, cache and client, in Node.
   `test/archive-local/zip64.test.ts` holds the ZIP64 cases of decision 0061, mirroring the server's.
 - `test/archive-nested.test.tsx`, `test/archive-explorer.test.tsx`: the interface in jsdom, with the real worker

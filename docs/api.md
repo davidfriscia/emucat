@@ -536,6 +536,35 @@ Refusals, each with a sentence in `ARCHIVE_INSPECTION_ERROR_TEXT`:
 | 503    | `server_repository_unavailable`, `inspection_busy`, `preview_busy`, `download_busy`, `resource_limit`                                                       | No server connection; too much at once; a conversion over its time limit                  |
 | 504    | `archive_timeout`                                                                                                                                           | A listing or preview over its deadline                                                    |
 
+### Disk Image Explorer
+
+[Decision 0062](decisions/0062-disk-image-explorer.md). Guest filesystems of a disk image inside the version's
+archive, with the same guards as the routes above (administrator, version identity, same origin, `no-store`, inert
+content, `Sec-Fetch-Site`). The image is named by `view` and `path` as an archive listing returned it; a partition by
+the `id` the summary returned (`p1`, `p2`, …, or `whole`); a guest entry by `guestPath`, a JSON array of names as
+listings returned them (at most 64 segments, 4,096 bytes, no `/`, no control character, never `.` or `..`). A request
+never names an offset into the image, a sector or a cluster. Shapes are in
+[`disk-explorer.ts`](../packages/contracts/src/disk-explorer.ts).
+
+| Route (under `…/versions/:versionId/archive/disk`)          | What it does                                                                                                              |
+| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `GET ?view&path`                                            | The disk: format, capacity, image size, source in the archive, partition table, partitions with their filesystem          |
+| `GET /entries?view&path&partition&guestPath[&offset&limit]` | One guest directory, paged (at most 1,000 entries a page)                                                                 |
+| `GET /entry?view&path&partition&guestPath`                  | One guest entry's details: size, times, attributes, what it is (from its bytes), the preview modes that fit               |
+| `GET /entry/preview?…&kind[&offset]`                        | As the archive's preview, for a guest file; `x-emucat-preview-integrity` is `complete` (whole, not verified) or `partial` |
+| `GET /entry/download?view&path&partition&guestPath`         | The guest file, streamed as an attachment, up to `ARCHIVE_DOWNLOAD_MAX_BYTES`                                             |
+
+Refusals, each with a sentence in `DISK_EXPLORER_ERROR_TEXT` (the archive routes' codes above also apply):
+
+| Status | Code                                                                                                                                                                                                                                                                                                                                                                          |
+| ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 404    | `partition_not_found`, `guest_entry_not_found`                                                                                                                                                                                                                                                                                                                                |
+| 409    | `guest_entry_ambiguous`, `guest_entry_not_file`, `guest_entry_not_directory`, `disk_session_expired`, `archive_changed`                                                                                                                                                                                                                                                       |
+| 422    | `disk_not_recognized`, `disk_format_unsupported`, `disk_feature_unsupported`, `disk_malformed`, `partition_table_malformed`, `filesystem_unsupported`, `filesystem_feature_unsupported`, `filesystem_malformed`, `disk_deflated_too_large`, `disk_read_budget_exceeded`, `guest_directory_too_large`, `guest_path_too_deep`, `guest_entry_unsupported`, `guest_name_unusable` |
+| 502    | `disk_worker_failed`                                                                                                                                                                                                                                                                                                                                                          |
+| 503    | `disk_busy`, `disk_resource_limit`                                                                                                                                                                                                                                                                                                                                            |
+| 504    | `disk_timeout`                                                                                                                                                                                                                                                                                                                                                                |
+
 ## Agent repository relay
 
 [Decision 0055](decisions/0055-server-repository-access.md). Under `/agent/repositories/:repositoryId`, with the
