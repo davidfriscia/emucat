@@ -1,0 +1,11 @@
+# Link flags of the NTFS reader (decision 0062). The module imports its memory, so that the host decides its
+# maximum (it is never larger than the host allows), and starts with exactly 2 MiB: 1 MiB of stack and its data.
+#
+# The release artifact is built by `apps/api/scripts/build-ntfs-wasm.mjs`, which passes these same flags together
+# with path remapping (for byte-for-byte reproducible output) through RUSTFLAGS; a plain `cargo build` uses these.
+[target.wasm32-unknown-unknown]
+rustflags = [
+  "-C", "link-arg=--import-memory",
+  "-C", "link-arg=--initial-memory=2097152",
+  "-C", "link-arg=-zstack-size=1048576",
+]

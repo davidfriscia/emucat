@@ -19,3 +19,5 @@ docs
 infra
 deploy/test
 **/test-results
+# The NTFS reader is built from source by scripts/build-ntfs-wasm.mjs; the image ships only its checked-in .wasm.
+apps/api/ntfs-wasm

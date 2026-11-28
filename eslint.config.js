@@ -10,6 +10,7 @@ export default tseslint.config(
       'apps/web/e2e/dist-app/**',
       '**/coverage/**',
       'agent/target/**',
+      'apps/api/ntfs-wasm/target/**',
       'var/**',
     ],
   },
@@ -18,6 +19,7 @@ export default tseslint.config(
   {
     files: [
       'scripts/**/*.mjs',
+      'apps/api/scripts/**/*.mjs',
       'eslint.config.js',
       'apps/api/**/*.ts',
       'apps/deployer/**/*.{ts,mjs}',

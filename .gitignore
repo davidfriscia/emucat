@@ -5,6 +5,7 @@ coverage/
 
 # Rust
 agent/target/
+apps/api/ntfs-wasm/target/
 
 # Local configuration and secrets
 .env
