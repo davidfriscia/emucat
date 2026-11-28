@@ -1,8 +1,13 @@
-import type {
-  ArchiveEntry,
-  ArchiveListingResponse,
-  ArchiveView,
-  VmIdentity,
+import {
+  isDiskImageCandidate,
+  type ArchiveEntry,
+  type ArchiveListingResponse,
+  type ArchiveView,
+  type DiskPartition,
+  type DiskSummary,
+  type GuestEntry,
+  type GuestListingResponse,
+  type VmIdentity,
 } from '@emucat/contracts';
 import { ChevronDown, ChevronRight, LoaderCircle, Search, X } from 'lucide-react';
 import {
@@ -16,7 +21,14 @@ import {
   type KeyboardEvent,
   type MouseEvent,
 } from 'react';
-import { downloadArchiveFile, fetchArchiveEntries, fetchArchiveEntry } from '../../api';
+import {
+  ApiRequestError,
+  downloadArchiveFile,
+  fetchArchiveEntries,
+  fetchArchiveEntry,
+  fetchDiskSummary,
+  fetchGuestEntries,
+} from '../../api';
 import type { LocalArchiveClient } from '../../archive-local/client';
 import {
   archiveFormatFromName,
@@ -31,9 +43,12 @@ import { FileTypeIcon, fileIconKind } from '../ui/FileTypeIcon';
 import { IconButton, ICON_SIZE } from '../ui/IconButton';
 import { problemText } from './problems';
 import {
+  guestSource,
   nestedSource,
+  partitionLabel,
   remoteSource,
   type Crumb,
+  type DiskContext,
   type FileSource,
   type NestedContainer,
 } from './source';
@@ -45,9 +60,14 @@ import {
  * through the existing single-file API, once, and the browser's archive worker reads what it holds. Archives inside
  * it open the same way, from the bytes the worker already has, up to five levels deep.
  *
+ * A disk image file (decision 0062) expands too: the server reads its partition table and lists its partitions, and a
+ * partition with a filesystem it can read (FAT, NTFS, ISO 9660) expands into that filesystem's directories, listed by
+ * the server one at a time and in pages, as the archive's own are. Nothing of the image is downloaded.
+ *
  * Row identities never depend on a name an archive chose: a server row is its path in the version's archive (exact,
- * as the server listed it), a nested row is its archive's id and its entry's position, and a nested directory is
- * its archive's id and its path. `\0`, which no path holds, separates the parts.
+ * as the server listed it), a nested row is its archive's id and its entry's position, a nested directory is
+ * its archive's id and its path, and a guest row is its disk image's path, its partition's id and its guest path
+ * segments (as JSON, which holds no `\0`). `\0`, which no path holds, separates the parts.
  *
  * Keyboard, as the WAI-ARIA tree pattern: Up and Down move, Right opens a directory or an archive or enters it,
  * Left closes it or goes to its parent, Home and End jump, Enter or Space selects a file or opens a directory.
@@ -85,7 +105,54 @@ interface NestedNode {
   shown: Map<string, number>;
 }
 
-type Expandable = 'directory' | 'archive' | null;
+type Expandable = 'directory' | 'archive' | 'disk' | null;
+
+/** A disk image file opened in the tree: its summary, once read. */
+interface DiskNode {
+  status: 'loading' | 'ready' | 'error';
+  summary: DiskSummary | null;
+  error: unknown;
+}
+
+interface GuestDirectory {
+  entries: GuestEntry[];
+  total: number;
+  nextOffset: number | null;
+  loading: boolean;
+  error: unknown;
+  volume: GuestListingResponse['volume'] | null;
+}
+
+/** Disk failures that trying again cannot change. */
+const FINAL_DISK_ERRORS = new Set([
+  'disk_not_recognized',
+  'disk_format_unsupported',
+  'disk_feature_unsupported',
+  'disk_malformed',
+  'partition_table_malformed',
+  'disk_deflated_too_large',
+  'filesystem_unsupported',
+  'filesystem_feature_unsupported',
+  'filesystem_malformed',
+  'guest_directory_too_large',
+  'guest_path_too_deep',
+]);
+const retryable = (error: unknown) =>
+  !(error instanceof ApiRequestError) || !FINAL_DISK_ERRORS.has(error.code);
+
+const FILESYSTEM_TEXT: Record<string, string> = {
+  fat12: 'FAT12',
+  fat16: 'FAT16',
+  fat32: 'FAT32',
+  ntfs: 'NTFS',
+  iso9660: 'ISO 9660',
+  'high-sierra': 'High Sierra',
+  exfat: 'exFAT',
+  udf: 'UDF',
+  ext: 'ext2/3/4',
+  unknown: 'No known filesystem',
+};
+export const filesystemText = (type: string) => FILESYSTEM_TEXT[type] ?? type;
 
 type Row =
   | {
@@ -113,6 +180,24 @@ type Row =
       level: number;
       label: string;
     }
+  | {
+      kind: 'partition';
+      key: string;
+      imagePath: string;
+      partition: DiskPartition;
+      level: number;
+      label: string;
+    }
+  | {
+      kind: 'guest';
+      key: string;
+      imagePath: string;
+      partition: DiskPartition;
+      segments: string[];
+      entry: GuestEntry;
+      level: number;
+      label: string;
+    }
   | { kind: 'action'; key: string; level: number; text: string; run: () => void }
   | { kind: 'status'; key: string; level: number; text: string; problem: boolean; busy?: boolean };
 
@@ -120,6 +205,13 @@ const SEP = '\0';
 export const remoteKey = (path: string) => `R${SEP}${path}`;
 const localFileKey = (archiveId: string, index: number) => `L${SEP}${archiveId}${SEP}#${index}`;
 const localDirKey = (archiveId: string, path: string) => `L${SEP}${archiveId}${SEP}/${path}`;
+/** A partition (no segments) or a guest entry of a disk image file of the version's archive. */
+export const guestKey = (imagePath: string, partition: string, segments: string[]) =>
+  `G${SEP}${imagePath}${SEP}${partition}${SEP}${JSON.stringify(segments)}`;
+function parseGuestKey(key: string) {
+  const [, imagePath = '', partition = '', json = '[]'] = key.split(SEP);
+  return { imagePath, partition, segments: JSON.parse(json) as string[] };
+}
 
 /** Row keys hold `\0`, which an attribute should not: the DOM sees them encoded. */
 const domKey = (key: string) => encodeURIComponent(key);
@@ -177,8 +269,10 @@ const FORMAT_LABEL: Record<string, string> = {
 export interface TreeRequest {
   /** A row to show: its parents are opened and it is focused. */
   key: string;
-  /** Also open it, when it is an archive. */
+  /** Also open it, when it is an archive or a disk image. */
   open: boolean;
+  /** Open it as a disk image, whatever its name. */
+  asDisk?: boolean;
   nonce: number;
 }
 
@@ -209,6 +303,11 @@ export function ArchiveTree({
   const [directories, setDirectories] = useState<Map<string, DirectoryState>>(new Map());
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [nested, setNested] = useState<Map<string, NestedNode>>(new Map());
+  // Disk images opened in the tree, by their path in the version's archive, and their guest directories, by row key.
+  const [disks, setDisks] = useState<Map<string, DiskNode>>(new Map());
+  const [guestDirs, setGuestDirs] = useState<Map<string, GuestDirectory>>(new Map());
+  // Files without a disk image's name that were asked to open as one.
+  const [forcedDisks, setForcedDisks] = useState<Set<string>>(new Set());
   const [search, setSearch] = useState('');
   const [scope, setScope] = useState<'outer' | 'loaded'>('outer');
   const [query, setQuery] = useState<{ text: string; scope: 'outer' | 'loaded' } | null>(null);
@@ -369,6 +468,96 @@ export function ArchiveTree({
       }
     },
     [fetchPage],
+  );
+
+  // --- Disk images ------------------------------------------------------------------------------------------
+
+  const tracked = useCallback(async <T,>(run: (signal: AbortSignal) => Promise<T>): Promise<T> => {
+    const controller = new AbortController();
+    controllers.current.add(controller);
+    try {
+      return await run(controller.signal);
+    } finally {
+      controllers.current.delete(controller);
+    }
+  }, []);
+
+  const loadDisk = useCallback(
+    async (path: string) => {
+      setDisks((current) =>
+        new Map(current).set(path, { status: 'loading', summary: null, error: null }),
+      );
+      try {
+        const summary = await tracked((signal) =>
+          fetchDiskSummary({ emulatorType, vmName }, versionId, { view, path }, signal),
+        );
+        setDisks((current) =>
+          new Map(current).set(path, { status: 'ready', summary, error: null }),
+        );
+        setAnnouncement(
+          `${nameOf(path)}: ${summary.partitions.length} ${summary.partitions.length === 1 ? 'partition' : 'partitions'}.`,
+        );
+      } catch (error) {
+        if ((error as Error).name === 'AbortError') return;
+        setDisks((current) =>
+          new Map(current).set(path, { status: 'error', summary: null, error }),
+        );
+      }
+    },
+    [tracked, emulatorType, vmName, versionId, view],
+  );
+
+  const loadGuest = useCallback(
+    async (imagePath: string, partition: string, segments: string[], offset = 0) => {
+      const key = guestKey(imagePath, partition, segments);
+      setGuestDirs((current) => {
+        const previous = current.get(key);
+        return new Map(current).set(key, {
+          entries: previous?.entries ?? [],
+          total: previous?.total ?? 0,
+          nextOffset: previous?.nextOffset ?? null,
+          volume: previous?.volume ?? null,
+          loading: true,
+          error: null,
+        });
+      });
+      try {
+        const page = await tracked((signal) =>
+          fetchGuestEntries(
+            { emulatorType, vmName },
+            versionId,
+            { view, path: imagePath, partition, guestPath: segments },
+            { offset, limit: PAGE_SIZE },
+            signal,
+          ),
+        );
+        setGuestDirs((current) => {
+          const previous = offset > 0 ? (current.get(key)?.entries ?? []) : [];
+          return new Map(current).set(key, {
+            entries: [...previous, ...page.entries],
+            total: page.total,
+            nextOffset: page.nextOffset,
+            volume: page.volume,
+            loading: false,
+            error: null,
+          });
+        });
+      } catch (error) {
+        if ((error as Error).name === 'AbortError') return;
+        setGuestDirs((current) => {
+          const previous = current.get(key);
+          return new Map(current).set(key, {
+            entries: previous?.entries ?? [],
+            total: previous?.total ?? 0,
+            nextOffset: previous?.nextOffset ?? null,
+            volume: previous?.volume ?? null,
+            loading: false,
+            error,
+          });
+        });
+      }
+    },
+    [tracked, emulatorType, vmName, versionId, view],
   );
 
   // --- Nested archives --------------------------------------------------------------------------------------
@@ -546,6 +735,20 @@ export function ArchiveTree({
       setOpen(row.key, opening_);
       return;
     }
+    if (row.kind === 'remote' && row.expandable === 'disk') {
+      setOpen(row.key, opening_);
+      const node = disks.get(row.entry.path);
+      if (opening_ && (!node || node.status === 'error')) void loadDisk(row.entry.path);
+      return;
+    }
+    if (row.kind === 'partition' || row.kind === 'guest') {
+      setOpen(row.key, opening_);
+      const segments = row.kind === 'guest' ? row.segments : [];
+      const state = guestDirs.get(row.key);
+      if (opening_ && (!state || (state.error && !state.loading)))
+        void loadGuest(row.imagePath, row.partition.id, segments);
+      return;
+    }
     const host = archiveHost(row);
     if (!host) return;
     setOpen(row.key, opening_);
@@ -568,7 +771,16 @@ export function ArchiveTree({
   // --- Rows -------------------------------------------------------------------------------------------------
 
   const remoteExpandable = (entry: ArchiveEntry): Expandable =>
-    entry.type === 'directory' ? 'directory' : isArchiveCandidate(entry.name) ? 'archive' : null;
+    entry.type === 'directory'
+      ? 'directory'
+      : isArchiveCandidate(entry.name)
+        ? 'archive'
+        : isDiskImageCandidate(entry.name) || forcedDisks.has(entry.path)
+          ? 'disk'
+          : null;
+  const partitionBrowsable = (partition: DiskPartition) =>
+    partition.filesystem.status === 'supported';
+  const guestOpenable = (entry: GuestEntry) => entry.type === 'directory' && entry.readable;
   const localExpandable = (entry: LocalEntry): Expandable =>
     entry.type === 'file' && entry.archive && !entry.problem ? 'archive' : null;
 
@@ -692,6 +904,135 @@ export function ArchiveTree({
     }
   };
 
+  const walkGuest = (
+    imagePath: string,
+    partition: DiskPartition,
+    segments: string[],
+    level: number,
+  ) => {
+    const directoryKey = guestKey(imagePath, partition.id, segments);
+    const state = guestDirs.get(directoryKey);
+    if (!state) return;
+    for (const entry of state.entries) {
+      const childSegments = [...segments, entry.name];
+      const key = guestKey(imagePath, partition.id, childSegments);
+      rows.push({
+        kind: 'guest',
+        key,
+        imagePath,
+        partition,
+        segments: childSegments,
+        entry,
+        level,
+        label: entry.name,
+      });
+      if (guestOpenable(entry) && expanded.has(key))
+        walkGuest(imagePath, partition, childSegments, level + 1);
+    }
+    if (state.loading) {
+      rows.push({
+        kind: 'status',
+        key: `${directoryKey}${SEP}loading`,
+        level,
+        text: 'Loading…',
+        problem: false,
+      });
+    } else if (state.error) {
+      rows.push({
+        kind: 'status',
+        key: `${directoryKey}${SEP}error`,
+        level,
+        text: problemText(state.error, 'The directory could not be read.'),
+        problem: true,
+      });
+      if (retryable(state.error)) {
+        rows.push({
+          kind: 'action',
+          key: `${directoryKey}${SEP}retry`,
+          level,
+          text: 'Try again',
+          run: () => void loadGuest(imagePath, partition.id, segments, state.entries.length),
+        });
+      }
+    } else if (state.nextOffset !== null) {
+      rows.push({
+        kind: 'action',
+        key: `${directoryKey}${SEP}more`,
+        level,
+        text: `Show more (${state.entries.length} of ${state.total})`,
+        run: () => void loadGuest(imagePath, partition.id, segments, state.entries.length),
+      });
+    } else if (state.entries.length === 0) {
+      rows.push({
+        kind: 'status',
+        key: `${directoryKey}${SEP}empty`,
+        level,
+        text: 'Empty',
+        problem: false,
+      });
+    }
+  };
+
+  const pushDisk = (entry: ArchiveEntry, level: number) => {
+    const hostKey = remoteKey(entry.path);
+    const node = disks.get(entry.path);
+    if (!node) return;
+    if (node.status === 'loading') {
+      rows.push({
+        kind: 'status',
+        key: `${hostKey}${SEP}loading`,
+        level,
+        busy: true,
+        problem: false,
+        text: `Reading the disk in ${entry.name}…`,
+      });
+      return;
+    }
+    if (node.status === 'error') {
+      rows.push({
+        kind: 'status',
+        key: `${hostKey}${SEP}error`,
+        level,
+        problem: true,
+        text: problemText(node.error, 'The disk image could not be read.'),
+      });
+      if (retryable(node.error)) {
+        rows.push({
+          kind: 'action',
+          key: `${hostKey}${SEP}retry`,
+          level,
+          text: `Try reading ${entry.name} again`,
+          run: () => void loadDisk(entry.path),
+        });
+      }
+      return;
+    }
+    const summary = node.summary as DiskSummary;
+    for (const partition of summary.partitions) {
+      const key = guestKey(entry.path, partition.id, []);
+      const fs = partition.filesystem;
+      const label = [
+        partitionLabel(partition),
+        filesystemText(fs.type),
+        fs.label ? `“${fs.label}”` : partition.name ? `“${partition.name}”` : null,
+      ]
+        .filter(Boolean)
+        .join(' · ');
+      rows.push({ kind: 'partition', key, imagePath: entry.path, partition, level, label });
+      if (partitionBrowsable(partition) && expanded.has(key))
+        walkGuest(entry.path, partition, [], level + 1);
+    }
+    if (summary.partitions.length === 0) {
+      rows.push({
+        kind: 'status',
+        key: `${hostKey}${SEP}empty`,
+        level,
+        text: 'No partitions',
+        problem: false,
+      });
+    }
+  };
+
   if (query === null) {
     const walk = (path: string, level: number) => {
       const state = directories.get(path);
@@ -702,6 +1043,7 @@ export function ArchiveTree({
         rows.push({ kind: 'remote', key, entry, level, label: entry.name, expandable });
         if (expandable === 'directory' && expanded.has(key)) walk(entry.path, level + 1);
         if (expandable === 'archive' && expanded.has(key)) pushNested(key, level + 1);
+        if (expandable === 'disk' && expanded.has(key)) pushDisk(entry, level + 1);
       }
       if (state.loading) {
         rows.push({
@@ -812,6 +1154,14 @@ export function ArchiveTree({
   /** The row keys of everything above a row, outermost first. */
   const ancestorsOf = useCallback(
     (key: string): string[] => {
+      if (key.startsWith(`G${SEP}`)) {
+        const { imagePath, partition, segments } = parseGuestKey(key);
+        const image = remoteKey(imagePath);
+        const above = segments.length === 0 ? [] : [guestKey(imagePath, partition, [])];
+        for (let at = 1; at < segments.length; at += 1)
+          above.push(guestKey(imagePath, partition, segments.slice(0, at)));
+        return [...ancestorsOf(image), image, ...above];
+      }
       if (key.startsWith(`R${SEP}`)) {
         const chain: string[] = [];
         for (let at = parentOf(key.slice(2)); at !== ''; at = parentOf(at))
@@ -843,8 +1193,24 @@ export function ArchiveTree({
       for (const ancestor of ancestorsOf(key)) {
         const node = nested.get(ancestor);
         if (node) crumbs.push({ label: node.name, kind: 'archive', rowKey: ancestor });
-        else if (ancestor.startsWith(`R${SEP}`)) {
-          crumbs.push({ label: nameOf(ancestor.slice(2)), kind: 'directory', rowKey: ancestor });
+        else if (ancestor.startsWith(`G${SEP}`)) {
+          const { imagePath, partition, segments } = parseGuestKey(ancestor);
+          const found = disks.get(imagePath)?.summary?.partitions.find((p) => p.id === partition);
+          crumbs.push(
+            segments.length === 0
+              ? {
+                  label: found ? partitionLabel(found) : partition,
+                  kind: 'partition',
+                  rowKey: ancestor,
+                }
+              : { label: segments.at(-1) as string, kind: 'directory', rowKey: ancestor },
+          );
+        } else if (ancestor.startsWith(`R${SEP}`)) {
+          crumbs.push({
+            label: nameOf(ancestor.slice(2)),
+            kind: disks.has(ancestor.slice(2)) ? 'disk' : 'directory',
+            rowKey: ancestor,
+          });
         } else {
           crumbs.push({
             label: nameOf(ancestor.split(SEP)[2]?.slice(1) ?? ''),
@@ -856,7 +1222,7 @@ export function ArchiveTree({
       crumbs.push({ label, kind: 'file', rowKey: key });
       return crumbs;
     },
-    [ancestorsOf, nested, rootLabel],
+    [ancestorsOf, nested, rootLabel, disks],
   );
 
   const reveal = (key: string, open = false) => {
@@ -867,7 +1233,12 @@ export function ArchiveTree({
     for (const ancestor of chain) {
       if (ancestor.startsWith(`R${SEP}`)) {
         const path = ancestor.slice(2);
-        if (!directories.has(path)) void loadDirectory(path);
+        if (key.startsWith(`G${SEP}`) && parseGuestKey(key).imagePath === path) {
+          if (!disks.has(path)) void loadDisk(path);
+        } else if (!directories.has(path)) void loadDirectory(path);
+      } else if (ancestor.startsWith(`G${SEP}`) && !guestDirs.has(ancestor)) {
+        const { imagePath, partition, segments } = parseGuestKey(ancestor);
+        void loadGuest(imagePath, partition, segments);
       }
     }
     setFocusKey(key);
@@ -882,6 +1253,14 @@ export function ArchiveTree({
     if (!request || request.nonce === lastRequest.current) return;
     lastRequest.current = request.nonce;
     reveal(request.key, false);
+    if (request.asDisk && request.key.startsWith(`R${SEP}`)) {
+      const path = request.key.slice(2);
+      setForcedDisks((current) => new Set([...current, path]));
+      setOpen(request.key, true);
+      const node = disks.get(path);
+      if (!node || node.status === 'error') void loadDisk(path);
+      return;
+    }
     if (request.open) {
       const row = rows.find((candidate) => candidate.key === request.key);
       if (row && !expanded.has(row.key)) toggleRow(row, true);
@@ -893,14 +1272,31 @@ export function ArchiveTree({
 
   // --- Selection ---------------------------------------------------------------------------------------------
 
-  const sourceFor = (row: Extract<Row, { kind: 'remote' | 'local' }>): FileSource => {
+  const sourceFor = (row: Extract<Row, { kind: 'remote' | 'local' | 'guest' }>): FileSource => {
+    if (row.kind === 'guest') {
+      return guestSource({
+        vm,
+        versionId,
+        view,
+        image: directoryEntry(row.imagePath),
+        disk: disks.get(row.imagePath)?.summary as DiskSummary,
+        partition: row.partition,
+        volume: guestDirs.get(guestKey(row.imagePath, row.partition.id, []))?.volume ?? null,
+        guestPath: row.segments,
+        entry: row.entry,
+        rowKey: row.key,
+        location: crumbsFor(row.key, row.entry.name),
+      });
+    }
     // In search results the row does not expand, but the file is still an archive the tree can open.
-    const candidate =
-      row.kind === 'remote'
-        ? remoteExpandable(row.entry) === 'archive'
-        : localExpandable(row.entry) === 'archive';
-    const archiveRowKey = candidate ? row.key : null;
+    const expandable =
+      row.kind === 'remote' ? remoteExpandable(row.entry) : localExpandable(row.entry);
+    const archiveRowKey = expandable === 'archive' || expandable === 'disk' ? row.key : null;
     if (row.kind === 'remote') {
+      const summary = disks.get(row.entry.path)?.summary ?? null;
+      const disk: DiskContext | null = summary
+        ? { summary, partition: null, guestPath: null, volume: null }
+        : null;
       return remoteSource({
         vm,
         versionId,
@@ -909,6 +1305,8 @@ export function ArchiveTree({
         rowKey: row.key,
         location: crumbsFor(row.key, row.entry.name),
         archiveRowKey,
+        browseAs: expandable === 'disk' ? 'disk' : 'archive',
+        disk,
       });
     }
     const chainNodes = archiveChain(row.archiveId);
@@ -938,6 +1336,24 @@ export function ArchiveTree({
     });
   };
 
+  /** The listing entry of a file of the version's archive, as its directory listed it. */
+  const directoryEntry = (path: string): ArchiveEntry => {
+    const found = directories.get(parentOf(path))?.entries.find((entry) => entry.path === path);
+    return (
+      found ?? {
+        name: nameOf(path),
+        path,
+        type: 'file',
+        sizeBytes: null,
+        compressedSizeBytes: null,
+        method: null,
+        sha256: null,
+        modifiedAt: null,
+        childCount: null,
+      }
+    );
+  };
+
   const focusable = rows.filter((row) => row.kind !== 'status');
   const activeKey =
     focusKey && focusable.some((row) => row.key === focusKey)
@@ -959,7 +1375,11 @@ export function ArchiveTree({
       return;
     }
     if (row.kind === 'status') return;
-    if (row.kind === 'local-dir') {
+    if (row.kind === 'local-dir' || row.kind === 'partition') {
+      toggleRow(row);
+      return;
+    }
+    if (row.kind === 'guest' && row.entry.type === 'directory') {
       toggleRow(row);
       return;
     }
@@ -982,7 +1402,9 @@ export function ArchiveTree({
     query === null &&
     ((row.kind === 'remote' && row.expandable !== null) ||
       row.kind === 'local-dir' ||
-      (row.kind === 'local' && row.expandable !== null));
+      (row.kind === 'local' && row.expandable !== null) ||
+      (row.kind === 'partition' && partitionBrowsable(row.partition)) ||
+      (row.kind === 'guest' && guestOpenable(row.entry)));
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const index = focusable.findIndex((row) => row.key === activeKey);
@@ -1145,35 +1567,61 @@ export function ArchiveTree({
           }
           const openable = isOpenable(row);
           const open = openable && expanded.has(row.key);
+          const guest = row.kind === 'guest' ? row.entry : null;
+          const partition = row.kind === 'partition' ? row.partition : null;
           const selected =
             row.key === selectedKey &&
             row.kind !== 'local-dir' &&
-            !(row.kind === 'remote' && row.entry.type === 'directory');
+            row.kind !== 'partition' &&
+            !(row.kind === 'remote' && row.entry.type === 'directory') &&
+            guest?.type !== 'directory';
           const isDirectory =
-            row.kind === 'local-dir' || (row.kind === 'remote' && row.entry.type === 'directory');
+            row.kind === 'local-dir' ||
+            (row.kind === 'remote' && row.entry.type === 'directory') ||
+            guest?.type === 'directory';
           const local = row.kind === 'local' ? row.entry : null;
           const remote = row.kind === 'remote' ? row.entry : null;
+          const expandable = row.kind === 'remote' || row.kind === 'local' ? row.expandable : null;
           const isArchive =
             row.kind !== 'local-dir' &&
-            (row.expandable === 'archive' ||
+            (expandable === 'archive' ||
               (remote
                 ? unsupportedArchiveFromName(remote.name) !== null
                 : local?.unsupportedArchive != null));
           const nestedNode = nested.get(row.key);
-          const description = isDirectory
-            ? `${row.label}, directory`
-            : row.expandable === 'archive'
-              ? `${row.label}, ${FORMAT_LABEL[local?.archive?.format ?? archiveFormatFromName(row.label) ?? ''] ?? ''} archive${nestedNode?.status === 'ready' ? ', opened' : ''}`
-              : local?.problem
-                ? `${row.label}, cannot be read`
-                : row.label;
-          const iconKind = fileIconKind(row.label, {
-            directory: isDirectory,
-            open,
-            archive: isArchive,
-            link: local?.type === 'link',
-          });
-          const size = remote ? remote.sizeBytes : local ? local.sizeBytes : null;
+          const diskNode = remote ? disks.get(remote.path) : undefined;
+          const description = partition
+            ? `${row.label}, ${formatBytes(partition.sizeBytes)}${partitionBrowsable(partition) ? '' : ', cannot be browsed'}`
+            : guest && !guest.readable
+              ? `${row.label}, cannot be read`
+              : isDirectory
+                ? `${row.label}, directory`
+                : expandable === 'disk'
+                  ? `${row.label}, disk image${diskNode?.status === 'ready' ? ', opened' : ''}`
+                  : expandable === 'archive'
+                    ? `${row.label}, ${FORMAT_LABEL[local?.archive?.format ?? archiveFormatFromName(row.label) ?? ''] ?? ''} archive${nestedNode?.status === 'ready' ? ', opened' : ''}`
+                    : local?.problem
+                      ? `${row.label}, cannot be read`
+                      : row.label;
+          const iconKind = partition
+            ? partition.filesystem.type === 'iso9660' || partition.filesystem.type === 'high-sierra'
+              ? 'optical'
+              : 'disk'
+            : fileIconKind(row.label, {
+                directory: isDirectory,
+                open,
+                archive: isArchive,
+                link: local?.type === 'link' || guest?.type === 'link',
+              });
+          const size = remote
+            ? remote.sizeBytes
+            : local
+              ? local.sizeBytes
+              : partition
+                ? partition.sizeBytes
+                : guest
+                  ? guest.sizeBytes
+                  : null;
           return (
             <div
               key={row.key}
@@ -1182,10 +1630,12 @@ export function ArchiveTree({
               aria-level={row.level}
               aria-selected={selected}
               aria-expanded={openable ? open : undefined}
-              aria-busy={nestedNode?.status === 'loading' || undefined}
+              aria-busy={
+                nestedNode?.status === 'loading' || diskNode?.status === 'loading' || undefined
+              }
               aria-label={description}
               tabIndex={row.key === activeKey ? 0 : -1}
-              className={`archive-tree-row ${selected ? 'archive-tree-selected' : ''} ${local?.problem ? 'archive-tree-unreadable' : ''}`}
+              className={`archive-tree-row ${selected ? 'archive-tree-selected' : ''} ${local?.problem || (guest && !guest.readable) ? 'archive-tree-unreadable' : ''}`}
               style={indent}
               title={
                 remote
@@ -1194,7 +1644,14 @@ export function ArchiveTree({
                     ? local.path
                     : row.kind === 'local-dir'
                       ? row.path
-                      : undefined
+                      : row.kind === 'guest'
+                        ? row.segments.join('/')
+                        : partition
+                          ? [
+                              partition.typeLabel,
+                              ...partition.filesystem.facts.map((f) => `${f.label}: ${f.value}`),
+                            ].join('\n')
+                          : undefined
               }
               onClick={() => {
                 setFocusKey(row.key);
@@ -1219,7 +1676,7 @@ export function ArchiveTree({
                 <span className="archive-tree-size small text-body-secondary">
                   {remote.childCount} {remote.childCount === 1 ? 'item' : 'items'}
                 </span>
-              ) : size !== null && !isDirectory ? (
+              ) : size !== null && !isDirectory && guest?.sizeExact !== false ? (
                 <span className="archive-tree-size small text-body-secondary">
                   {formatBytes(size)}
                 </span>

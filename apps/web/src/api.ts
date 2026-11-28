@@ -12,6 +12,14 @@ import {
   type ServerConnectionTest,
 } from '@emucat/contracts';
 import {
+  diskSummarySchema,
+  guestEntryDetailsSchema,
+  guestListingResponseSchema,
+  type DiskSummary,
+  type GuestEntryDetails,
+  type GuestListingResponse,
+} from '@emucat/contracts';
+import {
   cloneOptionsResponseSchema,
   vmNotesSchema,
   type CloneOptionsResponse,
@@ -781,12 +789,15 @@ export async function fetchArchivePreview(
 ): Promise<ArchivePreviewBytes> {
   const extra: Record<string, string> = { kind };
   if (options.offset) extra.offset = String(options.offset);
-  const response = await send(
+  return readPreview(
     `${archivePath(vm, versionId)}/entry/preview?${fileQuery(file, extra)}`,
-    {
-      signal: options.signal,
-    },
+    options.signal,
   );
+}
+
+/** A preview response: its bytes, and what its headers say about them. */
+async function readPreview(path: string, signal?: AbortSignal): Promise<ArchivePreviewBytes> {
+  const response = await send(path, { signal });
   const header = (name: string) => response.headers.get(name);
   const number = (name: string) => Number(header(name) ?? 0);
   const integrity = header(ARCHIVE_PREVIEW_HEADERS.integrity);
@@ -819,9 +830,14 @@ export async function downloadArchiveFile(
   file: ArchiveFileRef,
   options: { signal?: AbortSignal; onProgress?: (received: number, total: number) => void } = {},
 ): Promise<Blob> {
-  const response = await send(`${archivePath(vm, versionId)}/entry/download?${fileQuery(file)}`, {
-    signal: options.signal,
-  });
+  return readDownload(`${archivePath(vm, versionId)}/entry/download?${fileQuery(file)}`, options);
+}
+
+async function readDownload(
+  path: string,
+  options: { signal?: AbortSignal; onProgress?: (received: number, total: number) => void },
+): Promise<Blob> {
+  const response = await send(path, { signal: options.signal });
   const total = Number(response.headers.get('content-length') ?? 0);
   const reader = response.body?.getReader();
   if (!reader) return response.blob();
@@ -851,6 +867,90 @@ export async function downloadArchiveFile(
     );
   }
   return new Blob(parts as BlobPart[], { type: 'application/octet-stream' });
+}
+
+// Disk Image Explorer (decision 0062): inside a disk image file of the archive, by partition id and guest path
+// segments the server returned. Never an offset, a sector or a cluster.
+
+export interface GuestFileRef extends ArchiveFileRef {
+  partition: string;
+  guestPath: string[];
+}
+
+const guestQuery = (file: GuestFileRef, extra: Record<string, string> = {}) =>
+  fileQuery(file, {
+    partition: file.partition,
+    guestPath: JSON.stringify(file.guestPath),
+    ...extra,
+  });
+
+export function fetchDiskSummary(
+  vm: VmIdentity,
+  versionId: string,
+  file: ArchiveFileRef,
+  signal?: AbortSignal,
+): Promise<DiskSummary> {
+  return requestJson(`${archivePath(vm, versionId)}/disk?${fileQuery(file)}`, diskSummarySchema, {
+    signal,
+  });
+}
+
+export function fetchGuestEntries(
+  vm: VmIdentity,
+  versionId: string,
+  directory: GuestFileRef,
+  page: { offset?: number; limit?: number } = {},
+  signal?: AbortSignal,
+): Promise<GuestListingResponse> {
+  const extra: Record<string, string> = {};
+  if (page.offset) extra.offset = String(page.offset);
+  if (page.limit) extra.limit = String(page.limit);
+  return requestJson(
+    `${archivePath(vm, versionId)}/disk/entries?${guestQuery(directory, extra)}`,
+    guestListingResponseSchema,
+    { signal },
+  );
+}
+
+export function fetchGuestEntry(
+  vm: VmIdentity,
+  versionId: string,
+  file: GuestFileRef,
+  signal?: AbortSignal,
+): Promise<GuestEntryDetails> {
+  return requestJson(
+    `${archivePath(vm, versionId)}/disk/entry?${guestQuery(file)}`,
+    guestEntryDetailsSchema,
+    { signal },
+  );
+}
+
+export function fetchGuestPreview(
+  vm: VmIdentity,
+  versionId: string,
+  file: GuestFileRef,
+  kind: ArchivePreviewKind,
+  options: { offset?: number; signal?: AbortSignal } = {},
+): Promise<ArchivePreviewBytes> {
+  const extra: Record<string, string> = { kind };
+  if (options.offset) extra.offset = String(options.offset);
+  return readPreview(
+    `${archivePath(vm, versionId)}/disk/entry/preview?${guestQuery(file, extra)}`,
+    options.signal,
+  );
+}
+
+/** One guest file, as a Blob, read to its end; a guest filesystem records no checksum to verify it against. */
+export function downloadGuestFile(
+  vm: VmIdentity,
+  versionId: string,
+  file: GuestFileRef,
+  options: { signal?: AbortSignal; onProgress?: (received: number, total: number) => void } = {},
+): Promise<Blob> {
+  return readDownload(
+    `${archivePath(vm, versionId)}/disk/entry/download?${guestQuery(file)}`,
+    options,
+  );
 }
 
 // Restores

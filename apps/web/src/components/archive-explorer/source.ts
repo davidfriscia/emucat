@@ -1,14 +1,23 @@
+import { DISK_EXPLORER_ERROR_TEXT } from '@emucat/contracts';
 import type {
   ArchiveEntry,
   ArchiveEntryDetails,
   ArchivePreviewKind,
   ArchiveView,
+  DiskFact,
+  DiskPartition,
+  DiskSummary,
+  FilesystemType,
+  GuestEntry,
   VmIdentity,
 } from '@emucat/contracts';
 import {
   downloadArchiveFile,
+  downloadGuestFile,
   fetchArchiveEntry,
   fetchArchivePreview,
+  fetchGuestEntry,
+  fetchGuestPreview,
   type ArchivePreviewBytes,
 } from '../../api';
 import type { LocalArchiveClient } from '../../archive-local/client';
@@ -23,16 +32,18 @@ import type { LocalArchiveFormat, LocalEntry } from '../../archive-local/model';
  * - `remote`: a file of the version's archive, read by the server over its repository connection (decision 0056).
  * - `nested`: a file inside an archive that is itself inside the version's archive, read in the browser's archive
  *   worker from bytes it already holds. Nothing about it is ever sent back to the server.
+ * - `guest`: a file of a guest filesystem inside a disk image file of the version's archive, read by the server
+ *   from the image where it lies (decision 0062).
  *
  * Both produce the server's own shapes (`ArchiveEntryDetails`, `ArchivePreviewBytes`), so the viewers need not know
  * which one they show; what differs, and must not be confused, is what an integrity result means. `integrityScope`
  * says it.
  */
 
-/** One segment of a file's location, for the breadcrumb: a directory or an archive, and how to reveal it. */
+/** One segment of a file's location, for the breadcrumb: a directory, an archive, a disk image or a partition. */
 export interface Crumb {
   label: string;
-  kind: 'archive' | 'directory' | 'file' | 'root';
+  kind: 'archive' | 'disk' | 'partition' | 'directory' | 'file' | 'root';
   /** The tree row it stands for, or `null` for the root. */
   rowKey: string | null;
 }
@@ -51,6 +62,15 @@ export interface NestedContainer {
   archiveIds: string[];
 }
 
+/** What is known of the disk a file is on, or a disk image file itself, for its information panel. */
+export interface DiskContext {
+  summary: DiskSummary;
+  /** A guest file's partition and its path in it; `null` for the image file itself. */
+  partition: DiskPartition | null;
+  guestPath: string[] | null;
+  volume: { type: FilesystemType; label: string | null; facts: DiskFact[] } | null;
+}
+
 export interface FileSource {
   /** Unique within the dialog: a file panel is mounted once per key. */
   key: string;
@@ -58,20 +78,25 @@ export interface FileSource {
   /** The path to show, across archive boundaries: `utilities.zip › docs › a.txt`. */
   displayPath: string;
   location: Crumb[];
-  origin: 'remote' | 'nested';
+  origin: 'remote' | 'nested' | 'guest';
   /**
    * `server`: checked by the server against the archive's CRC-32 and, where known, the EmuCat manifest's SHA-256.
    * `nested-crc`: checked in the browser against the CRC-32 the nested archive records, which detects damage but
-   * proves nothing about who made it. `nested-none`: the nested format records no checksum (TAR).
+   * proves nothing about who made it. `nested-none`: the nested format records no checksum (TAR). `guest-none`: a
+   * guest filesystem records no checksum of its files, and the disk image's own checksums cover the whole image only.
    */
-  integrityScope: 'server' | 'nested-crc' | 'nested-none';
+  integrityScope: 'server' | 'nested-crc' | 'nested-none' | 'guest-none';
   /** What the listing said, shown while the details load or when the entry cannot be read. */
   listing: ArchiveEntry;
   /** Why the entry cannot be read at all (nested entries only), or `null`. */
   problem: string | null;
   container: NestedContainer | null;
-  /** When the file is itself an archive the tree can open: the row to expand. */
+  /** When the file is itself an archive or a disk image the tree can open: the row to expand. */
   archiveRowKey: string | null;
+  /** What that row opens as. */
+  browseAs?: 'archive' | 'disk';
+  /** A disk image file whose disk is known, or a guest file: its disk, for the information panel. */
+  disk?: DiskContext | null;
   details(signal: AbortSignal): Promise<ArchiveEntryDetails>;
   preview(
     kind: Exclude<ArchivePreviewKind, 'hex'>,
@@ -92,6 +117,8 @@ export function remoteSource(options: {
   rowKey: string;
   location: Crumb[];
   archiveRowKey: string | null;
+  browseAs?: 'archive' | 'disk';
+  disk?: DiskContext | null;
 }): FileSource {
   const { vm, versionId, view, entry } = options;
   const identity = { emulatorType: vm.emulatorType, vmName: vm.vmName };
@@ -107,6 +134,8 @@ export function remoteSource(options: {
     problem: null,
     container: null,
     archiveRowKey: options.archiveRowKey,
+    browseAs: options.browseAs ?? 'archive',
+    disk: options.disk ?? null,
     details: (signal) => fetchArchiveEntry(identity, versionId, file, signal),
     preview: (kind, signal) => fetchArchivePreview(identity, versionId, file, kind, { signal }),
     hex: (offset, signal) =>
@@ -212,5 +241,73 @@ export function nestedSource(options: {
       onProgress?.(data.length, data.length);
       return new Blob([data as BlobPart], { type: 'application/octet-stream' });
     },
+  };
+}
+
+/** A listing entry in the archive's shape, from a guest filesystem's entry, for what the file panel shows first. */
+export function guestListing(entry: GuestEntry, guestPath: string[]): ArchiveEntry {
+  return {
+    name: entry.name,
+    path: guestPath.join('/'),
+    type: entry.type === 'directory' ? 'directory' : 'file',
+    sizeBytes: entry.sizeBytes,
+    compressedSizeBytes: null,
+    method: null,
+    sha256: null,
+    modifiedAt: entry.modifiedAt,
+    childCount: null,
+  };
+}
+
+const PARTITION_WORD = (partition: DiskPartition) =>
+  partition.id === 'whole' ? 'Whole disk' : `Partition ${partition.number}`;
+
+export function partitionLabel(partition: DiskPartition): string {
+  return PARTITION_WORD(partition);
+}
+
+export function guestSource(options: {
+  vm: VmIdentity;
+  versionId: string;
+  view: ArchiveView;
+  /** The disk image file, as the archive lists it. */
+  image: ArchiveEntry;
+  disk: DiskSummary;
+  partition: DiskPartition;
+  volume: DiskContext['volume'];
+  guestPath: string[];
+  entry: GuestEntry;
+  rowKey: string;
+  location: Crumb[];
+}): FileSource {
+  const { vm, versionId, view, image, partition, guestPath, entry } = options;
+  const identity = { emulatorType: vm.emulatorType, vmName: vm.vmName };
+  const file = { view, path: image.path, partition: partition.id, guestPath };
+  return {
+    key: options.rowKey,
+    name: entry.name,
+    displayPath: [image.path, PARTITION_WORD(partition), ...guestPath].join(' › '),
+    location: options.location,
+    origin: 'guest',
+    integrityScope: 'guest-none',
+    listing: guestListing(entry, guestPath),
+    problem: entry.readable
+      ? null
+      : (DISK_EXPLORER_ERROR_TEXT[entry.unsupported ?? ''] ??
+        'This file cannot be read from its filesystem.'),
+    container: null,
+    archiveRowKey: null,
+    disk: {
+      summary: options.disk,
+      partition,
+      guestPath,
+      volume: options.volume,
+    },
+    details: (signal) => fetchGuestEntry(identity, versionId, file, signal),
+    preview: (kind, signal) => fetchGuestPreview(identity, versionId, file, kind, { signal }),
+    hex: (offset, signal) =>
+      fetchGuestPreview(identity, versionId, file, 'hex', { offset, signal }),
+    download: ({ signal, onProgress }) =>
+      downloadGuestFile(identity, versionId, file, { signal, onProgress }),
   };
 }

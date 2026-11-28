@@ -34,8 +34,9 @@ import { InfoPopover } from './ui/Popover';
  * existing single-file API, and the browser's archive worker reads it, and archives inside it, in memory. The worker
  * belongs to this dialog and is terminated, with everything it holds, when the dialog closes.
  *
- * These are files of archives (configuration, NVRAM, ROMs, documents, disk images as files). What is inside a virtual
- * disk (its guest filesystem) is not explored.
+ * A disk image file in the archive (RAW, floppy, ISO, VHD, QCOW2, VDI) can be expanded too (decision 0062): the
+ * server reads its partition table and its FAT, NTFS or ISO 9660 filesystems from the image where it lies, read-only,
+ * without downloading or copying it, and the file panel shows a guest file as it shows any other.
  */
 
 const VIEW_TEXT: Record<ArchiveView, string> = {
@@ -146,7 +147,9 @@ function Placeholder({ view }: { view: ArchiveView }) {
         can be expanded and browsed in your browser.
       </p>
       <p className="small text-body-secondary mb-0">
-        What is inside a virtual disk image (its guest filesystem) is not explored.
+        Disk images (RAW, floppy, ISO, VHD, QCOW2 and VDI) can be expanded to browse their
+        partitions and their FAT, NTFS and ISO 9660 files. The server reads only what is needed,
+        from the image where it lies; nothing is downloaded, copied or changed.
       </p>
     </div>
   );
@@ -211,10 +214,10 @@ export function ArchiveExplorerDialog({
     setPane('file');
   };
   const nonce = useRef(0);
-  const ask = (key: string, open: boolean) => {
+  const ask = (key: string, open: boolean, asDisk = false) => {
     if (!selected) return;
     nonce.current += 1;
-    setRequest({ view: selected.view, request: { key, open, nonce: nonce.current } });
+    setRequest({ view: selected.view, request: { key, open, asDisk, nonce: nonce.current } });
     if (selected.view !== shownView) chooseView(selected.view);
     setPane('tree');
   };
@@ -395,6 +398,7 @@ export function ArchiveExplorerDialog({
                       onBack={() => setPane('tree')}
                       onReveal={(key) => ask(key, false)}
                       onBrowse={(key) => ask(key, true)}
+                      onBrowseDisk={(key) => ask(key, true, true)}
                     />
                   ) : (
                     <Placeholder view={shownView} />

@@ -91,6 +91,17 @@ export function integrityText(
       text: `Showing the first ${formatBytes(preview.bytes.length)} of ${formatBytes(preview.totalBytes)}. Only this part was read: no checksum covers part of a file.`,
     };
   }
+  if (scope === 'guest-none') {
+    // A guest filesystem records no checksum of its files; the image's own checksums cover the whole image only.
+    return {
+      tone: 'info',
+      icon: ShieldAlert,
+      text:
+        preview.integrity === 'partial'
+          ? 'Part of the file was read from the disk image. A guest filesystem records no checksum.'
+          : 'The whole file was read from the disk image. A guest filesystem records no checksum, so it is not verified.',
+    };
+  }
   if (preview.integrity === 'verified') {
     return scope === 'server'
       ? {

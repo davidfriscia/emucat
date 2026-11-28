@@ -2,6 +2,8 @@ import type {
   ArchiveEntryDetails,
   ArchivePreviewKind,
   ArchivePreviewMode,
+  DiskFact,
+  GuestEntryDetails,
 } from '@emucat/contracts';
 import {
   ArrowLeft,
@@ -13,6 +15,7 @@ import {
   FileText,
   FileType,
   FolderOpen,
+  HardDrive,
   Image,
   Info,
   TriangleAlert,
@@ -35,7 +38,7 @@ import { FileTypeIcon, fileIconKind } from '../ui/FileTypeIcon';
 import { InfoPopover } from '../ui/Popover';
 import { StatusItem, ViewerChromeContext } from './chrome';
 import { PreviewProblem, problemText } from './problems';
-import type { Crumb, FileSource } from './source';
+import { partitionLabel, type Crumb, type DiskContext, type FileSource } from './source';
 import { HexViewer, ImageViewer, MarkdownViewer, TextViewer } from './viewers';
 
 /** PDF.js is large, so it is only loaded when a PDF is opened. */
@@ -76,6 +79,148 @@ const previewKind = (mode: ArchivePreviewMode): Exclude<ArchivePreviewKind, 'hex
 
 const timestamp = (value: string) => value.replace('T', ' ').replace(/\.\d+Z$|Z$/, '');
 
+/** Files at least this large, with no disk image's name, may still be offered for browsing as one. */
+const DISK_PROBE_MIN_BYTES = 64 * 1024;
+
+const FILESYSTEM_TEXT: Record<string, string> = {
+  fat12: 'FAT12',
+  fat16: 'FAT16',
+  fat32: 'FAT32',
+  ntfs: 'NTFS',
+  iso9660: 'ISO 9660',
+  'high-sierra': 'High Sierra',
+  exfat: 'exFAT',
+  udf: 'UDF',
+  ext: 'ext2/3/4',
+  unknown: 'No known filesystem',
+};
+
+const SCHEME_TEXT: Record<string, string> = {
+  mbr: 'MBR',
+  gpt: 'GPT',
+  superfloppy: 'None (a filesystem across the whole disk)',
+  optical: 'Optical volume',
+  none: 'None found',
+};
+
+const SOURCE_TEXT: Record<string, string> = {
+  'zip-stored': 'Stored in the ZIP archive: read where it lies, only the ranges needed',
+  'tar-member': 'A member of the TAR (OVA) archive: read where it lies, only the ranges needed',
+  'zip-deflated-memory':
+    'Deflated in the ZIP archive: small enough to be inflated whole into the server’s memory and checked against its CRC-32',
+};
+
+function Facts({ facts }: { facts: DiskFact[] }) {
+  return (
+    <>
+      {facts.map((fact) => (
+        <FactRow key={`${fact.label}:${fact.value}`} label={fact.label} value={fact.value} />
+      ))}
+    </>
+  );
+}
+
+function FactRow({ label, value }: { label: string; value: string }) {
+  return (
+    <>
+      <dt>{label}</dt>
+      <dd className="text-break">{value}</dd>
+    </>
+  );
+}
+
+/**
+ * What the server read of a disk image (decision 0062): the image, its partition table, and for a guest file its
+ * partition, filesystem and own entry. Every value is what the disk's own structures say.
+ */
+function DiskFacts({ disk, details }: { disk: DiskContext; details: GuestEntryDetails | null }) {
+  const { summary, partition } = disk;
+  const guest = details?.guest ?? null;
+  const volume = disk.volume ?? (partition ? { ...partition.filesystem } : null);
+  return (
+    <>
+      {partition ? (
+        <>
+          <h4 className="info-section">Guest file</h4>
+          <dl className="info-facts">
+            {guest?.entry.shortName ? (
+              <FactRow label="Short name" value={guest.entry.shortName} />
+            ) : null}
+            {guest?.entry.createdAt ? (
+              <FactRow label="Created" value={timestamp(guest.entry.createdAt)} />
+            ) : null}
+            {guest?.entry.accessedAt ? (
+              <FactRow label="Accessed" value={timestamp(guest.entry.accessedAt)} />
+            ) : null}
+            {guest && guest.entry.attributes.length > 0 ? (
+              <FactRow label="Attributes" value={guest.entry.attributes.join(', ')} />
+            ) : null}
+            {guest ? <Facts facts={guest.facts} /> : null}
+          </dl>
+          <h4 className="info-section">Filesystem</h4>
+          <dl className="info-facts">
+            <FactRow
+              label="Type"
+              value={FILESYSTEM_TEXT[volume?.type ?? 'unknown'] ?? volume?.type ?? ''}
+            />
+            {volume?.label ? <FactRow label="Label" value={volume.label} /> : null}
+            <Facts facts={volume?.facts ?? []} />
+          </dl>
+          <h4 className="info-section">Partition</h4>
+          <dl className="info-facts">
+            <FactRow label="Partition" value={partitionLabel(partition)} />
+            <FactRow label="Type" value={partition.typeLabel} />
+            {partition.name ? <FactRow label="Name" value={partition.name} /> : null}
+            <FactRow
+              label="Location"
+              value={`From byte ${partition.startBytes.toLocaleString('en')} (sector ${partition.startSector.toLocaleString('en')}), ${formatBytes(partition.sizeBytes)}`}
+            />
+            {partition.bootable !== null ? (
+              <FactRow label="Bootable" value={partition.bootable ? 'Yes' : 'No'} />
+            ) : null}
+          </dl>
+        </>
+      ) : null}
+      <h4 className="info-section">Disk image</h4>
+      <dl className="info-facts">
+        <FactRow label="Format" value={summary.disk.label} />
+        <FactRow
+          label="Disk size"
+          value={`${formatBytes(summary.disk.virtualSizeBytes)} (${summary.disk.virtualSizeBytes.toLocaleString('en')} bytes) as the guest sees it`}
+        />
+        <FactRow label="Sector size" value={`${summary.disk.sectorSize} bytes`} />
+        <Facts facts={summary.disk.facts} />
+        <FactRow label="Partition table" value={SCHEME_TEXT[summary.scheme] ?? summary.scheme} />
+        <Facts facts={summary.schemeFacts} />
+        {partition === null
+          ? summary.partitions.map((item) => (
+              <FactRow
+                key={item.id}
+                label={partitionLabel(item)}
+                value={[
+                  FILESYSTEM_TEXT[item.filesystem.type] ?? item.filesystem.type,
+                  item.filesystem.label ? `“${item.filesystem.label}”` : null,
+                  formatBytes(item.sizeBytes),
+                  item.typeLabel,
+                ]
+                  .filter(Boolean)
+                  .join(', ')}
+              />
+            ))
+          : null}
+        <FactRow label="Read" value={SOURCE_TEXT[summary.entry.source] ?? summary.entry.source} />
+      </dl>
+      {[...summary.warnings, ...(partition?.warnings ?? [])].length > 0 ? (
+        <ul className="info-list">
+          {[...summary.warnings, ...(partition?.warnings ?? [])].map((warning) => (
+            <li key={warning}>{warning}</li>
+          ))}
+        </ul>
+      ) : null}
+    </>
+  );
+}
+
 function CopyValue({ value, label }: { value: string; label: string }) {
   const [copied, setCopied] = useState(false);
   return (
@@ -111,6 +256,7 @@ function FileFacts({
   const entry = details?.entry ?? source.listing;
   const sha = details ? (details.manifestSha256 ?? entry.sha256) : entry.sha256;
   const nested = source.origin === 'nested';
+  const guest = source.origin === 'guest';
   return (
     <>
       <dl className="info-facts">
@@ -124,7 +270,7 @@ function FileFacts({
         <dd>
           {formatBytes(entry.sizeBytes ?? 0)} ({(entry.sizeBytes ?? 0).toLocaleString('en')} bytes)
         </dd>
-        {details ? (
+        {details && !guest ? (
           <>
             <dt>Stored as</dt>
             <dd>
@@ -182,15 +328,25 @@ function FileFacts({
         ) : null}
         <dt>Checked</dt>
         <dd>
-          {verified === 'verified'
-            ? nested
-              ? 'Read whole in this browser: it matched the CRC-32 its archive records. That detects damage; it is not proof of origin.'
-              : 'Read whole by the server: it matched its recorded checksum.'
-            : verified === 'complete'
-              ? 'Read whole. Its archive format records no checksum.'
-              : 'Not read whole yet. A partial preview is never checked.'}
+          {guest
+            ? verified === 'complete' || verified === 'verified'
+              ? 'Read whole from the disk image. A guest filesystem records no checksum of its files, and the image’s own checksums cover the whole image only, so nothing could verify it.'
+              : 'Not read whole yet. A guest filesystem records no checksum of its files, so a file read from a disk is never verified.'
+            : verified === 'verified'
+              ? nested
+                ? 'Read whole in this browser: it matched the CRC-32 its archive records. That detects damage; it is not proof of origin.'
+                : 'Read whole by the server: it matched its recorded checksum.'
+              : verified === 'complete'
+                ? 'Read whole. Its archive format records no checksum.'
+                : 'Not read whole yet. A partial preview is never checked.'}
         </dd>
       </dl>
+      {source.disk ? (
+        <DiskFacts
+          disk={source.disk}
+          details={guest && details ? (details as GuestEntryDetails) : null}
+        />
+      ) : null}
       {source.container ? (
         <>
           <h4 className="info-section">Nested archive</h4>
@@ -363,7 +519,11 @@ function Breadcrumb({ crumbs, onReveal }: { crumbs: Crumb[]; onReveal: (rowKey: 
                   title={
                     crumb.kind === 'archive'
                       ? `Show the archive ${crumb.label}`
-                      : `Show the directory ${crumb.label}`
+                      : crumb.kind === 'disk'
+                        ? `Show the disk image ${crumb.label}`
+                        : crumb.kind === 'partition'
+                          ? `Show ${crumb.label}`
+                          : `Show the directory ${crumb.label}`
                   }
                   onClick={() => onReveal(crumb.rowKey as string)}
                 >
@@ -389,13 +549,16 @@ export function FilePanel({
   onBack,
   onReveal,
   onBrowse,
+  onBrowseDisk,
 }: {
   source: FileSource;
   onBack: () => void;
   /** Shows a breadcrumb's directory or archive in the tree. */
   onReveal: (rowKey: string) => void;
-  /** Opens this file, an archive, in the tree. */
+  /** Opens this file, an archive or a disk image, in the tree. */
   onBrowse: (rowKey: string) => void;
+  /** Opens this file in the tree as a disk image, although its name does not say it is one. */
+  onBrowseDisk?: (rowKey: string) => void;
 }) {
   const load = useCallback(
     (signal: AbortSignal) =>
@@ -484,9 +647,18 @@ export function FilePanel({
         <ToolbarSpacer />
         {source.archiveRowKey ? (
           <IconButton
-            icon={FolderOpen}
-            label="Browse this archive"
+            icon={source.browseAs === 'disk' ? HardDrive : FolderOpen}
+            label={source.browseAs === 'disk' ? 'Browse this disk image' : 'Browse this archive'}
             onClick={() => onBrowse(source.archiveRowKey as string)}
+          />
+        ) : source.origin === 'remote' &&
+          onBrowseDisk &&
+          details?.detected.kind === 'binary' &&
+          (details.entry.sizeBytes ?? 0) >= DISK_PROBE_MIN_BYTES ? (
+          <IconButton
+            icon={HardDrive}
+            label="Browse as a disk image"
+            onClick={() => onBrowseDisk(source.key)}
           />
         ) : null}
         {details ? (
@@ -576,7 +748,9 @@ export function FilePanel({
                 ? 'Downloaded and verified.'
                 : download.state.integrity === 'nested-crc'
                   ? 'Saved from the nested archive, after matching its CRC-32.'
-                  : 'Saved from the nested archive (its format records no checksum).'}
+                  : download.state.integrity === 'guest-none'
+                    ? 'Saved from the disk image (its filesystem records no checksum).'
+                    : 'Saved from the nested archive (its format records no checksum).'}
             </StatusItem>
           ) : null}
           <div ref={setStatus} className="archive-status-slot" />
