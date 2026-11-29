@@ -18,8 +18,10 @@
 //! - exactly one ZIP64 extended-information record wherever a size or offset needs one, in the local header for an
 //!   entry announced as large, and the ZIP64 end records when the directory needs them.
 //!
-//! Every name is UTF-8 (flag 11 set), the host is Unix with 0o100644 files and 0o40755 directories, and versions are
-//! 2.0 (4.5 with ZIP64), as the `zip` crate wrote them. Memory is bounded by the buffers and one central record per
+//! The header fields are those the `zip` crate (7.3) wrote, so that a reader sees the same archive as before apart from
+//! the seek index: names are UTF-8, with flag 11 set only for a name that is not ASCII; "version made by" equals the
+//! version needed, 2.0 (4.5 with ZIP64), host 0; the external attributes hold the modes 0o100644 for files and 0o40755
+//! for directories. Memory is bounded by the buffers and one central record per
 //! entry (its name, and its seek index of at most 64 KiB), whatever the sizes.
 
 use std::io::{self, Seek, SeekFrom, Write};
@@ -35,7 +37,6 @@ const SIG_EOCD64: u32 = 0x0606_4b50;
 const SIG_LOCATOR64: u32 = 0x0706_4b50;
 const ZIP64_EXTRA_ID: u16 = 0x0001;
 const FLAG_UTF8: u16 = 0x0800;
-const VERSION_MADE_BY: u16 = (3 << 8) | 45;
 const VERSION_DEFAULT: u16 = 20;
 const VERSION_ZIP64: u16 = 45;
 const MAX_U32: u64 = 0xFFFF_FFFF;
@@ -43,6 +44,11 @@ const MAX_U16: u64 = 0xFFFF;
 const FILE_ATTRIBUTES: u32 = 0o100_644 << 16;
 const DIRECTORY_ATTRIBUTES: u32 = (0o40_755 << 16) | 0x10;
 const OUTPUT_CHUNK: usize = 256 * 1024;
+
+/// The general purpose flags of a name, as the `zip` crate wrote them: the UTF-8 flag only for a name that is not ASCII.
+fn name_flags(name: &str) -> u16 {
+    if name.is_ascii() { 0 } else { FLAG_UTF8 }
+}
 /// The largest a central record's extra field can be.
 const MAX_EXTRA_BYTES: usize = 65_535;
 
@@ -163,7 +169,7 @@ fn local_header(name: &str, method: u16, modified: DosTime, large: bool) -> Vec<
         })
         .to_le_bytes(),
     );
-    header.extend_from_slice(&FLAG_UTF8.to_le_bytes());
+    header.extend_from_slice(&name_flags(name).to_le_bytes());
     header.extend_from_slice(&method.to_le_bytes());
     header.extend_from_slice(&modified.time.to_le_bytes());
     header.extend_from_slice(&modified.date.to_le_bytes());
@@ -527,14 +533,15 @@ impl<W: Write + Seek> ArchiveWriter<W> {
             }
             let mut header = Vec::with_capacity(46 + record.name.len() + extra.len());
             header.extend_from_slice(&SIG_CENTRAL.to_le_bytes());
-            header.extend_from_slice(&VERSION_MADE_BY.to_le_bytes());
             let needed = if zip64.is_empty() {
                 VERSION_DEFAULT
             } else {
                 VERSION_ZIP64
             };
+            // "Made by" as the `zip` crate wrote it: the version needed, host 0 (the Unix mode is in the attributes).
             header.extend_from_slice(&needed.to_le_bytes());
-            header.extend_from_slice(&FLAG_UTF8.to_le_bytes());
+            header.extend_from_slice(&needed.to_le_bytes());
+            header.extend_from_slice(&name_flags(&record.name).to_le_bytes());
             header.extend_from_slice(&record.method.to_le_bytes());
             header.extend_from_slice(&record.modified.time.to_le_bytes());
             header.extend_from_slice(&record.modified.date.to_le_bytes());
@@ -579,7 +586,7 @@ impl<W: Write + Seek> ArchiveWriter<W> {
             let mut end = Vec::with_capacity(56 + 20);
             end.extend_from_slice(&SIG_EOCD64.to_le_bytes());
             end.extend_from_slice(&44u64.to_le_bytes());
-            end.extend_from_slice(&VERSION_MADE_BY.to_le_bytes());
+            end.extend_from_slice(&VERSION_ZIP64.to_le_bytes());
             end.extend_from_slice(&VERSION_ZIP64.to_le_bytes());
             end.extend_from_slice(&0u32.to_le_bytes());
             end.extend_from_slice(&0u32.to_le_bytes());
@@ -821,6 +828,53 @@ mod tests {
         let copied = writer.finish().unwrap().into_inner();
         assert_eq!(read_back(bytes, "a.vdi"), content);
         assert_eq!(read_back(copied, "b.vdi"), content);
+    }
+
+    /// Every record starting with `signature`: (version made by or needed, flags), and for central headers the
+    /// external attributes.
+    fn headers(bytes: &[u8], signature: [u8; 4]) -> Vec<(u16, u16, u16, u32)> {
+        let u16_at = |at: usize| u16::from_le_bytes([bytes[at], bytes[at + 1]]);
+        (0..bytes.len().saturating_sub(46))
+            .filter(|&at| bytes[at..at + 4] == signature)
+            .map(|at| {
+                if signature == [0x50, 0x4b, 3, 4] {
+                    (0, u16_at(at + 4), u16_at(at + 6), 0)
+                } else {
+                    let attributes =
+                        u32::from_le_bytes(bytes[at + 38..at + 42].try_into().unwrap());
+                    (u16_at(at + 4), u16_at(at + 6), u16_at(at + 8), attributes)
+                }
+            })
+            .collect()
+    }
+
+    #[test]
+    fn header_fields_are_those_the_zip_crate_wrote() {
+        let mut writer = ArchiveWriter::new(Cursor::new(Vec::new()));
+        writer.add_directory("nvr/", DosTime::now()).unwrap();
+        for name in ["disk.img", "caffè.txt"] {
+            writer.start_file(name, &options(seekable())).unwrap();
+            writer.write_data(&data(1000)).unwrap();
+            writer.finish_file().unwrap();
+        }
+        let bytes = writer.finish().unwrap().into_inner();
+        // Made by = needed = 2.0, host 0; the UTF-8 flag for the name that is not ASCII only.
+        assert_eq!(
+            headers(&bytes, [0x50, 0x4b, 1, 2]),
+            vec![
+                (20, 20, 0, 0o40755 << 16 | 0x10),
+                (20, 20, 0, 0o100644 << 16),
+                (20, 20, FLAG_UTF8, 0o100644 << 16),
+            ]
+        );
+        assert_eq!(
+            headers(&bytes, [0x50, 0x4b, 3, 4]),
+            vec![(0, 20, 0), (0, 20, 0), (0, 20, FLAG_UTF8)]
+                .into_iter()
+                .map(|(a, b, c)| (a, b, c, 0))
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(read_back(bytes, "caffè.txt"), data(1000));
     }
 
     #[test]

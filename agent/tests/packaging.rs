@@ -630,6 +630,136 @@ fn a_file_larger_than_4_gib_uses_zip64_and_reads_back() {
         expected.sha256.as_deref(),
         Some(hex(&hasher.finalize()).as_str())
     );
+    drop(entry);
+    drop(archive);
+
+    // Seekable (decision 0065): one ZIP64 record, an index every 4 MiB, and segments that decode alone.
+    let central = central_of(&built.path);
+    let raw = central
+        .iter()
+        .find(|entry| entry.name == "big.img")
+        .unwrap();
+    assert_eq!(
+        extra_records(&raw.central_extra, 0x0001),
+        1,
+        "one ZIP64 record"
+    );
+    let payload = emucat_agent::seek_index::find_in_extra(&raw.central_extra)
+        .unwrap()
+        .unwrap();
+    let compressed = raw_bytes(&built.path, "big.img");
+    let crc = {
+        let mut archive = zip::ZipArchive::new(fs::File::open(&built.path).unwrap()).unwrap();
+        archive.by_name("big.img").unwrap().crc32()
+    };
+    let index =
+        emucat_agent::seek_index::validate(payload, compressed.len() as u64, size, crc).unwrap();
+    assert_eq!((index.interval_log2, index.points.len()), (22, 1024));
+    let mut starts = vec![0u64];
+    starts.extend(&index.points);
+    for k in [0usize, 512, 1024] {
+        let last = k + 1 == starts.len();
+        let end = if last {
+            compressed.len()
+        } else {
+            starts[k + 1] as usize
+        };
+        let mut input = compressed[starts[k] as usize..end].to_vec();
+        if !last {
+            input.extend_from_slice(&[0x03, 0x00]);
+        }
+        let mut out = Vec::new();
+        flate2::read::DeflateDecoder::new(&input[..])
+            .read_to_end(&mut out)
+            .unwrap();
+        let expected = if last {
+            size - (k as u64) * (4 << 20)
+        } else {
+            4 << 20
+        };
+        assert_eq!(out.len() as u64, expected, "segment {k}");
+        assert!(out.iter().all(|&byte| byte == 0), "segment {k}");
+    }
+}
+
+fn central_of(path: &Path) -> Vec<emucat_agent::zip_directory::RawEntry> {
+    emucat_agent::zip_directory::read_central_directory(
+        &mut fs::File::open(path).unwrap(),
+        emucat_agent::zip_directory::DirectoryLimits {
+            max_entries: 1000,
+            max_directory_bytes: 1 << 20,
+        },
+    )
+    .unwrap()
+}
+
+fn extra_records(extra: &[u8], id: u16) -> usize {
+    let mut at = 0;
+    let mut found = 0;
+    while at + 4 <= extra.len() {
+        let record = u16::from_le_bytes([extra[at], extra[at + 1]]);
+        found += usize::from(record == id);
+        at += 4 + u16::from_le_bytes([extra[at + 2], extra[at + 3]]) as usize;
+    }
+    found
+}
+
+fn raw_bytes(path: &Path, name: &str) -> Vec<u8> {
+    let mut archive = zip::ZipArchive::new(fs::File::open(path).unwrap()).unwrap();
+    let index = archive.index_for_name(name).unwrap();
+    let mut entry = archive.by_index_raw(index).unwrap();
+    let mut bytes = Vec::new();
+    entry.read_to_end(&mut bytes).unwrap();
+    bytes
+}
+
+/// A Stored file of more than 4 GiB puts the next entry's local header beyond 4 GiB: its offset is in its single ZIP64
+/// record, beside its seek index (decision 0065). `EMUCAT_ZIP64_OUT` keeps the archive there, for other readers.
+#[test]
+#[ignore = "writes more than 4 GiB. Run by pnpm test:sftp"]
+fn an_entry_beyond_4_gib_keeps_its_offset_and_its_seek_index() {
+    let tail: Vec<u8> = (0..9 * 1024 * 1024u32)
+        .map(|i| (i.wrapping_mul(2_654_435_761) >> 13) as u8 & if i % 7 == 0 { 0 } else { 0xff })
+        .collect();
+    let fixture = Fixture::new(
+        EmulatorType::Qemu,
+        "Beyond",
+        &[("run.bat", b"x"), ("z-tail.img", &tail)],
+    );
+    let size = 4 * 1024 * 1024 * 1024 + 3 * 1024 * 1024u64;
+    fs::File::create(fixture.root.join("a-stored.qcow2"))
+        .unwrap()
+        .set_len(size)
+        .unwrap();
+    let built = fixture.build().unwrap();
+    let central = central_of(&built.path);
+    let tail_entry = central
+        .iter()
+        .find(|entry| entry.name == "z-tail.img")
+        .unwrap();
+    assert_eq!(tail_entry.method, 8);
+    assert_eq!(
+        extra_records(&tail_entry.central_extra, 0x0001),
+        1,
+        "the offset's ZIP64 record"
+    );
+    assert_eq!(
+        extra_records(
+            &tail_entry.central_extra,
+            emucat_agent::seek_index::ESI_EXTRA_ID
+        ),
+        1
+    );
+    let stored = central
+        .iter()
+        .find(|entry| entry.name == "a-stored.qcow2")
+        .unwrap();
+    assert_eq!((stored.method, stored.uncompressed_size), (0, size));
+    assert_eq!(extra_records(&stored.central_extra, 0x0001), 1);
+    assert_eq!(zip_file(&built.path, "z-tail.img"), tail);
+    if let Ok(out) = std::env::var("EMUCAT_ZIP64_OUT") {
+        fs::rename(&built.path, Path::new(&out).join("beyond-4gib.zip")).unwrap();
+    }
 }
 
 #[test]
