@@ -320,3 +320,49 @@ describe('Disk Image Explorer: large deflated images', () => {
     await released(w);
   });
 });
+
+describe('Disk Image Explorer: repository connection loss (M3)', () => {
+  it('fails a build whose repository connection is lost, with its own error, and a new one succeeds', async () => {
+    const w = await serverWorld({ overrides: { disks: policy({ readChunkBytes: 64 * 1024 }) } });
+    const { base } = await version(w, { [EXTENSIONLESS]: image('fat16-mbr.img') });
+    await w.admin.get(`${base}/access?${q(EXTENSIONLESS)}`);
+    const release = w.sftp.holdReads(4);
+    const started = await start(w, base, EXTENSIONLESS);
+    await held(w);
+    // The NAS restarts, or the network drops: every SSH connection ends while the build waits on a read.
+    expect(w.sftp.dropConnections()).toBeGreaterThan(0);
+    release();
+    const done = await settle(w, base, started.id);
+    expect(done.state).toBe('failed');
+    // Said as what it is, a lost connection (its text: interrupted, try again), not as an engine failure.
+    expect(['upload_interrupted', 'repository_unreachable']).toContain(done.error);
+    expect(done.index).toBeNull();
+    await released(w);
+    // Nothing of the lost build was kept, and asking again works on a new connection.
+    const again = await settle(w, base, (await start(w, base, EXTENSIONLESS)).id);
+    expect([again.state, again.error]).toEqual(['ready', null]);
+    const summary = await w.admin.get(`${base}?${q(EXTENSIONLESS)}`);
+    expect(summary.statusCode, summary.body).toBe(200);
+    expect(diskSummarySchema.parse(summary.json()).entry.source).toBe('zip-deflated-index');
+  });
+
+  it('keeps browsing an open disk after its repository connection is lost', async () => {
+    const w = await serverWorld({ overrides: { disks: policy() } });
+    const disk = image('fat16-mbr.img');
+    const { base } = await version(w, { [EXTENSIONLESS]: disk });
+    const done = await settle(w, base, (await start(w, base, EXTENSIONLESS)).id);
+    expect(done.state).toBe('ready');
+    const list = (guestPath: string[]) =>
+      w.admin.get(
+        `${base}/entries?${q(EXTENSIONLESS, { partition: 'p1', guestPath: JSON.stringify(guestPath) })}`,
+      );
+    expect((await list([])).statusCode).toBe(200);
+    w.sftp.dropConnections();
+    // The open disk finds its connection gone and is opened again, once, within the same request (M3: before, every
+    // request failed with "The SSH connection closed" for as long as the disk was in use).
+    const response = await list(['DOCS']);
+    expect(response.statusCode, response.body).toBe(200);
+    expect(guestListingResponseSchema.parse(response.json()).entries.length).toBeGreaterThan(0);
+    await released(w);
+  });
+});

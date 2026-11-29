@@ -83,6 +83,8 @@ export interface TestSftpServer {
    */
   holdReads(after?: number): () => void;
   heldReads(): number;
+  /** Ends every SSH connection now, as a NAS restart or a network failure would; returns how many there were. */
+  dropConnections(): number;
   /**
    * Serves an object that is not a file of the repository directory: a virtual archive around a real disk image,
    * which is read where it lies and never copied. Read-only; counted in `stats` like any other.
@@ -414,6 +416,11 @@ export async function startSftpServer(): Promise<TestSftpServer> {
       };
     },
     heldReads: () => hold?.held.length ?? 0,
+    dropConnections() {
+      const count = connections.size;
+      for (const connection of connections) connection.end();
+      return count;
+    },
     serve(key, object) {
       const path = localPath(`${remoteRoot}/${key}`);
       if (!path) throw new Error('A key outside the repository');

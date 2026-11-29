@@ -239,7 +239,15 @@ const problemCode = (error: unknown): string => {
   }
   if (error && typeof error === 'object' && 'code' in error) {
     const code = (error as { code?: unknown }).code;
-    if (code === 'server_repository_unavailable' || code === 'repository_error') return code;
+    // A lost repository connection says so (M3), rather than blaming the engine's worker.
+    if (
+      code === 'server_repository_unavailable' ||
+      code === 'repository_error' ||
+      code === 'upload_interrupted' ||
+      code === 'repository_unreachable'
+    ) {
+      return code;
+    }
   }
   return 'disk_worker_failed';
 };

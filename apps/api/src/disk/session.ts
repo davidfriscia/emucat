@@ -227,6 +227,14 @@ export interface SessionStats {
   ntfsWorkers: number;
 }
 
+/** Codes of a repository connection that is gone, after which an open disk is opened again once. */
+const CONNECTION_LOST = new Set([
+  'server_repository_unavailable',
+  'repository_error',
+  'upload_interrupted',
+  'repository_unreachable',
+]);
+
 export class DiskSessions {
   private readonly sessions = new Map<string, DiskSession>();
   private readonly opening = new Map<string, Promise<DiskSession>>();
@@ -318,14 +326,16 @@ export class DiskSessions {
           this.deflate?.invalidate(resolved);
           throw error;
         }
+        // A read through a connection that ended (the NAS restarted, the network dropped) is reported by the SSH
+        // layer as `upload_interrupted` or `repository_unreachable` (M3): without reopening, every later request of
+        // this disk would fail the same way for as long as it is used.
         const connectionLost =
           reused &&
           attempt === 0 &&
           !signal.aborted &&
           error instanceof Error &&
           'code' in error &&
-          ((error as { code?: string }).code === 'server_repository_unavailable' ||
-            (error as { code?: string }).code === 'repository_error');
+          CONNECTION_LOST.has((error as { code?: string }).code ?? '');
         if (connectionLost) {
           this.close(session);
           continue;
