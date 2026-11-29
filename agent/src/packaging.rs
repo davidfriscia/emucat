@@ -14,7 +14,7 @@
 
 use std::collections::{BTreeMap, HashSet};
 use std::fs::{self, File, Metadata};
-use std::io::{self, BufWriter, Read, Write};
+use std::io::{self, BufWriter, Read};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -23,13 +23,14 @@ use sha2::{Digest, Sha256};
 use thiserror::Error;
 use time::OffsetDateTime;
 use uuid::Uuid;
-use zip::write::SimpleFileOptions;
-use zip::{CompressionMethod, ZipWriter};
+use zip::CompressionMethod;
 
 use crate::archives::is_excluded_from_archive;
 use crate::discovery::is_link_like;
 use crate::emulators::{EmulatorType, VmName, VmRootEntry, is_valid_vm_root};
 use crate::repository::CancelFlag;
+use crate::seek_index;
+use crate::zip_writer::{ArchiveWriter, DosTime, EntryCompression, FileOptions};
 
 pub const MANIFEST_VERSION: u32 = 1;
 /// Reserved: a VM with a file of this name in its root cannot be archived.
@@ -570,19 +571,42 @@ fn compression_for(relative: &str, size: u64) -> (CompressionMethod, Option<i64>
     }
 }
 
-fn zip_options(relative: &str, stamp: &FileStamp) -> SimpleFileOptions {
+/// How a file is written: Stored or Deflated as [`compression_for`] decides, and, when Deflated and at least one
+/// restart interval long, seekable (decision 0065): restart points every 4 MiB, or the smallest larger power of two
+/// whose seek index fits the extra field. The policy is otherwise unchanged: what was Stored stays Stored, and the
+/// levels are the same.
+pub(crate) fn entry_options(relative: &str, stamp: &FileStamp) -> FileOptions {
     let (method, level) = compression_for(relative, stamp.size_bytes);
-    let mut options = SimpleFileOptions::default()
-        .compression_method(method)
-        .compression_level(level)
-        .large_file(stamp.size_bytes >= ZIP64_ENTRY_THRESHOLD);
+    let compression = match method {
+        CompressionMethod::Stored => EntryCompression::Stored,
+        _ => EntryCompression::Deflated {
+            level: level.unwrap_or(6) as u32,
+            restart_interval_log2: seek_index::interval_for(stamp.size_bytes),
+        },
+    };
     // A convenience for whoever extracts it. Nothing relies on ZIP timestamps.
-    if let Some(modified) = stamp.modified
-        && let Ok(when) = zip::DateTime::try_from(OffsetDateTime::from(modified))
-    {
-        options = options.last_modified_time(when);
+    let modified = stamp
+        .modified
+        .and_then(|modified| zip::DateTime::try_from(OffsetDateTime::from(modified)).ok())
+        .map(DosTime::from_zip)
+        .unwrap_or_else(DosTime::now);
+    FileOptions {
+        modified,
+        compression,
+        large: stamp.size_bytes >= ZIP64_ENTRY_THRESHOLD,
     }
-    options
+}
+
+/// How the manifest is written: Deflated at the default level, as the `zip` crate wrote it.
+fn manifest_options() -> FileOptions {
+    FileOptions {
+        modified: DosTime::now(),
+        compression: EntryCompression::Deflated {
+            level: 6,
+            restart_interval_log2: None,
+        },
+        large: false,
+    }
 }
 
 /// What is happening, for progress reports.
@@ -700,7 +724,10 @@ fn build_inner(
         .create_new(true)
         .open(&partial)
         .map_err(|error| staging_failure(&error))?;
-    let mut zip = ZipWriter::new(BufWriter::with_capacity(READ_BUFFER_BYTES, output));
+    let mut zip = ArchiveWriter::new(BufWriter::with_capacity(READ_BUFFER_BYTES, output));
+    let mut seekable_entries = 0u64;
+    let mut restart_points = 0u64;
+    let mut seek_index_bytes = 0u64;
 
     let mut entries = Vec::with_capacity(before.archived.len());
     let mut buffer = vec![0u8; READ_BUFFER_BYTES];
@@ -716,8 +743,8 @@ fn build_inner(
         check_cancel()?;
         match expected {
             TreeEntry::Directory => {
-                zip.add_directory(format!("{relative}/"), SimpleFileOptions::default())
-                    .map_err(zip_failure)?;
+                zip.add_directory(&format!("{relative}/"), DosTime::now())
+                    .map_err(|error| staging_failure(&error))?;
                 entries.push(ManifestEntry {
                     path: relative.clone(),
                     entry_type: ManifestEntryType::Directory,
@@ -735,8 +762,8 @@ fn build_inner(
                 if FileStamp::of(&opened) != *stamp {
                     return Err(changed(relative));
                 }
-                zip.start_file(relative.as_str(), zip_options(relative, stamp))
-                    .map_err(zip_failure)?;
+                zip.start_file(relative, &entry_options(relative, stamp))
+                    .map_err(|error| staging_failure(&error))?;
                 let mut hasher = Sha256::new();
                 let mut read_bytes = 0u64;
                 loop {
@@ -748,7 +775,7 @@ fn build_inner(
                         break;
                     }
                     hasher.update(&buffer[..count]);
-                    zip.write_all(&buffer[..count])
+                    zip.write_data(&buffer[..count])
                         .map_err(|error| staging_failure(&error))?;
                     read_bytes += count as u64;
                     done_bytes += count as u64;
@@ -766,6 +793,12 @@ fn build_inner(
                     .map_err(|error| unreadable(relative, &error))?;
                 let by_name =
                     fs::symlink_metadata(&path).map_err(|error| unreadable(relative, &error))?;
+                let written = zip.finish_file().map_err(|error| staging_failure(&error))?;
+                if let Some(bytes) = written.seek_index_bytes {
+                    seekable_entries += 1;
+                    restart_points += written.restart_points as u64;
+                    seek_index_bytes += bytes as u64;
+                }
                 if read_bytes != stamp.size_bytes
                     || FileStamp::of(&after_read) != *stamp
                     || FileStamp::of(&by_name) != *stamp
@@ -801,15 +834,13 @@ fn build_inner(
         entries,
     };
     let manifest_bytes = manifest.canonical_bytes();
-    zip.start_file(
-        MANIFEST_ENTRY_NAME,
-        SimpleFileOptions::default().compression_method(CompressionMethod::Deflated),
-    )
-    .map_err(zip_failure)?;
-    zip.write_all(&manifest_bytes)
+    zip.start_file(MANIFEST_ENTRY_NAME, &manifest_options())
         .map_err(|error| staging_failure(&error))?;
+    zip.write_data(&manifest_bytes)
+        .map_err(|error| staging_failure(&error))?;
+    zip.finish_file().map_err(|error| staging_failure(&error))?;
 
-    let writer = zip.finish().map_err(zip_failure)?;
+    let writer = zip.finish().map_err(|error| staging_failure(&error))?;
     let file = writer
         .into_inner()
         .map_err(|error| staging_failure(error.error()))?;
@@ -819,6 +850,14 @@ fn build_inner(
     check_archive_structure(&partial, &manifest)?;
     check_cancel()?;
     let (size_bytes, sha256) = hash_file(&partial, cancel)?;
+    tracing::info!(
+        files = file_count,
+        archive_bytes = size_bytes,
+        seekable_entries,
+        restart_points,
+        seek_index_bytes,
+        "Archive built"
+    );
 
     let path = staging_path(request.staging_dir, request.operation_id);
     fs::rename(&partial, &path).map_err(|error| staging_failure(&error))?;
@@ -833,16 +872,6 @@ fn build_inner(
         manifest_sha256: hex(&Sha256::digest(&manifest_bytes)),
         manifest,
     })
-}
-
-fn zip_failure(error: zip::result::ZipError) -> SourceError {
-    match error {
-        zip::result::ZipError::Io(error) => staging_failure(&error),
-        other => SourceError::new(
-            SourceErrorKind::Staging,
-            format!("Cannot build the archive: {other}"),
-        ),
-    }
 }
 
 fn changed(relative: &str) -> SourceError {

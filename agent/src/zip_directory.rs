@@ -47,6 +47,8 @@ pub struct RawEntry {
     pub uncompressed_size: u64,
     pub made_by_host: u8,
     pub external_attributes: u32,
+    /// The central record's extra field, every record of it (decision 0065 reads its seek index).
+    pub central_extra: Vec<u8>,
 }
 
 impl RawEntry {
@@ -268,6 +270,7 @@ pub fn read_central_directory(
             uncompressed_size,
             made_by_host: header[5],
             external_attributes: le32(&header, 38),
+            central_extra: extra,
         });
     }
     let mut rest = [0u8; 1];

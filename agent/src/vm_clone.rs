@@ -29,8 +29,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tokio::sync::mpsc;
 use uuid::Uuid;
-use zip::write::SimpleFileOptions;
-use zip::{CompressionMethod, ZipArchive, ZipWriter};
+use zip::{CompressionMethod, ZipArchive};
 
 use crate::archives::{VersionId, archive_object_key};
 use crate::emulators::{EmulatorType, VmIdentity, VmName};
@@ -46,6 +45,11 @@ use crate::protocol::{
 use crate::registration::RepositoryProvider;
 use crate::repository::{
     ArchiveRepository, CancelFlag, ProgressFn, RepositoryError, RepositoryErrorKind, RepositoryKey,
+};
+use crate::seek_index;
+use crate::zip_directory::{DirectoryLimits, read_central_directory};
+use crate::zip_writer::{
+    ArchiveWriter, DosTime, EntryCompression, FileOptions, METHOD_DEFLATED, METHOD_STORED, RawEntry,
 };
 
 const PROGRESS_INTERVAL: Duration = Duration::from_secs(2);
@@ -269,8 +273,9 @@ fn local_problem(error: &std::io::Error) -> JobFailure {
 /// Writes `source`, an EmuCat ZIP of `source_name`, again as one of `target_name`, into `target`, which must not
 /// exist. The source is first inspected as a restore would inspect it: its structure, every entry, and a manifest
 /// that is canonical, describes this VM, and is the one registered when `manifest_sha256` is known. Every entry but
-/// the manifest is copied exactly, compressed bytes and CRC included; directories are written as packaging writes
-/// them; the manifest is written last, with the new name and nothing else changed.
+/// the manifest is copied exactly, compressed bytes and CRC included, with its seek index when it has a valid one
+/// (decision 0065); directories are written as packaging writes them; the manifest is written last, with the new
+/// name and nothing else changed.
 #[allow(clippy::too_many_arguments)]
 pub fn rewrite_zip(
     source: &Path,
@@ -300,46 +305,140 @@ pub fn rewrite_zip(
     };
     let manifest_bytes = manifest.canonical_bytes();
 
+    // The central records as written, for the extra fields a copy keeps (the `zip` crate's reader does not expose
+    // them). `inspect_archive` has already refused duplicate names, so a name finds one record.
+    let raw = read_central_directory(
+        &mut file,
+        DirectoryLimits {
+            max_entries: limits.max_entries,
+            max_directory_bytes: limits.max_manifest_bytes.saturating_mul(2),
+        },
+    )
+    .map_err(|_| zip_problem("The source archive's central directory cannot be read"))?;
+    let extras: HashMap<String, Vec<u8>> = raw
+        .into_iter()
+        .map(|entry| (entry.name, entry.central_extra))
+        .collect();
+
     let mut archive = ZipArchive::new(file).map_err(|error| zip_problem(error.to_string()))?;
     let output = File::options()
         .write(true)
         .create_new(true)
         .open(target)
         .map_err(|error| local_problem(&error))?;
-    let mut zip = ZipWriter::new(BufWriter::with_capacity(READ_BUFFER_BYTES, output));
+    let mut zip = ArchiveWriter::new(BufWriter::with_capacity(READ_BUFFER_BYTES, output));
     let zip_error = |error: zip::result::ZipError| match error {
         zip::result::ZipError::Io(error) => local_problem(&error),
         other => zip_problem(other.to_string()),
     };
+    let mut kept_indexes = 0u64;
+    let mut dropped_indexes = 0u64;
     for index in 0..archive.len() {
         if cancel.is_cancelled() {
             return Err(RepositoryError::cancelled().into());
         }
-        let entry = archive.by_index_raw(index).map_err(zip_error)?;
+        let mut entry = archive.by_index_raw(index).map_err(zip_error)?;
         let name = entry.name().to_owned();
         if name == MANIFEST_ENTRY_NAME {
             continue;
         }
         if name.ends_with('/') {
             drop(entry);
-            zip.add_directory(name, SimpleFileOptions::default())
-                .map_err(zip_error)?;
-        } else {
-            zip.raw_copy_file(entry).map_err(zip_error)?;
+            zip.add_directory(&name, DosTime::now())
+                .map_err(|error| local_problem(&error))?;
+            continue;
         }
+        let method = match entry.compression() {
+            CompressionMethod::Stored => METHOD_STORED,
+            CompressionMethod::Deflated => METHOD_DEFLATED,
+            _ => {
+                return Err(zip_problem(format!(
+                    "{name} uses another compression method"
+                )));
+            }
+        };
+        let (compressed_size, uncompressed_size, crc32) =
+            (entry.compressed_size(), entry.size(), entry.crc32());
+        // A seek index describes these exact compressed bytes, which are copied unchanged: it is kept when it is valid
+        // for this entry, and dropped otherwise, never rebuilt or guessed. Without it the entry is an ordinary Deflate
+        // entry, which the server reads through its legacy path (decision 0065).
+        let mut central_extra = Vec::new();
+        if let Some(extra) = extras.get(&name) {
+            match seek_index::find_in_extra(extra) {
+                Ok(Some(payload)) => {
+                    let valid = method == METHOD_DEFLATED
+                        && seek_index::validate(payload, compressed_size, uncompressed_size, crc32)
+                            .is_ok();
+                    match seek_index::extra_record(payload) {
+                        Some(record) if valid => {
+                            central_extra = record;
+                            kept_indexes += 1;
+                        }
+                        _ => dropped_indexes += 1,
+                    }
+                }
+                Ok(None) => {}
+                Err(_) => dropped_indexes += 1,
+            }
+        }
+        let modified = entry
+            .last_modified()
+            .map(DosTime::from_zip)
+            .unwrap_or_else(DosTime::now);
+        zip.copy_raw(
+            &name,
+            &RawEntry {
+                method,
+                crc32,
+                compressed_size,
+                uncompressed_size,
+                modified,
+                central_extra,
+            },
+            &mut entry,
+            |_| {
+                if cancel.is_cancelled() {
+                    Err(std::io::Error::other("cancelled"))
+                } else {
+                    Ok(())
+                }
+            },
+        )
+        .map_err(|error| {
+            if cancel.is_cancelled() {
+                RepositoryError::cancelled().into()
+            } else {
+                local_problem(&error)
+            }
+        })?;
     }
     zip.start_file(
         MANIFEST_ENTRY_NAME,
-        SimpleFileOptions::default().compression_method(CompressionMethod::Deflated),
+        &FileOptions {
+            modified: DosTime::now(),
+            compression: EntryCompression::Deflated {
+                level: 6,
+                restart_interval_log2: None,
+            },
+            large: false,
+        },
     )
-    .map_err(zip_error)?;
-    zip.write_all(&manifest_bytes)
+    .map_err(|error| local_problem(&error))?;
+    zip.write_data(&manifest_bytes)
         .map_err(|error| local_problem(&error))?;
-    let writer = zip.finish().map_err(zip_error)?;
+    zip.finish_file().map_err(|error| local_problem(&error))?;
+    let writer = zip.finish().map_err(|error| local_problem(&error))?;
     let output = writer
         .into_inner()
         .map_err(|error| local_problem(error.error()))?;
     output.sync_all().map_err(|error| local_problem(&error))?;
+    if kept_indexes + dropped_indexes > 0 {
+        tracing::info!(
+            kept = kept_indexes,
+            dropped = dropped_indexes,
+            "Clone written: valid seek indexes kept with their entries"
+        );
+    }
     Ok(RewrittenZip {
         manifest,
         manifest_sha256: hex(&Sha256::digest(&manifest_bytes)),
