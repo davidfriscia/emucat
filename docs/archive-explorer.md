@@ -137,7 +137,8 @@ A file that is not a disk says so, and stays shown as a file.
 
 **Disk overview** ([decision 0064](decisions/0064-disk-overview-and-production-hardening.md)). Selecting a disk
 image shows its **Disk overview**, not its bytes: format, capacity, image size and compressed size, how the server
-reads it (directly, decompressed in memory, or through an index), its preparation, the partition table, a to-scale
+reads it (directly, decompressed in memory, through its embedded seek index, or through an index it prepared), how it
+was checked, its preparation, the partition table, a to-scale
 layout of its partitions, and each partition with its filesystem and label. Selecting a partition shows its
 **Partition overview**. **Hex view** shows the image's bytes, only when chosen. Every value is one the server read
 from the image or the archive; a value it could not read is not shown.
@@ -165,6 +166,15 @@ part of it can then be read directly.
 Nothing is written to disk. The index is kept for 15 minutes after its last use, and a server restart forgets it, so
 the next exploration prepares it again. Images stored uncompressed, and images inside TAR or OVA files, are read in
 place and never need preparing.
+
+**Seekable images** ([decision 0065](decisions/0065-seekable-archive-packaging.md)). Since M4, an agent writes a
+deflated file of 4 MiB or more with restart points every 4 MiB, and records where they are in an **Embedded Seek
+Index** in the archive. Such an image larger than 16 MiB opens at once, with nothing to prepare: the overview says
+**Read by: Seekable Deflate** and shows the index (`ESI v1, N restart points every 4 MiB`). The server decodes only the
+4 MiB segments a read needs, and checks each one completely, so the overview says that each segment read was checked;
+the whole image's CRC-32 is checked when it is restored or verified, not when it is explored. Versions written by
+earlier agents, and an index the server does not support or finds wrong, are read as above (the overview then says
+why the index is not used).
 
 **OVA files.** An OVA is a TAR file, so its members are read in place, but VirtualBox and VMware export their disks
 inside it as VMDK ("stream-optimized"), which is not supported yet. Such a disk is shown and refused with "This disk

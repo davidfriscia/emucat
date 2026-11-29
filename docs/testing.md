@@ -309,6 +309,8 @@ independent tools, never by EmuCat:
 | `disk-fixtures-deflate.test.ts`         | Real images Deflated in memory as the agent stores them, prepared and browsed through the API, integrity checked before and after                                  | `EMUCAT_DISK_FIXTURES=1`, MariaDB                             |
 | `deflate-bench.test.ts`                 | Build throughput, event-loop delay, random-read latency, concurrent builds                                                                                         | `EMUCAT_DEFLATE_BENCH=1`                                      |
 | `disk-head-hint.test.ts`                | The disk candidate hint of entry details: each verdict, unsupported formats, the head probe unchanged                                                              | Nothing (also in the image `verify`)                          |
+| `deflate-esi.test.ts`                   | ESI v1 rule by rule, the agent's bytes for a shared vector, the seekable source's segment checks, seeded mutation fuzzing of records and streams                   | Nothing (also in the image `verify`)                          |
+| `disk-seekable.test.ts`                 | Seekable images through the API and SFTP: opened without preparation, unsupported index, a rejected index falling back once, a server clone keeping the index      | MariaDB                                                       |
 | `disk-read-amplification.test.ts`       | Bytes read from the repository for one guest file, stored and through an index; a second read from memory                                                          | MariaDB; `EMUCAT_AMPLIFICATION_OUT=<file>` records them       |
 | `disk-stress.test.ts`                   | Combined load: large preparations, stored and NTFS disks, previews, downloads, repeated; memory growth bounded                                                     | `EMUCAT_STRESS=1`, MariaDB                                    |
 | `disk-real-archives.test.ts`            | The owner's real agent archives (DOS 6.22, NT 4.0) through the web app's request sequence, integrity checked                                                       | `EMUCAT_REAL_ARCHIVES=1`, the archives (below)                |
@@ -347,6 +349,32 @@ guest names, so they are not committed.
 ```powershell
 $env:EMUCAT_REAL_ARCHIVES = "1"; pnpm --filter @emucat/api exec vitest run test/disk-real-archives.test.ts
 ```
+
+With archives written by an M4 agent, set `EMUCAT_REAL_ARCHIVES_SEEKABLE=1`: each large disk must then open at once
+through its seek index, with `integrity: segments` and no preparation.
+
+**Seekable packaging of real VMs** (decision 0065). Two opt-in agent tests, never run by the normal suite:
+
+- `agent/tests/real_seekable_packaging.rs` packages real VM directories through `build_archive`
+  (`EMUCAT_M4_VMS="86box=<dir>;qemu=<dir>"`, archives and `summary.json` into `EMUCAT_M4_OUT`), checks every file of
+  every VM unchanged (size, modification time, SHA-256), and decodes every segment of every seekable entry alone against
+  the manifest's SHA-256.
+- `agent/tests/real_archive_restore.rs` restores archives as a restore does (`EMUCAT_RESTORE_ARCHIVES="86box=<vm>=<zip>;…"`,
+  into `EMUCAT_RESTORE_DIR`). It uses only the extraction API of decision 0052, so the same file, copied into a
+  worktree of an earlier commit, restores M4 archives with that earlier agent.
+
+```powershell
+cargo test --release --manifest-path agent/Cargo.toml --test real_seekable_packaging -- --ignored --nocapture
+```
+
+`pnpm test:sftp` also runs the agent's two ZIP64 packaging tests: a 4 GiB seekable entry (one ZIP64 record, an index
+of 1,024 restart points, segments decoded alone) and an entry whose local header lies beyond 4 GiB
+(`EMUCAT_ZIP64_OUT=<dir>` keeps that archive, for other readers).
+
+**The Disk overview's layout** (M4). `apps/web/e2e/disk-overview-layout.browser.test.ts` measures the partition
+table's box in a real browser (its `scrollWidth`/`scrollHeight` against its client size, and anything laid out
+outside it) for five window sizes, both themes, one to twelve partitions, long labels, a resized tree and Hex and
+back. `EMUCAT_BROWSER_SCREENSHOTS=<dir>` writes its screenshots there; they are not committed.
 
 ```powershell
 $env:EMUCAT_STRESS = "1"; pnpm --filter @emucat/api exec vitest run test/disk-stress.test.ts

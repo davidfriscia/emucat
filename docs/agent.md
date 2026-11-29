@@ -300,6 +300,14 @@ empty directories, plus `.emucat-manifest.json` as the last entry. Not in it: `s
 QEMU. A symlink, junction or other reparse point inside a VM fails the archive, rather than being skipped. See
 [decision 0014](decisions/0014-archive-and-manifest.md), which also explains the limits of archiving something that might be running.
 
+**How files are compressed:** files with the extension of an already compressed format (`.qcow2`, `.vmdk`, `.vdi`,
+`.vhdx`, `.chd`, `.zip`, `.7z`, `.gz`, `.jpg`, `.mp4` and the like) are Stored; everything else is Deflated, at level 6,
+or level 1 from 256 MiB. Since M4, a Deflated file of 4 MiB or more is written **seekable**
+([decision 0065](decisions/0065-seekable-archive-packaging.md)): a full flush every 4 MiB, and an Embedded Seek Index
+in its central directory record, so that the server can read any part of a disk image in it without decompressing what
+comes before. The archive stays a standard ZIP that any tool, and any earlier agent, extracts as before; it is about
+0.05 % larger or smaller. The agent logs `Archive built` with the number of seekable entries and restart points.
+
 **If something is interrupted,** nothing is lost. Staging uses a separate key, so a partial upload can never be taken for an archive.
 Restart whichever side stopped. An unfinished registration fails with `agent_restarted`, and you can start again. A published one
 continues, and is committed once the server is back. Nothing is deleted by a restart alone. Local journals are in `registrations` in the
@@ -426,7 +434,8 @@ earlier releases.
 
 An agent asked by an earlier server downloads the version's archive from the repository into `staging/clone-<operation>/`, refuses it unless
 its size and SHA-256 are the ones registered, and writes the clone there: for 86Box and QEMU a new ZIP with every
-entry copied as it is and the manifest naming the new VM, checked as a restore would check it and with every file
+entry copied as it is (with its seek index, when it has a valid one) and the manifest naming the new VM, checked as a
+restore would check it and with every file
 decompressed and hashed; for VirtualBox the OVA as it is. It then uploads, verifies and publishes it at the new VM's
 own key, exactly as a registration does. It never writes to a VM directory, never touches the source's archive, and
 removes its staging directory when it is done. The journal is in `state/clones`.
