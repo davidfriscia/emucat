@@ -2,9 +2,13 @@ import { once } from 'node:events';
 import { PassThrough } from 'node:stream';
 import {
   ARCHIVE_PREVIEW_HEADERS,
+  DISK_EXPLORE_MIN_BYTES,
   detectContent,
   findPdfHeader,
+  type ArchiveEntryQuery,
   type ArchivePreviewMode,
+  type DiskAccess,
+  type DiskPreparation,
   type DiskQuery,
   type DiskSummary,
   type GuestEntryDetails,
@@ -33,6 +37,7 @@ import { DiskError, diskProblem } from './errors.js';
 import type { GuestNode } from './fs/types.js';
 import { ReadBudget, type ReadContext } from './io.js';
 import { DEFAULT_DISK_POLICY, type DiskPolicy } from './policy.js';
+import { DeflatePreparations } from './deflate/preparations.js';
 import { DiskSessions, type DiskSession, type OpenFilesystem } from './session.js';
 
 /**
@@ -67,6 +72,7 @@ const sortNodes = (nodes: GuestNode[]) =>
 
 export class DiskExplorer {
   readonly sessions: DiskSessions;
+  readonly preparations: DeflatePreparations;
   private readonly operations: Slots;
   private readonly previews: Slots;
   private readonly downloads: Slots;
@@ -79,12 +85,94 @@ export class DiskExplorer {
     private readonly archivePolicy: ArchivePolicy = DEFAULT_ARCHIVE_POLICY,
   ) {
     this.sessions = new DiskSessions(inspection, log, policy);
+    this.preparations = new DeflatePreparations(inspection, log, policy);
+    this.sessions.deflate = this.preparations;
     this.operations = new Slots(policy.maxConcurrent, 'disk_busy', policy.maxQueued);
     ({ previews: this.previews, downloads: this.downloads } = archiveExplorer.slots);
   }
 
   close(): void {
     this.sessions.closeAll();
+    this.preparations.close();
+  }
+
+  /** The version a preparation belongs to: its id is usable under that version only. */
+  private static scopeOf(vm: VmIdentity, versionId: string): string {
+    return [vm.emulatorType, vm.vmName.toLowerCase(), versionId].join('\0');
+  }
+
+  private async resolveEntry(
+    vm: VmIdentity,
+    versionId: string,
+    query: ArchiveEntryQuery,
+    request?: AbortSignal,
+  ) {
+    const { signal, dispose } = operationSignal(request, this.policy.timeoutMs);
+    try {
+      return await this.inspection.entry(vm, versionId, query.view, query.path, signal);
+    } catch (error) {
+      if (signal.aborted)
+        throw signal.reason instanceof ApiError ? signal.reason : cancelledError();
+      throw error;
+    } finally {
+      dispose();
+    }
+  }
+
+  /** How a file of the archive would be read as a disk image (decision 0063). Reads nothing of the image. */
+  async access(
+    vm: VmIdentity,
+    versionId: string,
+    query: ArchiveEntryQuery,
+    request?: AbortSignal,
+  ): Promise<DiskAccess> {
+    const resolved = await this.resolveEntry(vm, versionId, query, request);
+    if (resolved.entry.sizeBytes !== null && resolved.entry.sizeBytes < DISK_EXPLORE_MIN_BYTES) {
+      throw diskProblem(new DiskError('disk_not_recognized', 'Too small for a disk'));
+    }
+    return this.preparations.access(resolved);
+  }
+
+  /** Starts, or joins, preparing a large deflated image for this user. */
+  async startPreparation(
+    userId: string,
+    vm: VmIdentity,
+    versionId: string,
+    query: ArchiveEntryQuery,
+    request?: AbortSignal,
+  ): Promise<DiskPreparation> {
+    const resolved = await this.resolveEntry(vm, versionId, query, request);
+    try {
+      return this.preparations.start(userId, DiskExplorer.scopeOf(vm, versionId), resolved);
+    } catch (error) {
+      throw diskProblem(error);
+    }
+  }
+
+  async preparationStatus(
+    userId: string,
+    vm: VmIdentity,
+    versionId: string,
+    id: string,
+  ): Promise<DiskPreparation> {
+    try {
+      return this.preparations.status(userId, DiskExplorer.scopeOf(vm, versionId), id);
+    } catch (error) {
+      throw diskProblem(error);
+    }
+  }
+
+  async cancelPreparation(
+    userId: string,
+    vm: VmIdentity,
+    versionId: string,
+    id: string,
+  ): Promise<DiskPreparation> {
+    try {
+      return this.preparations.cancel(userId, DiskExplorer.scopeOf(vm, versionId), id);
+    } catch (error) {
+      throw diskProblem(error);
+    }
   }
 
   private listingBudget(): ReadBudget {

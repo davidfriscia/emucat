@@ -44,14 +44,17 @@ RUN pnpm --filter @emucat/contracts check \
     && pnpm --filter @emucat/api exec vitest run test/config.test.ts test/auth-units.test.ts \
        test/system-routes.test.ts test/media-decoders.test.ts test/deployment-units.test.ts \
        test/disk-synthetic.test.ts test/disk-malformed.test.ts \
+       test/deflate-index.test.ts test/deflate-preparations.test.ts \
     && touch /verified
 
 FROM build AS prod
 RUN --mount=type=cache,id=emucat-pnpm-store,target=/pnpm/store \
     pnpm --filter @emucat/api --prod deploy --legacy /prod/api \
     && rm -rf /prod/api/src /prod/api/test /prod/api/e2e /prod/api/scripts /prod/api/ntfs-wasm \
+       /prod/api/deflate-wasm \
        /prod/api/tsconfig*.json /prod/api/vitest.config.ts \
     && test -s /prod/api/wasm/ntfs-reader.wasm \
+    && test -s /prod/api/wasm/deflate-index.wasm \
     && chmod -R u=rwX,go=rX /prod/api
 # ^ The build context keeps the modes it was exported with: emucatctl extracts releases under umask 027,
 #   so files arrive as 0640 and directories as 0750, which the runtime user (UID 1000, "other" to these

@@ -58,6 +58,7 @@ async function main(): Promise<void> {
       : NO_REPOSITORY_ACCESS,
     transfers: config.transfers,
     archives: config.archives,
+    disks: config.disks,
     deployment: {
       client: config.deployer ? socketDeploymentClient(config.deployer) : null,
       environment: config.environment,

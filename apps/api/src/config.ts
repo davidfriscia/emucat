@@ -6,6 +6,7 @@ import {
 } from '@emucat/contracts';
 import { z } from 'zod';
 import { DEFAULT_ARCHIVE_POLICY as ARCHIVE, type ArchivePolicy } from './archives/policy.js';
+import { DEFAULT_DISK_POLICY as DISK, type DiskPolicy } from './disk/policy.js';
 import { REPOSITORY_ROOT } from './env.js';
 import { DEFAULT_MEDIA_POLICY, type MediaPolicy } from './media/uploads.js';
 import type { RepositoryAccessSettings } from './repository-access/ssh.js';
@@ -172,6 +173,15 @@ const envSchema = z.object({
   ARCHIVE_DOWNLOAD_MAX_CONCURRENT: intIn(1, 16, ARCHIVE.download.maxConcurrent),
   ARCHIVE_DOWNLOAD_MAX_QUEUED: intIn(0, 64, ARCHIVE.download.maxQueued),
   ARCHIVE_DOWNLOAD_TIMEOUT_SECONDS: intIn(10, 86_400, ARCHIVE.download.timeoutMs / 1000),
+  /** Large deflated disk images (decision 0063): checkpoint spacing, index and cache bounds, the auto-prepare limit. */
+  ARCHIVE_DEFLATE_INDEX_SPACING_MIB: intIn(1, 64, DISK.index.spacingBytes / MiB),
+  ARCHIVE_DEFLATE_INDEX_MAX_BYTES: intIn(MiB, 256 * MiB, DISK.index.maxIndexBytes),
+  ARCHIVE_DEFLATE_INDEX_CACHE_BYTES: intIn(MiB, GiB, DISK.index.cacheBytes),
+  ARCHIVE_DEFLATE_AUTO_PREPARE_MAX_COMPRESSED_BYTES: intIn(
+    0,
+    64 * GiB,
+    DISK.index.autoPrepareMaxCompressedBytes,
+  ),
 });
 
 export interface Config {
@@ -202,6 +212,7 @@ export interface Config {
   repositoryAccess: RepositoryAccessSettings | undefined;
   transfers: TransferPolicy;
   archives: ArchivePolicy;
+  disks: DiskPolicy;
 }
 
 function absolute(path: string): string {
@@ -222,6 +233,16 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     throw new ConfigError(`Invalid configuration:\n  ${problems.join('\n  ')}`);
   }
   const values = parsed.data;
+  if (values.ARCHIVE_DEFLATE_INDEX_CACHE_BYTES < values.ARCHIVE_DEFLATE_INDEX_MAX_BYTES) {
+    throw new ConfigError(
+      'Invalid configuration:\n  ARCHIVE_DEFLATE_INDEX_CACHE_BYTES must be at least ARCHIVE_DEFLATE_INDEX_MAX_BYTES',
+    );
+  }
+  if (values.ARCHIVE_DEFLATE_INDEX_SPACING_MIB * MiB * 2 > DISK.index.maxGapBytes) {
+    throw new ConfigError(
+      'Invalid configuration:\n  ARCHIVE_DEFLATE_INDEX_SPACING_MIB must be at most half the largest checkpoint gap',
+    );
+  }
   if ((values.DEPLOYER_SOCKET === undefined) !== (values.DEPLOYER_TOKEN_FILE === undefined)) {
     throw new ConfigError(
       'Invalid configuration:\n  DEPLOYER_SOCKET and DEPLOYER_TOKEN_FILE must be set together',
@@ -326,6 +347,16 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
         maxConcurrent: values.ARCHIVE_DOWNLOAD_MAX_CONCURRENT,
         maxQueued: values.ARCHIVE_DOWNLOAD_MAX_QUEUED,
         timeoutMs: values.ARCHIVE_DOWNLOAD_TIMEOUT_SECONDS * 1000,
+      },
+    },
+    disks: {
+      ...DISK,
+      index: {
+        ...DISK.index,
+        spacingBytes: values.ARCHIVE_DEFLATE_INDEX_SPACING_MIB * MiB,
+        maxIndexBytes: values.ARCHIVE_DEFLATE_INDEX_MAX_BYTES,
+        cacheBytes: values.ARCHIVE_DEFLATE_INDEX_CACHE_BYTES,
+        autoPrepareMaxCompressedBytes: values.ARCHIVE_DEFLATE_AUTO_PREPARE_MAX_COMPRESSED_BYTES,
       },
     },
   };

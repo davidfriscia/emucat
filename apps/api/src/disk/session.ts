@@ -21,6 +21,7 @@ import {
 } from './io.js';
 import { readPartitions, type PartitionInfo } from './partitions.js';
 import type { DiskPolicy } from './policy.js';
+import type { DeflatePreparations } from './deflate/preparations.js';
 
 /**
  * Open disks (decision 0062). A person browsing a disk image makes many requests in a row; each would otherwise open
@@ -235,6 +236,8 @@ export class DiskSessions {
   /** NTFS workers count against the same budget as everything else they share the process with. */
   readonly workerMemory: MemoryBudget;
   readonly ntfs: NtfsWorkers;
+  /** Large deflated images read through a prepared index (decision 0063); none when not set. */
+  deflate: DeflatePreparations | null = null;
 
   constructor(
     private readonly inspection: ArchiveInspection,
@@ -312,6 +315,7 @@ export class DiskSessions {
       } catch (error) {
         if (error instanceof ApiError && error.code === 'archive_changed') {
           this.close(session);
+          this.deflate?.invalidate(resolved);
           throw error;
         }
         const connectionLost =
@@ -409,6 +413,7 @@ export class DiskSessions {
         this.deflateMemory,
         this.policy,
         signal,
+        this.deflate ? this.deflate.opener(resolved) : undefined,
       );
       const image = await openImage(entry, this, signal);
       const summary: DiskSummary = {
@@ -514,6 +519,10 @@ export async function openImage(
     if (disk.format === 'raw' && layout.scheme === 'none') {
       throw new DiskError('disk_not_recognized');
     }
+    if (disk.format === 'raw' && layout.scheme === 'mbr' && layout.partitions.length === 0) {
+      // A boot record's signature over an empty table is not a disk: any file may end a sector with 55 AA.
+      throw new DiskError('disk_not_recognized', 'An MBR without partitions');
+    }
     const partitions = [];
     for (const partition of layout.partitions) {
       const volume = new SliceSource(
@@ -549,6 +558,17 @@ export async function openImage(
         }
       }
       partitions.push({ ...partition, filesystem });
+    }
+    if (
+      disk.format === 'raw' &&
+      layout.scheme === 'mbr' &&
+      partitions.every(
+        (partition) =>
+          partition.filesystem.type === 'unknown' && partition.typeLabel.endsWith(' Unknown'),
+      )
+    ) {
+      // Structure, not a signature: a raw disk's MBR names a known partition type or holds a known filesystem.
+      throw new DiskError('disk_not_recognized', 'An MBR of unknown partitions only');
     }
     return {
       cache,
