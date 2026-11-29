@@ -8,7 +8,8 @@
  *
  * - `EMUCAT_REAL_ARCHIVE_DOS622`: an agent archive of the project owner's `486-dos622ita` VM, whose
  *   `104mb-dos622ita` (RAW, MBR, FAT16, no extension) is the image reported as not explorable on MARS. By default the
- *   first one found in the local agent's archive cache.
+ *   first one found in the local agent's archive cache. `EMUCAT_REAL_ARCHIVE_DOS622_VM` names the VM its manifest
+ *   describes, for an archive of a clone (default `486-dos622ita`).
  * - `EMUCAT_REAL_ARCHIVE_NT40`: an agent archive of the Windows NT 4.0 VM with two `.qcow2.img` disks (the agent
  *   Deflates `.img`, so both are read through an index), as on the project owner's screenshot. Optional.
  *
@@ -50,6 +51,7 @@ function firstCached(): string | null {
 }
 
 const DOS622 = process.env.EMUCAT_REAL_ARCHIVE_DOS622 ?? firstCached();
+const DOS622_VM = process.env.EMUCAT_REAL_ARCHIVE_DOS622_VM ?? '486-dos622ita';
 const NT40 = process.env.EMUCAT_REAL_ARCHIVE_NT40 ?? null;
 
 afterEach(async () => {
@@ -113,7 +115,7 @@ async function realVersion(
   return {
     before,
     close: () => file.close(),
-    versionBase: `/admin/vms/${emulatorType}/${vmName}/versions/${id}/archive`,
+    versionBase: `/admin/vms/${emulatorType}/${encodeURIComponent(vmName)}/versions/${id}/archive`,
   };
 }
 
@@ -251,7 +253,7 @@ describe.skipIf(!enabled)('Real agent-built VM archives through the API', () => 
     { timeout: 600_000 },
     async () => {
       const w = await serverWorld();
-      const archive = await realVersion(w, DOS622 as string, '86box', '486-dos622ita');
+      const archive = await realVersion(w, DOS622 as string, '86box', DOS622_VM);
       const record: Record<string, unknown> = { archiveBytes: archive.before.size };
       try {
         const base = archive.versionBase;

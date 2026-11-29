@@ -44,7 +44,7 @@ RUN pnpm --filter @emucat/contracts check \
     && pnpm --filter @emucat/api exec vitest run test/config.test.ts test/auth-units.test.ts \
        test/system-routes.test.ts test/media-decoders.test.ts test/deployment-units.test.ts \
        test/disk-synthetic.test.ts test/disk-malformed.test.ts \
-       test/deflate-index.test.ts test/deflate-preparations.test.ts \
+       test/deflate-index.test.ts test/deflate-preparations.test.ts test/disk-head-hint.test.ts \
     && touch /verified
 
 FROM build AS prod
