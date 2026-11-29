@@ -281,6 +281,23 @@ describe.skipIf(!enabled)('combined load at the production limits', () => {
       const first = rounds[0] as (typeof rounds)[number];
       expect(last.rssAfterMiB - first.rssAfterMiB).toBeLessThan(96);
       expect(Object.keys(statuses).some((key) => key.startsWith('prepared ready'))).toBe(true);
+      // Mostly served: busy refusals are the limits working, but a run that mostly refused would prove nothing.
+      const total = (match: (key: string) => boolean) =>
+        Object.entries(statuses)
+          .filter(([key]) => match(key))
+          .reduce((n, [, count]) => n + count, 0);
+      const served = total((key) => / 2\d\d$/.test(key));
+      const refused = total((key) => /^.* 503 \w+_busy$/.test(key));
+      expect(served).toBeGreaterThan(4 * refused);
+      // And nothing else went wrong: the only other answer is the preparation a large legacy image needs.
+      expect(
+        Object.keys(statuses).filter(
+          (key) =>
+            / [45]\d\d/.test(key) &&
+            !/ 503 \w+_busy$/.test(key) &&
+            key !== 'summary 409 disk_preparation_required',
+        ),
+      ).toEqual([]);
       // Every time a seekable image opened under load, it opened through its index: never a fallback.
       expect(seekOpened.length).toBeGreaterThan(0);
       expect(new Set(seekOpened)).toEqual(new Set(['zip-deflated-seekable']));
