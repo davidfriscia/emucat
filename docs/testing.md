@@ -296,19 +296,25 @@ pnpm --filter @emucat/web exec vitest run test/archive-local/zip64.test.ts test/
 Disk Image Explorer ([decision 0062](decisions/0062-disk-image-explorer.md)) is tested against images made by
 independent tools, never by EmuCat:
 
-| File (`apps/api/test/`)         | What it covers                                                                                                   | Needs                                |
-| ------------------------------- | ---------------------------------------------------------------------------------------------------------------- | ------------------------------------ |
-| `disk-synthetic.test.ts`        | Every format, scheme and filesystem on the images of `fixtures/disk`, against `fixtures/disk/reference.txt`      | Nothing (also in the image `verify`) |
-| `disk-malformed.test.ts`        | Damaged headers, tables, chains and loops; every one a typed error within its budget, never a hang or a crash    | Nothing (also in the image `verify`) |
-| `disk-explorer.test.ts`         | The routes through a real SFTP repository: sources, refusals, sessions, revalidation, cancellation, bytes read   | MariaDB                              |
-| `disk-fixtures.test.ts`         | The seven real images of the acceptance set, read from files, against 7-Zip and libguestfs references            | `EMUCAT_DISK_FIXTURES=1`, the images |
-| `disk-fixtures-archive.test.ts` | The same seven through the API and SFTP, each inside a virtual stored ZIP64 archive                              | `EMUCAT_DISK_FIXTURES=1`, MariaDB    |
-| `deflate-index.test.ts`         | The Deflate checkpoint engine against node:zlib: every block kind, unaligned checkpoints, refusals, beyond 4 GiB, seeded mutation fuzzing | Nothing (also in the image `verify`) |
-| `deflate-preparations.test.ts`  | Preparations: shared builds, consumers, heartbeats, queue, deadline, cache budget and pins, invalidation             | Nothing (also in the image `verify`) |
-| `disk-preparation.test.ts`      | Large Deflated images through the API and SFTP: the extensionless disk, NTFS, who may see a preparation, cancel, refusals, a replaced archive | MariaDB |
-| `disk-fixtures-deflate.test.ts` | Real images Deflated in memory as the agent stores them, prepared and browsed through the API, integrity checked before and after | `EMUCAT_DISK_FIXTURES=1`, MariaDB |
-| `deflate-bench.test.ts`         | Build throughput, event-loop delay, random-read latency, concurrent builds                                       | `EMUCAT_DEFLATE_BENCH=1`             |
-| `../e2e/disk.e2e.test.ts`       | Sign in, expand, browse, preview, download, refusals and cleanup in a real browser against a real OpenSSH server | As `pnpm test:e2e`                   |
+| File (`apps/api/test/`)                 | What it covers                                                                                                                                                     | Needs                                                         |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------- |
+| `disk-synthetic.test.ts`                | Every format, scheme and filesystem on the images of `fixtures/disk`, against `fixtures/disk/reference.txt`                                                        | Nothing (also in the image `verify`)                          |
+| `disk-malformed.test.ts`                | Damaged headers, tables, chains and loops; every one a typed error within its budget, never a hang or a crash                                                      | Nothing (also in the image `verify`)                          |
+| `disk-explorer.test.ts`                 | The routes through a real SFTP repository: sources, refusals, sessions, revalidation, cancellation, bytes read                                                     | MariaDB                                                       |
+| `disk-fixtures.test.ts`                 | The seven real images of the acceptance set, read from files, against 7-Zip and libguestfs references                                                              | `EMUCAT_DISK_FIXTURES=1`, the images                          |
+| `disk-fixtures-archive.test.ts`         | The same seven through the API and SFTP, each inside a virtual stored ZIP64 archive                                                                                | `EMUCAT_DISK_FIXTURES=1`, MariaDB                             |
+| `deflate-index.test.ts`                 | The Deflate checkpoint engine against node:zlib: every block kind, unaligned checkpoints, refusals, beyond 4 GiB, seeded mutation fuzzing                          | Nothing (also in the image `verify`)                          |
+| `deflate-preparations.test.ts`          | Preparations: shared builds, consumers, heartbeats, queue, deadline, cache budget and pins, invalidation                                                           | Nothing (also in the image `verify`)                          |
+| `disk-preparation.test.ts`              | Large Deflated images through the API and SFTP: the extensionless disk, NTFS, who may see a preparation, cancel, refusals, a replaced archive                      | MariaDB                                                       |
+| `disk-fixtures-deflate.test.ts`         | Real images Deflated in memory as the agent stores them, prepared and browsed through the API, integrity checked before and after                                  | `EMUCAT_DISK_FIXTURES=1`, MariaDB                             |
+| `deflate-bench.test.ts`                 | Build throughput, event-loop delay, random-read latency, concurrent builds                                                                                         | `EMUCAT_DEFLATE_BENCH=1`                                      |
+| `disk-head-hint.test.ts`                | The disk candidate hint of entry details: each verdict, unsupported formats, the head probe unchanged                                                              | Nothing (also in the image `verify`)                          |
+| `disk-read-amplification.test.ts`       | Bytes read from the repository for one guest file, stored and through an index; a second read from memory                                                          | MariaDB; `EMUCAT_AMPLIFICATION_OUT=<file>` records them       |
+| `disk-stress.test.ts`                   | Combined load: large preparations, stored and NTFS disks, previews, downloads, repeated; memory growth bounded                                                     | `EMUCAT_STRESS=1`, MariaDB                                    |
+| `disk-real-archives.test.ts`            | The owner's real agent archives (DOS 6.22, NT 4.0) through the web app's request sequence, integrity checked                                                       | `EMUCAT_REAL_ARCHIVES=1`, the archives (below)                |
+| `zip64-beyond-4gib.test.ts`             | A 9 GiB entry of a real agent ZIP64: the index over 4.9 GB, reads past 4 and 8 GiB; the API listing and preview past 4.9 GB                                        | `EMUCAT_BIG_ZIP64=<zip>`                                      |
+| `../e2e/disk.e2e.test.ts`               | Sign in, expand, browse, preview, download, refusals and cleanup in a real browser against a real OpenSSH server                                                   | As `pnpm test:e2e`                                            |
+| `../e2e/disk-extensionless.e2e.test.ts` | The extensionless Deflated disk from its candidate card to its Disk overview and partitions, Hex on request, refusals, a `.qcow2.img`; optionally the real archive | As `pnpm test:e2e`; `EMUCAT_REAL_ARCHIVES=1` for the real one |
 
 The synthetic images are small and gzipped (`fixtures/disk/*.gz`). To make them again, with Docker:
 
@@ -328,6 +334,38 @@ it measured (time, bytes read, reads) as JSON:
 ```powershell
 $env:EMUCAT_DISK_FIXTURES = "1"; pnpm --filter @emucat/api exec vitest run test/disk-fixtures.test.ts test/disk-fixtures-archive.test.ts
 ```
+
+**Real agent archives** (decision 0064). `disk-real-archives.test.ts` takes the first `.zip` of the local agent's
+cache (`EMUCAT_AGENT_CACHE`, default the development PC's) as the DOS 6.22 archive, or `EMUCAT_REAL_ARCHIVE_DOS622`;
+`EMUCAT_REAL_ARCHIVE_DOS622_VM` names the VM of a clone's archive, and `EMUCAT_REAL_ARCHIVE_NT40` the NT 4.0 one.
+`EMUCAT_REAL_METRICS=<file>` writes what it measured. The archives are only read, and their size, modification time
+and SHA-256 are compared before and after. `zip64-beyond-4gib.test.ts` reads the Seekable Deflate assessment's
+`big9g-legacy.zip` in place (`EMUCAT_BIG_ZIP64_OUT=<file>` for the measurements). The e2e
+`disk-extensionless.e2e.test.ts` saves screenshots to `EMUCAT_E2E_SCREENSHOTS=<directory>`; they may show private
+guest names, so they are not committed.
+
+```powershell
+$env:EMUCAT_REAL_ARCHIVES = "1"; pnpm --filter @emucat/api exec vitest run test/disk-real-archives.test.ts
+```
+
+```powershell
+$env:EMUCAT_STRESS = "1"; pnpm --filter @emucat/api exec vitest run test/disk-stress.test.ts
+```
+
+**Fuzzing the Deflate engine.** `apps/api/deflate-wasm/fuzz` is a cargo-fuzz crate, outside the workspace, on Rust
+nightly (its own `rust-toolchain.toml`). `build_extract` is differential: the engine's build, fed in fuzz-chosen chunks,
+must agree with a one-shot zlib-rs inflate on validity, length and CRC-32, every checkpoint's window must be the
+reference's bytes, and every checkpoint must extract them again (miniz_oxide cross-checks the output whenever it also
+accepts). `extract_raw` drives the ABI and its state machine with arbitrary calls. It needs Linux (or WSL, or Docker)
+and `cargo install cargo-fuzz`; run it from the engine crate (`apps/api/deflate-wasm`), where cargo-fuzz finds `fuzz/`:
+
+```bash
+cd apps/api/deflate-wasm && cargo +nightly fuzz run -O build_extract -- -max_total_time=1200 -max_len=65536
+```
+
+Its `corpus`, `artifacts`, `target` and `Cargo.lock` are ignored: a crash found is replayed with
+`cargo +nightly fuzz run build_extract fuzz/artifacts/build_extract/<file>`, fixed, and kept as a test in `deflate-index.test.ts` if
+it shows an engine defect. It is not in CI: a time-boxed run is part of a release's hardening, as in M3.
 
 The NTFS reader is `apps/api/ntfs-wasm` compiled to `apps/api/wasm/ntfs-reader.wasm`, which is committed. After a
 change to the crate, rebuild it with Rust 1.99.0 and the `wasm32-unknown-unknown` target, or in Docker when `cargo`

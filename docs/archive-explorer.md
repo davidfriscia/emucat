@@ -113,9 +113,9 @@ them, and keeps nothing of a disk.
 ### For administrators
 
 **Opening a disk.** In Archive Explorer, a disk image (`.img`, `.vhd`, `.qcow2`, `.vdi`, `.iso`, a floppy) has a disk
-icon and an arrow: expand it to see its partitions, then a partition to see its folders. Selecting the image shows
-"Browse this disk image". A disk saved without an extension (86Box often does this) is a binary file: open it and
-choose "Browse as a disk image". Guest files open in the usual viewers and can be downloaded one by one. The image
+icon and an arrow: expand it to see its partitions, then a partition to see its folders. Selecting the image shows its
+Disk overview. A disk saved without an extension (86Box often does this) is offered as a potential disk image when it
+is selected (below). Guest files open in the usual viewers and can be downloaded one by one. The image
 itself is never downloaded or copied.
 
 | Supported                                              | Not yet                                                          |
@@ -134,6 +134,20 @@ tree. Any other file of at least 64 KiB, such as an 86Box hard disk without an e
 image** button in its File panel. The server decides from the file's structure (a partition table with known
 partitions or filesystems, a boot sector, an optical volume, a disk format's header), never from a signature alone.
 A file that is not a disk says so, and stays shown as a file.
+
+**Disk overview** ([decision 0064](decisions/0064-disk-overview-and-production-hardening.md)). Selecting a disk
+image shows its **Disk overview**, not its bytes: format, capacity, image size and compressed size, how the server
+reads it (directly, decompressed in memory, or through an index), its preparation, the partition table, a to-scale
+layout of its partitions, and each partition with its filesystem and label. Selecting a partition shows its
+**Partition overview**. **Hex view** shows the image's bytes, only when chosen. Every value is one the server read
+from the image or the archive; a value it could not read is not shown.
+
+**Potential disk images.** A binary file of at least 64 KiB without a disk image's name is checked when it is selected:
+its first 36 KiB are compared with what disks start with. If they hold a disk structure, the panel says "This file
+looks like a disk image", names that structure, and offers **Explore as disk image** and **Show its bytes**, without
+loading the bytes. If they are only disk-like, the bytes are shown with **Explore as disk image** above them. Once
+explored, the file is treated as a disk image (arrow, icon, Disk overview) for as long as the page is open, also after
+closing and reopening Archive Explorer.
 
 **Large Deflated images** ([decision 0063](decisions/0063-deflate-random-access.md)). An image stored in the archive
 with Deflate compression (the archive's Info says "Deflated") has no random access: reaching byte N means
@@ -169,8 +183,15 @@ disk is open, the next request says so and the disk is closed.
 
 - **Which rows expand.** A file whose name `isDiskImageCandidate` accepts (`.img`, `.ima`, `.vfd`, `.flp`, `.dsk`,
   `.raw`, `.hdd`, `.vhd`, `.qcow`, `.qcow2`, `.vdi`, `.iso`, and the recognized but refused `.vhdx`, `.vmdk`)
-  gets an expand arrow and "Browse this disk image". Any other binary file of at least 64 KiB offers "Browse as a disk
-  image", which asks the server (`TreeRequest.asDisk`). Nested archives' files are never browsed as disks.
+  gets an expand arrow and a Disk overview. Any other binary file of at least 64 KiB offers "Explore as disk image",
+  which asks the server (`TreeRequest.asDisk`). Nested archives' files are never browsed as disks.
+- **Candidates and the right panel (M3).** Entry details carry `diskCandidate` (`disk`, `undecided`, `not-disk`,
+  `unsupported`, and the structure found), from the server's `diskHeadHint`, which shares the preparations' head
+  rules. `FilePanel.tsx` shows the candidate card for `disk`, the inline action for `undecided`, and the server's
+  refusal after a failed exploration. `DiskPanel.tsx` renders the Disk overview (from the summary's `disk.facts`,
+  layout and partitions) with Hex view as a second mode, and the Partition overview. Its Prepare and Stop run the
+  tree's own preparation, so both show one state. `Tree.tsx` remembers the server's recognitions in `recognizedDisks`,
+  keyed by VM, version, view and path, for the page's lifetime; `disk_not_recognized` removes one.
 - **Rows.** `Tree.tsx` adds two row kinds: `partition` ("Partition 1 · FAT16 · “LABEL”", or "Whole disk · ISO 9660")
   and `guest` (a guest directory or file). A guest row's key is `G\0image\0partition\0JSON(path)`, so the same name in
   two partitions or two images never collides. Guest directories load in pages of 200 with "Show more".
@@ -187,6 +208,9 @@ disk is open, the next request says so and the disk is closed.
 - `test/disk-explorer.test.tsx`: disk rows, partitions, guest listings and paging, previews, Info and refusals in
   jsdom, against stand-in disk routes. `e2e/disk-explorer.browser.test.ts`: the same in a real browser, with the
   production bundle, including abandoning reads when the dialog closes.
+- `test/disk-explorer.test.tsx`, "Disk overview (M3)": overview without hex, Hex view, Partition overview, the candidate
+  card and the undecided banner, Show bytes, recognition memory, preparing and stopping from the overview.
+  `apps/api/e2e/disk-extensionless.e2e.test.ts`: the same with the real API, SFTP and a browser.
 - `test/archive-local/*.test.ts`: the readers, limits, bombs, cache and client, in Node.
   `test/archive-local/zip64.test.ts` holds the ZIP64 cases of decision 0061, mirroring the server's.
 - `test/archive-nested.test.tsx`, `test/archive-explorer.test.tsx`: the interface in jsdom, with the real worker
