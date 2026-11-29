@@ -39,7 +39,7 @@ interface BaseProps extends Omit<
   /** A class for the icon, such as `icon-spin` for an animated indicator. */
   iconClassName?: string;
   /** Where the tooltip opens. */
-  tooltipPlacement?: 'below' | 'above' | 'start';
+  tooltipPlacement?: 'below' | 'above' | 'start' | 'above-start';
   variant?: 'ghost' | 'primary';
   /**
    * Why the button cannot be used now, given with `disabled`. The button then stays focusable and is marked
@@ -294,7 +294,7 @@ export function IconLink({
   icon: LucideIcon;
   label: string;
   tooltip?: string;
-  tooltipPlacement?: 'below' | 'above' | 'start';
+  tooltipPlacement?: 'below' | 'above' | 'start' | 'above-start';
   to: string;
   className?: string;
 }) {

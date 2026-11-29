@@ -621,11 +621,12 @@ export function ArchiveTree({
       };
       set({ status: 'loading', summary: null, error: null });
       let prepared: DiskPreparation | null = null;
+      let access: DiskAccess | null = null;
       try {
         for (let attempt = 0; ; attempt += 1) {
           try {
             const summary = await fetchDiskSummary(vmRef, versionId, file, signal);
-            set({ status: 'ready', summary, error: null, prepared });
+            set({ status: 'ready', summary, error: null, prepared, access });
             if (!signal.aborted && !isDiskImageCandidate(nameOf(path))) {
               recognizedDisks.add(recognitionKey(vmRef, versionId, view, path));
             }
@@ -638,7 +639,7 @@ export function ArchiveTree({
               error instanceof ApiRequestError && error.code === 'disk_preparation_required';
             if (!needsIndex || attempt > 0) throw error;
           }
-          const access = await fetchDiskAccess(vmRef, versionId, file, signal);
+          access = await fetchDiskAccess(vmRef, versionId, file, signal);
           if (!prepare && !access.autoPrepare && !access.preparing) {
             set({ status: 'prepare', summary: null, error: null, access });
             return;
@@ -752,6 +753,11 @@ export function ArchiveTree({
         });
       } catch (error) {
         if ((error as Error).name === 'AbortError') return;
+        // The image's seek index was found not to match its data (decision 0065): the image is now read as any other
+        // compressed image, which may need preparing, so it is opened again; the listing can be retried once it is.
+        if (error instanceof ApiRequestError && error.code === 'disk_seek_index_rejected') {
+          void loadDisk(imagePath);
+        }
         setGuestDirs((current) => {
           const previous = current.get(key);
           return new Map(current).set(key, {
@@ -765,7 +771,7 @@ export function ArchiveTree({
         });
       }
     },
-    [tracked, emulatorType, vmName, versionId, view],
+    [tracked, emulatorType, vmName, versionId, view, loadDisk],
   );
 
   // What the right panel shows of a disk image or a partition is this tree's own state, never a copy of its own.

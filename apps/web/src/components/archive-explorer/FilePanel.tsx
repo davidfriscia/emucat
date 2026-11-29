@@ -114,6 +114,8 @@ export const SOURCE_TEXT: Record<string, string> = {
     'Deflated in the ZIP archive: small enough to be inflated whole into the server’s memory and checked against its CRC-32',
   'zip-deflated-index':
     'Deflated in the ZIP archive: read once in full and checked against its CRC-32, then read at random through an index of checkpoints kept in the server’s memory',
+  'zip-deflated-seekable':
+    'Deflated in the ZIP archive with restart points: read at random through the seek index embedded in the archive, decoding only the segments needed',
 };
 
 function Facts({ facts }: { facts: DiskFact[] }) {

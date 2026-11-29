@@ -1521,6 +1521,15 @@ main.container:has(> .page-wide) {
   right: 0;
   transform: none;
 }
+/* Above and ending at the button's end: for a button at the end of the last row of a box, which a tooltip below or
+   centred would overflow (the Disk overview's partition table, whose box would then scroll). */
+.icon-tooltip-above-start {
+  top: auto;
+  bottom: calc(100% + 4px);
+  left: auto;
+  right: 0;
+  transform: none;
+}
 .icon-button:hover .icon-tooltip,
 .icon-button:focus-visible .icon-tooltip {
   opacity: 1;
@@ -1834,6 +1843,11 @@ main.container:has(> .page-wide) {
   padding: 0.25rem 0.125rem;
   font-size: 0.8125rem;
 }
+/* Every part of an overview keeps its own height: none is squeezed into a box that scrolls (the partition table's
+   would otherwise get both scrollbars when the overview is taller than its panel). */
+.disk-overview > * {
+  flex-shrink: 0;
+}
 .disk-facts {
   grid-template-columns: max-content minmax(0, 1fr);
 }
@@ -2013,6 +2027,12 @@ main.container:has(> .page-wide) {
   .archive-preview,
   .archive-preview > .archive-viewer {
     flex: 1 1 auto;
+  }
+  /* An overview taller than its panel scrolls once, as a whole, above the status bar (M4). */
+  .archive-preview > .disk-overview {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
   }
   .archive-viewer > .archive-text,
   .archive-viewer > .archive-hex,

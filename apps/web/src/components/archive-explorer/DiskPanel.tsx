@@ -75,7 +75,32 @@ const ACCESS: Record<string, { label: string; detail: string }> = {
     detail:
       'Deflated: read once in full and checked against its CRC-32 to build an index of checkpoints kept in the server’s memory, then read at random through it.',
   },
+  'zip-deflated-seekable': {
+    label: 'Seekable Deflate',
+    detail:
+      'Deflated with restart points the agent wrote, listed in a seek index embedded in the archive: read at random, decoding only the segments needed, with nothing to prepare.',
+  },
 };
+
+/** Why an image's embedded seek index is not used: it is then read as any other deflated image. */
+const SEEK_INDEX_IGNORED: Record<string, string> = {
+  unsupported:
+    'Its archive entry has a seek index this server does not support, so it is read as any other compressed image.',
+  invalid:
+    'Its archive entry has a seek index that does not describe it, so it is read as any other compressed image.',
+  rejected:
+    'Its embedded seek index did not match the compressed data when read, so the server no longer uses it: it is read as any other compressed image.',
+};
+
+const INTEGRITY_TEXT: Record<DiskSummary['integrity'], string> = {
+  'entry-crc': 'The whole image matched its CRC-32 and sizes.',
+  segments:
+    'Each segment read decoded completely and to its exact length; the whole image’s CRC-32 is checked only when it is restored or verified.',
+  selective: 'Only the ranges read; the archive’s checksums cover the whole file only.',
+};
+
+const intervalText = (bytes: number) =>
+  bytes % (1024 * 1024) === 0 ? `${bytes / (1024 * 1024)} MiB` : formatBytes(bytes);
 
 const PARTITION_KIND: Record<DiskPartition['kind'], string> = {
   whole: 'The whole disk',
@@ -312,7 +337,7 @@ function PartitionTable({
                 <th scope="row" className="fw-normal text-nowrap">
                   {partitionLabel(partition)}
                 </th>
-                <td>
+                <td className="text-break">
                   {fsText(partition.filesystem.type)}
                   {label ? <span className="text-body-secondary"> “{label}”</span> : null}
                   <div className={`disk-browse disk-browse-${state.tone}`}>{state.text}</div>
@@ -331,6 +356,7 @@ function PartitionTable({
                       icon={FolderTree}
                       label={`Browse ${partitionLabel(partition)}`}
                       tooltip="Open its filesystem in the tree"
+                      tooltipPlacement="above-start"
                       onClick={() => onBrowse(partition.id)}
                     />
                   ) : null}
@@ -382,6 +408,8 @@ function DiskOverview({
   const stored = compressionOf(source, details, node);
   const access = summary ? ACCESS[summary.entry.source] : null;
   const prepared = node?.prepared?.index ?? null;
+  const seekIndex = summary?.entry.seekIndex ?? null;
+  const seekIgnored = node?.access?.seekIndexIgnored ?? null;
   // The image's own facts, less those this overview already states in its own words.
   const shown = new Set([
     'format',
@@ -417,6 +445,19 @@ function DiskOverview({
             <div className="info-note">{access.detail}</div>
           </Fact>
         ) : null}
+        {seekIndex ? (
+          <Fact label="Seek index">
+            ESI v{seekIndex.version}, {seekIndex.restartPoints.toLocaleString('en')}{' '}
+            {seekIndex.restartPoints === 1 ? 'restart point' : 'restart points'} every{' '}
+            {intervalText(seekIndex.intervalBytes)}, {formatBytes(seekIndex.bytes)}
+            <div className="info-note">Embedded in the archive by the agent that wrote it.</div>
+          </Fact>
+        ) : seekIgnored ? (
+          <Fact label="Seek index">
+            Not used
+            <div className="info-note">{SEEK_INDEX_IGNORED[seekIgnored]}</div>
+          </Fact>
+        ) : null}
         {prepared ? (
           <Fact label="Index">
             {prepared.checkpoints.toLocaleString('en')} checkpoints, {formatBytes(prepared.bytes)}
@@ -425,11 +466,7 @@ function DiskOverview({
         ) : null}
         {summary ? (
           <>
-            <Fact label="Checked">
-              {summary.integrity === 'entry-crc'
-                ? 'The whole image matched its CRC-32 and sizes.'
-                : 'Only the ranges read; the archive’s checksums cover the whole file only.'}
-            </Fact>
+            <Fact label="Checked">{INTEGRITY_TEXT[summary.integrity]}</Fact>
             <Fact label="Sector size">{summary.disk.sectorSize} bytes</Fact>
             {extra(summary.disk.facts).map((fact) => (
               <Fact key={`d:${fact.label}`} label={fact.label}>
@@ -627,7 +664,9 @@ export function DiskPanel({
               limitNote={
                 summary?.entry.source === 'zip-deflated-index'
                   ? 'This limit is the hex view’s alone: the disk itself is read at random through its index.'
-                  : undefined
+                  : summary?.entry.source === 'zip-deflated-seekable'
+                    ? 'This limit is the hex view’s alone: the disk itself is read at random through its seek index.'
+                    : undefined
               }
             />
           ) : null}
