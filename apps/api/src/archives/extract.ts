@@ -1,3 +1,4 @@
+import type { SeekIndexRecord } from '../disk/deflate/esi.js';
 import { createHash } from 'node:crypto';
 import { Readable } from 'node:stream';
 import { crc32, createInflateRaw } from 'node:zlib';
@@ -29,6 +30,8 @@ export interface ZipLocator {
   flags: number;
   /** Where the central directory starts: no entry's data may reach past it. */
   limit: number;
+  /** A deflated entry's Embedded Seek Index record (decision 0065), unchecked, when its central record has one. */
+  seekIndex?: SeekIndexRecord | null;
 }
 
 export interface TarLocator {

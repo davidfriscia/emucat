@@ -14,7 +14,9 @@ import { DiskError } from '../errors.js';
 import { MemoryBudget, type Reservation } from '../io.js';
 import { indexUpperBound, type DiskPolicy } from '../policy.js';
 import { probeDiskHead } from './head-probe.js';
+import { parseSeekIndex, type SeekIndex } from './esi.js';
 import { buildIndex, engineProblem, type DeflateIndex } from './index.js';
+import { DecodeSlots, SeekableDeflateSource } from './seekable-source.js';
 import { IndexedDeflateSource } from './source.js';
 import { EngineError, EngineWorkers, extract } from './workers.js';
 
@@ -197,7 +199,14 @@ export interface PreparationStats {
   segmentBytes: number;
   workers: number;
   workerBytes: number;
+  seekDecodes: number;
+  seekDecodesQueued: number;
+  seekIndexesRejected: number;
 }
+
+/** What a deflated entry's seek index allows (decision 0065). */
+export type SeekIndexUse =
+  { index: SeekIndex } | { ignored: 'unsupported' | 'invalid' | 'rejected'; reason: string };
 
 /** The archive part of an index key: one repository object. */
 export function archiveIdentityOf(resolved: ResolvedEntry): string {
@@ -252,10 +261,30 @@ const problemCode = (error: unknown): string => {
   return 'disk_worker_failed';
 };
 
+/** What the Disk overview shows of a seek index. */
+export function seekIndexSummary(index: SeekIndex) {
+  return {
+    version: index.version,
+    intervalBytes: index.intervalBytes,
+    restartPoints: index.starts.length - 1,
+    bytes: index.payloadBytes,
+  };
+}
+
 export class DeflatePreparations {
   readonly workers: EngineWorkers;
   readonly cache: DeflateIndexCache;
   readonly segmentMemory: MemoryBudget;
+  /** Segment decodes of seekable images (decision 0065), across every open disk. */
+  readonly decodeSlots: DecodeSlots;
+  /**
+   * Entries (by index key) whose seek index did not match their compressed data when read, and why: from then on they
+   * are read through the legacy path, never through that index again, until the server restarts. Bounded; the oldest
+   * is forgotten first.
+   */
+  private readonly rejectedSeekIndexes = new Map<string, string>();
+  /** Index keys whose ignored seek index has been logged, so that it is logged once. */
+  private readonly reportedSeekIndexes = new Set<string>();
   private readonly builds = new Map<string, Build>();
   private readonly queue: Build[] = [];
   private running = 0;
@@ -276,6 +305,7 @@ export class DeflatePreparations {
     );
     this.cache = new DeflateIndexCache(new MemoryBudget(index.cacheBytes), index.idleMs, now);
     this.segmentMemory = new MemoryBudget(index.segmentCacheBytes);
+    this.decodeSlots = new DecodeSlots(policy.seekable.decodes, policy.seekable.maxQueuedDecodes);
     this.sweeper = setInterval(() => this.sweep(), 5_000);
     this.sweeper.unref();
   }
@@ -291,6 +321,97 @@ export class DeflatePreparations {
       segmentBytes: this.segmentMemory.usedBytes,
       workers: this.workers.count,
       workerBytes: this.workers.memory.usedBytes,
+      seekDecodes: this.decodeSlots.active,
+      seekDecodesQueued: this.decodeSlots.queued,
+      seekIndexesRejected: this.rejectedSeekIndexes.size,
+    };
+  }
+
+  /**
+   * The seek index of a deflated ZIP entry, checked against its central record, or why it is not used; `null` when the
+   * entry has none. Cheap (the record is in the archive index already): nothing is read or decoded.
+   */
+  seekIndex(resolved: ResolvedEntry): SeekIndexUse | null {
+    const { locator } = resolved;
+    if (locator.format !== 'zip' || locator.method !== 8 || !locator.seekIndex) return null;
+    const key = indexKeyOf(resolved) ?? '';
+    const rejected = this.rejectedSeekIndexes.get(key);
+    if (rejected !== undefined) return { ignored: 'rejected', reason: rejected };
+    let use: SeekIndexUse;
+    const record = locator.seekIndex;
+    if (!record.payload) {
+      use = { ignored: 'invalid', reason: record.problem ?? 'record' };
+    } else if ((locator.flags & 1) !== 0) {
+      use = { ignored: 'invalid', reason: 'encrypted' };
+    } else {
+      const parsed = parseSeekIndex(
+        record.payload,
+        {
+          compressedSize: locator.compressedSize,
+          uncompressedSize: locator.uncompressedSize,
+          crc32: locator.crc32,
+        },
+        this.policy.seekable.maxIntervalBytes,
+      );
+      use =
+        'index' in parsed
+          ? { index: parsed.index }
+          : { ignored: parsed.problem.status, reason: parsed.problem.reason };
+    }
+    if ('ignored' in use && !this.reportedSeekIndexes.has(key)) {
+      if (this.reportedSeekIndexes.size >= this.policy.seekable.rejectedKept) {
+        this.reportedSeekIndexes.clear();
+      }
+      this.reportedSeekIndexes.add(key);
+      this.log.info(
+        { versionId: resolved.identity.versionId, status: use.ignored, reason: use.reason },
+        'Seek index not used: the image is read through the legacy path',
+      );
+    }
+    return use;
+  }
+
+  /** Stops using an entry's seek index, found not to match its compressed data. */
+  rejectSeekIndex(resolved: ResolvedEntry, reason: string): void {
+    const key = indexKeyOf(resolved);
+    if (!key) return;
+    this.rejectedSeekIndexes.delete(key);
+    this.rejectedSeekIndexes.set(key, reason);
+    while (this.rejectedSeekIndexes.size > this.policy.seekable.rejectedKept) {
+      const oldest = this.rejectedSeekIndexes.keys().next().value as string;
+      this.rejectedSeekIndexes.delete(oldest);
+    }
+    this.log.warn(
+      { versionId: resolved.identity.versionId, reason },
+      'Seek index rejected: its segments do not match it; the legacy path is used from now on',
+    );
+  }
+
+  /** A source for an entry through its valid seek index, or `null` when it has none it can use. */
+  seekableOpener(
+    resolved: ResolvedEntry,
+  ): (archive: ExtractSource, dataOffset: number) => EntrySource | null {
+    return (archive, dataOffset) => {
+      const use = this.seekIndex(resolved);
+      const { locator } = resolved;
+      if (!use || !('index' in use) || locator.format !== 'zip') return null;
+      return new SeekableDeflateSource(
+        archive,
+        dataOffset,
+        {
+          compressedSize: locator.compressedSize,
+          uncompressedSize: locator.uncompressedSize,
+          crc32: locator.crc32,
+        },
+        use.index,
+        this.decodeSlots,
+        this.segmentMemory,
+        {
+          segmentsPerSource: this.policy.seekable.segmentsPerSource,
+          decodeTimeoutMs: this.policy.seekable.decodeTimeoutMs,
+        },
+        (reason) => this.rejectSeekIndex(resolved, reason),
+      );
     };
   }
 
@@ -309,6 +430,10 @@ export class DeflatePreparations {
     } else {
       access = 'index';
     }
+    // A small entry is still inflated whole and checked against its CRC-32, even when seekable: it costs little more
+    // than one segment, and proves more.
+    const seek = access === 'index' ? this.seekIndex(resolved) : null;
+    if (seek && 'index' in seek) access = 'seekable';
     const key = indexKeyOf(resolved);
     const ready =
       access === 'index' ? key !== null && this.cache.has(key) : access !== 'unsupported';
@@ -327,6 +452,8 @@ export class DeflatePreparations {
       autoPrepare:
         access === 'index' && compressed <= this.policy.index.autoPrepareMaxCompressedBytes,
       autoPrepareMaxCompressedBytes: this.policy.index.autoPrepareMaxCompressedBytes,
+      seekIndex: seek && 'index' in seek ? seekIndexSummary(seek.index) : null,
+      seekIndexIgnored: seek && 'ignored' in seek ? seek.ignored : null,
     };
   }
 

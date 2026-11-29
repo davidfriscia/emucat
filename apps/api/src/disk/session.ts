@@ -21,7 +21,8 @@ import {
 } from './io.js';
 import { readPartitions, type PartitionInfo } from './partitions.js';
 import type { DiskPolicy } from './policy.js';
-import type { DeflatePreparations } from './deflate/preparations.js';
+import { seekIndexSummary, type DeflatePreparations } from './deflate/preparations.js';
+import { SeekableDeflateSource } from './deflate/seekable-source.js';
 
 /**
  * Open disks (decision 0062). A person browsing a disk image makes many requests in a row; each would otherwise open
@@ -326,6 +327,12 @@ export class DiskSessions {
           this.deflate?.invalidate(resolved);
           throw error;
         }
+        if (error instanceof DiskError && error.code === 'disk_seek_index_rejected') {
+          // Its seek index no longer serves this disk (decision 0065): what it decoded is dropped with it, and the
+          // next request opens it again through the legacy path. Never back to the index: it is remembered as rejected.
+          this.close(session);
+          throw error;
+        }
         // A read through a connection that ended (the NAS restarted, the network dropped) is reported by the SSH
         // layer as `upload_interrupted` or `repository_unreachable` (M3): without reopening, every later request of
         // this disk would fail the same way for as long as it is used.
@@ -416,16 +423,30 @@ export class DiskSessions {
     const archive = await this.inspection.openArchive(resolved, signal);
     let entry: EntrySource | null = null;
     try {
-      entry = await openEntrySource(
-        archive.source,
-        resolved.locator,
-        resolved.verifySha256,
-        this.deflateMemory,
-        this.policy,
-        signal,
-        this.deflate ? this.deflate.opener(resolved) : undefined,
-      );
-      const image = await openImage(entry, this, signal);
+      const open = () =>
+        openEntrySource(
+          archive.source,
+          resolved.locator,
+          resolved.verifySha256,
+          this.deflateMemory,
+          this.policy,
+          signal,
+          this.deflate ? this.deflate.opener(resolved) : undefined,
+          this.deflate ? this.deflate.seekableOpener(resolved) : undefined,
+        );
+      entry = await open();
+      let image: OpenedImage;
+      try {
+        image = await openImage(entry, this, signal);
+      } catch (error) {
+        if (!(error instanceof DiskError) || error.code !== 'disk_seek_index_rejected') throw error;
+        // The seek index was rejected while the image was being opened (decision 0065). It is now remembered as such,
+        // so the entry opens once more through the legacy path, which may need preparing; never twice.
+        entry.close();
+        entry = null;
+        entry = await open();
+        image = await openImage(entry, this, signal);
+      }
       const summary: DiskSummary = {
         entry: {
           view: resolved.view,
@@ -433,6 +454,7 @@ export class DiskSessions {
           name: resolved.entry.name,
           sizeBytes: entry.sizeBytes,
           source: entry.kind,
+          seekIndex: entry instanceof SeekableDeflateSource ? seekIndexSummary(entry.index) : null,
         },
         ...image.summary,
       };
@@ -459,6 +481,13 @@ export class DiskSessions {
           source: entry.kind,
           readBytes: image.readBytes,
           reads: image.reads,
+          ...(entry instanceof SeekableDeflateSource
+            ? {
+                restartPoints: entry.index.starts.length - 1,
+                segmentsDecoded: entry.stats.decodes,
+                compressedRead: entry.stats.compressedRead,
+              }
+            : {}),
         },
         'Disk image opened',
       );
@@ -596,7 +625,11 @@ export async function openImage(
         schemeFacts: layout.facts,
         partitions,
         warnings: [...disk.warnings, ...layout.warnings],
-        integrity: entry.verified ? 'entry-crc' : 'selective',
+        integrity: entry.verified
+          ? 'entry-crc'
+          : entry.kind === 'zip-deflated-seekable'
+            ? 'segments'
+            : 'selective',
       },
       readBytes: context.budget.usedBytes,
       reads: context.budget.usedReads,

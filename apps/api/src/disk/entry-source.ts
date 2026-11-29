@@ -21,12 +21,18 @@ import type { DiskPolicy } from './policy.js';
  * CRC-32 (and the manifest's SHA-256) before any of it is used. A larger one is refused.
  *
  * A larger deflated entry is read through a checkpoint index (decision 0063, `deflate/source.ts`), once one has been
- * prepared: `indexed` hands out a source for it, or none, and then the image needs preparing first. Nothing above
- * this changes: every kind has the same exact-read semantics.
+ * prepared: `indexed` hands out a source for it, or none, and then the image needs preparing first. A larger one an M4
+ * agent wrote seekable is read through its Embedded Seek Index (decision 0065, `deflate/seekable-source.ts`) when
+ * `seekable` hands out a source for it, with no preparation; it is tried first. Nothing above this changes: every
+ * kind has the same exact-read semantics.
  */
 
 export type EntrySourceKind =
-  'zip-stored' | 'tar-member' | 'zip-deflated-memory' | 'zip-deflated-index';
+  | 'zip-stored'
+  | 'tar-member'
+  | 'zip-deflated-memory'
+  | 'zip-deflated-index'
+  | 'zip-deflated-seekable';
 
 /** A source for a large deflated entry from its prepared index, or `null` when it has none (yet). */
 export type IndexedOpener = (archive: ExtractSource, dataOffset: number) => EntrySource | null;
@@ -102,6 +108,7 @@ export async function openEntrySource(
   policy: DiskPolicy,
   signal: AbortSignal,
   indexed?: IndexedOpener,
+  seekable?: IndexedOpener,
 ): Promise<EntrySource> {
   try {
     checkLocator(archive, locator);
@@ -117,7 +124,7 @@ export async function openEntrySource(
     }
     const size = entrySize(locator);
     if (size > policy.deflate.maxEntryBytes) {
-      const source = indexed?.(archive, dataOffset) ?? null;
+      const source = seekable?.(archive, dataOffset) ?? indexed?.(archive, dataOffset) ?? null;
       if (source) return source;
       throw new DiskError(
         indexed ? 'disk_preparation_required' : 'disk_deflated_too_large',

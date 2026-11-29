@@ -196,7 +196,20 @@ export const DISK_SOURCE_KINDS = [
   'tar-member',
   'zip-deflated-memory',
   'zip-deflated-index',
+  'zip-deflated-seekable',
 ] as const;
+
+/**
+ * An entry's Embedded Seek Index (decision 0065), as checked against its central record: the restart points an M4
+ * agent wrote into the Deflate stream, every `intervalBytes` of the image, and the size of the record that lists them.
+ */
+export const seekIndexSummarySchema = z.object({
+  version: z.number().int().positive(),
+  intervalBytes: sizeSchema,
+  restartPoints: sizeSchema,
+  bytes: sizeSchema,
+});
+export type SeekIndexSummary = z.infer<typeof seekIndexSummarySchema>;
 
 export const diskSummarySchema = z.object({
   entry: z.object({
@@ -206,6 +219,8 @@ export const diskSummarySchema = z.object({
     /** The image file's own size: its bytes in the archive, uncompressed. */
     sizeBytes: sizeSchema,
     source: z.enum(DISK_SOURCE_KINDS),
+    /** `zip-deflated-seekable` only: the embedded seek index it is read through. */
+    seekIndex: seekIndexSummarySchema.nullable().optional(),
   }),
   disk: z.object({
     format: z.enum(DISK_FORMATS),
@@ -224,9 +239,11 @@ export const diskSummarySchema = z.object({
    * What was proven about the image file's bytes. `selective`: only the ranges read were read, and no checksum
    * covers part of a file (the archive's CRC-32 and SHA-256 cover the whole file only). `entry-crc`: the whole image
    * was read, as a small deflated entry is, or a large one was when its index was prepared (decision 0063), and
-   * matched its CRC-32 and sizes. It says nothing of any guest file: those have no checksum of their own.
+   * matched its CRC-32 and sizes. `segments`: a seekable deflated image (decision 0065), of which every segment read
+   * was checked to decode on its own to exactly its length, and the whole image was not read: its CRC-32 is not
+   * checked. It says nothing of any guest file: those have no checksum of their own.
    */
-  integrity: z.enum(['selective', 'entry-crc']),
+  integrity: z.enum(['selective', 'entry-crc', 'segments']),
 });
 export type DiskSummary = z.infer<typeof diskSummarySchema>;
 
@@ -313,9 +330,11 @@ export const DISK_EXPLORE_MIN_BYTES = 64 * 1024;
  * - `direct`: a stored ZIP entry or a TAR member, read at any offset;
  * - `memory`: a small deflated entry, inflated whole into memory and checked first;
  * - `index`: a large deflated entry, read through a checkpoint index that must be prepared once (one verified pass);
+ * - `seekable`: a large deflated entry written seekable by an M4 agent (decision 0065), read at random through the
+ *   seek index embedded in the archive, with no preparation;
  * - `unsupported`: an encrypted entry, or a compression method the server does not read.
  */
-export const DISK_ACCESS_KINDS = ['direct', 'memory', 'index', 'unsupported'] as const;
+export const DISK_ACCESS_KINDS = ['direct', 'memory', 'index', 'seekable', 'unsupported'] as const;
 export type DiskAccessKind = (typeof DISK_ACCESS_KINDS)[number];
 
 /** `GET …/archive/disk/access?view&path`: read-only; it never starts anything. */
@@ -337,6 +356,14 @@ export const diskAccessSchema = z.object({
   /** Whether opening the disk may start its preparation by itself (the compressed size is small enough). */
   autoPrepare: z.boolean(),
   autoPrepareMaxCompressedBytes: sizeSchema,
+  /** `seekable` only: the embedded seek index. */
+  seekIndex: seekIndexSummarySchema.nullable().optional(),
+  /**
+   * A large deflated entry that carries a seek index this server does not use, and why: `unsupported` (another
+   * version or a larger interval), `invalid` (it does not describe the entry) or `rejected` (it did not match the
+   * compressed data when read). Such an entry is read as any other deflated entry (`index`).
+   */
+  seekIndexIgnored: z.enum(['unsupported', 'invalid', 'rejected']).nullable().optional(),
 });
 export type DiskAccess = z.infer<typeof diskAccessSchema>;
 
@@ -442,4 +469,6 @@ export const DISK_EXPLORER_ERROR_TEXT: Record<string, string> = {
   disk_session_expired: 'The disk image was closed after a while without use. It was opened again.',
   disk_worker_failed: 'The filesystem reader stopped unexpectedly. Try again.',
   disk_timeout: 'Reading the disk image took too long, so the server stopped. Try again.',
+  disk_seek_index_rejected:
+    'The seek index embedded in this disk image’s archive entry does not match its compressed data, so the server no longer uses it: the image is read as any other compressed image, and must be prepared once.',
 };

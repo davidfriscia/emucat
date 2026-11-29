@@ -42,6 +42,7 @@ const STATUS: Record<string, number> = {
   disk_session_expired: 409,
   disk_worker_failed: 502,
   disk_timeout: 504,
+  disk_seek_index_rejected: 409,
 };
 
 export class DiskError extends Error {

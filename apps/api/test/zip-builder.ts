@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
-import { crc32, deflateRawSync } from 'node:zlib';
+import { constants, crc32, createDeflateRaw, deflateRawSync } from 'node:zlib';
+import { ESI_EXTRA_ID, encodeSeekIndex } from '../src/disk/deflate/esi.js';
 
 /**
  * Builds ZIPs and TARs as EmuCat's agent writes them, for tests: directories and files in byte order, deflated, the
@@ -13,6 +14,10 @@ export interface BuildEntry {
   stored?: boolean;
   /** Unix mode bits, for entries that claim to be links or devices. */
   unixMode?: number;
+  /** The raw Deflate stream to store for `data`, instead of compressing it here (a seekable one, decision 0065). */
+  deflated?: Buffer;
+  /** The central record's extra field (an ESI record, for instance). */
+  centralExtra?: Buffer;
 }
 
 export function buildZip(entries: BuildEntry[]): Buffer {
@@ -24,7 +29,8 @@ export function buildZip(entries: BuildEntry[]): Buffer {
     const data = entry.data ?? Buffer.alloc(0);
     const directory = entry.name.endsWith('/');
     const method = directory || entry.stored ? 0 : 8;
-    const body = method === 8 ? deflateRawSync(data) : data;
+    const body = method === 8 ? (entry.deflated ?? deflateRawSync(data)) : data;
+    const extra = entry.centralExtra ?? Buffer.alloc(0);
     const crc = crc32(data);
     const local = Buffer.alloc(30);
     local.writeUInt32LE(0x04034b50, 0);
@@ -51,12 +57,13 @@ export function buildZip(entries: BuildEntry[]): Buffer {
     central.writeUInt32LE(body.length, 20);
     central.writeUInt32LE(data.length, 24);
     central.writeUInt16LE(name.length, 28);
+    central.writeUInt16LE(extra.length, 30);
     central.writeUInt32LE(
       entry.unixMode === undefined ? (directory ? 0x10 : 0) : (entry.unixMode << 16) >>> 0,
       38,
     );
     central.writeUInt32LE(offset, 42);
-    centrals.push(central, name);
+    centrals.push(central, name, extra);
     offset += local.length + name.length + body.length;
   }
   const directoryBytes = Buffer.concat(centrals);
@@ -148,4 +155,50 @@ export function buildTar(files: Array<[string, Buffer]>, type = '0'): Buffer {
   }
   parts.push(Buffer.alloc(1024));
   return Buffer.concat(parts);
+}
+
+/**
+ * Compresses `data` as an M4 agent does a seekable entry (decision 0065): one raw Deflate stream with a full flush
+ * before every `2^intervalLog2` bytes of input after the first. Returns the stream, the compressed offsets of its
+ * restart points, and the central extra field holding their ESI v1 record.
+ */
+export async function seekableDeflate(
+  data: Buffer,
+  intervalLog2 = 22,
+  level = 6,
+): Promise<{ body: Buffer; points: number[]; extra: Buffer }> {
+  const interval = 2 ** intervalLog2;
+  const deflate = createDeflateRaw({ level });
+  const chunks: Buffer[] = [];
+  let produced = 0;
+  deflate.on('data', (chunk: Buffer) => {
+    chunks.push(chunk);
+    produced += chunk.length;
+  });
+  const points: number[] = [];
+  const flush = () =>
+    new Promise<void>((resolve) => deflate.flush(constants.Z_FULL_FLUSH, () => resolve()));
+  for (let at = 0; at < data.length; at += interval) {
+    if (at > 0) {
+      await flush();
+      points.push(produced);
+    }
+    deflate.write(data.subarray(at, Math.min(data.length, at + interval)));
+  }
+  await new Promise<void>((resolve, reject) => {
+    deflate.on('end', resolve);
+    deflate.on('error', reject);
+    deflate.end();
+  });
+  const body = Buffer.concat(chunks);
+  const payload = encodeSeekIndex(intervalLog2, body.length, crc32(data), points);
+  return { body, points, extra: esiExtra(payload) };
+}
+
+/** An extra-field record of ID 0x4345 holding `payload`. */
+export function esiExtra(payload: Buffer): Buffer {
+  const head = Buffer.alloc(4);
+  head.writeUInt16LE(ESI_EXTRA_ID, 0);
+  head.writeUInt16LE(payload.length, 2);
+  return Buffer.concat([head, payload]);
 }

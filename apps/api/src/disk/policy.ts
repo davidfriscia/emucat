@@ -68,6 +68,25 @@ export interface DiskPolicy {
    * then random access from the nearest checkpoint. The index lives in memory only.
    */
   index: DeflateIndexPolicy;
+  /**
+   * Seekable deflated images (decision 0065): an entry an M4 agent wrote with restart points and an Embedded Seek
+   * Index, read segment by segment with no preparation. Decoded segments are kept in the same budget as the indexed
+   * path's (`index.segmentCacheBytes`).
+   */
+  seekable: SeekablePolicy;
+}
+
+export interface SeekablePolicy {
+  /** The largest restart interval read: one segment is decoded whole, so this bounds one decode's output. */
+  maxIntervalBytes: number;
+  /** Segment decodes at once on zlib's thread pool, and decodes waiting for one of them (beyond, `disk_busy`). */
+  decodes: number;
+  maxQueuedDecodes: number;
+  decodeTimeoutMs: number;
+  /** Decoded segments kept per open disk. */
+  segmentsPerSource: number;
+  /** Entries whose seek index was found not to match their data, remembered so that it is not used again. */
+  rejectedKept: number;
 }
 
 export interface DeflateIndexPolicy {
@@ -174,6 +193,14 @@ export const DEFAULT_DISK_POLICY: DiskPolicy = {
     headProbeBytes: 2 * MiB,
     headProbeCompressedBytes: 4 * MiB,
     preparations: { max: 32, perUser: 4, heartbeatMs: 30_000, retentionMs: 120_000 },
+  },
+  seekable: {
+    maxIntervalBytes: 16 * MiB,
+    decodes: 2,
+    maxQueuedDecodes: 32,
+    decodeTimeoutMs: 20_000,
+    segmentsPerSource: 4,
+    rejectedKept: 256,
   },
 };
 

@@ -1,3 +1,4 @@
+import { findSeekIndex, type SeekIndexRecord } from '../disk/deflate/esi.js';
 import {
   ARCHIVE_INSPECTION_ERROR_TEXT,
   archiveFormatFor,
@@ -192,10 +193,18 @@ function weightOf(views: Partial<Record<ArchiveView, ViewIndex>>): number {
         ENTRY_WEIGHT_BYTES +
         2 * (entry.name.length + entry.path.length) +
         (entry.modifiedAt ? 2 * entry.modifiedAt.length : 0) +
-        (entry.sha256 ? 128 : 0);
+        (entry.sha256 ? 128 : 0) +
+        (entry.locator?.format === 'zip' ? (entry.locator.seekIndex?.payload?.length ?? 0) : 0);
     }
   }
   return total;
+}
+
+/** A deflated entry's seek index record (decision 0065), kept with its locator; checked only when it is used. */
+function seekIndexOf(entry: ZipEntry): { seekIndex?: SeekIndexRecord } {
+  if (entry.method !== 8) return {};
+  const record = findSeekIndex(entry.extra);
+  return record ? { seekIndex: record } : {};
 }
 
 function zipMethod(entry: ZipEntry): ArchiveEntry['method'] {
@@ -808,6 +817,7 @@ export class ArchiveInspection {
             crc32: entry.crc32 >>> 0,
             flags: entry.flags,
             limit: inspected.directoryOffset,
+            ...seekIndexOf(entry),
           };
       if (locator) locators.set(path, locator);
       return {
