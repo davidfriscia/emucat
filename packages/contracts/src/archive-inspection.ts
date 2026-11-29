@@ -141,6 +141,14 @@ export type ArchiveContentKind = (typeof ARCHIVE_CONTENT_KINDS)[number];
 export const ARCHIVE_PREVIEW_MODES = ['text', 'rendered', 'image', 'pdf', 'hex'] as const;
 export type ArchivePreviewMode = (typeof ARCHIVE_PREVIEW_MODES)[number];
 
+/**
+ * What a file's first bytes say about it being a disk image: `disk`, a disk structure was found (it still must be
+ * explored to be one); `undecided`, its structure lies beyond those bytes; `not-disk`, those bytes rule a disk out;
+ * `unsupported`, a disk format the server does not read (VHDX, VMDK).
+ */
+export const DISK_CANDIDATE_VERDICTS = ['disk', 'undecided', 'not-disk', 'unsupported'] as const;
+export type DiskCandidateVerdict = (typeof DISK_CANDIDATE_VERDICTS)[number];
+
 export const archiveEntryDetailsSchema = z.object({
   view: archiveViewSchema,
   entry: archiveEntrySchema,
@@ -181,6 +189,20 @@ export const archiveEntryDetailsSchema = z.object({
     pdfBytes: sizeSchema,
     imagePixels: sizeSchema,
   }),
+  /**
+   * Whether the file may be a disk image (M3), for a binary file of the version's archive of at least
+   * `DISK_EXPLORE_MIN_BYTES`: the server's own disk rules applied to the first bytes it reads to detect the file's
+   * type, read a little further for such a file (36 KiB, through the first optical volume descriptor) and never more. A hint of what to offer, never a classification: only exploring the file
+   * decides. Absent (or `null`) when not judged.
+   */
+  diskCandidate: z
+    .object({
+      verdict: z.enum(DISK_CANDIDATE_VERDICTS),
+      /** What was found, in words, such as `MBR partition table` or `QCOW2 header`, when anything was. */
+      structure: z.string().nullable(),
+    })
+    .nullable()
+    .optional(),
 });
 export type ArchiveEntryDetails = z.infer<typeof archiveEntryDetailsSchema>;
 

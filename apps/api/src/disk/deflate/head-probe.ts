@@ -41,13 +41,62 @@ class HeadSource implements ByteSource {
 
 export type HeadVerdict = 'disk' | 'undecided';
 
+/** What, in the head, made it a disk: a few words for a person, never bytes. */
+const SCHEME_STRUCTURE: Record<string, string> = {
+  optical: 'an optical volume descriptor',
+  superfloppy: 'a boot sector with a BIOS parameter block',
+  gpt: 'a GPT partition table',
+  mbr: 'an MBR partition table',
+};
+
+/**
+ * The same rules as a hint for Archive Explorer (M3): whether a binary file's first bytes, already read to tell its
+ * type, look like a disk image, and which structure says so. Never throws for what the bytes hold: a refusal is the
+ * verdict `not-disk` or `unsupported`. Not a classification; exploring the file still decides.
+ */
+export async function diskHeadHint(
+  head: Buffer,
+  sizeBytes: number,
+  policy: DiskPolicy,
+  signal: AbortSignal,
+): Promise<{
+  verdict: 'disk' | 'undecided' | 'not-disk' | 'unsupported';
+  structure: string | null;
+}> {
+  let structure: string | null = null;
+  try {
+    const verdict = await judgeHead(head, sizeBytes, policy, signal, (what) => {
+      structure = what;
+    });
+    return { verdict, structure: verdict === 'disk' ? structure : null };
+  } catch (error) {
+    if (error instanceof DiskError && error.code === 'disk_format_unsupported') {
+      return { verdict: 'unsupported', structure: error.message };
+    }
+    if (error instanceof DiskError) return { verdict: 'not-disk', structure: null };
+    throw error;
+  }
+}
+
 export async function probeDiskHead(
   head: Buffer,
   sizeBytes: number,
   policy: DiskPolicy,
   signal: AbortSignal,
 ): Promise<HeadVerdict> {
-  if (isQcow2(head) || isVdi(head) || head.toString('latin1', 0, 8) === 'conectix') return 'disk';
+  return judgeHead(head, sizeBytes, policy, signal, () => undefined);
+}
+
+async function judgeHead(
+  head: Buffer,
+  sizeBytes: number,
+  policy: DiskPolicy,
+  signal: AbortSignal,
+  found: (structure: string) => void,
+): Promise<HeadVerdict> {
+  if (isQcow2(head)) return (found('a QCOW2 header'), 'disk');
+  if (isVdi(head)) return (found('a VirtualBox VDI header'), 'disk');
+  if (head.toString('latin1', 0, 8) === 'conectix') return (found('a VHD footer copy'), 'disk');
   const magic = head.toString('latin1', 0, 8);
   if (magic === 'vhdxfile') throw new DiskError('disk_format_unsupported', 'VHDX');
   const four = head.toString('latin1', 0, 4);
@@ -72,10 +121,12 @@ export async function probeDiskHead(
     throw error;
   }
   if (layout.scheme === 'none') throw new DiskError('disk_not_recognized', 'No structure');
+  found(SCHEME_STRUCTURE[layout.scheme] ?? 'a partition table');
   if (layout.scheme !== 'mbr') return 'disk';
   // As the full path judges it: a known partition type id is structure enough (a Linux disk's filesystem is named,
   // and refused, only once opened).
-  if (layout.partitions.some((partition) => !partition.typeLabel.endsWith(' Unknown'))) return 'disk';
+  if (layout.partitions.some((partition) => !partition.typeLabel.endsWith(' Unknown')))
+    return 'disk';
   let undecided = false;
   for (const partition of layout.partitions) {
     try {

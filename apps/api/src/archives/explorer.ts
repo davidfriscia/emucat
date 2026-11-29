@@ -3,6 +3,7 @@ import { PassThrough, type Readable } from 'node:stream';
 import {
   ARCHIVE_INSPECTION_ERROR_TEXT,
   ARCHIVE_PREVIEW_HEADERS,
+  DISK_EXPLORE_MIN_BYTES,
   detectContent,
   findPdfHeader,
   type ArchiveEntryDetails,
@@ -12,6 +13,8 @@ import {
   type VmIdentity,
 } from '@emucat/contracts';
 import type { FastifyBaseLogger } from 'fastify';
+import { diskHeadHint } from '../disk/deflate/head-probe.js';
+import { DEFAULT_DISK_POLICY } from '../disk/policy.js';
 import { ApiError } from '../errors.js';
 import {
   EntryVerifier,
@@ -40,6 +43,8 @@ const problem = (status: number, code: string, message?: string) =>
 
 /** How many bytes are read to tell what a file is. */
 export const SNIFF_BYTES = 4096;
+/** How many are read of a file that may be a disk image: through the first optical volume descriptor (M3). */
+export const DISK_HINT_BYTES = 16 * 2048 + 2048 + 2048;
 export const formatBytes = (bytes: number) =>
   bytes >= 1024 * 1024
     ? `${Math.round((bytes / 1024 / 1024) * 10) / 10} MiB`
@@ -247,9 +252,15 @@ export class ArchiveExplorer {
     return this.previewing(request, async (signal) => {
       const resolved = await this.inspection.entry(vm, versionId, query.view, query.path, signal);
       const size = entrySize(resolved.locator);
-      const head =
-        size === 0 ? Buffer.alloc(0) : (await this.read(resolved, signal, SNIFF_BYTES)).data;
-      const detected = detectContent(resolved.entry.path, head);
+      // A file large enough to be a disk image is read a little further, to the first optical volume descriptor, so
+      // that the disk rules can say what its first bytes hold (M3). The type is still told from the first 4 KiB.
+      const sniff = size >= DISK_EXPLORE_MIN_BYTES ? DISK_HINT_BYTES : SNIFF_BYTES;
+      const head = size === 0 ? Buffer.alloc(0) : (await this.read(resolved, signal, sniff)).data;
+      const detected = detectContent(resolved.entry.path, head.subarray(0, SNIFF_BYTES));
+      const diskCandidate =
+        detected.kind === 'binary' && size >= DISK_EXPLORE_MIN_BYTES
+          ? await diskHeadHint(head, size, DEFAULT_DISK_POLICY, signal).catch(() => null)
+          : null;
       const { preview, download } = this.policy;
       const modes: ArchivePreviewMode[] = [];
       const unavailable: Record<string, string> = {};
@@ -298,6 +309,7 @@ export class ArchiveExplorer {
           pdfBytes: preview.pdfBytes,
           imagePixels: preview.imagePixels,
         },
+        diskCandidate,
       };
     });
   }
