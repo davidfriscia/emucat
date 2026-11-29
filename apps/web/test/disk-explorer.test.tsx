@@ -432,7 +432,7 @@ describe('Disk Image Explorer in Archive Explorer', () => {
     expect(raw.getAttribute('aria-expanded')).toBeNull();
     fireEvent.click(raw);
     const panel = within(await view.findByRole('region', { name: 'File 104mb-dos622ita' }));
-    fireEvent.click(await panel.findByRole('button', { name: 'Browse as a disk image' }));
+    fireEvent.click(await panel.findByRole('button', { name: 'Explore as disk image' }));
     expect(await view.findByRole('treeitem', { name: /Partition 1 · FAT16/ })).toBeTruthy();
     await waitFor(() =>
       expect(
@@ -452,6 +452,140 @@ describe('Disk Image Explorer in Archive Explorer', () => {
     const panel = within(await view.findByRole('region', { name: 'File hdd0.img' }));
     // A disk image file is browsed from the tree, or from its own button.
     expect(await panel.findByRole('button', { name: 'Browse this disk image' })).toBeTruthy();
-    expect(panel.queryByRole('button', { name: 'Browse as a disk image' })).toBeNull();
+    expect(panel.queryByRole('button', { name: 'Explore as disk image' })).toBeNull();
   });
+});
+
+// --- Large deflated disk images (decision 0063) ---------------------------------------------------------------
+
+const PREPARATION_ID = 'AbCdEfGhIjKlMnOpQrStUv';
+const RAW = '104mb-dos622ita';
+
+const access = (autoPrepare: boolean) => ({
+  entry: {
+    view: 'logical',
+    path: RAW,
+    name: RAW,
+    compressedSizeBytes: autoPrepare ? 4_545_341 : 791_310_606,
+    sizeBytes: 109_051_904,
+  },
+  access: 'index',
+  ready: false,
+  preparing: false,
+  autoPrepare,
+  autoPrepareMaxCompressedBytes: 67_108_864,
+});
+
+const preparation = (state: string, compressedDone: number, error: string | null = null) => ({
+  id: PREPARATION_ID,
+  entry: { view: 'logical', path: RAW, name: RAW },
+  state,
+  compressedDone,
+  compressedTotal: 4_545_341,
+  sizeBytes: 109_051_904,
+  elapsedMs: 120,
+  error,
+  index: state === 'ready' ? { checkpoints: 26, bytes: 25_260 } : null,
+});
+
+/**
+ * The server as it answers for the project owner's extensionless 86Box disk, stored Deflated: no index yet, then a
+ * preparation that reads, verifies and is ready, then the summary through the index.
+ */
+function deflatedRoutes(options: { autoPrepare?: boolean; outcome?: 'ready' | 'failed' } = {}) {
+  let prepared = false;
+  let polls = 0;
+  return routes({
+    [`GET ${DISK}`]: (call: RecordedCall) => {
+      const path = call.query.get('path') ?? '';
+      if (path === RAW && !prepared) {
+        return apiError(409, 'disk_preparation_required', 'Server words that must not be shown.');
+      }
+      return {
+        ...diskSummary(path),
+        entry: { ...diskSummary(path).entry, source: 'zip-deflated-index' },
+      };
+    },
+    [`GET ${DISK}/access`]: () => access(options.autoPrepare ?? true),
+    [`POST ${DISK}/preparations`]: () => preparation('reading', 1_200_000),
+    [`GET ${DISK}/preparations/${PREPARATION_ID}`]: () => {
+      polls += 1;
+      if (polls === 1) return preparation('verifying', 4_545_341);
+      if (options.outcome === 'failed')
+        return preparation('failed', 4_545_341, 'disk_not_recognized');
+      prepared = true;
+      return preparation('ready', 4_545_341);
+    },
+    [`DELETE ${DISK}/preparations/${PREPARATION_ID}`]: () => preparation('cancelled', 1_200_000),
+  });
+}
+
+const LONG = { timeout: 5_000 };
+
+describe('Disk Image Explorer: large deflated images', () => {
+  it(
+    'explores an extensionless deflated disk: prepares it, shows progress, then its partitions',
+    { timeout: 15_000 },
+    async () => {
+      const { calls } = mockApi(deflatedRoutes());
+      render(<ArchiveExplorerDialog vm={VM} node={node()} onClose={() => undefined} />);
+      const view = await dialog();
+      fireEvent.click(await view.findByRole('treeitem', { name: RAW }));
+      const panel = within(await view.findByRole('region', { name: `File ${RAW}` }));
+      fireEvent.click(await panel.findByRole('button', { name: 'Explore as disk image' }));
+      // Real progress in compressed bytes, never 100% before it is verified.
+      expect(
+        await view.findByText(`Preparing ${RAW}: 1.1 MiB of 4.3 MiB read (26%)`, undefined, LONG),
+      ).toBeTruthy();
+      expect(await view.findByText(`Verifying ${RAW}…`, undefined, LONG)).toBeTruthy();
+      expect(await view.findByRole('treeitem', { name: /Partition 1 · FAT16/ }, LONG)).toBeTruthy();
+      expect(view.queryByText(/100%/)).toBeNull();
+      expect(view.queryByText(/Server words/)).toBeNull();
+      const posted = calls.filter((call) => call.method === 'POST');
+      expect(posted.map((call) => [call.path, call.body])).toEqual([
+        [`${DISK}/preparations`, { view: 'logical', path: RAW }],
+      ]);
+      diskCalls(calls);
+    },
+  );
+
+  it('asks before preparing a large one, and stops when asked', async () => {
+    const { calls } = mockApi(deflatedRoutes({ autoPrepare: false }));
+    render(<ArchiveExplorerDialog vm={VM} node={node()} onClose={() => undefined} />);
+    const view = await dialog();
+    fireEvent.click(await view.findByRole('treeitem', { name: RAW }));
+    const panel = within(await view.findByRole('region', { name: `File ${RAW}` }));
+    fireEvent.click(await panel.findByRole('button', { name: 'Explore as disk image' }));
+    expect(await view.findByText(/is compressed \(754\.7 MiB for 104\.0 MiB\)/)).toBeTruthy();
+    // Nothing is started before the person asks.
+    expect(calls.some((call) => call.method === 'POST')).toBe(false);
+    fireEvent.click(view.getByRole('treeitem', { name: `Prepare ${RAW}` }));
+    fireEvent.click(await view.findByRole('treeitem', { name: `Stop preparing ${RAW}` }));
+    expect(await view.findByText(`Preparing ${RAW} was stopped.`)).toBeTruthy();
+    await waitFor(() =>
+      expect(
+        calls.some((call) => call.method === 'DELETE' && call.path.endsWith(PREPARATION_ID)),
+      ).toBe(true),
+    );
+    expect(view.getByRole('treeitem', { name: `Prepare ${RAW}` })).toBeTruthy();
+  });
+
+  it(
+    'says why a preparation failed, in its own words, and offers no retry for a file that is not a disk',
+    { timeout: 15_000 },
+    async () => {
+      mockApi(deflatedRoutes({ outcome: 'failed' }));
+      render(<ArchiveExplorerDialog vm={VM} node={node()} onClose={() => undefined} />);
+      const view = await dialog();
+      fireEvent.click(await view.findByRole('treeitem', { name: RAW }));
+      const panel = within(await view.findByRole('region', { name: `File ${RAW}` }));
+      fireEvent.click(await panel.findByRole('button', { name: 'Explore as disk image' }));
+      expect(
+        await view.findByText(/No disk structure was found in this file/, undefined, LONG),
+      ).toBeTruthy();
+      expect(view.queryByRole('treeitem', { name: `Try reading ${RAW} again` })).toBeNull();
+      // The file itself is still shown by the normal File Viewer.
+      expect(panel.getByRole('button', { name: 'Explore as disk image' })).toBeTruthy();
+    },
+  );
 });

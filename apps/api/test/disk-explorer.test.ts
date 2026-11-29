@@ -278,7 +278,7 @@ describe('Disk Image Explorer: browsing', () => {
     await released(w);
   });
 
-  it('reads a small deflated image in memory, checks its CRC, and refuses a large one', async () => {
+  it('reads a small deflated image in memory, checks its CRC, and asks for a large one to be prepared', async () => {
     const w = await serverWorld({ overrides: { disks: diskPolicy({ idleMs: 100 }) } });
     const { base } = await diskVersion(
       w,
@@ -289,7 +289,8 @@ describe('Disk Image Explorer: browsing', () => {
     expect([info.entry.source, info.integrity]).toEqual(['zip-deflated-memory', 'entry-crc']);
     expect((await listing(w, base, 'disks/floppy.img', 'whole', [])).total).toBeGreaterThan(3);
     const big = await w.admin.get(`${base}?${q('disks/big.img')}`);
-    expect([big.statusCode, errorCode(big)]).toEqual([422, 'disk_deflated_too_large']);
+    // Decision 0063: a large deflated image is read through an index, prepared first.
+    expect([big.statusCode, errorCode(big)]).toEqual([409, 'disk_preparation_required']);
     await released(w);
   });
 });
