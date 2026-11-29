@@ -49,7 +49,7 @@ the server or the browser. A guest file the administrator downloads is streamed 
 | ZIP, stored (method 0)         | In place: the entry's data range, after its local header                                     |
 | TAR / OVA member               | In place: the member's data range (OVA files are TAR, [0057](0057-ova-tar-compatibility.md)) |
 | ZIP, Deflated, ≤ 16 MiB        | Inflated whole into memory (64 MiB in all), checked against its size and CRC-32 first        |
-| ZIP, Deflated, > 16 MiB        | Read through a checkpoint index, prepared first ([0063](0063-deflate-random-access.md))     |
+| ZIP, Deflated, > 16 MiB        | Read through a checkpoint index, prepared first ([0063](0063-deflate-random-access.md))      |
 
 `entry-source.ts` is the seam M2 extends: an `IndexedDeflateSource` is one more entry source; nothing above it changes.
 

@@ -717,14 +717,14 @@ merges `develop` into `main` and runs `emucatctl update` on MOON.
 
 M2 is committed on `develop`, on top of M1 (`acf1634`), by `david`, in logical commits:
 
-| Commit    | Subject                                                                                    |
-| --------- | ------------------------------------------------------------------------------------------ |
-| `9184de9` | build(api): Deflate index engine, zlib-rs in reproducible WebAssembly (decision 0063)      |
-| `6f12f5a` | feat(api): indexed random access to large Deflated entries (decision 0063)                 |
-| `91efe07` | feat(api): disk preparations, index cache and routes; structural disk detection            |
-| `1fdf445` | feat(web): Explore as disk image, and preparing large Deflated images                      |
-| `b9462d3` | test: Deflate engine, preparations, the extensionless disk end to end, real images         |
-| `9f468eb` | docs: large Deflated disk images (decision 0063), M2 report and MARS runbook               |
+| Commit    | Subject                                                                               |
+| --------- | ------------------------------------------------------------------------------------- |
+| `9184de9` | build(api): Deflate index engine, zlib-rs in reproducible WebAssembly (decision 0063) |
+| `6f12f5a` | feat(api): indexed random access to large Deflated entries (decision 0063)            |
+| `91efe07` | feat(api): disk preparations, index cache and routes; structural disk detection       |
+| `1fdf445` | feat(web): Explore as disk image, and preparing large Deflated images                 |
+| `b9462d3` | test: Deflate engine, preparations, the extensionless disk end to end, real images    |
+| `9f468eb` | docs: large Deflated disk images (decision 0063), M2 report and MARS runbook          |
 
 A last docs commit fills this section. Everything was pushed to `origin/develop` as a normal fast-forward, with no
 force-push. `main` and `origin/main` are unchanged at `79981c5`. Nothing was merged into `main`, and nothing was

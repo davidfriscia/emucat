@@ -22,7 +22,12 @@ import { fixturePath } from './disk-references.js';
 const enabled = process.env.EMUCAT_DEFLATE_BENCH === '1';
 const MiB = 1024 * 1024;
 const results: Record<string, unknown> = {
-  machine: { cpus: cpus()[0]?.model, cores: cpus().length, memoryBytes: totalmem(), node: process.version },
+  machine: {
+    cpus: cpus()[0]?.model,
+    cores: cpus().length,
+    memoryBytes: totalmem(),
+    node: process.version,
+  },
 };
 
 class Memory implements ExtractSource {
@@ -44,7 +49,7 @@ function diskLike(size: number): Buffer {
     x ^= x << 5;
     return x >>> 0;
   };
-  for (let at = 0; at < size; ) {
+  for (let at = 0; at < size;) {
     const length = Math.min(size - at, 512 + (next() % (64 * 1024)));
     const kind = next() % 4;
     if (kind === 0) for (let i = 0; i + 4 <= length; i += 4) out.writeUInt32LE(next(), at + i);
@@ -56,7 +61,9 @@ function diskLike(size: number): Buffer {
 
 const percentile = (values: number[], p: number) => {
   const sorted = [...values].sort((a, b) => a - b);
-  return Number((sorted[Math.min(sorted.length - 1, Math.floor((p / 100) * sorted.length))] ?? 0).toFixed(2));
+  return Number(
+    (sorted[Math.min(sorted.length - 1, Math.floor((p / 100) * sorted.length))] ?? 0).toFixed(2),
+  );
 };
 
 async function measureBuild(plain: Buffer, compressed: Buffer, workers: EngineWorkers) {
@@ -90,13 +97,21 @@ async function measureBuild(plain: Buffer, compressed: Buffer, workers: EngineWo
       checkpoints: index.count,
       indexBytes: index.bytes,
       maxCheckpointGap: index.stats.maxCheckpointGap,
-      eventLoopDelayMs: { p99: Number((delay.percentile(99) / 1e6).toFixed(2)), max: Number((delay.max / 1e6).toFixed(2)) },
+      eventLoopDelayMs: {
+        p99: Number((delay.percentile(99) / 1e6).toFixed(2)),
+        max: Number((delay.max / 1e6).toFixed(2)),
+      },
       mainRssGrowthBytes: peak - rss,
     },
   };
 }
 
-async function measureReads(plain: Buffer, compressed: Buffer, index: DeflateIndex, workers: EngineWorkers) {
+async function measureReads(
+  plain: Buffer,
+  compressed: Buffer,
+  index: DeflateIndex,
+  workers: EngineWorkers,
+) {
   const policy = DEFAULT_DISK_POLICY.index;
   const cold: number[] = [];
   const warm: number[] = [];
@@ -104,7 +119,15 @@ async function measureReads(plain: Buffer, compressed: Buffer, index: DeflateInd
   const rand = (n: number) => ((x = (x * 1103515245 + 12345) >>> 0), x % n);
   for (let i = 0; i < 40; i += 1) {
     // A fresh source each time: nothing kept, so the read decodes from its checkpoint.
-    const source = new IndexedDeflateSource(new Memory(compressed), 0, index, () => undefined, workers, policy, new MemoryBudget(policy.segmentCacheBytes));
+    const source = new IndexedDeflateSource(
+      new Memory(compressed),
+      0,
+      index,
+      () => undefined,
+      workers,
+      policy,
+      new MemoryBudget(policy.segmentCacheBytes),
+    );
     const offset = rand(plain.length - 4096);
     let started = performance.now();
     const first = await source.read(offset, 4096);
@@ -123,30 +146,46 @@ async function measureReads(plain: Buffer, compressed: Buffer, index: DeflateInd
 }
 
 describe.skipIf(!enabled)('Deflate engine measurements', () => {
-  it('synthetic 512 MiB disk-like image: build, event loop, random reads, concurrent builds', { timeout: 900_000 }, async () => {
-    const policy = DEFAULT_DISK_POLICY.index;
-    const workers = new EngineWorkers(policy, new MemoryBudget(policy.workers * policy.workerReservationBytes));
-    const plain = diskLike(512 * MiB);
-    const compressed = deflateRawSync(plain, { level: 6 });
-    const { index, stats } = await measureBuild(plain, compressed, workers);
-    results.synthetic512 = { ...stats, reads: await measureReads(plain, compressed, index, workers) };
+  it(
+    'synthetic 512 MiB disk-like image: build, event loop, random reads, concurrent builds',
+    { timeout: 900_000 },
+    async () => {
+      const policy = DEFAULT_DISK_POLICY.index;
+      const workers = new EngineWorkers(
+        policy,
+        new MemoryBudget(policy.workers * policy.workerReservationBytes),
+      );
+      const plain = diskLike(512 * MiB);
+      const compressed = deflateRawSync(plain, { level: 6 });
+      const { index, stats } = await measureBuild(plain, compressed, workers);
+      results.synthetic512 = {
+        ...stats,
+        reads: await measureReads(plain, compressed, index, workers),
+      };
 
-    // Two builds at once (the default maxBuilds), each in its own worker.
-    const started = performance.now();
-    const both = await Promise.all([measureBuild(plain, compressed, workers), measureBuild(plain, compressed, workers)]);
-    results.concurrent2 = {
-      wallMs: Math.round(performance.now() - started),
-      eachMs: both.map((b) => b.stats.buildMs),
-      eventLoopDelayMs: both.map((b) => b.stats.eventLoopDelayMs),
-    };
-    workers.close();
-  });
+      // Two builds at once (the default maxBuilds), each in its own worker.
+      const started = performance.now();
+      const both = await Promise.all([
+        measureBuild(plain, compressed, workers),
+        measureBuild(plain, compressed, workers),
+      ]);
+      results.concurrent2 = {
+        wallMs: Math.round(performance.now() - started),
+        eachMs: both.map((b) => b.stats.buildMs),
+        eventLoopDelayMs: both.map((b) => b.stats.eventLoopDelayMs),
+      };
+      workers.close();
+    },
+  );
 
   it('the real 104mb-dos622ita', { timeout: 300_000 }, async () => {
     const path = fixturePath(4);
     if (!existsSync(path)) return;
     const policy = DEFAULT_DISK_POLICY.index;
-    const workers = new EngineWorkers(policy, new MemoryBudget(policy.workers * policy.workerReservationBytes));
+    const workers = new EngineWorkers(
+      policy,
+      new MemoryBudget(policy.workers * policy.workerReservationBytes),
+    );
     const plain = readFileSync(path);
     const compressed = deflateRawSync(plain, { level: 6 });
     const { index, stats } = await measureBuild(plain, compressed, workers);
