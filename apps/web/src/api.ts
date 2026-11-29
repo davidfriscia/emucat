@@ -5,6 +5,8 @@ import {
   archiveSummarySchema,
   serverConnectionTestSchema,
   type ArchiveEntryDetails,
+  type DiskAccess,
+  type DiskPreparation,
   type ArchivePreviewKind,
   type ArchiveListingResponse,
   type ArchiveSummary,
@@ -12,6 +14,8 @@ import {
   type ServerConnectionTest,
 } from '@emucat/contracts';
 import {
+  diskAccessSchema,
+  diskPreparationSchema,
   diskSummarySchema,
   guestEntryDetailsSchema,
   guestListingResponseSchema,
@@ -893,6 +897,61 @@ export function fetchDiskSummary(
   return requestJson(`${archivePath(vm, versionId)}/disk?${fileQuery(file)}`, diskSummarySchema, {
     signal,
   });
+}
+
+// Large deflated disk images (decision 0063): how a file would be read as a disk, and preparing its index.
+
+export function fetchDiskAccess(
+  vm: VmIdentity,
+  versionId: string,
+  file: ArchiveFileRef,
+  signal?: AbortSignal,
+): Promise<DiskAccess> {
+  return requestJson(
+    `${archivePath(vm, versionId)}/disk/access?${fileQuery(file)}`,
+    diskAccessSchema,
+    {
+      signal,
+    },
+  );
+}
+
+export function startDiskPreparation(
+  vm: VmIdentity,
+  versionId: string,
+  file: ArchiveFileRef,
+  signal?: AbortSignal,
+): Promise<DiskPreparation> {
+  return requestJson(`${archivePath(vm, versionId)}/disk/preparations`, diskPreparationSchema, {
+    method: 'POST',
+    body: { view: file.view, path: file.path },
+    signal,
+  });
+}
+
+export function fetchDiskPreparation(
+  vm: VmIdentity,
+  versionId: string,
+  preparationId: string,
+  signal?: AbortSignal,
+): Promise<DiskPreparation> {
+  return requestJson(
+    `${archivePath(vm, versionId)}/disk/preparations/${encodeURIComponent(preparationId)}`,
+    diskPreparationSchema,
+    { signal },
+  );
+}
+
+export function cancelDiskPreparation(
+  vm: VmIdentity,
+  versionId: string,
+  preparationId: string,
+): Promise<DiskPreparation> {
+  return requestJson(
+    `${archivePath(vm, versionId)}/disk/preparations/${encodeURIComponent(preparationId)}`,
+    diskPreparationSchema,
+    { method: 'DELETE' },
+  );
 }
 
 export function fetchGuestEntries(

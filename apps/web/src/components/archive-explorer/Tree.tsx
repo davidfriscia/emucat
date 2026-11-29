@@ -3,7 +3,9 @@ import {
   type ArchiveEntry,
   type ArchiveListingResponse,
   type ArchiveView,
+  type DiskAccess,
   type DiskPartition,
+  type DiskPreparation,
   type DiskSummary,
   type GuestEntry,
   type GuestListingResponse,
@@ -26,8 +28,12 @@ import {
   downloadArchiveFile,
   fetchArchiveEntries,
   fetchArchiveEntry,
+  cancelDiskPreparation,
+  fetchDiskAccess,
+  fetchDiskPreparation,
   fetchDiskSummary,
   fetchGuestEntries,
+  startDiskPreparation,
 } from '../../api';
 import type { LocalArchiveClient } from '../../archive-local/client';
 import {
@@ -107,11 +113,55 @@ interface NestedNode {
 
 type Expandable = 'directory' | 'archive' | 'disk' | null;
 
-/** A disk image file opened in the tree: its summary, once read. */
+/**
+ * A disk image file opened in the tree: its summary, once read. A large deflated image (decision 0063) is prepared
+ * first: `prepare` waits for the person to ask (or says a preparation was stopped), `preparing` follows one.
+ */
 interface DiskNode {
-  status: 'loading' | 'ready' | 'error';
+  status: 'loading' | 'ready' | 'error' | 'prepare' | 'preparing';
   summary: DiskSummary | null;
   error: unknown;
+  access?: DiskAccess | null;
+  preparation?: DiskPreparation | null;
+  cancelled?: boolean;
+}
+
+/** How often a preparation is asked about; the server forgets one nobody asks about for 30 seconds. */
+const PREPARATION_POLL_MS = 1000;
+const PREPARATION_FINAL = new Set(['ready', 'failed', 'cancelled']);
+
+const pause = (ms: number, signal: AbortSignal) =>
+  new Promise<void>((resolve, reject) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(new DOMException('Aborted', 'AbortError'));
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    if (signal.aborted) onAbort();
+    else signal.addEventListener('abort', onAbort, { once: true });
+  });
+
+/** What a preparation is doing, in words; never 100% before it has been verified. */
+export function preparationText(name: string, preparation: DiskPreparation): string {
+  switch (preparation.state) {
+    case 'queued':
+      return `Waiting to prepare ${name}…`;
+    case 'detecting':
+      return `Checking that ${name} is a disk image…`;
+    case 'reading': {
+      const total = preparation.compressedTotal;
+      const percent =
+        total > 0 ? Math.min(99, Math.floor((preparation.compressedDone / total) * 100)) : 0;
+      return `Preparing ${name}: ${formatBytes(preparation.compressedDone)} of ${formatBytes(total)} read (${percent}%)`;
+    }
+    case 'verifying':
+      return `Verifying ${name}…`;
+    default:
+      return `Preparing ${name}…`;
+  }
 }
 
 interface GuestDirectory {
@@ -131,6 +181,10 @@ const FINAL_DISK_ERRORS = new Set([
   'disk_malformed',
   'partition_table_malformed',
   'disk_deflated_too_large',
+  'disk_deflate_invalid',
+  'disk_entry_integrity',
+  'disk_index_too_large',
+  'disk_index_gap_exceeded',
   'filesystem_unsupported',
   'filesystem_feature_unsupported',
   'filesystem_malformed',
@@ -482,29 +536,99 @@ export function ArchiveTree({
     }
   }, []);
 
+  // One run per disk image at a time (opening, preparing, following), and the preparation it follows.
+  const diskRuns = useRef(new Map<string, AbortController>());
+  const preparationIds = useRef(new Map<string, string>());
+
+  /**
+   * Opens a disk image. A large deflated one is prepared first (decision 0063): at once when it is small enough
+   * (`autoPrepare`), or when `prepare` says the person asked; otherwise the tree offers Prepare. Asking again for a
+   * preparation already running (after a refresh, from another tab) joins it.
+   */
   const loadDisk = useCallback(
-    async (path: string) => {
-      setDisks((current) =>
-        new Map(current).set(path, { status: 'loading', summary: null, error: null }),
-      );
+    async (path: string, prepare = false) => {
+      diskRuns.current.get(path)?.abort();
+      const run = new AbortController();
+      diskRuns.current.set(path, run);
+      controllers.current.add(run);
+      const { signal } = run;
+      const vmRef = { emulatorType, vmName };
+      const file = { view, path };
+      const set = (node: DiskNode) => {
+        if (!signal.aborted) setDisks((current) => new Map(current).set(path, node));
+      };
+      set({ status: 'loading', summary: null, error: null });
       try {
-        const summary = await tracked((signal) =>
-          fetchDiskSummary({ emulatorType, vmName }, versionId, { view, path }, signal),
-        );
-        setDisks((current) =>
-          new Map(current).set(path, { status: 'ready', summary, error: null }),
-        );
-        setAnnouncement(
-          `${nameOf(path)}: ${summary.partitions.length} ${summary.partitions.length === 1 ? 'partition' : 'partitions'}.`,
-        );
+        for (let attempt = 0; ; attempt += 1) {
+          try {
+            const summary = await fetchDiskSummary(vmRef, versionId, file, signal);
+            set({ status: 'ready', summary, error: null });
+            setAnnouncement(
+              `${nameOf(path)}: ${summary.partitions.length} ${summary.partitions.length === 1 ? 'partition' : 'partitions'}.`,
+            );
+            return;
+          } catch (error) {
+            const needsIndex =
+              error instanceof ApiRequestError && error.code === 'disk_preparation_required';
+            if (!needsIndex || attempt > 0) throw error;
+          }
+          const access = await fetchDiskAccess(vmRef, versionId, file, signal);
+          if (!prepare && !access.autoPrepare && !access.preparing) {
+            set({ status: 'prepare', summary: null, error: null, access });
+            return;
+          }
+          let preparation = await startDiskPreparation(vmRef, versionId, file, signal);
+          preparationIds.current.set(path, preparation.id);
+          setAnnouncement(`Preparing ${nameOf(path)}.`);
+          while (!PREPARATION_FINAL.has(preparation.state)) {
+            set({ status: 'preparing', summary: null, error: null, access, preparation });
+            await pause(PREPARATION_POLL_MS, signal);
+            preparation = await fetchDiskPreparation(vmRef, versionId, preparation.id, signal);
+          }
+          preparationIds.current.delete(path);
+          if (preparation.state === 'cancelled') {
+            set({ status: 'prepare', summary: null, error: null, access, cancelled: true });
+            return;
+          }
+          if (preparation.state === 'failed') {
+            const code = preparation.error ?? 'disk_worker_failed';
+            throw new ApiRequestError(422, code, problemText(new ApiRequestError(422, code, code)));
+          }
+          // Ready: the summary is read again, now through the index.
+        }
       } catch (error) {
-        if ((error as Error).name === 'AbortError') return;
-        setDisks((current) =>
-          new Map(current).set(path, { status: 'error', summary: null, error }),
-        );
+        if ((error as Error).name === 'AbortError' || signal.aborted) return;
+        set({ status: 'error', summary: null, error });
+      } finally {
+        controllers.current.delete(run);
+        if (diskRuns.current.get(path) === run) diskRuns.current.delete(path);
       }
     },
-    [tracked, emulatorType, vmName, versionId, view],
+    [emulatorType, vmName, versionId, view],
+  );
+
+  /** Stops preparing a disk image for this person; the server stops the build once nobody waits for it. */
+  const cancelPreparation = useCallback(
+    async (path: string) => {
+      const id = preparationIds.current.get(path);
+      const access = disks.get(path)?.access ?? null;
+      diskRuns.current.get(path)?.abort();
+      preparationIds.current.delete(path);
+      setDisks((current) =>
+        new Map(current).set(path, {
+          status: 'prepare',
+          summary: null,
+          error: null,
+          access,
+          cancelled: true,
+        }),
+      );
+      setAnnouncement(`Stopped preparing ${nameOf(path)}.`);
+      if (id) {
+        await cancelDiskPreparation({ emulatorType, vmName }, versionId, id).catch(() => undefined);
+      }
+    },
+    [disks, emulatorType, vmName, versionId],
   );
 
   const loadGuest = useCallback(
@@ -988,6 +1112,46 @@ export function ArchiveTree({
       });
       return;
     }
+    if (node.status === 'preparing' && node.preparation) {
+      rows.push({
+        kind: 'status',
+        key: `${hostKey}${SEP}preparing`,
+        level,
+        busy: true,
+        problem: false,
+        text: preparationText(entry.name, node.preparation),
+      });
+      rows.push({
+        kind: 'action',
+        key: `${hostKey}${SEP}cancel`,
+        level,
+        text: `Stop preparing ${entry.name}`,
+        run: () => void cancelPreparation(entry.path),
+      });
+      return;
+    }
+    if (node.status === 'prepare') {
+      const access = node.access;
+      rows.push({
+        kind: 'status',
+        key: `${hostKey}${SEP}prepare`,
+        level,
+        problem: false,
+        text: node.cancelled
+          ? `Preparing ${entry.name} was stopped.`
+          : access
+            ? `${entry.name} is compressed (${formatBytes(access.entry.compressedSizeBytes)} for ${formatBytes(access.entry.sizeBytes)}). It is read once, in full, before it can be explored.`
+            : `${entry.name} must be prepared before it can be explored.`,
+      });
+      rows.push({
+        kind: 'action',
+        key: `${hostKey}${SEP}prepare-run`,
+        level,
+        text: `Prepare ${entry.name}`,
+        run: () => void loadDisk(entry.path, true),
+      });
+      return;
+    }
     if (node.status === 'error') {
       rows.push({
         kind: 'status',
@@ -1002,7 +1166,7 @@ export function ArchiveTree({
           key: `${hostKey}${SEP}retry`,
           level,
           text: `Try reading ${entry.name} again`,
-          run: () => void loadDisk(entry.path),
+          run: () => void loadDisk(entry.path, true),
         });
       }
       return;

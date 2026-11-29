@@ -5,6 +5,7 @@ import type {
   DiskFact,
   GuestEntryDetails,
 } from '@emucat/contracts';
+import { DISK_EXPLORE_MIN_BYTES } from '@emucat/contracts';
 import {
   ArrowLeft,
   Binary,
@@ -80,7 +81,7 @@ const previewKind = (mode: ArchivePreviewMode): Exclude<ArchivePreviewKind, 'hex
 const timestamp = (value: string) => value.replace('T', ' ').replace(/\.\d+Z$|Z$/, '');
 
 /** Files at least this large, with no disk image's name, may still be offered for browsing as one. */
-const DISK_PROBE_MIN_BYTES = 64 * 1024;
+const DISK_PROBE_MIN_BYTES = DISK_EXPLORE_MIN_BYTES;
 
 const FILESYSTEM_TEXT: Record<string, string> = {
   fat12: 'FAT12',
@@ -108,6 +109,8 @@ const SOURCE_TEXT: Record<string, string> = {
   'tar-member': 'A member of the TAR (OVA) archive: read where it lies, only the ranges needed',
   'zip-deflated-memory':
     'Deflated in the ZIP archive: small enough to be inflated whole into the server’s memory and checked against its CRC-32',
+  'zip-deflated-index':
+    'Deflated in the ZIP archive: read once in full and checked against its CRC-32, then read at random through an index of checkpoints kept in the server’s memory',
 };
 
 function Facts({ facts }: { facts: DiskFact[] }) {
@@ -655,9 +658,13 @@ export function FilePanel({
           onBrowseDisk &&
           details?.detected.kind === 'binary' &&
           (details.entry.sizeBytes ?? 0) >= DISK_PROBE_MIN_BYTES ? (
+          // Any large enough file can be explored as a disk, whatever its name (86Box disks often have none): the
+          // server decides from its structure, and refuses what is not a disk.
           <IconButton
             icon={HardDrive}
-            label="Browse as a disk image"
+            label="Explore as disk image"
+            tooltip="Read this file as a disk image: its partitions and filesystems"
+            showLabel
             onClick={() => onBrowseDisk(source.key)}
           />
         ) : null}
