@@ -131,9 +131,29 @@ If S1–S3 fail, take a screenshot and the browser's window size, and stop: the 
 
 ## 3. Stage 2: the Windows agent
 
-### 3.1 Build
+### 3.1 The release executable
 
-On the Windows workstation, at `<commit>`, from the repository root. **If an agent runs from
+**Verified build (M4 report, section 10):** `C:\Users\david\emucat-releases\m4\emucat-agent.exe`, built from
+`6a4f91f`, 15,806,976 bytes, SHA-256 `23d596e0444fdeadcac7920b712a2411d4910af994b70849a0c1c6f4acef79c1`,
+`emucat-agent 0.1.0`. No later commit changes the agent (only documentation and server tests follow), so it is the
+M4 agent. Check it before copying it anywhere:
+
+```powershell
+Get-FileHash C:\Users\david\emucat-releases\m4\emucat-agent.exe -Algorithm SHA256
+```
+
+```powershell
+C:\Users\david\emucat-releases\m4\emucat-agent.exe --version
+```
+
+The hash must be the one above, and the version `emucat-agent 0.1.0`.
+
+**Telling the M4 agent from the previous one.** Both report `emucat-agent 0.1.0` (`--version`, the Agents page): the
+crate version is not changed per milestone, so the version cannot tell them apart. Use the executable's SHA-256 (above;
+`Get-FileHash` on the file the agent runs from), and, once it has registered a version, its log: only the M4 agent
+writes **"Archive built"** with `seekable_entries`, `restart_points` and `seek_index_bytes`.
+
+To build it again instead, on the Windows workstation, at `<commit>`, from the repository root. **If an agent runs from
 `agent\target\release\emucat-agent.exe`** (as on the development workstation), a plain `cargo build --release` cannot
 replace it (the file is in use) and must not: build into another directory instead.
 
@@ -168,8 +188,18 @@ Nothing updates an agent by itself, and nothing here deletes its configuration. 
    Rename-Item emucat-agent.exe emucat-agent.previous.exe
    ```
 
-   Then copy the new `emucat-agent.exe` in its place. `agent.toml`, the DPAPI credential, staging, cache and journals
-   are separate files and stay as they are. Do not pair again.
+   Then copy the new `emucat-agent.exe` in its place, and check that the copy is the verified one (section 3.1):
+
+   ```powershell
+   Copy-Item C:\Users\david\emucat-releases\m4\emucat-agent.exe .\emucat-agent.exe
+   ```
+
+   ```powershell
+   Get-FileHash .\emucat-agent.exe -Algorithm SHA256
+   ```
+
+   `agent.toml`, the DPAPI credential, staging, cache and journals are separate files and stay as they are. Do not
+   pair again.
 
 3. Check the configuration, unchanged:
 
@@ -206,6 +236,11 @@ No limit changed. Seekable reads add, per server: at most 2 segment decodes at o
 seekable disk keeps at most 4 segments. No index is kept in memory for a seekable image (the ESI is in the archive's
 directory listing, already cached).
 
+**Reference, measured locally (M4 report, section 8.2).** The production API image under Compose's hardening and its
+1 GiB limit, under a combined load heavier than one person browsing, peaked at **314 MiB** of container memory. There
+were no OOM events and no restarts, the event-loop p99 was 13 ms, and the container was at 232 MiB after the load. On
+MARS, T11's figure should be of the same order. Report anything near 800 MiB with `docker stats` and the API log.
+
 ## 4. Rollback
 
 **Server** (no migration, nothing persisted; with no operation running):
@@ -232,7 +267,15 @@ previous agent; new ones are written without an index again.
 
 ## 5. MOON (prospective, not done here)
 
-Do not promote before both MARS stages are accepted (S1–S7, T1–T12).
+Do not promote before all of these hold. They are cumulative: M1–M3 are accepted as part of M4's stage 1.
+
+- MARS stage 1 accepted (S1–S7, including M3's Scenario A in S5), then stage 2 accepted (T1–T12), in that order.
+- MARS ran stage 2 for at least one ordinary working session with no "Seek index rejected" line and no API restart.
+- The pull request from `develop` to `main` is green in CI (TypeScript, both WebAssembly reproducibility jobs, Rust on
+  Windows and Linux): CI does not run on pushes to `develop`, so this is its first run on M4.
+- A MOON backup (`emucatctl backup`) taken just before.
+
+Then:
 
 1. You promote `develop` to `main` yourself.
 2. MOON: section 2.1's checks against `refs/remotes/origin/main` (no operation running, a backup), then

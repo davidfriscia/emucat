@@ -109,3 +109,7 @@ index copies it as it is).
 - The server trusts nothing in the index it has not checked, and a bad index costs one failed read, then the legacy
   path.
 - The agent must be updated by hand (Windows), as always; until then, nothing changes for that agent's archives.
+- Validated before MARS (M4 report, section 8): seekable reads over real SFTP survive a dropped connection, a
+  cancellation and a replaced archive without rejecting the index, and never read the whole entry. In the production
+  API image at its 1 GiB limit, the combined load peaked at 314 MiB, with no OOM, nothing written to disk, and every
+  image reopening through its expected path.

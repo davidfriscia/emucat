@@ -36,8 +36,14 @@ Measurements are from the development workstation (Intel i7-13650HX, 20 logical 
   also fixed. Four real-browser tests cover 5 viewports, 2 themes and 5 images **[verified-path]**.
 - **Archive cost:** −0.042 % to +0.012 % in size, and packaging time unchanged or faster. Manifests are byte for byte
   identical to the previous agent's, and so are the header fields apart from the index **[verified-real]**.
-- **Nothing was deployed. `main` is unchanged.** Readiness (§13): implementation **GO**; MARS stage 1 and stage 2
-  **CONDITIONAL GO**; MOON **NO-GO** until MARS acceptance passes.
+- **Validation completed after a Docker interruption.** Once Docker Desktop was restarted, the SFTP suites and the
+  combined load in the production API container ran (§8.1–8.5).
+  - The SFTP suite: 152 passed, plus 6 new server-side SFTP tests of seekable reads.
+  - The container at its 1 GiB limit: peak 314 MiB, no OOM, no restart, event-loop p99 13 ms, 572 requests served,
+    48 refused as busy, 0 failed, nothing written to disk.
+  - No production defect was found.
+- **Nothing was deployed. `main` is unchanged.** Readiness (§13): implementation, SFTP, container resources and the
+  agent artifact **GO**; MARS stage 1 and stage 2 **CONDITIONAL GO**; MOON **NO-GO** until MARS acceptance passes.
 
 ## 2. Repository state
 
@@ -54,6 +60,8 @@ Measurements are from the development workstation (Intel i7-13650HX, 20 logical 
 | `e5c51f1` | API tests: `deflate-esi` in the image `verify` stage; real archives and stress            |
 | `e39ff91` | Web test: why an ESI is not used                                                          |
 | `6a4f91f` | Docs: ADR 0065, runbook, agent, Archive Explorer and testing notes                        |
+| `cb6ddea` | Docs: this report                                                                         |
+| next      | Tests and docs: seekable reads over SFTP, production-container stress, validation results |
 
 ## 3. Design (summary of decision 0065)
 
@@ -146,13 +154,160 @@ combined load the session limit legitimately refuses some summaries with `503 di
 "answers or refuses", and saw 3 such refusals. The test now asserts two things. Every seekable image that opened under
 load opened through its index, never through a fallback. Each opens through its index once the load is over.
 
-**[not run]:**
+**Docker Desktop interruption.** During the first M4 session, Docker Desktop's engine stopped responding ("500
+Internal Server Error" on every API call) and was not restarted from there. The images above had been built and
+verified before it failed. The SFTP suite and the Linux-container stress could not run, and the report first said so.
+Docker Desktop was restarted with the owner's agreement (`docker desktop restart`). Both were then run, on the final
+source, with the results in sections 8.1 to 8.5. Nothing was left behind by the interrupted run: its container had
+been started with `--rm`. The six stopped `seek-sftp-*` containers present belong to an earlier seekable-Deflate
+assessment, not to M4, and were left alone.
 
-- Combined stress inside a Linux container.
-- `pnpm test:sftp` against real OpenSSH, including network shaping.
+### 8.1 SFTP
 
-Docker Desktop's engine stopped responding mid-session ("500 Internal Server Error" on every API call), and was not
-restarted from here. Both need Docker. The images above were built and verified before the engine failed.
+- **`pnpm test:sftp`** (the agent against real OpenSSH in Docker, with `--include-ignored`): 152 passed, 0 failed, in
+  254 s. That is packaging 31 (including both 4 GiB ZIP64 seekable tests), restore 100 and SFTP 21
+  **[verified-path]**.
+- **The server's side.** `pnpm test:sftp` exercises the agent, not the server's reads. The server reads a repository
+  through `SshRepositoryAccess` over a real SSH/SFTP server in the API tests (`test/sftp-server.ts`). M4 added six
+  integration tests to `disk-seekable.test.ts` on that path, all using the smallest interval an index allows (64 KiB),
+  so that reads cross many restart points. The suite has 10 tests, all passing **[verified-path]**:
+
+| Scenario                                                             | Evidence                                                                                                                                                                                                                                                                                                |
+| -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Concurrent reads across restart points, never the whole entry        | 40 MiB FAT16 image, 21,099,536 bytes compressed, 639 restart points. Opened by reading 134,099 bytes (15 reads). Four downloads and a hex preview at once read 130,644 bytes (10 reads) on one connection. Every file's SHA-256 matched the reference. No read covered more than a quarter of the entry |
+| NTFS through the index (the NTFS worker reads segments)              | 50 MiB NTFS image: root listing, `BIG.TXT` and `README.TXT` correct. This fixture is mostly zeros (273,639 bytes compressed), so its scattered metadata touches most segments: 277,633 bytes in 25 reads, recorded and not bounded                                                                      |
+| Connection lost during a segment read                                | The repository connection was dropped while the read was held. The request reconnected and answered 200 with the right bytes, and a retry also answered 200. The index was kept (`seekable`, not rejected)                                                                                              |
+| Cancellation during a segment read                                   | The client closed the request while a read was held. Every SFTP handle and connection was released; the next read answered 200 with the right bytes; the index was kept                                                                                                                                 |
+| Archive replaced in the repository                                   | `409 archive_changed`: the old index is never served for a new archive                                                                                                                                                                                                                                  |
+| Nothing written                                                      | The temporary directory, storage and repository are unchanged after open, listings and five downloads                                                                                                                                                                                                   |
+| Invalid ESI fallback, rejection, server clone (from M4's first part) | As before: unsupported → legacy with the reason; segments not matching → rejected once and never used again; a server clone keeps the ESI byte for byte                                                                                                                                                 |
+
+Network shaping (netem) was not added. The existing hold, drop and delay controls of the SFTP test server cover the
+failure paths without timing guesses.
+
+### 8.2 Linux production-container stress
+
+`apps/api/test/disk-container-stress.test.ts` (new, opt-in) runs the production API image. The image,
+`emucat-api:m4-final`, was built from the final source with `api.Dockerfile --target runtime`. The container is
+hardened as `deploy/compose.yaml` runs it:
+
+- read-only root, `init`, `no-new-privileges`, every capability dropped;
+- UID/GID 1000:1000 plus the socket group, `/tmp` a 64 MiB tmpfs, 512 PIDs;
+- **1 GiB of memory**: `memory.max` 1,073,741,824, swap as Compose leaves it.
+
+It is configured as `emucatctl` configures it, including the server's repository key and `known_hosts`. Its
+surroundings are a test database and the SFTP test server, reached as `host.docker.internal`. A read-only probe loaded
+with `NODE_OPTIONS` measures without changing anything.
+
+Each run has two phases, 3 and then 2 rounds, each followed by 70 s idle, past the 60 s session idle time. Every round
+runs these at once:
+
+- legacy preparations of three large images, then indexed reads;
+- two large seekable FAT images and a seekable NTFS one;
+- the owner's real `486-dos622ita` archives: the M4 agent's (seekable) and the previous agent's (legacy, prepared);
+- stored FAT, GPT and NTFS images (both NTFS workers), and small images inflated in memory;
+- image previews at the pixel limit, text, hex and guest previews, and downloads;
+- catalog and administration requests;
+- 7 requests abandoned after 5–47 ms;
+- a readiness probe every 250 ms throughout.
+
+Result: **passed** **[verified-container]**.
+
+| Measure                                    | Value                                                                                                                                                                                               |
+| ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Container memory (cgroup `memory.current`) | 75 MiB at start, 314 MiB peak (`memory.peak`), 232 MiB at the end; limit 1,024 MiB                                                                                                                  |
+| Container memory after each idle wait      | 256 MiB after phase 1, 271 MiB after phase 2; 232 MiB at the end (anon 216 MiB, file cache 9 MiB)                                                                                                   |
+| Process RSS (the API's Node process)       | 114 MiB at start, 342 MiB peak, 275 MiB at the end; V8 heap peak 41 MiB; external and array buffers peak 188 MiB                                                                                    |
+| OOM, restarts                              | `memory.events`: `oom 0`, `oom_kill 0`; `OOMKilled` false; restart count 0; running throughout                                                                                                      |
+| Event-loop delay (main thread, per second) | median of the per-second p99s 10.8 ms; their p99 13.0 ms; the largest single delay 124.9 ms                                                                                                         |
+| Readiness (`/api/v1/ready` every 250 ms)   | 669 probes, 0 failed, p50 7.4 ms, p99 16.5 ms, max 23.0 ms                                                                                                                                          |
+| Threads (workers)                          | 11 at start, 15 at peak (the Deflate and NTFS workers), 11 at the end                                                                                                                               |
+| Repository                                 | Peak 6 SSH connections and 6 SFTP handles; 0 and 0 after each idle wait and at the end                                                                                                              |
+| Request latency under load (p50 / p99)     | Catalog 34 / 79 ms; seekable guest downloads 13 / 37 ms; legacy indexed downloads 10 / 206 ms; disk summaries 65–760 / 940–1,130 ms; listings 410–1,110 / 990–1,250 ms; image previews 620 / 724 ms |
+| Requests                                   | **572 served**, **48 refused** as busy, 3 answered "needs preparation" (expected for legacy images), 26 abandoned by the client, **0 unexpected**                                                   |
+
+Process RSS (342 MiB peak) exceeds the container's peak (314 MiB) because the two count different things. RSS
+includes the shared pages of the image's Node binary and libraries, which the cgroup charges only once and partly to
+the page cache. The container figure is what the 1 GiB limit applies to.
+
+Not observable from outside the production image, and not claimed as measured: the queue depths and the fill levels of
+the seek-segment and legacy index caches. They are bounded by design (decode slots 2 and 32 queued; segment pools
+32 MiB; index cache 64 MiB) and covered by the unit tests of `deflate-esi` and `deflate-preparations`. Their effect
+shows above: memory stays bounded, `disk_busy` and `*_busy` refusals appear, and nothing grows across phases beyond the
+page cache.
+
+### 8.3 Resource admission
+
+- **Refusals are intentional and classified.**
+  - 48 refusals, all `503` with a `_busy` code: `disk_busy` (session limit 4) 20, `preview_busy` 16, `download_busy` 12.
+  - The container's 49 error-level log lines are all "request completed 503". They are these refusals, plus one whose
+    client had already aborted.
+  - The test fails on any other 4xx or 5xx, and on any error line that is not a 503.
+- **Meaningful work was done.** Served requests are 12 times the refusals; the test requires more than 4 times. Every
+  workload class (legacy, seekable, seekable NTFS, stored, stored NTFS, memory, previews, catalog) succeeded.
+- **No leak, no starvation.** After every idle wait the repository had 0 connections and 0 handles, and threads were
+  back to 11. Rounds took 2.3–6.1 s in both phases, with no growth.
+- **Refused requests succeed later.** After the load, every one of the 14 images opened on the first attempt, each
+  through the path it must use: 6 seekable, 5 indexed, 4 stored, 2 in memory, counting both real archives. Every FAT
+  and NTFS image with a known file returned it with the reference SHA-256.
+- **No silent fallback.** Every open under load used the expected source; 0 "Seek index rejected" lines.
+- **The Windows combined stress** (`disk-stress.test.ts`) now asserts the same balance: served more than 4 times
+  refused, and no answer other than busy refusals and "needs preparation".
+
+### 8.4 Diskless architecture
+
+Evidence from the container run:
+
+- `/tmp` (the only writable path in the container besides the mounts) was listed every second: always empty.
+- `docker diff` shows only the mount points and Docker's `init`.
+- The media and notes directories stayed empty.
+- The transfer staging directory holds only the two empty directories the API creates at startup (`transfers/`,
+  `clones/`, `Staging.prepare`).
+- The repository is unchanged: no index, segment, extracted image or staging file was written.
+
+`disk-seekable` asserts the same in process for seekable reads, and `disk-explorer` for the other sources. The
+security settings were read back from `docker inspect` and asserted: user 1000:1000, read-only root, `CapDrop [ALL]`,
+`no-new-privileges`, not privileged, 1 GiB, 512 PIDs.
+
+### 8.5 Remaining regression coverage
+
+Every mandatory suite, on the final source. Where a result is from earlier in M4, the code it covers has not changed
+since: `apps/api/src` is unchanged since `51e6d41`, `apps/web/src` and `apps/web/e2e` since `24743d4`, and `agent/`
+since `6a4f91f`.
+
+| Suite                                                                                            | Result                                                                                                                                                                                  |
+| ------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Agent, Windows (`cargo test`)                                                                    | 634 passed, 0 failed, 30 ignored (opt-in), on `6a4f91f`'s agent                                                                                                                         |
+| Agent, Linux (`rust:1-bookworm`, UID 1000, testing.md)                                           | 597 passed, 0 failed, 35 ignored (the Windows-only tests testing.md lists, and the opt-in ones)                                                                                         |
+| `pnpm test:sftp`                                                                                 | 152 passed, 0 failed (section 8.1)                                                                                                                                                      |
+| `pnpm test` (contracts, deployer, web, API)                                                      | contracts 456, deployer 51, web 679 passed. API **1,390 passed, 1 failed**, 49 skipped (gated). The failure is a known defect from before M4 (below); that file passed alone, 21/21     |
+| `pnpm test:e2e`                                                                                  | **110 passed, 1 failed**, 2 skipped. The failure was one browser console line, `net::ERR_NO_BUFFER_SPACE` (below); that file passed alone, 5 passed and 1 skipped (opt-in real archive) |
+| Real-browser tests (`test:browser`)                                                              | 35 passed, including the 4 layout tests; earlier in M4, on the same web code                                                                                                            |
+| `pnpm test:deploy`                                                                               | 46 passed, 0 failed, 1 skipped (needs root) in the first container; that case passed in the second, which runs as root (3 passed)                                                       |
+| `pnpm test:compose`                                                                              | 48 checks passed, 0 failed                                                                                                                                                              |
+| `pnpm lint` (ESLint, Prettier, `cargo fmt`, Clippy `-D warnings`), `pnpm check`, `pnpm -r build` | Clean                                                                                                                                                                                   |
+| NTFS WebAssembly reproducibility (`build-ntfs-wasm.mjs --check`)                                 | Byte for byte identical to the committed file                                                                                                                                           |
+| Deflate WebAssembly reproducibility (`build-deflate-wasm.mjs --check`)                           | Byte for byte identical to the committed file                                                                                                                                           |
+| Production images                                                                                | `emucat-api:m4-final` (runtime) built from the final source; `verify` stages of both images as above; Compose builds its own in `test:compose`                                          |
+| Combined stress, Windows (`EMUCAT_STRESS=1`)                                                     | Passed with the stricter assertions of section 8.3                                                                                                                                      |
+| Combined stress, production container (section 8.2)                                              | Passed                                                                                                                                                                                  |
+
+**The two failures.**
+
+1. **`storage-cleanup.test.ts`, "never lets a restore and a deletion of one version both through"** (not M4). In one of
+   its six races, under the full suite's load, the snapshot deletion answered `500 internal_error`. The racing restore
+   answered `version_deleted`, so the deletion had been committed: the error came after the commit, which points to
+   `VersionDeletions.create`'s post-commit first attempt. The cause is not established. The test app logs nothing
+   (`logger: false`), and the race did not recur in 8 runs of the test alone (48 races) or in a rerun of the whole file.
+   Neither the code (`src/cleanup/version-deletions.ts`, decision 0059's area) nor the test changed in M4, and MARS
+   already runs this code, so it does not block M4. It is recorded as a separate defect to investigate: a recorded
+   deletion must never answer 500.
+2. **`disk-extensionless.e2e.test.ts`, "closes, leaving nothing open…"**. Its functional assertions all held: no
+   connection or handle left open, no other origin contacted, no download. It failed on one console line from Edge,
+   `Failed to load resource: net::ERR_NO_BUFFER_SPACE`, which is Windows' WSAENOBUFS, out of socket buffers. It came
+   after hours of local load: the container stress through Docker Desktop's port forwarding, and the deploy and Compose
+   suites. The file passed alone straight after. It is environmental, not a product defect, but it is reported as a
+   failure, not counted as a pass.
 
 ## 9. Disk overview: partition table scrollbars
 
@@ -187,6 +342,35 @@ restarted from here. Both need Docker. The images above were built and verified 
 The owner's running agent (`agent\target\release\emucat-agent.exe`) was not replaced or stopped, and its
 configuration was not touched. Updating it is the runbook's manual stage 2.
 
+**Still the M4 agent at the final revision.** Every commit after `6a4f91f` changes only documentation, server tests
+and test tooling (`git diff --stat 6a4f91f <final> -- agent Cargo.lock` is empty), so the executable's sources,
+dependencies, build configuration and embedded assets are unchanged. It was not rebuilt. It was checked again at the
+end of M4: 15,806,976 bytes, the SHA-256 above, `emucat-agent 0.1.0`.
+
+**Identifying it.** The version stays `0.1.0`: the crate version is not bumped per milestone, and both the agent's
+`--version` and the Agents page (`agentVersion`, sent in the agent's hello) report it, so they cannot tell M4 from the
+previous agent. No version scheme or protocol change was added for this. The runbook (section 3.1) identifies the M4
+agent in two ways: the SHA-256 of the executable it runs from, and its log once it has built an archive. Only the M4
+agent writes "Archive built" with `seekable_entries`, `restart_points` and `seek_index_bytes`.
+
+## 10a. CI
+
+`.github/workflows/ci.yml` runs on pushes to `main` and on pull requests only. A push to `develop` starts no workflow,
+and the GitHub API lists **no check runs** for M4's commits. No CI result is claimed. The jobs are:
+
+- TypeScript: lint, type check, test, build;
+- NTFS reader and Deflate index engine, each a reproducible WebAssembly build checked byte for byte;
+- Rust on Windows and Linux (fmt, clippy, tests, and the Windows agent artifact).
+
+Every one of them was run locally on the final source instead (section 8.5). The remaining differences from CI:
+
+- **TypeScript:** CI's job runs on Ubuntu, with a MariaDB service in the job. Locally the API suite ran on Windows
+  against Docker's MariaDB; the Linux runs were the image `verify` stages and the container stress.
+- **Rust on Linux:** run in `rust:1-bookworm`, as testing.md describes, rather than on GitHub's runner.
+
+The final revision's CI runs when `develop` is proposed to `main` (a pull request), and must be green before MOON.
+Actions page: `https://github.com/davidfriscia/emucat/actions`.
+
 ## 11. Runbooks
 
 [`docs/runbook-0065-mars.md`](../runbook-0065-mars.md) covers:
@@ -199,20 +383,26 @@ No migration, configuration or limit change. `api.Dockerfile`'s `verify` stage r
 
 ## 12. Risks and residuals
 
-| Risk                                                                   | Treatment                                                                                                                      |
-| ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| A wrong ESI from a future or faulty writer                             | Validated in full before use. Each segment is checked on decode; one failure drops the index for good and the image falls back |
-| Integrity of a seekable image is per segment, not whole-entry CRC      | Said so in the overview; restore and download still check whole-file CRC-32 and SHA-256                                        |
-| Older servers (M3) on M4 archives                                      | They ignore the ESI and prepare as before                                                                                      |
-| Performance on MARS (SFTP latency, its disks)                          | Not measured: runbook T4 and T11 record it                                                                                     |
-| Linux-container stress and the SFTP suite were not run in this session | To run before stage 2 is accepted (`pnpm test:sftp`; the testing.md "Linux validation" command with `EMUCAT_STRESS=1`)         |
+| Risk                                                              | Treatment                                                                                                                      |
+| ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| A wrong ESI from a future or faulty writer                        | Validated in full before use. Each segment is checked on decode; one failure drops the index for good and the image falls back |
+| Integrity of a seekable image is per segment, not whole-entry CRC | Said so in the overview; restore and download still check whole-file CRC-32 and SHA-256                                        |
+| Older servers (M3) on M4 archives                                 | They ignore the ESI and prepare as before                                                                                      |
+| Performance on MARS (SFTP latency, its disks)                     | Not measured: runbook T4 and T11 record it                                                                                     |
+| Memory on MARS                                                    | Measured locally in the production image at 1 GiB (314 MiB peak, section 8.2); MARS's own figure is runbook T11                |
+| CI has not run on M4's commits                                    | It runs on the pull request to `main`; required green before MOON (section 10a)                                                |
+| A version deletion racing a restore answered 500 once (before M4) | Section 8.5; not reproduced alone; to investigate separately. MARS already runs this code                                      |
+| Two agents report the same version (`0.1.0`)                      | Identified by executable SHA-256 and by the "Archive built" log fields (runbook 3.1)                                           |
 
 ## 13. Readiness
 
-| Item                               | Decision           | Condition                                                                 |
-| ---------------------------------- | ------------------ | ------------------------------------------------------------------------- |
-| M4 implementation on `develop`     | **GO**             | —                                                                         |
-| MARS stage 1 (server)              | **CONDITIONAL GO** | Runbook section 2 and S1–S7 pass on MARS                                  |
-| MARS stage 2 (Windows agent)       | **CONDITIONAL GO** | Stage 1 accepted; `pnpm test:sftp` and the Linux stress pass; T1–T12 pass |
-| MOON promotion                     | **NO-GO**          | Until both MARS stages are accepted                                       |
-| Unconditional production readiness | **Not declared**   | MARS acceptance pending                                                   |
+| Item                                           | Decision           | Condition                                                                         |
+| ---------------------------------------------- | ------------------ | --------------------------------------------------------------------------------- |
+| M4 implementation on `develop`                 | **GO**             | —                                                                                 |
+| SFTP integration                               | **GO**             | Agent suite against OpenSSH and server reads over SFTP pass (section 8.1)         |
+| Linux production-container resource validation | **GO**             | Passed at 1 GiB, locally (section 8.2); MARS's own memory is T11                  |
+| Windows agent release artifact                 | **GO**             | Hash checked before and after copying (runbook 3.1–3.2)                           |
+| MARS stage 1 (server)                          | **CONDITIONAL GO** | Runbook section 2 and S1–S7 pass on MARS                                          |
+| MARS stage 2 (Windows agent)                   | **CONDITIONAL GO** | Stage 1 accepted; T1–T12 pass on MARS                                             |
+| MOON promotion                                 | **NO-GO**          | Until both MARS stages are accepted and CI is green on the pull request to `main` |
+| Unconditional production readiness             | **Not declared**   | MARS acceptance pending                                                           |
