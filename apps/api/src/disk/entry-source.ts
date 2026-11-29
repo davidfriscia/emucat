@@ -20,11 +20,16 @@ import type { DiskPolicy } from './policy.js';
  * before it; one small enough is inflated once into memory, against a process-wide budget, and checked against its
  * CRC-32 (and the manifest's SHA-256) before any of it is used. A larger one is refused.
  *
- * Seam for M2: an index of deflate restart points (IndexedDeflateSource) would be another `EntrySource` here, so that
- * a large deflated image is random access too. Nothing else in the disk path would change.
+ * A larger deflated entry is read through a checkpoint index (decision 0063, `deflate/source.ts`), once one has been
+ * prepared: `indexed` hands out a source for it, or none, and then the image needs preparing first. Nothing above
+ * this changes: every kind has the same exact-read semantics.
  */
 
-export type EntrySourceKind = 'zip-stored' | 'tar-member' | 'zip-deflated-memory';
+export type EntrySourceKind =
+  'zip-stored' | 'tar-member' | 'zip-deflated-memory' | 'zip-deflated-index';
+
+/** A source for a large deflated entry from its prepared index, or `null` when it has none (yet). */
+export type IndexedOpener = (archive: ExtractSource, dataOffset: number) => EntrySource | null;
 
 export interface EntrySource extends RawReader {
   readonly kind: EntrySourceKind;
@@ -96,6 +101,7 @@ export async function openEntrySource(
   deflateBudget: MemoryBudget,
   policy: DiskPolicy,
   signal: AbortSignal,
+  indexed?: IndexedOpener,
 ): Promise<EntrySource> {
   try {
     checkLocator(archive, locator);
@@ -106,10 +112,15 @@ export async function openEntrySource(
     if (locator.method === 0) {
       return sliceReader(archive, 'zip-stored', dataOffset, locator.uncompressedSize);
     }
+    if (locator.method !== 8) {
+      throw new DiskError('disk_format_unsupported', 'An entry compressed with another method');
+    }
     const size = entrySize(locator);
     if (size > policy.deflate.maxEntryBytes) {
+      const source = indexed?.(archive, dataOffset) ?? null;
+      if (source) return source;
       throw new DiskError(
-        'disk_deflated_too_large',
+        indexed ? 'disk_preparation_required' : 'disk_deflated_too_large',
         'A deflated image larger than the in-memory limit',
       );
     }

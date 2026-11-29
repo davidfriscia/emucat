@@ -63,6 +63,61 @@ export interface DiskPolicy {
     reservationBytes: number;
     callTimeoutMs: number;
   };
+  /**
+   * Large deflated images (decision 0063): a checkpoint index built in one verified pass over the compressed entry,
+   * then random access from the nearest checkpoint. The index lives in memory only.
+   */
+  index: DeflateIndexPolicy;
+}
+
+export interface DeflateIndexPolicy {
+  /** The smallest distance between two checkpoints, in output bytes. It grows for very large entries (adaptive). */
+  spacingBytes: number;
+  /** One index's bytes at most: windows (deflated when smaller) and 64 bytes a checkpoint. */
+  maxIndexBytes: number;
+  /** All indexes in memory together, in use or idle. */
+  cacheBytes: number;
+  /** An index nothing has used for this long is dropped. */
+  idleMs: number;
+  /** The largest distance between two checkpoints; an entry with a larger one is refused, not read slowly. */
+  maxGapBytes: number;
+  /** An entry whose compressed size is at most this is prepared as soon as its disk is opened; larger ones on request. */
+  autoPrepareMaxCompressedBytes: number;
+  /** Builds at once, and builds waiting for one of them. */
+  maxBuilds: number;
+  maxQueuedBuilds: number;
+  /** One preparation, queued time included. */
+  buildTimeoutMs: number;
+  /** Sequential reads of the compressed entry: their size, and how many are in flight. */
+  readChunkBytes: number;
+  readAhead: number;
+  /** Worker threads of the engine (builds and random reads), each counted against the memory budget while it lives. */
+  workers: number;
+  workerReservationBytes: number;
+  /** Pages of 64 KiB of one worker's WebAssembly memory. */
+  workerMaxMemoryPages: number;
+  workerHeapMb: number;
+  /** A worker unused for this long ends. */
+  workerIdleMs: number;
+  /** One random read in a worker. */
+  extractTimeoutMs: number;
+  /** Decoded data is kept in segments of at most this size, the whole distance between two checkpoints when it fits. */
+  segmentBytes: number;
+  /** Decoded segments of all open disks together, and of one open disk. */
+  segmentCacheBytes: number;
+  segmentsPerSource: number;
+  /** The start of an entry inflated to check that it looks like a disk before a build is started. */
+  headProbeBytes: number;
+  headProbeCompressedBytes: number;
+  preparations: {
+    /** Preparations held at once, and by one user. */
+    max: number;
+    perUser: number;
+    /** A preparation not asked about for this long has lost its browser, and stops waiting for its build. */
+    heartbeatMs: number;
+    /** How long a finished preparation can still be asked about. */
+    retentionMs: number;
+  };
 }
 
 const MiB = 1024 * 1024;
@@ -95,4 +150,46 @@ export const DEFAULT_DISK_POLICY: DiskPolicy = {
     metadataBytes: 32 * MiB,
   },
   ntfs: { maxMemoryPages: 1024, heapMb: 48, reservationBytes: 128 * MiB, callTimeoutMs: 30_000 },
+  index: {
+    spacingBytes: 4 * MiB,
+    maxIndexBytes: 32 * MiB,
+    cacheBytes: 64 * MiB,
+    idleMs: 900_000,
+    maxGapBytes: 64 * MiB,
+    autoPrepareMaxCompressedBytes: 64 * MiB,
+    maxBuilds: 2,
+    maxQueuedBuilds: 4,
+    buildTimeoutMs: 900_000,
+    readChunkBytes: 1 * MiB,
+    readAhead: 4,
+    workers: 3,
+    workerReservationBytes: 48 * MiB,
+    workerMaxMemoryPages: 256,
+    workerHeapMb: 32,
+    workerIdleMs: 30_000,
+    extractTimeoutMs: 20_000,
+    segmentBytes: 8 * MiB,
+    segmentCacheBytes: 32 * MiB,
+    segmentsPerSource: 2,
+    headProbeBytes: 2 * MiB,
+    headProbeCompressedBytes: 4 * MiB,
+    preparations: { max: 32, perUser: 4, heartbeatMs: 30_000, retentionMs: 120_000 },
+  },
 };
+
+/**
+ * The checkpoint spacing for an entry of `uncompressedBytes`: the configured spacing, or more for very large entries,
+ * so that an entry has about 1,024 checkpoints at most (a window is 32 KiB at most, so their windows take 32 MiB at
+ * most), and never more than half the largest gap allowed.
+ */
+export function adaptiveSpacing(policy: DeflateIndexPolicy, uncompressedBytes: number): number {
+  let spacing = policy.spacingBytes;
+  while (spacing * 1024 < uncompressedBytes && spacing * 2 <= policy.maxGapBytes / 2) spacing *= 2;
+  return spacing;
+}
+
+/** An upper bound of an index's bytes, known before it is built: at most one checkpoint per spacing, each 32 KiB. */
+export function indexUpperBound(policy: DeflateIndexPolicy, uncompressedBytes: number): number {
+  const spacing = adaptiveSpacing(policy, uncompressedBytes);
+  return (Math.floor(uncompressedBytes / spacing) + 1) * (32 * 1024 + 64);
+}

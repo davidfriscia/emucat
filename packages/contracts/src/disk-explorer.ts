@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { archiveEntryDetailsSchema, archiveEntryQuerySchema } from './archive-inspection.js';
+import { versionPathParamsSchema } from './cleanup.js';
 
 /**
  * Disk Image Explorer (decision 0062): the guest filesystems of a virtual disk image that is itself one file of a
@@ -190,7 +191,12 @@ export const diskPartitionSchema = z.object({
 export type DiskPartition = z.infer<typeof diskPartitionSchema>;
 
 /** How the disk image's bytes reach the server. */
-export const DISK_SOURCE_KINDS = ['zip-stored', 'tar-member', 'zip-deflated-memory'] as const;
+export const DISK_SOURCE_KINDS = [
+  'zip-stored',
+  'tar-member',
+  'zip-deflated-memory',
+  'zip-deflated-index',
+] as const;
 
 export const diskSummarySchema = z.object({
   entry: z.object({
@@ -217,7 +223,8 @@ export const diskSummarySchema = z.object({
   /**
    * What was proven about the image file's bytes. `selective`: only the ranges read were read, and no checksum
    * covers part of a file (the archive's CRC-32 and SHA-256 cover the whole file only). `entry-crc`: the whole image
-   * was read, as a small deflated entry is, and matched its CRC-32.
+   * was read, as a small deflated entry is, or a large one was when its index was prepared (decision 0063), and
+   * matched its CRC-32 and sizes. It says nothing of any guest file: those have no checksum of their own.
    */
   integrity: z.enum(['selective', 'entry-crc']),
 });
@@ -293,6 +300,94 @@ export function isDiskImageCandidate(name: string): boolean {
   return DISK_IMAGE_NAME.test(name);
 }
 
+/**
+ * Files the tree offers "Explore as disk image" for (decision 0063): a regular file of at least this size whose name
+ * is not already a disk image's or an archive's. The server decides from its bytes; this only decides what is offered.
+ */
+export const DISK_EXPLORE_MIN_BYTES = 64 * 1024;
+
+// --- Preparing a large deflated disk image (decision 0063) -----------------------------------------------------------
+
+/**
+ * How a disk image file's bytes can be read where it lies in the archive:
+ * - `direct`: a stored ZIP entry or a TAR member, read at any offset;
+ * - `memory`: a small deflated entry, inflated whole into memory and checked first;
+ * - `index`: a large deflated entry, read through a checkpoint index that must be prepared once (one verified pass);
+ * - `unsupported`: an encrypted entry, or a compression method the server does not read.
+ */
+export const DISK_ACCESS_KINDS = ['direct', 'memory', 'index', 'unsupported'] as const;
+export type DiskAccessKind = (typeof DISK_ACCESS_KINDS)[number];
+
+/** `GET …/archive/disk/access?view&path`: read-only; it never starts anything. */
+export const diskAccessSchema = z.object({
+  entry: z.object({
+    view: z.enum(['logical', 'physical']),
+    path: z.string(),
+    name: z.string(),
+    /** The disk image file's size in the archive, compressed. */
+    compressedSizeBytes: sizeSchema,
+    /** The disk image file's own size, uncompressed. Not the disk's capacity, which only its metadata says. */
+    sizeBytes: sizeSchema,
+  }),
+  access: z.enum(DISK_ACCESS_KINDS),
+  /** Whether the disk can be opened now: true unless an index must be prepared first. */
+  ready: z.boolean(),
+  /** An index of this file being prepared for anyone, right now. */
+  preparing: z.boolean(),
+  /** Whether opening the disk may start its preparation by itself (the compressed size is small enough). */
+  autoPrepare: z.boolean(),
+  autoPrepareMaxCompressedBytes: sizeSchema,
+});
+export type DiskAccess = z.infer<typeof diskAccessSchema>;
+
+export const DISK_PREPARATION_STATES = [
+  'queued',
+  'detecting',
+  'reading',
+  'verifying',
+  'ready',
+  'failed',
+  'cancelled',
+] as const;
+export type DiskPreparationState = (typeof DISK_PREPARATION_STATES)[number];
+/** States after which a preparation changes no more. */
+export const DISK_PREPARATION_FINAL: ReadonlySet<DiskPreparationState> = new Set([
+  'ready',
+  'failed',
+  'cancelled',
+]);
+
+/** Preparation ids are made by the server: 128 random bits, base64url. */
+export const DISK_PREPARATION_ID = /^[A-Za-z0-9_-]{22}$/u;
+export const diskPreparationParamsSchema = versionPathParamsSchema.extend({
+  preparationId: z.string().regex(DISK_PREPARATION_ID, 'Invalid preparation'),
+});
+
+/** `POST …/archive/disk/preparations`: the disk image file, as a listing named it. */
+export const diskPreparationRequestSchema = archiveEntryQuerySchema;
+export type DiskPreparationRequest = z.infer<typeof diskPreparationRequestSchema>;
+
+export const diskPreparationSchema = z.object({
+  id: z.string().regex(DISK_PREPARATION_ID),
+  entry: z.object({
+    view: z.enum(['logical', 'physical']),
+    path: z.string(),
+    name: z.string(),
+  }),
+  state: z.enum(DISK_PREPARATION_STATES),
+  /** Compressed bytes the server has read and checked so far, of `compressedTotal`. The only measure of progress. */
+  compressedDone: sizeSchema,
+  compressedTotal: sizeSchema,
+  sizeBytes: sizeSchema,
+  /** Since the preparation was asked for, queued time included. */
+  elapsedMs: sizeSchema,
+  /** `failed` only: a code of `DISK_EXPLORER_ERROR_TEXT` (or of the archive texts). */
+  error: z.string().nullable(),
+  /** `ready` only: what was built. */
+  index: z.object({ checkpoints: sizeSchema, bytes: sizeSchema }).nullable(),
+});
+export type DiskPreparation = z.infer<typeof diskPreparationSchema>;
+
 /** Error texts of Disk Image Explorer, by stable code. Merged into the archive texts the web shows. */
 export const DISK_EXPLORER_ERROR_TEXT: Record<string, string> = {
   disk_not_recognized:
@@ -309,7 +404,24 @@ export const DISK_EXPLORER_ERROR_TEXT: Record<string, string> = {
   filesystem_malformed:
     'The filesystem is damaged: its structures point outside themselves or loop.',
   disk_deflated_too_large:
-    'This disk image is compressed (deflated) inside the archive, and larger than the server can browse. Browsing large compressed disk images is not supported yet; the file can still be viewed in hex from its beginning.',
+    'This disk image is compressed (deflated) inside the archive, and larger than the server can browse. The file can still be viewed in hex from its beginning.',
+  disk_preparation_required:
+    'This disk image is compressed inside the archive. It must be prepared once (read through to build an index) before it can be explored.',
+  disk_preparation_not_found:
+    'This preparation is no longer known to the server (it ended, or the server restarted). Start it again.',
+  disk_preparation_cancelled: 'The preparation was cancelled. Nothing was kept.',
+  disk_preparation_timeout:
+    'Preparing this disk image took too long, so the server stopped. Try again.',
+  disk_preparation_busy:
+    'The server is already preparing as many disk images as it allows. Try again when one has finished.',
+  disk_deflate_invalid:
+    'The compressed data of this disk image in the archive is damaged: it is not a valid Deflate stream.',
+  disk_entry_integrity:
+    'This disk image does not match its archive entry (its CRC-32 or its sizes differ), so it is not browsed.',
+  disk_index_too_large:
+    'An index of this disk image would take more memory than the server allows for one image.',
+  disk_index_gap_exceeded:
+    'This disk image is compressed in a way that cannot be read efficiently at random (its compressed blocks are too long), so it is not browsed.',
   disk_resource_limit:
     'The server stopped: browsing this would take more memory than it allows. Try again shortly.',
   disk_read_budget_exceeded:
