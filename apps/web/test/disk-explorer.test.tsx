@@ -551,6 +551,31 @@ describe('Disk Image Explorer: large deflated images', () => {
     },
   );
 
+  it('says why an embedded seek index is not used, and never claims more than was checked', async () => {
+    const base = deflatedRoutes();
+    mockApi({
+      ...base,
+      [`GET ${DISK}/access`]: () => ({
+        ...access(true),
+        seekIndex: null,
+        seekIndexIgnored: 'invalid',
+      }),
+    });
+    render(<ArchiveExplorerDialog vm={VM} node={node()} onClose={() => undefined} />);
+    const view = await dialog();
+    fireEvent.click(await view.findByRole('treeitem', { name: RAW }));
+    const panel = within(await view.findByRole('region', { name: `File ${RAW}` }));
+    fireEvent.click(await panel.findByRole('button', { name: 'Explore as disk image' }));
+    expect(await view.findByRole('treeitem', { name: /Partition 1 · FAT16/ }, LONG)).toBeTruthy();
+    fireEvent.click(view.getByRole('treeitem', { name: new RegExp(`^${RAW}`) }));
+    const overview = within(await view.findByRole('region', { name: `Disk image ${RAW}` }));
+    const facts = within(overview.getByLabelText('Disk image'));
+    expect(facts.getByText('Indexed Deflate')).toBeTruthy();
+    expect(facts.getByText('Seek index')).toBeTruthy();
+    expect(facts.getByText(/has a seek index that does not describe it/)).toBeTruthy();
+    expect(facts.queryByText('Seekable Deflate')).toBeNull();
+  });
+
   it('asks before preparing a large one, and stops when asked', async () => {
     const { calls } = mockApi(deflatedRoutes({ autoPrepare: false }));
     render(<ArchiveExplorerDialog vm={VM} node={node()} onClose={() => undefined} />);
