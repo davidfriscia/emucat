@@ -21,3 +21,5 @@ deploy/test
 **/test-results
 # The NTFS reader is built from source by scripts/build-ntfs-wasm.mjs; the image ships only its checked-in .wasm.
 apps/api/ntfs-wasm
+# So is the Deflate index engine, by scripts/build-deflate-wasm.mjs (decision 0063).
+apps/api/deflate-wasm

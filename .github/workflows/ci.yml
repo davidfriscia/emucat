@@ -62,6 +62,21 @@ jobs:
           targets: wasm32-unknown-unknown
       - run: node apps/api/scripts/build-ntfs-wasm.mjs --check
 
+  deflate-wasm:
+    # The Deflate index engine (decision 0063), zlib-rs built to WebAssembly, is committed the same way: rebuilt here
+    # from its pinned sources, locked dependencies and toolchain, it must be byte-for-byte that file.
+    name: Deflate index engine (reproducible WebAssembly)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - uses: dtolnay/rust-toolchain@1.99.0
+        with:
+          targets: wasm32-unknown-unknown
+      - run: node apps/api/scripts/build-deflate-wasm.mjs --check
+
   rust:
     name: Rust (${{ matrix.os }})
     runs-on: ${{ matrix.os }}

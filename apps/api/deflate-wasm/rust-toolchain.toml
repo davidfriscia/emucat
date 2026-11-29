@@ -1,0 +1,6 @@
+[toolchain]
+# The Deflate index engine is built with exactly this toolchain so that its WebAssembly is byte-for-byte reproducible
+# (decision 0063). Changing it changes the artifact: rebuild with `pnpm --filter @emucat/api build:deflate-wasm`.
+channel = "1.99.0"
+targets = ["wasm32-unknown-unknown"]
+profile = "minimal"

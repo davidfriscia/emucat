@@ -24,3 +24,4 @@ var/
 .DS_Store
 Thumbs.db
 apps/web/e2e/dist-app/
+apps/api/deflate-wasm/target/
