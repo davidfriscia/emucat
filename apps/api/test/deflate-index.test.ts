@@ -478,3 +478,65 @@ describe('Deflate checkpoint index: bounded mutation fuzzing', () => {
     expect([...outcomes.keys()].some((key) => key !== 'ok')).toBe(true);
   }, 120_000);
 });
+
+describe('Deflate engine workers: failure and recovery (M3)', () => {
+  it('fails the job of a worker that dies, releases its memory, and serves the next read with a new one', async () => {
+    const policy = policyOf();
+    const plain = diskLike(3 * MiB, 21);
+    const compressed = deflateRawSync(plain, { level: 6 });
+    const { index, archive, workers } = await indexOf(plain, compressed, policy);
+    const { source } = sourceOf(archive, index, workers, policy);
+    expect((await source.read(MiB, 4096)).equals(plain.subarray(MiB, MiB + 4096))).toBe(true);
+
+    // A worker dies in the middle of a job, as a trap, an out-of-memory end or a kill would end it.
+    const worker = await workers.acquire(new AbortController().signal);
+    const failed = new Promise<unknown>((resolve) => worker.run(() => undefined, resolve));
+    worker.terminate();
+    expect(await failed).toMatchObject({ code: 'disk_worker_failed' });
+    workers.release(worker, false);
+    for (let attempt = 0; attempt < 200 && workers.count > 0; attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    expect(workers.count).toBe(0);
+    expect(workers.memory.usedBytes).toBe(0);
+
+    // The next reads start new workers and return exactly the data.
+    const at = 2 * MiB + 12_345;
+    expect((await source.read(at, 70_000)).equals(plain.subarray(at, at + 70_000))).toBe(true);
+    source.close();
+  });
+
+  it('gives a waiting job a new worker when a busy one dies, never more than the limit', async () => {
+    const policy = policyOf({ workers: 2 });
+    const workers = workersFor(policy);
+    const signal = new AbortController().signal;
+    const first = await workers.acquire(signal);
+    const second = await workers.acquire(signal);
+    expect(workers.count).toBe(2);
+    let third: Awaited<ReturnType<typeof workers.acquire>> | null = null;
+    const waiting = workers.acquire(signal).then((worker) => (third = worker));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(third).toBeNull();
+    expect(workers.queued).toBe(1);
+    first.run(
+      () => undefined,
+      () => undefined,
+    );
+    first.terminate();
+    await waiting;
+    expect(third).not.toBe(first);
+    expect(workers.count).toBeLessThanOrEqual(2);
+    expect(workers.memory.usedBytes).toBeLessThanOrEqual(2 * policy.workerReservationBytes);
+    workers.release(second, true);
+    workers.release(third as unknown as typeof second, true);
+  });
+
+  it('refuses a job, rather than waiting forever, when no memory is left for any worker', async () => {
+    const policy = policyOf();
+    const workers = new EngineWorkers(policy, new MemoryBudget(policy.workerReservationBytes - 1));
+    workersList.push(workers);
+    await expect(workers.acquire(new AbortController().signal)).rejects.toMatchObject({
+      code: 'disk_resource_limit',
+    });
+  });
+});

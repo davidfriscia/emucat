@@ -1,0 +1,37 @@
+[package]
+name = "emucat-deflate-index-fuzz"
+version = "0.0.0"
+edition = "2021"
+publish = false
+license = "MIT"
+description = "Coverage-guided fuzzing of the Deflate index engine's ABI (M3). Native, with AddressSanitizer; not shipped."
+
+[package.metadata]
+cargo-fuzz = true
+
+# Not part of any other workspace.
+[workspace]
+
+[dependencies]
+libfuzzer-sys = "0.4"
+# The engine's own dependency, exactly as it is built for WebAssembly.
+libz-rs-sys = { version = "=0.6.9", default-features = false, features = ["rust-allocator"] }
+# An independent Deflate implementation: the reference the engine is compared with, and the encoder of inputs.
+miniz_oxide = "0.8"
+
+[[bin]]
+name = "build_extract"
+path = "fuzz_targets/build_extract.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "extract_raw"
+path = "fuzz_targets/extract_raw.rs"
+test = false
+doc = false
+bench = false
+
+[profile.release]
+debug = 1

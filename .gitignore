@@ -25,3 +25,8 @@ var/
 Thumbs.db
 apps/web/e2e/dist-app/
 apps/api/deflate-wasm/target/
+apps/api/deflate-wasm/fuzz/target/
+apps/api/deflate-wasm/fuzz/corpus/
+apps/api/deflate-wasm/fuzz/artifacts/
+apps/api/deflate-wasm/fuzz/coverage/
+apps/api/deflate-wasm/fuzz/Cargo.lock

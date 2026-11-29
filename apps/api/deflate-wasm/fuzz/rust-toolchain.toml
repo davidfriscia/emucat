@@ -1,0 +1,4 @@
+[toolchain]
+# cargo-fuzz needs nightly (libFuzzer and sanitizers). The engine itself is still built with its pinned toolchain.
+channel = "nightly"
+profile = "minimal"
