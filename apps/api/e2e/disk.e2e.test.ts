@@ -267,11 +267,13 @@ describe('Disk Image Explorer, end to end', () => {
       const dialog = page.getByRole('dialog', { name: 'Archive Explorer' });
       await expand('new.vhdx, disk image');
       await dialog.getByText(/This disk image format is not supported yet/).waitFor();
+      // Since decision 0063 a large Deflated image is no longer "too large": it is prepared through an index, and
+      // this one, all zeros, is then refused for what it holds (M3: the expectation was M1's).
       await expand('big.img, disk image');
       await dialog
-        .getByText(/larger than the server can browse/)
+        .getByText(/No disk structure was found/)
         .first()
-        .waitFor();
+        .waitFor({ timeout: 60_000 });
       await expand('broken.qcow2, disk image');
       await expect.poll(() => dialog.locator('.archive-tree-status.text-danger').count()).toBe(3);
       // After all three, the good disk still answers.
