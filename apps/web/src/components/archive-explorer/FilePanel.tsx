@@ -45,7 +45,10 @@ import { HexViewer, ImageViewer, MarkdownViewer, TextViewer } from './viewers';
 /** PDF.js is large, so it is only loaded when a PDF is opened. */
 const PdfViewer = lazy(() => import('./PdfViewer'));
 
-const MODES: Record<ArchivePreviewMode, { text: string; icon: LucideIcon; tooltip: string }> = {
+export const MODES: Record<
+  ArchivePreviewMode,
+  { text: string; icon: LucideIcon; tooltip: string }
+> = {
   text: { text: 'Text', icon: FileText, tooltip: 'Text' },
   rendered: { text: 'Rendered', icon: BookOpen, tooltip: 'Rendered Markdown' },
   image: { text: 'Image', icon: Image, tooltip: 'Image' },
@@ -83,7 +86,7 @@ const timestamp = (value: string) => value.replace('T', ' ').replace(/\.\d+Z$|Z$
 /** Files at least this large, with no disk image's name, may still be offered for browsing as one. */
 const DISK_PROBE_MIN_BYTES = DISK_EXPLORE_MIN_BYTES;
 
-const FILESYSTEM_TEXT: Record<string, string> = {
+export const FILESYSTEM_TEXT: Record<string, string> = {
   fat12: 'FAT12',
   fat16: 'FAT16',
   fat32: 'FAT32',
@@ -96,7 +99,7 @@ const FILESYSTEM_TEXT: Record<string, string> = {
   unknown: 'No known filesystem',
 };
 
-const SCHEME_TEXT: Record<string, string> = {
+export const SCHEME_TEXT: Record<string, string> = {
   mbr: 'MBR',
   gpt: 'GPT',
   superfloppy: 'None (a filesystem across the whole disk)',
@@ -104,7 +107,7 @@ const SCHEME_TEXT: Record<string, string> = {
   none: 'None found',
 };
 
-const SOURCE_TEXT: Record<string, string> = {
+export const SOURCE_TEXT: Record<string, string> = {
   'zip-stored': 'Stored in the ZIP archive: read where it lies, only the ranges needed',
   'tar-member': 'A member of the TAR (OVA) archive: read where it lies, only the ranges needed',
   'zip-deflated-memory':
@@ -247,7 +250,7 @@ function CopyValue({ value, label }: { value: string; label: string }) {
  * Everything known about the file, on demand. What each value rests on is said: declared by the archive that holds
  * it, verified by reading the file, or recorded in the EmuCat manifest (a trusted record of the outer archive only).
  */
-function FileFacts({
+export function FileFacts({
   source,
   details,
   verified,
@@ -394,7 +397,7 @@ function FileFacts({
   );
 }
 
-const downloadRefusal = (details: ArchiveEntryDetails) =>
+export const downloadRefusal = (details: ArchiveEntryDetails) =>
   details.download.maxBytes === 0
     ? 'Single-file downloads are turned off on this server. Restore the version to get it.'
     : `Files larger than ${formatBytes(details.download.maxBytes)} cannot be downloaded one at a time. Restore the version to get it.`;
@@ -405,7 +408,7 @@ type DownloadState =
   | { status: 'error'; error: unknown }
   | { status: 'done'; integrity: FileSource['integrityScope'] };
 
-function useDownload(source: FileSource) {
+export function useDownload(source: FileSource) {
   const [state, setState] = useState<DownloadState>({ status: 'idle' });
   const controller = useRef<AbortController | null>(null);
   useEffect(() => () => controller.current?.abort(), []);
@@ -496,7 +499,13 @@ function PreviewBody({
   );
 }
 
-function Breadcrumb({ crumbs, onReveal }: { crumbs: Crumb[]; onReveal: (rowKey: string) => void }) {
+export function Breadcrumb({
+  crumbs,
+  onReveal,
+}: {
+  crumbs: Crumb[];
+  onReveal: (rowKey: string) => void;
+}) {
   if (crumbs.length <= 1) return null;
   return (
     <nav className="archive-breadcrumb" aria-label="Location">
@@ -553,6 +562,7 @@ export function FilePanel({
   onReveal,
   onBrowse,
   onBrowseDisk,
+  diskRefusal,
 }: {
   source: FileSource;
   onBack: () => void;
@@ -562,6 +572,8 @@ export function FilePanel({
   onBrowse: (rowKey: string) => void;
   /** Opens this file in the tree as a disk image, although its name does not say it is one. */
   onBrowseDisk?: (rowKey: string) => void;
+  /** Why the server refused to explore this file as a disk image, when it was asked to. */
+  diskRefusal?: unknown;
 }) {
   const load = useCallback(
     (signal: AbortSignal) =>
@@ -612,6 +624,23 @@ export function FilePanel({
     [source],
   );
   const mode = chosen && details?.modes.includes(chosen) ? chosen : (details?.modes[0] ?? null);
+  // Any large enough binary file can be explored as a disk, whatever its name (86Box disks often have none): the
+  // server decides from its structure, and refuses what is not a disk.
+  const explorable =
+    source.origin === 'remote' &&
+    !source.archiveRowKey &&
+    onBrowseDisk !== undefined &&
+    details?.detected.kind === 'binary' &&
+    (details.entry.sizeBytes ?? 0) >= DISK_PROBE_MIN_BYTES;
+  // When its first bytes hold a disk's structure (M3), the file is a potential disk image: its panel says so and offers
+  // to explore it, instead of loading its bytes first. Only exploring it makes it a disk.
+  const candidate =
+    explorable && !diskRefusal && details?.diskCandidate?.verdict === 'disk'
+      ? details.diskCandidate
+      : null;
+  const maybe = explorable && !diskRefusal && details?.diskCandidate?.verdict === 'undecided';
+  const [bytesChosen, setBytesChosen] = useState(false);
+  const showCandidate = candidate !== null && !bytesChosen && chosen === null;
   const iconKind = fileIconKind(source.name, {
     archive: source.archiveRowKey !== null,
     detected: details?.detected.kind ?? null,
@@ -654,18 +683,13 @@ export function FilePanel({
             label={source.browseAs === 'disk' ? 'Browse this disk image' : 'Browse this archive'}
             onClick={() => onBrowse(source.archiveRowKey as string)}
           />
-        ) : source.origin === 'remote' &&
-          onBrowseDisk &&
-          details?.detected.kind === 'binary' &&
-          (details.entry.sizeBytes ?? 0) >= DISK_PROBE_MIN_BYTES ? (
-          // Any large enough file can be explored as a disk, whatever its name (86Box disks often have none): the
-          // server decides from its structure, and refuses what is not a disk.
+        ) : explorable && !showCandidate && !maybe ? (
           <IconButton
             icon={HardDrive}
             label="Explore as disk image"
             tooltip="Read this file as a disk image: its partitions and filesystems"
             showLabel
-            onClick={() => onBrowseDisk(source.key)}
+            onClick={() => onBrowseDisk?.(source.key)}
           />
         ) : null}
         {details ? (
@@ -712,7 +736,67 @@ export function FilePanel({
           {state.status === 'error' && !source.problem ? (
             <PreviewProblem error={state.error} onRetry={reload} />
           ) : null}
-          {details && mode ? (
+          {diskRefusal ? (
+            <div className="alert alert-secondary small py-1 px-2 mb-1" role="status">
+              Not explored as a disk image:{' '}
+              {problemText(diskRefusal, 'The server did not recognize it as one.')}
+            </div>
+          ) : null}
+          {maybe ? (
+            <div className="disk-candidate disk-candidate-inline" role="note">
+              <HardDrive size={16} aria-hidden="true" className="flex-shrink-0" />
+              <span className="flex-grow-1">
+                This file may be a disk image: its first bytes do not settle it.
+              </span>
+              <IconButton
+                icon={HardDrive}
+                label="Explore as disk image"
+                tooltip="Read this file as a disk image: its partitions and filesystems"
+                showLabel
+                onClick={() => onBrowseDisk?.(source.key)}
+              />
+            </div>
+          ) : null}
+          {details && showCandidate ? (
+            <div className="disk-candidate" role="region" aria-label="Potential disk image">
+              <div className="d-flex align-items-start gap-2">
+                <HardDrive size={20} aria-hidden="true" className="flex-shrink-0 mt-1" />
+                <div className="min-w-0">
+                  <p className="mb-1 fw-semibold">This file looks like a disk image.</p>
+                  <p className="small mb-1">
+                    Its first bytes hold {candidate?.structure ?? 'a disk’s structure'}, although
+                    its name does not say it is a disk image. Exploring it reads its partitions and
+                    filesystems; the server decides from its structure, and says so if it is not
+                    one.
+                  </p>
+                  {details.compression === 'deflated' ? (
+                    <p className="small text-body-secondary mb-1">
+                      It is compressed in the archive. A large compressed image is read once in
+                      full, to build an index, before it can be explored: at once when it is small
+                      enough, otherwise only when you ask.
+                    </p>
+                  ) : null}
+                </div>
+              </div>
+              <div className="d-flex flex-wrap gap-2 mt-1">
+                <IconButton
+                  icon={HardDrive}
+                  label="Explore as disk image"
+                  tooltip="Read this file as a disk image: its partitions and filesystems"
+                  showLabel
+                  variant="primary"
+                  onClick={() => onBrowseDisk?.(source.key)}
+                />
+                <IconButton
+                  icon={Binary}
+                  label="Show its bytes"
+                  tooltip="Hexadecimal bytes"
+                  showLabel
+                  onClick={() => setBytesChosen(true)}
+                />
+              </div>
+            </div>
+          ) : details && mode ? (
             mode === 'hex' ? (
               <HexViewer read={readHex} details={details} />
             ) : (
@@ -728,7 +812,7 @@ export function FilePanel({
           ) : null}
         </div>
         <footer className="archive-status-bar" aria-label="File status">
-          {details && details.detected.kind === 'binary' ? (
+          {details && details.detected.kind === 'binary' && !showCandidate ? (
             <StatusItem icon={null}>
               No preview for this kind of file: its bytes are shown.
             </StatusItem>

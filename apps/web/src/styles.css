@@ -1825,6 +1825,131 @@ main.container:has(> .page-wide) {
   border-radius: var(--bs-border-radius);
   background: var(--bs-tertiary-bg);
 }
+
+/* Disk and Partition overviews (M3): compact facts, the layout to scale, the partitions, the preparation's state. */
+.disk-overview {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.25rem 0.125rem;
+  font-size: 0.8125rem;
+}
+.disk-facts {
+  grid-template-columns: max-content minmax(0, 1fr);
+}
+@container archive-file (min-width: 44rem) {
+  .disk-facts {
+    grid-template-columns: max-content minmax(0, 1fr) max-content minmax(0, 1fr);
+  }
+}
+.archive-file-pane {
+  container: archive-file / inline-size;
+}
+.disk-state {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.375rem 0.5rem;
+  border: 1px solid var(--bs-border-color-translucent);
+  border-radius: var(--bs-border-radius);
+  background: var(--bs-tertiary-bg);
+}
+.disk-state-attention {
+  border-color: var(--bs-info-border-subtle);
+  background: var(--bs-info-bg-subtle);
+  color: var(--bs-info-text-emphasis);
+}
+.disk-state-problem {
+  border-color: var(--bs-warning-border-subtle);
+  background: var(--bs-warning-bg-subtle);
+  color: var(--bs-warning-text-emphasis);
+}
+.disk-progress {
+  height: 0.375rem;
+  margin-top: 0.25rem;
+}
+.disk-layout {
+  margin: 0;
+}
+.disk-layout-bar {
+  display: flex;
+  gap: 2px;
+  height: 1.5rem;
+  overflow: hidden;
+  border-radius: var(--bs-border-radius-sm);
+}
+.disk-layout-segment {
+  display: flex;
+  align-items: center;
+  min-width: 4px;
+  overflow: hidden;
+  padding-inline: 0.25rem;
+  font-size: 0.6875rem;
+  white-space: nowrap;
+}
+.disk-layout-fs-ok {
+  background: var(--bs-primary-bg-subtle);
+  color: var(--bs-primary-text-emphasis);
+  box-shadow: inset 0 0 0 1px var(--bs-primary-border-subtle);
+}
+.disk-layout-fs-other {
+  background: var(--bs-secondary-bg);
+  color: var(--bs-secondary-color);
+  box-shadow: inset 0 0 0 1px var(--bs-border-color);
+}
+.disk-layout-free {
+  background: repeating-linear-gradient(
+    135deg,
+    transparent 0 4px,
+    var(--bs-border-color-translucent) 4px 6px
+  );
+  color: var(--bs-secondary-color);
+  box-shadow: inset 0 0 0 1px var(--bs-border-color-translucent);
+}
+.disk-layout-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.disk-layout-caption {
+  margin-top: 0.125rem;
+  font-size: 0.75rem;
+  color: var(--bs-secondary-color);
+}
+.disk-partitions {
+  font-size: 0.8125rem;
+  --bs-table-bg: transparent;
+}
+.disk-partitions th,
+.disk-partitions td {
+  vertical-align: middle;
+}
+.disk-browse {
+  font-size: 0.6875rem;
+}
+.disk-browse-ok {
+  color: var(--bs-success-text-emphasis);
+}
+.disk-browse-muted {
+  color: var(--bs-secondary-color);
+}
+.disk-warnings {
+  color: var(--bs-warning-text-emphasis);
+}
+.disk-candidate {
+  padding: 0.5rem 0.625rem;
+  border: 1px solid var(--bs-info-border-subtle);
+  border-radius: var(--bs-border-radius);
+  background: var(--bs-info-bg-subtle);
+  color: var(--bs-info-text-emphasis);
+}
+.disk-candidate-inline {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.25rem 0.5rem;
+  margin-bottom: 0.25rem;
+  font-size: 0.8125rem;
+}
 .archive-preview {
   display: flex;
   flex-direction: column;

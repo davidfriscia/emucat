@@ -109,6 +109,24 @@ export interface FileSource {
   }): Promise<Blob>;
 }
 
+/** A partition of a disk image file of the version's archive, selected in the tree (M3): its own overview. */
+export interface PartitionTarget {
+  /** The partition's tree row. */
+  key: string;
+  imagePath: string;
+  imageName: string;
+  partition: DiskPartition;
+  location: Crumb[];
+}
+
+/**
+ * What the tree selected (M3). A file (of the archive, of a nested archive or of a guest filesystem) is shown by the
+ * File Viewer, unless it is a disk image the tree recognizes, which is shown by its Disk overview; a partition is
+ * shown by its Partition overview. Directories are opened, never selected.
+ */
+export type TreeSelection =
+  { kind: 'file'; source: FileSource } | { kind: 'partition'; target: PartitionTarget };
+
 export function remoteSource(options: {
   vm: VmIdentity;
   versionId: string;

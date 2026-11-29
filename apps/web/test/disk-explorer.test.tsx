@@ -8,6 +8,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { ARCHIVE_PREVIEW_HEADERS as H, type VersionNode } from '@emucat/contracts';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ArchiveExplorerDialog } from '../src/components/ArchiveExplorer';
+import { forgetRecognizedDisks } from '../src/components/archive-explorer/Tree';
 import { apiError, mockApi, type RecordedCall } from './mock-api';
 
 const VERSION = '018f47a0-7c2b-4f7e-9a3d-1b2c3d4e8010';
@@ -304,6 +305,7 @@ function diskCalls(calls: RecordedCall[]) {
 }
 
 beforeEach(() => {
+  forgetRecognizedDisks();
   vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) =>
     setTimeout(() => callback(0), 0),
   );
@@ -449,8 +451,8 @@ describe('Disk Image Explorer in Archive Explorer', () => {
     render(<ArchiveExplorerDialog vm={VM} node={node()} onClose={() => undefined} />);
     const view = await dialog();
     fireEvent.click(await view.findByRole('treeitem', { name: 'hdd0.img, disk image' }));
-    const panel = within(await view.findByRole('region', { name: 'File hdd0.img' }));
-    // A disk image file is browsed from the tree, or from its own button.
+    // M3: a disk image file opens on its Disk overview, which browses it in the tree from its own button.
+    const panel = within(await view.findByRole('region', { name: 'Disk image hdd0.img' }));
     expect(await panel.findByRole('button', { name: 'Browse this disk image' })).toBeTruthy();
     expect(panel.queryByRole('button', { name: 'Explore as disk image' })).toBeNull();
   });
@@ -561,7 +563,8 @@ describe('Disk Image Explorer: large deflated images', () => {
     expect(calls.some((call) => call.method === 'POST')).toBe(false);
     fireEvent.click(view.getByRole('treeitem', { name: `Prepare ${RAW}` }));
     fireEvent.click(await view.findByRole('treeitem', { name: `Stop preparing ${RAW}` }));
-    expect(await view.findByText(`Preparing ${RAW} was stopped.`)).toBeTruthy();
+    // M3: the tree's row and the disk's overview say the same, from the same run.
+    expect((await view.findAllByText(`Preparing ${RAW} was stopped.`)).length).toBeGreaterThan(0);
     await waitFor(() =>
       expect(
         calls.some((call) => call.method === 'DELETE' && call.path.endsWith(PREPARATION_ID)),
@@ -584,8 +587,290 @@ describe('Disk Image Explorer: large deflated images', () => {
         await view.findByText(/No disk structure was found in this file/, undefined, LONG),
       ).toBeTruthy();
       expect(view.queryByRole('treeitem', { name: `Try reading ${RAW} again` })).toBeNull();
-      // The file itself is still shown by the normal File Viewer.
-      expect(panel.getByRole('button', { name: 'Explore as disk image' })).toBeTruthy();
+      // M3: the file is a file again, shown by the normal File Viewer, which says why it is not a disk; it can still
+      // be asked again, and its tree row no longer expands.
+      const file = within(await view.findByRole('region', { name: `File ${RAW}` }));
+      expect(file.getByText(/Not explored as a disk image: No disk structure/)).toBeTruthy();
+      expect(file.getByRole('button', { name: 'Explore as disk image' })).toBeTruthy();
+      expect(view.getByRole('treeitem', { name: RAW }).getAttribute('aria-expanded')).toBeNull();
+      void panel;
     },
   );
+});
+
+// --- Disk overview, Partition overview, explicit Hex view (M3) -------------------------------------------------
+
+const hexCalls = (calls: RecordedCall[]) =>
+  calls.filter((call) => call.path === `${ARCHIVE}/entry/preview`);
+const summaryCalls = (calls: RecordedCall[], path: string) =>
+  calls.filter((call) => call.path === DISK && call.query.get('path') === path);
+
+const hexBytes = () =>
+  new Response(new Uint8Array(256) as BodyInit, {
+    headers: {
+      'content-type': 'application/octet-stream',
+      [H.offset]: '0',
+      [H.length]: '256',
+      [H.total]: '109051904',
+      [H.truncated]: 'true',
+      [H.integrity]: 'partial',
+    },
+  });
+
+/** As the server answers for a binary file whose first bytes are, or are not, those of a disk. */
+function candidateRoutes(verdict: 'disk' | 'undecided' | 'not-disk') {
+  const base = routes();
+  const entry = base[`GET ${ARCHIVE}/entry`] as (call: RecordedCall) => Record<string, unknown>;
+  return {
+    ...base,
+    [`GET ${ARCHIVE}/entry`]: (call: RecordedCall) => ({
+      ...entry(call),
+      compression: 'deflated',
+      diskCandidate: {
+        verdict,
+        structure: verdict === 'disk' ? 'an MBR partition table' : null,
+      },
+    }),
+    [`GET ${ARCHIVE}/entry/preview`]: () => hexBytes(),
+  };
+}
+
+describe('Disk overview (M3)', () => {
+  it('opens a recognized disk image on its Disk overview, without reading its bytes', async () => {
+    const { calls } = mockApi({ ...routes(), [`GET ${ARCHIVE}/entry/preview`]: () => hexBytes() });
+    render(<ArchiveExplorerDialog vm={VM} node={node()} onClose={() => undefined} />);
+    const view = await dialog();
+    fireEvent.click(await view.findByRole('treeitem', { name: 'hdd0.img, disk image' }));
+    const panel = within(await view.findByRole('region', { name: 'Disk image hdd0.img' }));
+    expect(panel.getByRole('button', { name: 'Disk overview' }).getAttribute('aria-pressed')).toBe(
+      'true',
+    );
+    const table = within(await panel.findByRole('table'));
+    const facts = within(panel.getByLabelText('Disk image'));
+    expect(facts.getByText('Raw sector image')).toBeTruthy();
+    expect(facts.getAllByText(/104,857,600 bytes/).length).toBeGreaterThan(0);
+    expect(facts.getByText('Direct random access')).toBeTruthy();
+    expect(facts.getByText('0x0E1CA700')).toBeTruthy();
+    // The layout, to scale, described in words for every reader.
+    expect(panel.getByRole('img', { name: /^Disk layout: Partition 1 FAT16/ })).toBeTruthy();
+    expect(table.getByText('Browsable, read-only')).toBeTruthy();
+    expect(table.getByText('Recognized, not browsable')).toBeTruthy();
+    expect(table.getByRole('button', { name: 'Browse Partition 1' })).toBeTruthy();
+    expect(table.queryByRole('button', { name: 'Browse Partition 2' })).toBeNull();
+    // Nothing of the image's bytes was asked for, and its summary was read once.
+    expect(hexCalls(calls)).toEqual([]);
+    expect(summaryCalls(calls, 'hdd0.img')).toHaveLength(1);
+    expect(panel.queryByLabelText('Hexadecimal bytes')).toBeNull();
+    expect(panel.queryByText(/Compressed entry/)).toBeNull();
+  });
+
+  it('shows the bytes only in Hex view, and returns to the overview without reading again', async () => {
+    const { calls } = mockApi({ ...routes(), [`GET ${ARCHIVE}/entry/preview`]: () => hexBytes() });
+    render(<ArchiveExplorerDialog vm={VM} node={node()} onClose={() => undefined} />);
+    const view = await dialog();
+    fireEvent.click(await view.findByRole('treeitem', { name: 'hdd0.img, disk image' }));
+    const panel = within(await view.findByRole('region', { name: 'Disk image hdd0.img' }));
+    await panel.findByRole('table');
+    fireEvent.click(panel.getByRole('button', { name: 'Hex view' }));
+    await panel.findByLabelText('Hexadecimal bytes');
+    expect(hexCalls(calls).length).toBeGreaterThan(0);
+    const reads = hexCalls(calls).length;
+    fireEvent.click(panel.getByRole('button', { name: 'Disk overview' }));
+    await panel.findByRole('table');
+    expect(summaryCalls(calls, 'hdd0.img')).toHaveLength(1);
+    expect(hexCalls(calls)).toHaveLength(reads);
+  });
+
+  it('browses a partition from the overview in the existing tree', async () => {
+    const { calls } = mockApi(routes());
+    render(<ArchiveExplorerDialog vm={VM} node={node()} onClose={() => undefined} />);
+    const view = await dialog();
+    fireEvent.click(await view.findByRole('treeitem', { name: 'hdd0.img, disk image' }));
+    const panel = within(await view.findByRole('region', { name: 'Disk image hdd0.img' }));
+    fireEvent.click(await panel.findByRole('button', { name: 'Browse Partition 1' }));
+    expect(await view.findByRole('treeitem', { name: 'DOCS, directory' })).toBeTruthy();
+    const partition = view.getByRole('treeitem', { name: /^Partition 1 · FAT16/ });
+    expect(partition.getAttribute('aria-expanded')).toBe('true');
+    expect(summaryCalls(calls, 'hdd0.img')).toHaveLength(1);
+  });
+
+  it('opens a partition on its Partition overview', async () => {
+    mockApi(routes());
+    render(<ArchiveExplorerDialog vm={VM} node={node()} onClose={() => undefined} />);
+    const view = await dialog();
+    fireEvent.keyDown(await view.findByRole('treeitem', { name: 'hdd0.img, disk image' }), {
+      key: 'ArrowRight',
+    });
+    fireEvent.click(
+      await view.findByRole('treeitem', { name: /^Partition 2 · .*cannot be browsed$/ }),
+    );
+    const linux = within(await view.findByRole('region', { name: 'Partition 2 of hdd0.img' }));
+    expect(linux.getByText('0x83 Linux')).toBeTruthy();
+    expect(linux.getByText('Recognized, not browsable')).toBeTruthy();
+    expect(
+      (linux.getByRole('button', { name: 'Browse filesystem' }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+
+    const fatRow = view.getByRole('treeitem', { name: /^Partition 1 · FAT16/ });
+    fireEvent.click(fatRow);
+    const panel = within(await view.findByRole('region', { name: 'Partition 1 of hdd0.img' }));
+    expect(panel.getByText('From byte 32,256 (sector 63), 204,000 sectors')).toBeTruthy();
+    expect(panel.getByText('Yes')).toBeTruthy();
+    // Selecting it opened it; its filesystem's own details appear once listed.
+    expect(await view.findByRole('treeitem', { name: 'DOCS, directory' })).toBeTruthy();
+    expect(await panel.findByText('FAT copies')).toBeTruthy();
+    await waitFor(() => expect(fatRow.getAttribute('aria-selected')).toBe('true'));
+    // Selecting it again does not close it.
+    fireEvent.click(view.getByRole('treeitem', { name: /^Partition 1 · FAT16/ }));
+    expect(
+      view.getByRole('treeitem', { name: /^Partition 1 · FAT16/ }).getAttribute('aria-expanded'),
+    ).toBe('true');
+  });
+
+  it('keeps a plain binary file in the File Viewer, with its bytes and the explicit action', async () => {
+    const { calls } = mockApi(candidateRoutes('not-disk'));
+    render(<ArchiveExplorerDialog vm={VM} node={node()} onClose={() => undefined} />);
+    const view = await dialog();
+    fireEvent.click(await view.findByRole('treeitem', { name: RAW }));
+    const file = within(await view.findByRole('region', { name: `File ${RAW}` }));
+    await file.findByLabelText('Hexadecimal bytes');
+    expect(file.getByRole('button', { name: 'Explore as disk image' })).toBeTruthy();
+    expect(file.queryByRole('region', { name: 'Potential disk image' })).toBeNull();
+    expect(summaryCalls(calls, RAW)).toEqual([]);
+  });
+
+  it('says when a file may be a disk image without settling it', async () => {
+    mockApi(candidateRoutes('undecided'));
+    render(<ArchiveExplorerDialog vm={VM} node={node()} onClose={() => undefined} />);
+    const view = await dialog();
+    fireEvent.click(await view.findByRole('treeitem', { name: RAW }));
+    const file = within(await view.findByRole('region', { name: `File ${RAW}` }));
+    expect(await file.findByText(/may be a disk image/)).toBeTruthy();
+    await file.findByLabelText('Hexadecimal bytes');
+    expect(file.getAllByRole('button', { name: 'Explore as disk image' })).toHaveLength(1);
+  });
+
+  it('offers a potential disk image to be explored, instead of loading its bytes', async () => {
+    const { calls } = mockApi(candidateRoutes('disk'));
+    render(<ArchiveExplorerDialog vm={VM} node={node()} onClose={() => undefined} />);
+    const view = await dialog();
+    fireEvent.click(await view.findByRole('treeitem', { name: RAW }));
+    const file = within(await view.findByRole('region', { name: `File ${RAW}` }));
+    const card = within(await file.findByRole('region', { name: 'Potential disk image' }));
+    expect(card.getByText(/an MBR partition table/)).toBeTruthy();
+    expect(card.getByText(/compressed in the archive/)).toBeTruthy();
+    expect(hexCalls(calls)).toEqual([]);
+    expect(file.getAllByRole('button', { name: 'Explore as disk image' })).toHaveLength(1);
+    fireEvent.click(card.getByRole('button', { name: 'Explore as disk image' }));
+    const disk = within(await view.findByRole('region', { name: `Disk image ${RAW}` }));
+    expect(await disk.findByRole('table')).toBeTruthy();
+    expect(hexCalls(calls)).toEqual([]);
+  });
+
+  it('shows the bytes of a potential disk image when asked', async () => {
+    const { calls } = mockApi(candidateRoutes('disk'));
+    render(<ArchiveExplorerDialog vm={VM} node={node()} onClose={() => undefined} />);
+    const view = await dialog();
+    fireEvent.click(await view.findByRole('treeitem', { name: RAW }));
+    const file = within(await view.findByRole('region', { name: `File ${RAW}` }));
+    fireEvent.click(await file.findByRole('button', { name: 'Show its bytes' }));
+    await file.findByLabelText('Hexadecimal bytes');
+    expect(hexCalls(calls).length).toBeGreaterThan(0);
+    expect(file.getByRole('button', { name: 'Explore as disk image' })).toBeTruthy();
+  });
+
+  it('remembers a recognized extensionless disk when Archive Explorer is opened again', async () => {
+    const first = mockApi(routes());
+    const { unmount } = render(
+      <ArchiveExplorerDialog vm={VM} node={node()} onClose={() => undefined} />,
+    );
+    let view = await dialog();
+    fireEvent.click(await view.findByRole('treeitem', { name: RAW }));
+    const file = within(await view.findByRole('region', { name: `File ${RAW}` }));
+    fireEvent.click(await file.findByRole('button', { name: 'Explore as disk image' }));
+    await view.findByRole('treeitem', { name: /Partition 1 · FAT16/ });
+    expect(await view.findByRole('region', { name: `Disk image ${RAW}` })).toBeTruthy();
+    // Another file, then back: its overview again, nothing read again.
+    fireEvent.click(view.getByRole('treeitem', { name: 'vm.cfg' }));
+    await view.findByRole('region', { name: 'File vm.cfg' });
+    fireEvent.click(view.getByRole('treeitem', { name: `${RAW}, disk image, opened` }));
+    expect(await view.findByRole('region', { name: `Disk image ${RAW}` })).toBeTruthy();
+    expect(summaryCalls(first.calls, RAW)).toHaveLength(1);
+    unmount();
+
+    mockApi(routes());
+    render(<ArchiveExplorerDialog vm={VM} node={node()} onClose={() => undefined} />);
+    view = await dialog();
+    const again = await view.findByRole('treeitem', { name: `${RAW}, disk image` });
+    expect(again.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(again);
+    expect(await view.findByRole('region', { name: `Disk image ${RAW}` })).toBeTruthy();
+  });
+
+  it(
+    'prepares a large image from its overview, with the tree showing the same one preparation',
+    { timeout: 15_000 },
+    async () => {
+      const { calls } = mockApi(deflatedRoutes({ autoPrepare: false }));
+      render(<ArchiveExplorerDialog vm={VM} node={node()} onClose={() => undefined} />);
+      const view = await dialog();
+      fireEvent.click(await view.findByRole('treeitem', { name: RAW }));
+      const file = within(await view.findByRole('region', { name: `File ${RAW}` }));
+      fireEvent.click(await file.findByRole('button', { name: 'Explore as disk image' }));
+      const disk = within(await view.findByRole('region', { name: `Disk image ${RAW}` }));
+      expect(
+        await disk.findByText(/Compressed in the archive: 754\.7 MiB for 104\.0 MiB/),
+      ).toBeTruthy();
+      expect(view.getByRole('treeitem', { name: `Prepare ${RAW}` })).toBeTruthy();
+      expect(calls.some((call) => call.method === 'POST')).toBe(false);
+      fireEvent.click(disk.getByRole('button', { name: 'Prepare' }));
+      expect(await disk.findByText(`Verifying ${RAW}…`, undefined, LONG)).toBeTruthy();
+      expect(await disk.findByRole('table', undefined, LONG)).toBeTruthy();
+      expect(disk.getByText('Indexed Deflate')).toBeTruthy();
+      expect(disk.getByText(/26 checkpoints/)).toBeTruthy();
+      expect(view.queryByText(/100%/)).toBeNull();
+      expect(calls.filter((call) => call.method === 'POST')).toHaveLength(1);
+    },
+  );
+
+  it('stops a preparation from the overview, and the tree says so too', async () => {
+    const { calls } = mockApi(deflatedRoutes({ autoPrepare: false }));
+    render(<ArchiveExplorerDialog vm={VM} node={node()} onClose={() => undefined} />);
+    const view = await dialog();
+    fireEvent.click(await view.findByRole('treeitem', { name: RAW }));
+    const file = within(await view.findByRole('region', { name: `File ${RAW}` }));
+    fireEvent.click(await file.findByRole('button', { name: 'Explore as disk image' }));
+    const disk = within(await view.findByRole('region', { name: `Disk image ${RAW}` }));
+    fireEvent.click(await disk.findByRole('button', { name: 'Prepare' }));
+    fireEvent.click(await disk.findByRole('button', { name: 'Stop preparing' }));
+    expect(await disk.findByText(`Preparing ${RAW} was stopped.`)).toBeTruthy();
+    await waitFor(() => expect(calls.filter((call) => call.method === 'DELETE')).toHaveLength(1));
+    expect(disk.getByRole('button', { name: 'Prepare again' })).toBeTruthy();
+    expect(view.getByRole('treeitem', { name: `Prepare ${RAW}` })).toBeTruthy();
+  });
+
+  it('switches between two disks without reading either again', async () => {
+    const { calls } = mockApi(routes());
+    render(<ArchiveExplorerDialog vm={VM} node={node()} onClose={() => undefined} />);
+    const view = await dialog();
+    fireEvent.click(await view.findByRole('treeitem', { name: 'hdd0.img, disk image' }));
+    await within(await view.findByRole('region', { name: 'Disk image hdd0.img' })).findByRole(
+      'table',
+    );
+    fireEvent.click(view.getByRole('treeitem', { name: 'new.vhdx, disk image' }));
+    const vhdx = within(await view.findByRole('region', { name: 'Disk image new.vhdx' }));
+    expect(await vhdx.findByRole('alert')).toBeTruthy();
+    expect(vhdx.queryByRole('button', { name: 'Try again' })).toBeNull();
+    expect(vhdx.queryByText(/Server words/)).toBeNull();
+    fireEvent.click(view.getByRole('treeitem', { name: 'hdd0.img, disk image, opened' }));
+    const back = within(await view.findByRole('region', { name: 'Disk image hdd0.img' }));
+    expect(back.getByRole('button', { name: 'Disk overview' }).getAttribute('aria-pressed')).toBe(
+      'true',
+    );
+    await back.findByRole('table');
+    fireEvent.click(view.getByRole('treeitem', { name: 'new.vhdx, disk image' }));
+    await view.findByRole('region', { name: 'Disk image new.vhdx' });
+    expect(summaryCalls(calls, 'hdd0.img')).toHaveLength(1);
+    expect(summaryCalls(calls, 'new.vhdx')).toHaveLength(1);
+  });
 });

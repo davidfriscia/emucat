@@ -57,6 +57,8 @@ import {
   type DiskContext,
   type FileSource,
   type NestedContainer,
+  type PartitionTarget,
+  type TreeSelection,
 } from './source';
 
 /**
@@ -115,15 +117,54 @@ type Expandable = 'directory' | 'archive' | 'disk' | null;
 
 /**
  * A disk image file opened in the tree: its summary, once read. A large deflated image (decision 0063) is prepared
- * first: `prepare` waits for the person to ask (or says a preparation was stopped), `preparing` follows one.
+ * first: `prepare` waits for the person to ask (or says a preparation was stopped), `preparing` follows one. The
+ * tree and the Disk overview show this one state (M3): neither starts anything of its own.
  */
-interface DiskNode {
+export interface DiskNode {
   status: 'loading' | 'ready' | 'error' | 'prepare' | 'preparing';
   summary: DiskSummary | null;
   error: unknown;
   access?: DiskAccess | null;
   preparation?: DiskPreparation | null;
   cancelled?: boolean;
+  /** The preparation this browser followed to the end, when it did: what the index it built holds. */
+  prepared?: DiskPreparation | null;
+}
+
+/** A filesystem as its first listing described it, by its partition's row key. */
+export type OpenedVolume = GuestListingResponse['volume'];
+
+/** What the tree knows of the disk images in its view, for the right panel (M3). */
+export interface DiskStates {
+  /** Disk images opened, or being opened, by their path in the version's archive. */
+  disks: ReadonlyMap<string, DiskNode>;
+  /** Files without a disk image's name that are explored as disks. */
+  forced: ReadonlySet<string>;
+  /** Files that were asked to be explored as disks, and are not disks: why. */
+  refused: ReadonlyMap<string, unknown>;
+  /** Filesystems opened, by their partition's row key. */
+  volumes: ReadonlyMap<string, OpenedVolume>;
+}
+
+export const EMPTY_DISK_STATES: DiskStates = {
+  disks: new Map(),
+  forced: new Set(),
+  refused: new Map(),
+  volumes: new Map(),
+};
+
+/**
+ * Files whose structure the server recognized as a disk image although their names do not say so (M3), for this
+ * page's lifetime: by VM, version (whose archive never changes), view and path. Reopening Archive Explorer shows
+ * them as disks again, without asking. Only a server's recognition is remembered, never a guess from a name, and
+ * nothing is stored in the browser beyond this page.
+ */
+const recognizedDisks = new Set<string>();
+const recognitionKey = (vm: VmIdentity, versionId: string, view: ArchiveView, path: string) =>
+  [vm.emulatorType, vm.vmName.toLowerCase(), versionId, view, path].join('\0');
+/** For tests: forgets what was recognized. */
+export function forgetRecognizedDisks(): void {
+  recognizedDisks.clear();
 }
 
 /** How often a preparation is asked about; the server forgets one nobody asks about for 30 seconds. */
@@ -191,7 +232,7 @@ const FINAL_DISK_ERRORS = new Set([
   'guest_directory_too_large',
   'guest_path_too_deep',
 ]);
-const retryable = (error: unknown) =>
+export const retryable = (error: unknown) =>
   !(error instanceof ApiRequestError) || !FINAL_DISK_ERRORS.has(error.code);
 
 const FILESYSTEM_TEXT: Record<string, string> = {
@@ -323,10 +364,15 @@ const FORMAT_LABEL: Record<string, string> = {
 export interface TreeRequest {
   /** A row to show: its parents are opened and it is focused. */
   key: string;
-  /** Also open it, when it is an archive or a disk image. */
+  /** Also open it, when it is an archive, a disk image or a partition. */
   open: boolean;
   /** Open it as a disk image, whatever its name. */
   asDisk?: boolean;
+  /**
+   * For a disk image's row, from its Disk overview (M3), without moving the tree: `prepare` its index (or try
+   * reading it again), or `cancel` the preparation this browser follows.
+   */
+  action?: 'prepare' | 'cancel';
   nonce: number;
 }
 
@@ -339,6 +385,7 @@ export function ArchiveTree({
   pinned,
   selectedKey,
   onSelect,
+  onDiskStates,
   request,
 }: {
   vm: VmIdentity;
@@ -349,7 +396,9 @@ export function ArchiveTree({
   /** Archive ids in use (the ancestors of the file shown), which the cache must keep. */
   pinned: { current: string[] };
   selectedKey: string | null;
-  onSelect: (source: FileSource) => void;
+  onSelect: (selection: TreeSelection) => void;
+  /** Told what the tree knows of its disk images whenever that changes. */
+  onDiskStates?: (states: DiskStates) => void;
   request: TreeRequest | null;
 }) {
   const ids = useId();
@@ -360,8 +409,21 @@ export function ArchiveTree({
   // Disk images opened in the tree, by their path in the version's archive, and their guest directories, by row key.
   const [disks, setDisks] = useState<Map<string, DiskNode>>(new Map());
   const [guestDirs, setGuestDirs] = useState<Map<string, GuestDirectory>>(new Map());
-  // Files without a disk image's name that were asked to open as one.
-  const [forcedDisks, setForcedDisks] = useState<Set<string>>(new Set());
+  // Files without a disk image's name that were asked to open as one, or that the server recognized as one before.
+  const [forcedDisks, setForcedDisks] = useState<Set<string>>(() => {
+    const prefix = recognitionKey(vm, versionId, view, '');
+    return new Set(
+      [...recognizedDisks]
+        .filter((key) => key.startsWith(prefix))
+        .map((key) => key.slice(prefix.length)),
+    );
+  });
+  const forcedRef = useRef(forcedDisks);
+  useEffect(() => {
+    forcedRef.current = forcedDisks;
+  }, [forcedDisks]);
+  // Of those, the files the server said are not disks.
+  const [refusedDisks, setRefusedDisks] = useState<Map<string, unknown>>(new Map());
   const [search, setSearch] = useState('');
   const [scope, setScope] = useState<'outer' | 'loaded'>('outer');
   const [query, setQuery] = useState<{ text: string; scope: 'outer' | 'loaded' } | null>(null);
@@ -558,11 +620,15 @@ export function ArchiveTree({
         if (!signal.aborted) setDisks((current) => new Map(current).set(path, node));
       };
       set({ status: 'loading', summary: null, error: null });
+      let prepared: DiskPreparation | null = null;
       try {
         for (let attempt = 0; ; attempt += 1) {
           try {
             const summary = await fetchDiskSummary(vmRef, versionId, file, signal);
-            set({ status: 'ready', summary, error: null });
+            set({ status: 'ready', summary, error: null, prepared });
+            if (!signal.aborted && !isDiskImageCandidate(nameOf(path))) {
+              recognizedDisks.add(recognitionKey(vmRef, versionId, view, path));
+            }
             setAnnouncement(
               `${nameOf(path)}: ${summary.partitions.length} ${summary.partitions.length === 1 ? 'partition' : 'partitions'}.`,
             );
@@ -595,10 +661,28 @@ export function ArchiveTree({
             throw new ApiRequestError(422, code, problemText(new ApiRequestError(422, code, code)));
           }
           // Ready: the summary is read again, now through the index.
+          prepared = preparation;
         }
       } catch (error) {
         if ((error as Error).name === 'AbortError' || signal.aborted) return;
         set({ status: 'error', summary: null, error });
+        // A file explored as a disk only because it was asked to, and which is not one, is a file again (M3): its
+        // File Viewer says why. A file named as a disk image stays one, with its refusal in the tree.
+        const notADisk = error instanceof ApiRequestError && error.code === 'disk_not_recognized';
+        if (notADisk && forcedRef.current.has(path) && !isDiskImageCandidate(nameOf(path))) {
+          recognizedDisks.delete(recognitionKey(vmRef, versionId, view, path));
+          setForcedDisks((current) => {
+            const next = new Set(current);
+            next.delete(path);
+            return next;
+          });
+          setRefusedDisks((current) => new Map(current).set(path, error));
+          setExpanded((current) => {
+            const next = new Set(current);
+            next.delete(remoteKey(path));
+            return next;
+          });
+        }
       } finally {
         controllers.current.delete(run);
         if (diskRuns.current.get(path) === run) diskRuns.current.delete(path);
@@ -683,6 +767,16 @@ export function ArchiveTree({
     },
     [tracked, emulatorType, vmName, versionId, view],
   );
+
+  // What the right panel shows of a disk image or a partition is this tree's own state, never a copy of its own.
+  useEffect(() => {
+    if (!onDiskStates) return;
+    const volumes = new Map<string, OpenedVolume>();
+    for (const [key, state] of guestDirs) {
+      if (state.volume && parseGuestKey(key).segments.length === 0) volumes.set(key, state.volume);
+    }
+    onDiskStates({ disks, forced: forcedDisks, refused: refusedDisks, volumes });
+  }, [onDiskStates, disks, forcedDisks, refusedDisks, guestDirs]);
 
   // --- Nested archives --------------------------------------------------------------------------------------
 
@@ -1416,10 +1510,32 @@ export function ArchiveTree({
   useEffect(() => {
     if (!request || request.nonce === lastRequest.current) return;
     lastRequest.current = request.nonce;
+    // From a Disk overview: the same runs the tree's own rows start, so the tree shows what the overview does.
+    if (request.action && request.key.startsWith(`R${SEP}`)) {
+      const path = request.key.slice(2);
+      if (request.action === 'prepare') void loadDisk(path, true);
+      else void cancelPreparation(path);
+      return;
+    }
     reveal(request.key, false);
+    // A partition's filesystem, from its overview or its disk's: opened in the tree, which lists its root.
+    if (request.open && request.key.startsWith(`G${SEP}`)) {
+      const { imagePath, partition, segments } = parseGuestKey(request.key);
+      setOpen(request.key, true);
+      const state = guestDirs.get(request.key);
+      if (!state || (state.error && !state.loading)) void loadGuest(imagePath, partition, segments);
+      return;
+    }
     if (request.asDisk && request.key.startsWith(`R${SEP}`)) {
       const path = request.key.slice(2);
       setForcedDisks((current) => new Set([...current, path]));
+      forcedRef.current = new Set([...forcedRef.current, path]);
+      setRefusedDisks((current) => {
+        if (!current.has(path)) return current;
+        const next = new Map(current);
+        next.delete(path);
+        return next;
+      });
       setOpen(request.key, true);
       const node = disks.get(path);
       if (!node || node.status === 'error') void loadDisk(path);
@@ -1435,6 +1551,14 @@ export function ArchiveTree({
   }, [request]);
 
   // --- Selection ---------------------------------------------------------------------------------------------
+
+  const partitionTarget = (row: Extract<Row, { kind: 'partition' }>): PartitionTarget => ({
+    key: row.key,
+    imagePath: row.imagePath,
+    imageName: nameOf(row.imagePath),
+    partition: row.partition,
+    location: crumbsFor(row.key, partitionLabel(row.partition)),
+  });
 
   const sourceFor = (row: Extract<Row, { kind: 'remote' | 'local' | 'guest' }>): FileSource => {
     if (row.kind === 'guest') {
@@ -1539,8 +1663,14 @@ export function ArchiveTree({
       return;
     }
     if (row.kind === 'status') return;
-    if (row.kind === 'local-dir' || row.kind === 'partition') {
+    if (row.kind === 'local-dir') {
       toggleRow(row);
+      return;
+    }
+    if (row.kind === 'partition') {
+      // Selected for its overview, and opened (never closed: its twisty and Left close it).
+      onSelect({ kind: 'partition', target: partitionTarget(row) });
+      if (partitionBrowsable(row.partition) && !expanded.has(row.key)) toggleRow(row, true);
       return;
     }
     if (row.kind === 'guest' && row.entry.type === 'directory') {
@@ -1553,7 +1683,12 @@ export function ArchiveTree({
       if (query !== null && !directories.has(row.entry.path)) void loadDirectory(row.entry.path);
       return;
     }
-    onSelect(sourceFor(row));
+    // A disk image's overview needs its summary: read once, as expanding it reads it, and shared with the tree.
+    if (row.kind === 'remote' && remoteExpandable(row.entry) === 'disk') {
+      const node = disks.get(row.entry.path);
+      if (!node) void loadDisk(row.entry.path);
+    }
+    onSelect({ kind: 'file', source: sourceFor(row) });
   };
 
   const onTwisty = (event: MouseEvent, row: Row) => {
@@ -1736,7 +1871,6 @@ export function ArchiveTree({
           const selected =
             row.key === selectedKey &&
             row.kind !== 'local-dir' &&
-            row.kind !== 'partition' &&
             !(row.kind === 'remote' && row.entry.type === 'directory') &&
             guest?.type !== 'directory';
           const isDirectory =
@@ -1771,12 +1905,17 @@ export function ArchiveTree({
             ? partition.filesystem.type === 'iso9660' || partition.filesystem.type === 'high-sierra'
               ? 'optical'
               : 'disk'
-            : fileIconKind(row.label, {
-                directory: isDirectory,
-                open,
-                archive: isArchive,
-                link: local?.type === 'link' || guest?.type === 'link',
-              });
+            : // A file recognized as a disk image by its structure, whatever its name says (M3).
+              expandable === 'disk' && diskNode?.status === 'ready'
+              ? diskNode.summary?.scheme === 'optical'
+                ? 'optical'
+                : 'disk'
+              : fileIconKind(row.label, {
+                  directory: isDirectory,
+                  open,
+                  archive: isArchive,
+                  link: local?.type === 'link' || guest?.type === 'link',
+                });
           const size = remote
             ? remote.sizeBytes
             : local

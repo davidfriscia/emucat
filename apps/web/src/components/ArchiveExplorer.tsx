@@ -17,8 +17,15 @@ import { useAsync } from '../useAsync';
 import { formatBytes, formatTime } from './Agents';
 import { FilePanel } from './archive-explorer/FilePanel';
 import { PreviewProblem } from './archive-explorer/problems';
-import type { FileSource } from './archive-explorer/source';
-import { ArchiveTree, type TreeRequest } from './archive-explorer/Tree';
+import { DiskPanel, PartitionPanel } from './archive-explorer/DiskPanel';
+import type { TreeSelection } from './archive-explorer/source';
+import {
+  ArchiveTree,
+  EMPTY_DISK_STATES,
+  guestKey,
+  type DiskStates,
+  type TreeRequest,
+} from './archive-explorer/Tree';
 import { useModalDialog } from './Gallery';
 import { versionLabel } from './Snapshots';
 import { LoadingState } from './States';
@@ -155,6 +162,77 @@ function Placeholder({ view }: { view: ArchiveView }) {
   );
 }
 
+/**
+ * The right panel for what the tree selected (M3): a disk image the tree recognizes (by its name, or because the
+ * server recognized its structure) opens on its Disk overview; a partition on its Partition overview; any other file,
+ * a guest file included, in the File Viewer. Which one is decided from the tree's live state, so a file explored as a
+ * disk becomes one here as soon as the tree treats it as one.
+ */
+function SelectionPanel({
+  selection,
+  viewKey,
+  states,
+  onBack,
+  onReveal,
+  onBrowse,
+  onBrowseDisk,
+  onAct,
+}: {
+  selection: TreeSelection;
+  viewKey: ArchiveView;
+  states: DiskStates;
+  onBack: () => void;
+  onReveal: (key: string) => void;
+  onBrowse: (key: string) => void;
+  onBrowseDisk: (key: string) => void;
+  onAct: (key: string, action: 'prepare' | 'cancel') => void;
+}) {
+  if (selection.kind === 'partition') {
+    const { target } = selection;
+    return (
+      <PartitionPanel
+        key={`${viewKey}\0${target.key}`}
+        target={target}
+        node={states.disks.get(target.imagePath)}
+        volume={states.volumes.get(target.key) ?? null}
+        onBack={onBack}
+        onReveal={onReveal}
+        onBrowse={() => onBrowse(target.key)}
+      />
+    );
+  }
+  const { source } = selection;
+  const path = source.listing.path;
+  const disk =
+    source.origin === 'remote' &&
+    ((source.browseAs === 'disk' && source.archiveRowKey !== null) || states.forced.has(path));
+  if (disk) {
+    return (
+      <DiskPanel
+        key={`${viewKey}\0${source.key}\0disk`}
+        source={source}
+        node={states.disks.get(path)}
+        onBack={onBack}
+        onReveal={onReveal}
+        onBrowseTree={() => onBrowse(source.key)}
+        onAction={(action) => onAct(source.key, action)}
+        onBrowsePartition={(partition) => onBrowse(guestKey(path, partition, []))}
+      />
+    );
+  }
+  return (
+    <FilePanel
+      key={`${viewKey}\0${source.key}`}
+      source={source}
+      onBack={onBack}
+      onReveal={onReveal}
+      onBrowse={onBrowse}
+      onBrowseDisk={onBrowseDisk}
+      diskRefusal={source.origin === 'remote' ? states.refused.get(path) : undefined}
+    />
+  );
+}
+
 export function ArchiveExplorerDialog({
   vm,
   node,
@@ -177,7 +255,19 @@ export function ArchiveExplorerDialog({
     vm.emulatorType === 'virtualbox' ? 'physical' : 'logical',
   );
   const [visited, setVisited] = useState<Set<ArchiveView>>(() => new Set([view]));
-  const [selected, setSelected] = useState<{ view: ArchiveView; source: FileSource } | null>(null);
+  const [selected, setSelected] = useState<{ view: ArchiveView; selection: TreeSelection } | null>(
+    null,
+  );
+  // What each view's tree knows of its disk images: the right panel shows that state, never one of its own.
+  const [diskStates, setDiskStates] = useState<Partial<Record<ArchiveView, DiskStates>>>({});
+  const reportLogical = useCallback(
+    (states: DiskStates) => setDiskStates((current) => ({ ...current, logical: states })),
+    [],
+  );
+  const reportPhysical = useCallback(
+    (states: DiskStates) => setDiskStates((current) => ({ ...current, physical: states })),
+    [],
+  );
   const [request, setRequest] = useState<{ view: ArchiveView; request: TreeRequest } | null>(null);
   const [pane, setPane] = useState<'tree' | 'file'>('tree');
   const [split, setSplit] = useState(readSplit);
@@ -191,7 +281,10 @@ export function ArchiveExplorerDialog({
   // The nested archives the shown file is in: the cache keeps them while it is shown.
   const pinned = useRef<string[]>([]);
   useEffect(() => {
-    pinned.current = selected?.source.container?.archiveIds ?? [];
+    pinned.current =
+      selected?.selection.kind === 'file'
+        ? (selected.selection.source.container?.archiveIds ?? [])
+        : [];
   }, [selected]);
 
   const { emulatorType, vmName } = vm;
@@ -209,8 +302,8 @@ export function ArchiveExplorerDialog({
     setView(next);
     setVisited((current) => new Set([...current, next]));
   };
-  const select = (source: FileSource) => {
-    setSelected({ view: shownView, source });
+  const select = (selection: TreeSelection) => {
+    setSelected({ view: shownView, selection });
     setPane('file');
   };
   const nonce = useRef(0);
@@ -220,6 +313,15 @@ export function ArchiveExplorerDialog({
     setRequest({ view: selected.view, request: { key, open, asDisk, nonce: nonce.current } });
     if (selected.view !== shownView) chooseView(selected.view);
     setPane('tree');
+  };
+  /** A Disk overview's action on its image: the tree runs it, and stays where it is. */
+  const act = (key: string, action: 'prepare' | 'cancel') => {
+    if (!selected) return;
+    nonce.current += 1;
+    setRequest({
+      view: selected.view,
+      request: { key, open: false, action, nonce: nonce.current },
+    });
   };
 
   const saveSplit = (value: number) => {
@@ -371,8 +473,15 @@ export function ArchiveExplorerDialog({
                           rootLabel={VIEW_TEXT[option]}
                           client={client}
                           pinned={pinned}
-                          selectedKey={selected?.view === option ? selected.source.key : null}
+                          selectedKey={
+                            selected?.view === option
+                              ? selected.selection.kind === 'file'
+                                ? selected.selection.source.key
+                                : selected.selection.target.key
+                              : null
+                          }
                           onSelect={select}
+                          onDiskStates={option === 'logical' ? reportLogical : reportPhysical}
                           request={request?.view === option ? request.request : null}
                         />
                       </div>
@@ -392,13 +501,15 @@ export function ArchiveExplorerDialog({
                 />
                 <div className="archive-pane archive-file-pane">
                   {selected ? (
-                    <FilePanel
-                      key={`${selected.view}\0${selected.source.key}`}
-                      source={selected.source}
+                    <SelectionPanel
+                      selection={selected.selection}
+                      viewKey={selected.view}
+                      states={diskStates[selected.view] ?? EMPTY_DISK_STATES}
                       onBack={() => setPane('tree')}
                       onReveal={(key) => ask(key, false)}
                       onBrowse={(key) => ask(key, true)}
                       onBrowseDisk={(key) => ask(key, true, true)}
+                      onAct={act}
                     />
                   ) : (
                     <Placeholder view={shownView} />

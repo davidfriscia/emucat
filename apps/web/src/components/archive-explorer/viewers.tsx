@@ -361,10 +361,13 @@ function parseOffset(text: string): number | null {
 export function HexViewer({
   read,
   details,
+  limitNote,
 }: {
   /** One window of bytes from `offset`: from the server, or from the browser's archive worker. */
   read: (offset: number, signal: AbortSignal) => Promise<ArchivePreviewBytes>;
   details: ArchiveEntryDetails;
+  /** Said after a compressed entry's limit: what that limit does not apply to (a disk image's own reads). */
+  limitNote?: string;
 }) {
   const ids = useId();
   const [offset, setOffset] = useState(0);
@@ -476,8 +479,9 @@ export function HexViewer({
         <ViewerStatus>
           <StatusItem tone="warning">
             Compressed entry: only the first {formatBytes(maxOffset + 1)} can be shown here, since
-            reaching a byte means decompressing everything before it. Download the file to see the
-            rest.
+            reaching a byte means decompressing everything before it.
+            {details.download.allowed ? ' Download the file to see the rest.' : ''}
+            {limitNote ? ` ${limitNote}` : ''}
           </StatusItem>
         </ViewerStatus>
       ) : null}
