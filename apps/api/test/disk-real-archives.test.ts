@@ -13,6 +13,10 @@
  * - `EMUCAT_REAL_ARCHIVE_NT40`: an agent archive of the Windows NT 4.0 VM with two `.qcow2.img` disks (the agent
  *   Deflates `.img`, so both are read through an index), as on the project owner's screenshot. Optional.
  *
+ * - `EMUCAT_REAL_ARCHIVES_SEEKABLE=1`: the archives were written by an M4 agent (decision 0065), so their large
+ *   deflated disks carry an Embedded Seek Index: each opens at once through it, with no preparation, its segments
+ *   checked as they are read. Without it, they are expected to need preparing, as archives of earlier agents do.
+ *
  * Runs only with `EMUCAT_REAL_ARCHIVES=1`. The archives and the original images are only read: size, modification
  * time and SHA-256 are compared before and after. Nothing of them is committed. `EMUCAT_REAL_METRICS=<file>` writes
  * what was measured as JSON.
@@ -53,6 +57,9 @@ function firstCached(): string | null {
 const DOS622 = process.env.EMUCAT_REAL_ARCHIVE_DOS622 ?? firstCached();
 const DOS622_VM = process.env.EMUCAT_REAL_ARCHIVE_DOS622_VM ?? '486-dos622ita';
 const NT40 = process.env.EMUCAT_REAL_ARCHIVE_NT40 ?? null;
+const SEEKABLE = process.env.EMUCAT_REAL_ARCHIVES_SEEKABLE === '1';
+const LARGE_SOURCE = SEEKABLE ? 'zip-deflated-seekable' : 'zip-deflated-index';
+const LARGE_INTEGRITY = SEEKABLE ? 'segments' : 'entry-crc';
 
 afterEach(async () => {
   await closeWorlds();
@@ -152,6 +159,8 @@ async function explore(w: ServerWorld, base: string, view: ArchiveView, path: st
   record.firstSummary = { status: first.statusCode, code: errorCode(first) };
   if (first.statusCode === 200) {
     record.ms = Math.round(performance.now() - started);
+    record.openBytesRead = w.sftp.stats.bytesRead;
+    record.openReads = w.sftp.stats.reads.length;
     return { summary: diskSummarySchema.parse(first.json()), record };
   }
   expect([first.statusCode, errorCode(first)], first.body).toEqual([
@@ -273,7 +282,14 @@ describe.skipIf(!enabled)('Real agent-built VM archives through the API', () => 
             sizeBytes: 109_051_904,
           });
           // The physical view knows how it is stored; the manifest's view does not (decision 0056).
-          expect(listed?.compressedSizeBytes ?? null).toBe(view === 'physical' ? 4_515_525 : null);
+          if (view === 'physical' && SEEKABLE) {
+            // Restart points cost a little: within 0.1 % of what an earlier agent wrote.
+            expect(Math.abs((listed?.compressedSizeBytes ?? 0) - 4_515_525)).toBeLessThan(4_516);
+          } else {
+            expect(listed?.compressedSizeBytes ?? null).toBe(
+              view === 'physical' ? 4_515_525 : null,
+            );
+          }
           const detailsResponse = await w.admin.get(`${base}/entry?${q(view, '104mb-dos622ita')}`);
           expect(detailsResponse.statusCode, detailsResponse.body).toBe(200);
           const details = archiveEntryDetailsSchema.parse(detailsResponse.json());
@@ -289,13 +305,15 @@ describe.skipIf(!enabled)('Real agent-built VM archives through the API', () => 
 
         const first = await explore(w, base, 'logical', '104mb-dos622ita');
         record.logical = first.record;
+        if (SEEKABLE) expect(first.record.firstSummary).toEqual({ status: 200, code: null });
         expect(layoutOf(first.summary)).toMatchObject({
-          source: 'zip-deflated-index',
+          source: LARGE_SOURCE,
           format: 'raw',
           scheme: 'mbr',
           partitions: [{ id: 'p1', type: 'fat16', status: 'supported' }],
         });
-        expect(first.summary.integrity).toBe('entry-crc');
+        expect(first.summary.integrity).toBe(LARGE_INTEGRITY);
+        if (SEEKABLE) expect(first.summary.entry.seekIndex?.intervalBytes).toBe(4 * 1024 * 1024);
         record.layout = layoutOf(first.summary);
 
         // The other view of the same file is the same archive entry: its index is reused, nothing is read again.
@@ -357,7 +375,9 @@ describe.skipIf(!enabled)('Real agent-built VM archives through the API', () => 
           const explored = await explore(w, base, 'logical', name);
           record[name] = { ...explored.record, layout: layoutOf(explored.summary) };
           expect(explored.summary.disk.format).toBe('qcow2');
-          expect(explored.summary.entry.source).toBe('zip-deflated-index');
+          expect(explored.summary.entry.source).toBe(LARGE_SOURCE);
+          expect(explored.summary.integrity).toBe(LARGE_INTEGRITY);
+          if (SEEKABLE) expect(explored.record.firstSummary).toEqual({ status: 200, code: null });
           const browsable = explored.summary.partitions.filter(
             (p) => p.filesystem.status === 'supported',
           );

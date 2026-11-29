@@ -6,6 +6,7 @@
  * - random guest reads through those indexes, filling the segment cache;
  * - four sessions on stored images (FAT16 MBR, FAT32 GPT and two NTFS, so both NTFS workers run);
  * - Deflated images small enough to be inflated whole into memory;
+ * - two large seekable images (decision 0065), read through their Embedded Seek Index, with no preparation;
  * - image previews at the pixel limit (two conversions at once), text and hex previews.
  *
  * It measures the process's resident memory (sampled every 20 ms) against its baseline after setup, across several
@@ -27,7 +28,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { insertVm } from './browser-app.js';
 import { closeServers, serverWorld, type ServerWorld } from './server-world.js';
 import { closeWorlds } from './version-world.js';
-import { buildZip, manifestFor } from './zip-builder.js';
+import { buildZip, manifestFor, seekableDeflate } from './zip-builder.js';
 
 const enabled = process.env.EMUCAT_STRESS === '1';
 const ROUNDS = Number(process.env.EMUCAT_STRESS_ROUNDS ?? 3);
@@ -86,6 +87,8 @@ describe.skipIf(!enabled)('combined load at the production limits', () => {
         'big-a': largeDisk(160 * MiB, 0x1234567),
         'big-b': largeDisk(160 * MiB, 0x7654321),
         'big-c': largeDisk(96 * MiB, 0x2468ace),
+        'seek-a': largeDisk(160 * MiB, 0x1357913),
+        'seek-b': largeDisk(160 * MiB, 0x3579135),
         'hdd-stored.img': image('fat16-mbr.img'),
         'gpt-stored.img': image('fat32-gpt.img'),
         'ntfs-stored.img': image('ntfs-mbr.img'),
@@ -98,6 +101,12 @@ describe.skipIf(!enabled)('combined load at the production limits', () => {
       };
       const { entries } = manifestFor('86box', 'Stress', files);
       for (const entry of entries) if (entry.name.includes('-stored')) entry.stored = true;
+      for (const entry of entries) {
+        if (!entry.name.startsWith('seek-')) continue;
+        const seekable = await seekableDeflate(entry.data as Buffer, 22, 1);
+        entry.deflated = seekable.body;
+        entry.centralExtra = seekable.extra;
+      }
       const zip = buildZip(entries);
       const { id } = await w.insertVersion(zip, {
         vm: { emulatorType: '86box', vmName: 'Stress' },
@@ -154,10 +163,14 @@ describe.skipIf(!enabled)('combined load at the production limits', () => {
         return p.state === 'ready';
       }
 
+      /** The sources the seekable images opened through (under load a summary may also be refused `disk_busy`). */
+      const seekOpened: string[] = [];
       async function browse(path: string, reads: number) {
         const summary = await get('summary', `${base}/disk?${q('logical', path)}`);
         if (summary.statusCode !== 200) return;
         const disk = diskSummarySchema.parse(summary.json());
+        count(`opened ${disk.entry.source}`, 200);
+        if (path.startsWith('seek-')) seekOpened.push(disk.entry.source);
         for (const partition of disk.partitions.filter(
           (p) => p.filesystem.status === 'supported',
         )) {
@@ -219,6 +232,7 @@ describe.skipIf(!enabled)('combined load at the production limits', () => {
               (p) => browse(p, 12),
             ),
             ...['floppy.img', 'small.qcow2'].map((p) => browse(p, 6)),
+            ...['seek-a', 'seek-b'].map((p) => browse(p, 8)),
             get('image', `${base}/entry/preview?${q('logical', 'one.png', { kind: 'image' })}`),
             get('image', `${base}/entry/preview?${q('logical', 'two.png', { kind: 'image' })}`),
             get('text', `${base}/entry/preview?${q('logical', 'notes.txt', { kind: 'text' })}`),
@@ -267,6 +281,15 @@ describe.skipIf(!enabled)('combined load at the production limits', () => {
       const first = rounds[0] as (typeof rounds)[number];
       expect(last.rssAfterMiB - first.rssAfterMiB).toBeLessThan(96);
       expect(Object.keys(statuses).some((key) => key.startsWith('prepared ready'))).toBe(true);
+      // Every time a seekable image opened under load, it opened through its index: never a fallback.
+      expect(seekOpened.length).toBeGreaterThan(0);
+      expect(new Set(seekOpened)).toEqual(new Set(['zip-deflated-seekable']));
+      // And once the load is over, each one opens through it.
+      for (const path of ['seek-a', 'seek-b']) {
+        const summary = await get('summary after load', `${base}/disk?${q('logical', path)}`);
+        expect(summary.statusCode).toBe(200);
+        expect(diskSummarySchema.parse(summary.json()).entry.source).toBe('zip-deflated-seekable');
+      }
     },
   );
 });
