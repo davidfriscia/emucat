@@ -129,11 +129,28 @@ itself is never downloaded or copied.
 | NTFS: folders, files, times, attributes, short names   | NTFS compressed or encrypted files, alternate streams, links     |
 | ISO 9660, High Sierra, Joliet, Rock Ridge              | UDF-only DVDs                                                    |
 
-**Large Deflated images.** An image stored in the archive with Deflate compression (the archive's Info says
-"Deflated") has no random access: reaching byte N means decompressing everything before it. Images up to 16 MiB
-(floppies, small disks) are decompressed into memory and browsed. Larger ones are refused with a message for now;
-a later release indexes them. Images stored uncompressed, and
-images inside TAR or OVA files, are read in place.
+**Explore as disk image.** A disk image is recognized by its name (`.img`, `.vhd`, `.qcow2`, …) and opens in the
+tree. Any other file of at least 64 KiB, such as an 86Box hard disk without an extension, has an **Explore as disk
+image** button in its File panel. The server decides from the file's structure (a partition table with known
+partitions or filesystems, a boot sector, an optical volume, a disk format's header), never from a signature alone.
+A file that is not a disk says so, and stays shown as a file.
+
+**Large Deflated images** ([decision 0063](decisions/0063-deflate-random-access.md)). An image stored in the archive
+with Deflate compression (the archive's Info says "Deflated") has no random access: reaching byte N means
+decompressing everything before it. The agent stores files without a known disk-image extension this way. Images up
+to 16 MiB (floppies, small disks) are decompressed into memory and browsed. A larger one is **prepared** first: the
+server reads it once, in full, checks it against its CRC-32, and keeps an index of checkpoints in memory, so that any
+part of it can then be read directly.
+
+- An image whose compressed size is at most 64 MiB is prepared as soon as it is opened.
+- A larger one shows how much must be read, and a **Prepare** action.
+- The tree shows the preparation's progress, and **Stop preparing** stops it.
+- Once ready, the image is browsed like any other. Its Info says "read once in full and checked against its CRC-32,
+  then read at random through an index".
+
+Nothing is written to disk. The index is kept for 15 minutes after its last use, and a server restart forgets it, so
+the next exploration prepares it again. Images stored uncompressed, and images inside TAR or OVA files, are read in
+place and never need preparing.
 
 **OVA files.** An OVA is a TAR file, so its members are read in place, but VirtualBox and VMware export their disks
 inside it as VMDK ("stream-optimized"), which is not supported yet. Such a disk is shown and refused with "This disk

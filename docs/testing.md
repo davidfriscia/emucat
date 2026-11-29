@@ -303,6 +303,11 @@ independent tools, never by EmuCat:
 | `disk-explorer.test.ts`         | The routes through a real SFTP repository: sources, refusals, sessions, revalidation, cancellation, bytes read   | MariaDB                              |
 | `disk-fixtures.test.ts`         | The seven real images of the acceptance set, read from files, against 7-Zip and libguestfs references            | `EMUCAT_DISK_FIXTURES=1`, the images |
 | `disk-fixtures-archive.test.ts` | The same seven through the API and SFTP, each inside a virtual stored ZIP64 archive                              | `EMUCAT_DISK_FIXTURES=1`, MariaDB    |
+| `deflate-index.test.ts`         | The Deflate checkpoint engine against node:zlib: every block kind, unaligned checkpoints, refusals, beyond 4 GiB, seeded mutation fuzzing | Nothing (also in the image `verify`) |
+| `deflate-preparations.test.ts`  | Preparations: shared builds, consumers, heartbeats, queue, deadline, cache budget and pins, invalidation             | Nothing (also in the image `verify`) |
+| `disk-preparation.test.ts`      | Large Deflated images through the API and SFTP: the extensionless disk, NTFS, who may see a preparation, cancel, refusals, a replaced archive | MariaDB |
+| `disk-fixtures-deflate.test.ts` | Real images Deflated in memory as the agent stores them, prepared and browsed through the API, integrity checked before and after | `EMUCAT_DISK_FIXTURES=1`, MariaDB |
+| `deflate-bench.test.ts`         | Build throughput, event-loop delay, random-read latency, concurrent builds                                       | `EMUCAT_DEFLATE_BENCH=1`             |
 | `../e2e/disk.e2e.test.ts`       | Sign in, expand, browse, preview, download, refusals and cleanup in a real browser against a real OpenSSH server | As `pnpm test:e2e`                   |
 
 The synthetic images are small and gzipped (`fixtures/disk/*.gz`). To make them again, with Docker:

@@ -318,6 +318,10 @@ is created. Archive Explorer writes nothing to disk and uses neither staging nor
 | `ARCHIVE_DOWNLOAD_MAX_CONCURRENT`        | `2`                   | Single-file downloads at once                                                  |
 | `ARCHIVE_DOWNLOAD_MAX_QUEUED`            | `2`                   | Downloads that may wait up to 10 s for a slot; beyond, `download_busy`         |
 | `ARCHIVE_DOWNLOAD_TIMEOUT_SECONDS`       | `1800`                | One download                                                                   |
+| `ARCHIVE_DEFLATE_INDEX_SPACING_MIB`      | `4`                   | Output between two checkpoints of a large Deflated disk image's index (1–64)   |
+| `ARCHIVE_DEFLATE_INDEX_MAX_BYTES`        | `33554432` (32 MiB)   | One index; a larger one is refused with `disk_index_too_large`                |
+| `ARCHIVE_DEFLATE_INDEX_CACHE_BYTES`      | `67108864` (64 MiB)   | All indexes kept in memory; at least `ARCHIVE_DEFLATE_INDEX_MAX_BYTES`         |
+| `ARCHIVE_DEFLATE_AUTO_PREPARE_MAX_COMPRESSED_BYTES` | `67108864` (64 MiB) | Images prepared as soon as they are explored; larger ones need Prepare |
 
 An invalid value (out of its range, not a whole number) stops the API at start with the variable's name in the log;
 an empty value means the default. Raising the image, PDF or concurrency limits raises the API's peak memory: keep
