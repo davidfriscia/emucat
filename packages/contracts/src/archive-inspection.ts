@@ -144,7 +144,7 @@ export type ArchivePreviewMode = (typeof ARCHIVE_PREVIEW_MODES)[number];
 /**
  * What a file's first bytes say about it being a disk image: `disk`, a disk structure was found (it still must be
  * explored to be one); `undecided`, its structure lies beyond those bytes; `not-disk`, those bytes rule a disk out;
- * `unsupported`, a disk format the server does not read (VHDX, VMDK).
+ * `unsupported`, a disk format or dialect the server does not read (for example VHDX or VMDK COWD).
  */
 export const DISK_CANDIDATE_VERDICTS = ['disk', 'undecided', 'not-disk', 'unsupported'] as const;
 export type DiskCandidateVerdict = (typeof DISK_CANDIDATE_VERDICTS)[number];

@@ -227,12 +227,12 @@ describe('Disk Image Explorer: virtual disk formats', () => {
     );
   });
 
-  it('names VHDX and VMDK and refuses them', async () => {
+  it('refuses VHDX and the unsupported VMDK sparse version', async () => {
     expect(await failure(() => openLocal(bufferEntry(image('unsupported.vhdx'))))).toBe(
       'disk_format_unsupported',
     );
     expect(await failure(() => openLocal(bufferEntry(image('unsupported.vmdk'))))).toBe(
-      'disk_format_unsupported',
+      'disk_feature_unsupported',
     );
   });
 

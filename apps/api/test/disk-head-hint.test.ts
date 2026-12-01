@@ -60,8 +60,20 @@ describe('disk hint from the head', () => {
     head.write('vhdxfile', 0, 'latin1');
     expect(await hint(head)).toEqual({ verdict: 'unsupported', structure: 'VHDX' });
     head.fill(0);
-    head.write('KDMV', 0, 'latin1');
-    expect(await hint(head)).toEqual({ verdict: 'unsupported', structure: 'VMDK' });
+    head.write('COWD', 0, 'latin1');
+    expect(await hint(head)).toEqual({ verdict: 'unsupported', structure: 'VMDK COWD' });
+  });
+
+  it('identifies a hosted sparse VMDK candidate without reading its index', async () => {
+    const head = Buffer.alloc(DISK_HINT_BYTES);
+    head.write('KDMV');
+    head.writeUInt32LE(3, 4);
+    head.writeUInt32LE(0x30001, 8);
+    head.writeBigUInt64LE(1n, 28);
+    head.writeBigUInt64LE(1n, 36);
+    head.writeBigUInt64LE((1n << 64n) - 1n, 56);
+    head.writeUInt16LE(1, 77);
+    expect(await hint(head)).toEqual({ verdict: 'disk', structure: 'a VMDK sparse header' });
   });
 
   it('says not a disk for bytes without structure: zeros, noise, a lone boot signature', async () => {

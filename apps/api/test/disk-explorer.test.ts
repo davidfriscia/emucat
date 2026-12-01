@@ -26,6 +26,7 @@ import { closeServers, serverWorld, type ServerWorld } from './server-world.js';
 import { closeWorlds } from './version-world.js';
 import { redirectTemporaryDirectory } from './platform.js';
 import { buildTar, buildZip, manifestFor, sha256 } from './zip-builder.js';
+import { vmdkFixture } from './vmdk-fixture.js';
 
 afterEach(async () => {
   await closeWorlds();
@@ -123,6 +124,50 @@ async function released(w: ServerWorld) {
 }
 
 describe('Disk Image Explorer: browsing', () => {
+  it('keeps three managed VMDK disks separate over Stored and small Deflated ZIP', async () => {
+    const w = await serverWorld({ overrides: { disks: diskPolicy({ idleMs: 200 }) } });
+    const raw = image('fat16-mbr.img');
+    const { base } = await diskVersion(
+      w,
+      {
+        'disks/footer.vmdk': vmdkFixture(raw, 'footer.vmdk', 'footer'),
+        'disks/front.vmdk': vmdkFixture(raw, 'front.vmdk', 'front'),
+        'disks/sparse.vmdk': vmdkFixture(raw, 'sparse.vmdk', 'sparse'),
+        'disks/external.vmdk': Buffer.from('# Disk DescriptorFile\nversion=1\n'),
+        'disks/malformed.vmdk': Buffer.from('KDMV'),
+      },
+      { deflated: ['disks/front.vmdk'] },
+    );
+    for (const [name, expectedSource, variant] of [
+      ['footer', 'zip-stored', 'Stream Optimized'],
+      ['front', 'zip-deflated-memory', 'Stream Optimized'],
+      ['sparse', 'zip-stored', 'Monolithic Sparse'],
+    ] as const) {
+      const path = `disks/${name}.vmdk`;
+      const disk = await summary(w, base, path);
+      expect(disk.disk.format).toBe('vmdk');
+      expect(disk.entry.source).toBe(expectedSource);
+      expect(disk.disk.facts).toContainEqual({ label: 'Variant', value: variant });
+      expect((await listing(w, base, path, 'p1', [])).entries.map((x) => x.name)).toContain(
+        'README.TXT',
+      );
+      const result = await w.admin.get(
+        `${base}/entry/preview?${g(path, 'p1', ['README.TXT'], { kind: 'text' })}`,
+      );
+      expect(result.statusCode, result.body).toBe(200);
+      expect(result.rawPayload.toString('latin1')).toBe(README);
+    }
+    for (const [name, code] of [
+      ['external', 'disk_format_unsupported'],
+      ['malformed', 'disk_malformed'],
+    ]) {
+      const result = await w.admin.get(`${base}?${q(`disks/${name}.vmdk`)}`);
+      expect(result.statusCode).toBe(422);
+      expect(errorCode(result)).toBe(code);
+    }
+    await released(w);
+  });
+
   it('summarizes a partitioned disk, lists its folders in pages, and reads its files', async () => {
     const w = await serverWorld({ overrides: { disks: diskPolicy({ idleMs: 200 }) } });
     const disk = image('fat16-mbr.img');

@@ -435,9 +435,13 @@ export class DiskSessions {
           this.deflate ? this.deflate.seekableOpener(resolved) : undefined,
         );
       entry = await open();
+      const memberName =
+        resolved.locator.format === 'zip'
+          ? resolved.locator.name.split('/').at(-1)
+          : resolved.entry.name;
       let image: OpenedImage;
       try {
-        image = await openImage(entry, this, signal);
+        image = await openImage(entry, this, signal, memberName);
       } catch (error) {
         if (!(error instanceof DiskError) || error.code !== 'disk_seek_index_rejected') throw error;
         // The seek index was rejected while the image was being opened (decision 0065). It is now remembered as such,
@@ -445,7 +449,7 @@ export class DiskSessions {
         entry.close();
         entry = null;
         entry = await open();
-        image = await openImage(entry, this, signal);
+        image = await openImage(entry, this, signal, memberName);
       }
       const summary: DiskSummary = {
         entry: {
@@ -529,6 +533,7 @@ export async function openImage(
   entry: EntrySource,
   owner: Pick<DiskSessions, 'policy' | 'cacheMemory' | 'metadata' | 'ntfs'>,
   signal: AbortSignal,
+  memberName?: string,
 ): Promise<OpenedImage> {
   const { policy } = owner;
   const cache = entry.inMemory
@@ -553,7 +558,7 @@ export async function openImage(
   };
   let disk: VirtualDisk | null = null;
   try {
-    disk = await openDisk(file, context);
+    disk = await openDisk(file, context, memberName);
     const layout = await readPartitions(disk, context, policy);
     if (disk.format === 'raw' && layout.scheme === 'none') {
       throw new DiskError('disk_not_recognized');

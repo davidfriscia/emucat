@@ -16,6 +16,8 @@ export interface DiskPolicy {
   maxTableEntries: number;
   /** Bytes of QCOW2 L2 tables cached per open disk. */
   qcow2L2CacheBytes: number;
+  /** Decoded VMDK grain bytes retained by one disk (also charged to global metadata). */
+  vmdkGrainCacheBytes: number;
   maxPartitions: number;
   /** Extended boot records followed in one MBR chain. */
   maxEbrSteps: number;
@@ -145,6 +147,7 @@ export const DEFAULT_DISK_POLICY: DiskPolicy = {
   maxCapacityBytes: 2 * 1024 * 1024 * MiB,
   maxTableEntries: 4 * 1024 * 1024,
   qcow2L2CacheBytes: 8 * MiB,
+  vmdkGrainCacheBytes: 256 * 1024,
   maxPartitions: 128,
   maxEbrSteps: 128,
   maxDirectoryEntries: 20_000,

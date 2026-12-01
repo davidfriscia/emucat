@@ -1,6 +1,7 @@
 import { DiskError } from '../errors.js';
 import { isQcow2 } from '../formats/qcow2.js';
 import { isVdi } from '../formats/vdi.js';
+import { probeVmdk } from '../formats/vmdk.js';
 import { probeFilesystem } from '../fs/probe.js';
 import { ReadBudget, SliceSource, type ByteSource, type ReadContext } from '../io.js';
 import { readPartitions } from '../partitions.js';
@@ -12,7 +13,7 @@ import type { DiskPolicy } from '../policy.js';
  * so that asking to explore an arbitrary file never costs a full pass:
  *
  * - QCOW2 and VDI magics, or a dynamic VHD's footer copy at the start: a disk (the format is read in full later).
- * - VHDX and VMDK: refused as unsupported, as the full path would.
+ * - VMDK hosted sparse header: a candidate, not full validation. Unsupported dialects are refused.
  * - Otherwise a raw disk, which needs structure, never just a signature: an optical volume descriptor, a boot sector
  *   with a valid BIOS parameter block, a GPT (its own checks), or an MBR whose entries are well-formed and of which at
  *   least one partition has a known type id or holds a recognized filesystem. A partition table or filesystem that
@@ -70,7 +71,10 @@ export async function diskHeadHint(
     });
     return { verdict, structure: verdict === 'disk' ? structure : null };
   } catch (error) {
-    if (error instanceof DiskError && error.code === 'disk_format_unsupported') {
+    if (
+      error instanceof DiskError &&
+      (error.code === 'disk_format_unsupported' || error.code === 'disk_feature_unsupported')
+    ) {
       return { verdict: 'unsupported', structure: error.message };
     }
     if (error instanceof DiskError) return { verdict: 'not-disk', structure: null };
@@ -99,14 +103,7 @@ async function judgeHead(
   if (head.toString('latin1', 0, 8) === 'conectix') return (found('a VHD footer copy'), 'disk');
   const magic = head.toString('latin1', 0, 8);
   if (magic === 'vhdxfile') throw new DiskError('disk_format_unsupported', 'VHDX');
-  const four = head.toString('latin1', 0, 4);
-  if (
-    four === 'KDMV' ||
-    four === 'COWD' ||
-    head.toString('latin1', 0, 21) === '# Disk DescriptorFile'
-  ) {
-    throw new DiskError('disk_format_unsupported', 'VMDK');
-  }
+  if (probeVmdk(head, sizeBytes)) return (found('a VMDK sparse header'), 'disk');
   const file = new HeadSource(head, sizeBytes);
   const context: ReadContext = {
     signal,

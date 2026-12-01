@@ -4,27 +4,27 @@ import { openQcow2, isQcow2 } from './qcow2.js';
 import { formatSize, type OpenContext, type VirtualDisk } from './types.js';
 import { isVdi, openVdi } from './vdi.js';
 import { isVhdFooter, openVhd } from './vhd.js';
+import { openVmdk, probeVmdk } from './vmdk.js';
 
 export type { VirtualDisk, OpenContext } from './types.js';
 
 /**
  * Which format a disk image file is, from its bytes only (never its name): a QCOW2 magic or a VDI signature at the
- * start, a VHD footer at the end. VHDX and VMDK are named and refused. Anything else is a raw disk, whose structure
+ * start, a VHD footer at the end, or a supported hosted sparse VMDK. Anything else is a raw disk, whose structure
  * (partition table, filesystem, optical volume) is then looked for; a raw file with none is not a disk.
  */
-export async function openDisk(file: ByteSource, context: OpenContext): Promise<VirtualDisk> {
+export async function openDisk(
+  file: ByteSource,
+  context: OpenContext,
+  memberName?: string,
+): Promise<VirtualDisk> {
   const head = await file.read(0, Math.min(file.sizeBytes, 512), context);
   if (isQcow2(head)) return openQcow2(file, context);
   if (isVdi(head)) return openVdi(file, context);
   if (head.toString('latin1', 0, 8) === 'vhdxfile') {
     throw new DiskError('disk_format_unsupported', 'VHDX');
   }
-  if (head.toString('latin1', 0, 4) === 'KDMV' || head.toString('latin1', 0, 4) === 'COWD') {
-    throw new DiskError('disk_format_unsupported', 'VMDK');
-  }
-  if (head.toString('latin1', 0, 21) === '# Disk DescriptorFile') {
-    throw new DiskError('disk_format_unsupported', 'VMDK descriptor');
-  }
+  if (probeVmdk(head, file.sizeBytes)) return openVmdk(file, context, head, memberName);
   if (file.sizeBytes >= 512) {
     const tail = await file.read(file.sizeBytes - 512, 512, context);
     if (isVhdFooter(tail)) return openVhd(file, context);
