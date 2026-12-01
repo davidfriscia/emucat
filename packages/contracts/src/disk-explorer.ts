@@ -311,7 +311,7 @@ export type GuestEntryDetails = z.infer<typeof guestEntryDetailsSchema>;
 export const DISK_IMAGE_NAME =
   /\.(img|ima|vfd|flp|dsk|raw|hdd|vhd|qcow|qcow2|vdi|iso|vhdx|vmdk)$/iu;
 /** Of those, the formats a person should expect to be refused. */
-export const UNSUPPORTED_DISK_IMAGE_NAME = /\.(vhdx|vmdk)$/iu;
+export const UNSUPPORTED_DISK_IMAGE_NAME = /\.vhdx$/iu;
 
 export function isDiskImageCandidate(name: string): boolean {
   return DISK_IMAGE_NAME.test(name);

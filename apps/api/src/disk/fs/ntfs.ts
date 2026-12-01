@@ -173,6 +173,8 @@ export class NtfsWorkers {
 }
 
 interface Pending {
+  /** The call this answers: a result for another call (one given up on) is never taken for it. */
+  id: number;
   resolve: (value: { status: number; json: string; data: ArrayBuffer | null }) => void;
   reject: (error: unknown) => void;
 }
@@ -224,8 +226,9 @@ class NtfsWorker {
         void this.hostRead(message.offset as number, message.length as number);
       else if (message.type === 'result') {
         const pending = this.pending;
+        if (!pending || pending.id !== message.id) return;
         this.pending = null;
-        pending?.resolve({
+        pending.resolve({
           status: message.status as number,
           json: message.json as string,
           data: (message.data as ArrayBuffer | null) ?? null,
@@ -279,14 +282,20 @@ class NtfsWorker {
   private run(name: string, args: Array<number | boolean>, context: ReadContext) {
     if (this.dead)
       return Promise.reject(new DiskError('disk_worker_failed', 'The NTFS worker stopped'));
+    // A request given up on while its call waited behind others: the call is not sent at all. Sent, it would keep
+    // the worker busy after the queue had moved on, and its promise would have no one to fail to.
+    if (context.signal.aborted)
+      return Promise.reject(context.signal.reason ?? new Error('Cancelled'));
     this.context = context;
     this.readFailure = null;
     const id = this.nextId++;
     const result = new Promise<{ status: number; json: string; data: ArrayBuffer | null }>(
       (resolve, reject) => {
-        this.pending = { resolve, reject };
+        this.pending = { id, resolve, reject };
       },
     );
+    // Observed here too: when the worker stops after the caller has stopped waiting, its failure is expected.
+    result.catch(() => undefined);
     this.worker.postMessage({ type: 'call', id, name, args });
     const timer = setTimeout(() => this.terminate(), this.policy.ntfs.callTimeoutMs);
     timer.unref();

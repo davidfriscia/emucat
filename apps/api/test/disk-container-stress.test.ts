@@ -29,7 +29,7 @@
  * container, database user and directories; it never touches another container.
  */
 import { execFileSync, spawnSync } from 'node:child_process';
-import { createHash, randomBytes } from 'node:crypto';
+import { createCipheriv, createHash, randomBytes } from 'node:crypto';
 import {
   closeSync,
   mkdirSync,
@@ -79,6 +79,16 @@ afterAll(async () => {
 
 const vmdk = (raw: string, name: string, profile: 'footer' | 'front' | 'sparse') =>
   vmdkFixture(image(raw), name, profile);
+
+/**
+ * A VMDK larger than the 16 MiB in-memory limit, also once compressed: the public FAT16 disk followed by deterministic
+ * incompressible bytes (AES-CTR of zeros). A VMDK omits zero grains, so a mostly zero disk would stay small.
+ */
+function largeVmdk(name: string, noiseBytes: number, seed: number): Buffer {
+  const cipher = createCipheriv('aes-128-ctr', Buffer.alloc(16, seed), Buffer.alloc(16));
+  const noise = Buffer.concat([cipher.update(Buffer.alloc(noiseBytes)), cipher.final()]);
+  return vmdkFixture(Buffer.concat([image('fat16-mbr.img'), noise]), name, 'sparse');
+}
 
 /** A disk-like image: a real MBR/FAT16 disk followed by low-entropy data, so that it compresses about 4:1. */
 function largeDisk(totalBytes: number, seed: number): Buffer {
@@ -210,8 +220,8 @@ describe.skipIf(!enabled)('combined load in the production API container (1 GiB)
           'vmdk-sparse-stored.vmdk': vmdk('fat16-mbr.img', 'vmdk-sparse-stored.vmdk', 'sparse'),
           'vmdk-ntfs-stored.vmdk': vmdk('ntfs-mbr.img', 'vmdk-ntfs-stored.vmdk', 'footer'),
           'vmdk-front-small.vmdk': vmdk('fat16-mbr.img', 'vmdk-front-small.vmdk', 'front'),
-          'seek-vmdk.vmdk': vmdkFixture(largeDisk(48 * MiB, 0x5eed5), 'seek-vmdk.vmdk', 'sparse'),
-          'big-vmdk.vmdk': vmdkFixture(largeDisk(40 * MiB, 0xb16b0), 'big-vmdk.vmdk', 'sparse'),
+          'seek-vmdk.vmdk': largeVmdk('seek-vmdk.vmdk', 24 * MiB, 5),
+          'big-vmdk.vmdk': largeVmdk('big-vmdk.vmdk', 20 * MiB, 11),
         };
         const { entries } = manifestFor('86box', 'Stress', files);
         for (const entry of entries) if (entry.name.includes('-stored')) entry.stored = true;
@@ -442,7 +452,12 @@ describe.skipIf(!enabled)('combined load in the production API container (1 GiB)
             'REPOSITORY_SSH_PRIVATE_KEY_PATH=/run/secrets/repository-ssh/id',
             'REPOSITORY_SSH_KNOWN_HOSTS_PATH=/run/secrets/repository-ssh/known_hosts',
             // the measurement probe only
-            'NODE_OPTIONS=--import=/probe/container-probe.mjs',
+            // (and, when diagnosing, Node's own report of a fatal error or an uncaught exception, on stderr)
+            `NODE_OPTIONS=--import=/probe/container-probe.mjs${
+              process.env.EMUCAT_CONTAINER_NODE_REPORT === '1'
+                ? ' --report-uncaught-exception --report-on-fatalerror --report-filename=stderr'
+                : ''
+            }`,
           ].join('\n') + '\n',
         );
         docker(
@@ -1010,6 +1025,21 @@ describe.skipIf(!enabled)('combined load in the production API container (1 GiB)
         });
       } finally {
         if (started) {
+          // Keeps the container's own log (as on a failure, which removal would otherwise lose) where asked.
+          const logsOut = process.env.EMUCAT_CONTAINER_LOGS_OUT;
+          if (logsOut) {
+            const captured = spawnSync('docker', ['logs', name], {
+              encoding: 'utf8',
+              maxBuffer: 256 * 1024 * 1024,
+            });
+            const state = spawnSync('docker', ['inspect', '--format', '{{json .State}}', name], {
+              encoding: 'utf8',
+            });
+            writeFileSync(
+              logsOut,
+              `STATE ${state.stdout}\n--- stdout ---\n${captured.stdout}\n--- stderr ---\n${captured.stderr}`,
+            );
+          }
           try {
             docker('rm', '--force', '--volumes', name);
           } catch {
