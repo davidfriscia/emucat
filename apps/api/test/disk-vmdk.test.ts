@@ -362,7 +362,7 @@ it.skipIf(!assessment)(
     const access = new SshRepositoryAccess({
       privateKeyPath: sftp.clientKeyPath,
       knownHostsPath: sftp.knownHostsPath,
-      passphraseFile: null,
+      passphraseFile: undefined,
       connectTimeoutMs: 2000,
       requestTimeoutMs: 10_000,
     });
@@ -385,6 +385,7 @@ it.skipIf(!assessment)(
         maxBytes,
         maxReads,
         ntfs,
+        maxDecoderBytes,
       ] of [
         [
           'xenix.ova',
@@ -396,6 +397,7 @@ it.skipIf(!assessment)(
           384 * 1024,
           22,
           false,
+          512 * 1024,
         ],
         [
           'xp.ova',
@@ -407,6 +409,8 @@ it.skipIf(!assessment)(
           1.5 * 1024 * 1024,
           76,
           true,
+          // The assessment's fixture-specific guardrail for this walk, not a cap for every geometry.
+          512 * 1024,
         ],
       ] as const) {
         const host = await open(input.path, 'r');
@@ -535,6 +539,7 @@ it.skipIf(!assessment)(
                     expect(sftp.stats.bytesRead).toBe(coldBytes);
                     expect(coldBytes).toBeLessThanOrEqual(maxBytes);
                     expect(coldReads).toBeLessThanOrEqual(maxReads);
+                    expect(ctx.metadata.peak).toBeLessThanOrEqual(maxDecoderBytes);
                     console.log(
                       JSON.stringify({
                         key,

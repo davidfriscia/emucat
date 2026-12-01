@@ -104,6 +104,16 @@ function sectorOffset(sectors: bigint, size: number): number {
   return Number(sectors) * SECTOR;
 }
 
+/** A C0 control other than tab, line feed and carriage return, DEL, or U+FFFD (bytes that were not UTF-8). */
+function controlOrInvalid(character: string): boolean {
+  const code = character.codePointAt(0)!;
+  return (
+    (code < 0x20 && code !== 0x09 && code !== 0x0a && code !== 0x0d) ||
+    code === 0x7f ||
+    code === 0xfffd
+  );
+}
+
 function parseDescriptor(
   bytes: Buffer,
   h: Header,
@@ -113,10 +123,7 @@ function parseDescriptor(
   const nul = bytes.indexOf(0);
   valid(nul < 0 || bytes.subarray(nul).every((b) => b === 0), 'Nonzero VMDK descriptor padding');
   const text = bytes.subarray(0, nul < 0 ? bytes.length : nul).toString('utf8');
-  supported(
-    !/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\ufffd]/u.test(text),
-    'Unsupported VMDK descriptor encoding',
-  );
+  supported(![...text].some(controlOrInvalid), 'Unsupported VMDK descriptor encoding');
   const fields = new Map<string, string>();
   const lines = text.split(/\r?\n/);
   valid(lines.length <= 256, 'Too many VMDK descriptor lines');
@@ -188,9 +195,19 @@ function marker(bytes: Buffer, type: number, sectors: number) {
   );
 }
 
+/**
+ * Memory held by one decoded grain: Node's buffer API writes the output into chunks of `chunkSize`. One chunk a byte
+ * larger than the grain receives the whole grain, so there are neither several chunks nor a concatenated copy, and
+ * the result is a view of that one chunk (an over-long stream fills it and is refused before another is allocated).
+ */
+const decodedBytes = (grain: number) => grain + 1;
+/** zlib's native inflate state and its 32 KiB window, outside the output chunk; an upper bound for windowBits 15. */
+const NATIVE_INFLATE_BYTES = 64 * 1024;
+
 function inflateGrain(input: Buffer, grain: number): Promise<Buffer> {
   return new Promise((resolve, reject) => {
-    inflate(input, { info: true, maxOutputLength: grain }, (error, value) => {
+    const options = { info: true, maxOutputLength: grain, chunkSize: decodedBytes(grain) };
+    inflate(input, options, (error, value) => {
       if (error) {
         reject(new DiskError('disk_malformed', 'Invalid or oversized VMDK zlib grain'));
         return;
@@ -429,8 +446,9 @@ export async function openVmdk(
         const release = await VMDK_JOBS.acquire(ctx.signal);
         try {
           ctx.signal.throwIfAborted();
-          job.reservation = context.metadata.reserve(grain);
-          const scratch = context.metadata.reserve(grain + 64 * 1024);
+          // The output chunk stays charged to the job until its last consumer is done with it.
+          job.reservation = context.metadata.reserve(decodedBytes(grain));
+          const scratch = context.metadata.reserve(NATIVE_INFLATE_BYTES);
           try {
             return await inflateGrain(input, grain);
           } finally {
@@ -490,10 +508,12 @@ export async function openVmdk(
         const data = await raceAbort(job.result, ctx.signal);
         ctx.signal.throwIfAborted();
         data.copy(output, offset, within, within + take);
+        // The cache limit counts decoded grain bytes (the policy's unit); memory is charged for the whole chunk.
         if (data.length <= cacheLimit && !grains.has(index)) {
           while (grains.size >= CACHE_ENTRIES || cachedBytes + data.length > cacheLimit) evict();
-          let reservation = context.metadata.tryReserve(data.length);
-          while (!reservation && evict()) reservation = context.metadata.tryReserve(data.length);
+          const retained = decodedBytes(grain);
+          let reservation = context.metadata.tryReserve(retained);
+          while (!reservation && evict()) reservation = context.metadata.tryReserve(retained);
           if (reservation) {
             grains.set(index, { data, reservation });
             cachedBytes += data.length;

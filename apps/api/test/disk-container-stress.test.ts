@@ -14,11 +14,15 @@
  * - stored FAT, GPT and NTFS images (both NTFS workers), and small Deflated images inflated in memory;
  * - image previews at the pixel limit, text and hex previews, guest previews and downloads;
  * - catalog and administration traffic;
+ * - VMDK disks (M5) of each supported profile: stored, small Deflated, seekable, legacy-indexed, and the members of
+ *   an OVA read in place; FAT and NTFS;
  * - cancelled requests (downloads and listings abandoned after a few milliseconds);
  * - a readiness probe every 250 ms throughout, for responsiveness.
  *
  * Optional real agent archives of `486-dos622ita` join the rounds: `EMUCAT_CONTAINER_REAL_SEEKABLE` (an M4 agent's)
  * and `EMUCAT_CONTAINER_REAL_LEGACY` (an earlier agent's). They are copied into the test repository, never changed.
+ * Real VirtualBox OVAs can join too, served in place: `EMUCAT_CONTAINER_REAL_OVA="<ova>::<VMDK member>;…"`.
+ * `EMUCAT_CONTAINER_STRESS_MINUTES=<n>` keeps the first phase's rounds going for at least n minutes.
  *
  * Runs only with `EMUCAT_CONTAINER_STRESS=1`, Docker and MariaDB (`pnpm db:up`); minutes. `EMUCAT_CONTAINER_IMAGE`
  * (default `emucat-api:m4-final`), `EMUCAT_CONTAINER_STRESS_OUT=<file>` for the measurements as JSON. It removes its
@@ -27,10 +31,13 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import {
+  closeSync,
   mkdirSync,
   mkdtempSync,
+  openSync,
   readdirSync,
   readFileSync,
+  readSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -44,11 +51,14 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { ADMIN_PASSWORD, insertVm } from './browser-app.js';
 import { closeServers, serverWorld, type ServerWorld } from './server-world.js';
 import { closeWorlds } from './version-world.js';
-import { buildZip, manifestFor, seekableDeflate } from './zip-builder.js';
+import { vmdkFixture } from './vmdk-fixture.js';
+import { buildTar, buildZip, manifestFor, seekableDeflate } from './zip-builder.js';
 
 const enabled = process.env.EMUCAT_CONTAINER_STRESS === '1';
 const IMAGE = process.env.EMUCAT_CONTAINER_IMAGE ?? 'emucat-api:m4-final';
 const ROUNDS = [3, 2];
+/** Optional: the first phase's rounds go on, without a pause, for at least this many minutes (M5 ran 15). */
+const SUSTAIN_MS = Number(process.env.EMUCAT_CONTAINER_STRESS_MINUTES ?? 0) * 60_000;
 const IDLE_WAIT_MS = 70_000;
 const LIMIT_BYTES = 1024 ** 3;
 const MiB = 1024 * 1024;
@@ -60,10 +70,15 @@ const docker = (...args: string[]) =>
   execFileSync('docker', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+const realFiles: number[] = [];
 afterAll(async () => {
   await closeWorlds();
   await closeServers();
+  for (const fd of realFiles.splice(0)) closeSync(fd);
 });
+
+const vmdk = (raw: string, name: string, profile: 'footer' | 'front' | 'sparse') =>
+  vmdkFixture(image(raw), name, profile);
 
 /** A disk-like image: a real MBR/FAT16 disk followed by low-entropy data, so that it compresses about 4:1. */
 function largeDisk(totalBytes: number, seed: number): Buffer {
@@ -119,8 +134,26 @@ interface Disk {
   base: string;
   path: string;
   /** How it must open. */
-  source: 'zip-deflated-seekable' | 'zip-deflated-index' | 'zip-stored' | 'zip-deflated-memory';
-  kind: 'legacy' | 'seekable' | 'seekable-ntfs' | 'stored' | 'stored-ntfs' | 'memory' | 'real';
+  source:
+    | 'zip-deflated-seekable'
+    | 'zip-deflated-index'
+    | 'zip-stored'
+    | 'zip-deflated-memory'
+    | 'tar-member';
+  kind:
+    | 'legacy'
+    | 'seekable'
+    | 'seekable-ntfs'
+    | 'stored'
+    | 'stored-ntfs'
+    | 'memory'
+    | 'real'
+    | 'vmdk'
+    | 'vmdk-ntfs'
+    | 'vmdk-legacy'
+    | 'vmdk-real';
+  /** `physical` for the members of an OVA (M5), `logical` otherwise. */
+  view?: 'logical' | 'physical';
   /** A guest file whose SHA-256 is known, to catch silent corruption. */
   check?: { partition: string; file: string; sha256: string };
 }
@@ -171,6 +204,14 @@ describe.skipIf(!enabled)('combined load in the production API container (1 GiB)
           'one.png': png,
           'two.png': png,
           'notes.txt': Buffer.from('x'.repeat(200_000)),
+          // M5: VMDK disks of each supported profile, stored, small Deflated, seekable and legacy-indexed.
+          'vmdk-footer-stored.vmdk': vmdk('fat16-mbr.img', 'vmdk-footer-stored.vmdk', 'footer'),
+          'vmdk-front-stored.vmdk': vmdk('fat16-mbr.img', 'vmdk-front-stored.vmdk', 'front'),
+          'vmdk-sparse-stored.vmdk': vmdk('fat16-mbr.img', 'vmdk-sparse-stored.vmdk', 'sparse'),
+          'vmdk-ntfs-stored.vmdk': vmdk('ntfs-mbr.img', 'vmdk-ntfs-stored.vmdk', 'footer'),
+          'vmdk-front-small.vmdk': vmdk('fat16-mbr.img', 'vmdk-front-small.vmdk', 'front'),
+          'seek-vmdk.vmdk': vmdkFixture(largeDisk(48 * MiB, 0x5eed5), 'seek-vmdk.vmdk', 'sparse'),
+          'big-vmdk.vmdk': vmdkFixture(largeDisk(40 * MiB, 0xb16b0), 'big-vmdk.vmdk', 'sparse'),
         };
         const { entries } = manifestFor('86box', 'Stress', files);
         for (const entry of entries) if (entry.name.includes('-stored')) entry.stored = true;
@@ -215,7 +256,111 @@ describe.skipIf(!enabled)('combined load in the production API container (1 GiB)
           { base, path: 'ntfs-stored.qcow2', source: 'zip-stored', kind: 'stored-ntfs' },
           { base, path: 'floppy.img', source: 'zip-deflated-memory', kind: 'memory' },
           { base, path: 'small.qcow2', source: 'zip-deflated-memory', kind: 'memory' },
+          // M5: VMDK through each archive access path.
+          ...(['footer', 'front', 'sparse'] as const).map((profile): Disk => ({
+            base,
+            path: `vmdk-${profile}-stored.vmdk`,
+            source: 'zip-stored',
+            kind: 'vmdk',
+            check: fat,
+          })),
+          {
+            base,
+            path: 'vmdk-ntfs-stored.vmdk',
+            source: 'zip-stored',
+            kind: 'vmdk-ntfs',
+            check: fat,
+          },
+          {
+            base,
+            path: 'vmdk-front-small.vmdk',
+            source: 'zip-deflated-memory',
+            kind: 'vmdk',
+            check: fat,
+          },
+          {
+            base,
+            path: 'seek-vmdk.vmdk',
+            source: 'zip-deflated-seekable',
+            kind: 'vmdk',
+            check: fat,
+          },
+          {
+            base,
+            path: 'big-vmdk.vmdk',
+            source: 'zip-deflated-index',
+            kind: 'vmdk-legacy',
+            check: fat,
+          },
         ];
+        // M5: an OVA as VirtualBox exports it, its VMDK members read in place (physical view).
+        await insertVm(w.context.pool, { emulatorType: 'virtualbox', vmName: 'StressOva' });
+        const ova = await w.insertVersion(
+          buildTar([
+            ['stress.ovf', Buffer.from('<?xml version="1.0"?>\n<Envelope/>\n')],
+            ['stress-disk001.vmdk', vmdk('fat16-mbr.img', 'stress-disk001.vmdk', 'footer')],
+            ['stress-disk002.vmdk', vmdk('ntfs-mbr.img', 'stress-disk002.vmdk', 'footer')],
+          ]),
+          { vm: { emulatorType: 'virtualbox', vmName: 'StressOva' } },
+        );
+        const ovaBase = `/admin/vms/virtualbox/StressOva/versions/${ova.id}/archive`;
+        disks.push(
+          {
+            base: ovaBase,
+            path: 'stress-disk001.vmdk',
+            source: 'tar-member',
+            kind: 'vmdk',
+            view: 'physical',
+            check: fat,
+          },
+          {
+            base: ovaBase,
+            path: 'stress-disk002.vmdk',
+            source: 'tar-member',
+            kind: 'vmdk-ntfs',
+            view: 'physical',
+            check: fat,
+          },
+        );
+        // Optional real VirtualBox OVAs (M5), served in place, never copied or changed:
+        // `EMUCAT_CONTAINER_REAL_OVA="<ova path>::<VMDK member name>;…"`.
+        for (const [index, spec] of (process.env.EMUCAT_CONTAINER_REAL_OVA ?? '')
+          .split(';')
+          .filter(Boolean)
+          .entries()) {
+          const [file, member] = spec.split('::') as [string, string];
+          const vmName = `RealOva${index}`;
+          const fd = openSync(file, 'r');
+          realFiles.push(fd);
+          const { size, mtimeMs } = statSync(file);
+          const digest = createHash('sha256');
+          const chunk = Buffer.alloc(8 * MiB);
+          for (let at = 0; at < size;) {
+            const n = readSync(fd, chunk, 0, Math.min(chunk.length, size - at), at);
+            digest.update(chunk.subarray(0, n));
+            at += n;
+          }
+          await insertVm(w.context.pool, { emulatorType: 'virtualbox', vmName });
+          const version = await w.insertVirtualVersion(
+            {
+              sizeBytes: size,
+              mtimeMs,
+              async read(at, n) {
+                const out = Buffer.alloc(n);
+                return out.subarray(0, readSync(fd, out, 0, n, at));
+              },
+            },
+            digest.digest('hex'),
+            { vm: { emulatorType: 'virtualbox', vmName } },
+          );
+          disks.push({
+            base: `/admin/vms/virtualbox/${vmName}/versions/${version.id}/archive`,
+            path: member,
+            source: 'tar-member',
+            kind: 'vmdk-real',
+            view: 'physical',
+          });
+        }
         const real: Array<[string | undefined, Disk['source']]> = [
           [process.env.EMUCAT_CONTAINER_REAL_SEEKABLE, 'zip-deflated-seekable'],
           [process.env.EMUCAT_CONTAINER_REAL_LEGACY, 'zip-deflated-index'],
@@ -442,12 +587,18 @@ describe.skipIf(!enabled)('combined load in the production API container (1 GiB)
           tally(what, response.status, code);
           return { status: response.status, code, body };
         }
+        const dq = (disk: Disk, extra: Record<string, string> = {}) =>
+          new URLSearchParams({
+            view: disk.view ?? 'logical',
+            path: disk.path,
+            ...extra,
+          }).toString();
         const q = (path: string, extra: Record<string, string> = {}) =>
           new URLSearchParams({ view: 'logical', path, ...extra }).toString();
         const opened: Array<[Disk, string]> = [];
 
         async function browse(disk: Disk, reads: number) {
-          const summary = await call(`summary ${disk.kind}`, `${disk.base}/disk?${q(disk.path)}`);
+          const summary = await call(`summary ${disk.kind}`, `${disk.base}/disk?${dq(disk)}`);
           if (summary.status !== 200) return;
           const parsed = JSON.parse(summary.body.toString()) as {
             entry: { source: string };
@@ -459,7 +610,7 @@ describe.skipIf(!enabled)('combined load in the production API container (1 GiB)
           )) {
             const listing = await call(
               `list ${disk.kind}`,
-              `${disk.base}/disk/entries?${q(disk.path, { partition: partition.id, guestPath: '[]' })}`,
+              `${disk.base}/disk/entries?${dq(disk, { partition: partition.id, guestPath: '[]' })}`,
             );
             if (listing.status !== 200) continue;
             const names = (
@@ -473,7 +624,7 @@ describe.skipIf(!enabled)('combined load in the production API container (1 GiB)
               names.slice(0, reads).map((file, index) =>
                 call(
                   `${index % 2 ? 'download' : 'preview'} ${disk.kind}`,
-                  `${disk.base}/disk/entry/${index % 2 ? 'download' : 'preview'}?${q(disk.path, {
+                  `${disk.base}/disk/entry/${index % 2 ? 'download' : 'preview'}?${dq(disk, {
                     partition: partition.id,
                     guestPath: JSON.stringify([file]),
                     ...(index % 2 ? {} : { kind: 'hex' }),
@@ -485,7 +636,7 @@ describe.skipIf(!enabled)('combined load in the production API container (1 GiB)
         }
 
         async function prepare(disk: Disk) {
-          const first = await call(`summary ${disk.kind}`, `${disk.base}/disk?${q(disk.path)}`);
+          const first = await call(`summary ${disk.kind}`, `${disk.base}/disk?${dq(disk)}`);
           if (first.status === 200) return true;
           const post = await call('prepare', `${disk.base}/disk/preparations`, {
             method: 'POST',
@@ -568,9 +719,14 @@ describe.skipIf(!enabled)('combined load in the production API container (1 GiB)
         const legacy = disks.filter((d) => d.kind === 'legacy');
         const byKind = (...kinds: Disk['kind'][]) => disks.filter((d) => kinds.includes(d.kind));
         const phases: Array<{ rounds: Array<{ ms: number }>; idleAfter: unknown }> = [];
-        for (const rounds of ROUNDS) {
+        for (const [phaseIndex, rounds] of ROUNDS.entries()) {
           const phase: (typeof phases)[number] = { rounds: [], idleAfter: null };
-          for (let round = 0; round < rounds; round += 1) {
+          const phaseBegun = performance.now();
+          for (
+            let round = 0;
+            round < rounds || (phaseIndex === 0 && performance.now() - phaseBegun < SUSTAIN_MS);
+            round += 1
+          ) {
             const begun = performance.now();
             await Promise.all([
               (async () => {
@@ -584,6 +740,11 @@ describe.skipIf(!enabled)('combined load in the production API container (1 GiB)
               }),
               ...byKind('stored', 'stored-ntfs').map((d) => browse(d, 12)),
               ...byKind('memory').map((d) => browse(d, 6)),
+              // M5: VMDK disks, the legacy-indexed one prepared first (once; later rounds find it ready).
+              ...byKind('vmdk', 'vmdk-ntfs', 'vmdk-real').map((d) => browse(d, 8)),
+              ...byKind('vmdk-legacy').map(async (d) => {
+                if (await prepare(d)) await browse(d, 8);
+              }),
               call('image preview', `${base}/entry/preview?${q('one.png', { kind: 'image' })}`),
               call('image preview', `${base}/entry/preview?${q('two.png', { kind: 'image' })}`),
               call('text preview', `${base}/entry/preview?${q('notes.txt', { kind: 'text' })}`),
@@ -594,10 +755,10 @@ describe.skipIf(!enabled)('combined load in the production API container (1 GiB)
               ...Array.from({ length: 6 }, (_, i) =>
                 call('catalog', ['/catalog/vms', '/admin/summary', '/admin/vms'][i % 3] as string),
               ),
-              ...byKind('seekable', 'seekable-ntfs', 'legacy').map((d, i) =>
+              ...byKind('seekable', 'seekable-ntfs', 'legacy', 'vmdk', 'vmdk-ntfs').map((d, i) =>
                 cancelled(
                   d,
-                  `${d.base}/disk/entry/download?${q(d.path, { partition: 'p1', guestPath: '["README.TXT"]' })}`,
+                  `${d.base}/disk/entry/download?${dq(d, { partition: 'p1', guestPath: '["README.TXT"]' })}`,
                   5 + i * 7,
                 ),
               ),
@@ -629,7 +790,7 @@ describe.skipIf(!enabled)('combined load in the production API container (1 GiB)
               await sleep(1000);
               continue;
             }
-            const summary = await call('summary after', `${disk.base}/disk?${q(disk.path)}`);
+            const summary = await call('summary after', `${disk.base}/disk?${dq(disk)}`);
             if (summary.status === 200) {
               source = (JSON.parse(summary.body.toString()) as { entry: { source: string } }).entry
                 .source;
@@ -639,7 +800,7 @@ describe.skipIf(!enabled)('combined load in the production API container (1 GiB)
           if (disk.check) {
             const file = await call(
               'download after',
-              `${disk.base}/disk/entry/download?${q(disk.path, {
+              `${disk.base}/disk/entry/download?${dq(disk, {
                 partition: disk.check.partition,
                 guestPath: JSON.stringify([disk.check.file]),
               })}`,
@@ -812,6 +973,10 @@ describe.skipIf(!enabled)('combined load in the production API container (1 GiB)
           'stored',
           'stored-ntfs',
           'memory',
+          'vmdk',
+          'vmdk-ntfs',
+          'vmdk-legacy',
+          ...(disks.some((d) => d.kind === 'vmdk-real') ? ['vmdk-real'] : []),
         ]) {
           expect(
             Object.keys(opens).some((key) => key.startsWith(`${kind} →`)),
