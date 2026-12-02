@@ -11,7 +11,12 @@ import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { GuestFilesystem, GuestNode } from '../src/disk/fs/types.js';
+import { DEFAULT_DISK_POLICY } from '../src/disk/policy.js';
+import { insertVm } from './browser-app.js';
 import { bufferEntry, context, openLocal, readWhole } from './disk-helpers.js';
+import { closeServers, serverWorld } from './server-world.js';
+import { closeWorlds } from './version-world.js';
+import { buildZip, manifestFor } from './zip-builder.js';
 
 const image = (name: string) =>
   gunzipSync(readFileSync(new URL(`./fixtures/disk/${name}.gz`, import.meta.url)));
@@ -78,4 +83,64 @@ describe('NTFS worker calls given up on', () => {
     await new Promise((resolve) => setTimeout(resolve, 500));
     expect(unhandled).toEqual([]);
   });
+});
+
+/**
+ * When every NTFS worker is in use, opening another NTFS volume closes the least recently used idle disk that holds
+ * one, and its worker is free at once (found by the M5 container acceptance: the least recently used idle disk was
+ * often a FAT or VMDK one, which freed nothing, and an NTFS disk closed its worker only after the refusal).
+ */
+describe('NTFS workers freed for another volume', () => {
+  afterEach(async () => {
+    await closeWorlds();
+    await closeServers();
+  });
+
+  it('closes an idle NTFS disk, never an idle disk without a worker, and the new volume opens', async () => {
+    const w = await serverWorld({
+      overrides: {
+        disks: {
+          ...DEFAULT_DISK_POLICY,
+          ntfsWorkers: 1,
+          sessions: { ...DEFAULT_DISK_POLICY.sessions, idleMs: 60_000 },
+        },
+      },
+    });
+    await insertVm(w.context.pool, { emulatorType: '86box', vmName: 'Workers' });
+    const files = {
+      'vm.cfg': Buffer.from('[General]\nmachine = ibm_at\n'),
+      'ntfs-a.img': image('ntfs-mbr.img'),
+      'ntfs-b.qcow2': image('ntfs.qcow2'),
+      'fat.img': image('fat16-mbr.img'),
+    };
+    const { entries } = manifestFor('86box', 'Workers', files);
+    for (const entry of entries) if (entry.name !== 'vm.cfg') entry.stored = true;
+    const { id } = await w.insertVersion(buildZip(entries), {
+      vm: { emulatorType: '86box', vmName: 'Workers' },
+    });
+    const root = async (path: string) => {
+      const query = new URLSearchParams({
+        view: 'logical',
+        path,
+        partition: 'p1',
+        guestPath: '[]',
+      }).toString();
+      const response = await w.admin.get(
+        `/admin/vms/86box/Workers/versions/${id}/archive/disk/entries?${query}`,
+      );
+      return `${response.statusCode} ${response.statusCode === 200 ? '' : response.body}`.trim();
+    };
+
+    // The only worker goes to ntfs-a; then a FAT disk is used, more recently.
+    expect(await root('ntfs-a.img')).toBe('200');
+    expect(await root('fat.img')).toBe('200');
+    // ntfs-b needs the worker: ntfs-a (idle, older) is closed for it.
+    expect(await root('ntfs-b.qcow2')).toBe('200');
+    // The FAT disk is now the least recently used idle disk, but it holds no worker: ntfs-b is closed instead.
+    expect(await root('ntfs-a.img')).toBe('200');
+    // And the FAT disk stayed open all along (its listing is still served from its open session).
+    w.sftp.resetStats();
+    expect(await root('fat.img')).toBe('200');
+    expect(w.sftp.stats.bytesRead).toBe(0);
+  }, 60_000);
 });

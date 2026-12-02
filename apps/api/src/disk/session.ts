@@ -59,6 +59,8 @@ export class DiskSession {
   closed = false;
   private idleTimer: NodeJS.Timeout | null = null;
   private readonly filesystems = new Map<string, Promise<GuestFilesystem>>();
+  /** The filesystems once opened: closing the disk closes these at once, freeing their NTFS workers now. */
+  private readonly opened = new Map<string, GuestFilesystem>();
   private readonly listings = new Map<string, CachedListing>();
   private checkedAt: number;
 
@@ -135,14 +137,24 @@ export class DiskSession {
     if (this.closed) {
       throw new DiskError('disk_session_expired');
     }
+    this.opened.set(id, fs);
     return {
       fs,
       listing: (handle, readContext) => this.listing(id, fs, handle, readContext),
     };
   }
 
+  /** Whether closing this disk would free an NTFS worker (decision 0062's slots). */
+  get holdsNtfsWorker(): boolean {
+    for (const fs of this.opened.values()) {
+      if (fs instanceof NtfsFilesystem && fs.alive) return true;
+    }
+    return false;
+  }
+
   private dropFilesystem(id: string, fs: GuestFilesystem): void {
     this.filesystems.delete(id);
+    this.opened.delete(id);
     fs.close();
     for (const [key, cached] of this.listings) {
       if (key.startsWith(`${id}\0`)) {
@@ -205,6 +217,10 @@ export class DiskSession {
     if (this.closed) return;
     this.closed = true;
     if (this.idleTimer) clearTimeout(this.idleTimer);
+    // Synchronously, so that a slot freed for another disk (closeIdleNtfs) is free when this returns.
+    for (const fs of this.opened.values()) fs.close();
+    this.opened.clear();
+    // And those still opening, once they are (closing twice is harmless).
     for (const pending of this.filesystems.values()) {
       void pending.then((fs) => fs.close()).catch(() => undefined);
     }
@@ -386,9 +402,13 @@ export class DiskSessions {
   }
 
   /** Closes the least recently used idle disk that holds an NTFS worker. */
+  /**
+   * Frees an NTFS worker by closing the least recently used idle disk that holds one. A disk without one is left
+   * open: closing it would free nothing (and was what happened before M5, so that a refusal followed anyway).
+   */
   private closeIdleNtfs(): boolean {
     const idle = [...this.sessions.values()]
-      .filter((session) => session.active === 0)
+      .filter((session) => session.active === 0 && session.holdsNtfsWorker)
       .sort((a, b) => a.lastUsedAt - b.lastUsedAt);
     const first = idle[0];
     if (!first) return false;
