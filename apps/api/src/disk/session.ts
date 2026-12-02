@@ -49,6 +49,13 @@ interface CachedListing {
   reservation: Reservation;
 }
 
+/** One disk being opened, for every request waiting for it (`DiskSessions.open`). */
+interface SharedOpen {
+  promise: Promise<DiskSession>;
+  controller: AbortController;
+  waiters: number;
+}
+
 const LISTINGS_KEPT = 64;
 const NODE_WEIGHT_BYTES = 256;
 
@@ -254,7 +261,7 @@ const CONNECTION_LOST = new Set([
 
 export class DiskSessions {
   private readonly sessions = new Map<string, DiskSession>();
-  private readonly opening = new Map<string, Promise<DiskSession>>();
+  private readonly opening = new Map<string, SharedOpen>();
   readonly cacheMemory: MemoryBudget;
   readonly deflateMemory: MemoryBudget;
   readonly metadata: MemoryBudget;
@@ -426,13 +433,52 @@ export class DiskSessions {
     }
   }
 
+  /**
+   * Opens a disk once for every request that asks for it at the same time. The opening is not any one request's: it
+   * stops only when every request waiting for it has gone (M5: it used to run under the first request's signal, so
+   * that request's cancellation failed every other one waiting, as `request_cancelled` or, during the SSH
+   * connection, as `repository_unreachable`). An opening already stopped is never joined.
+   */
   private open(key: string, resolved: ResolvedEntry, signal: AbortSignal): Promise<DiskSession> {
-    const pending = this.opening.get(key);
-    if (pending) return pending;
-    this.makeRoom();
-    const promise = this.openNew(key, resolved, signal).finally(() => this.opening.delete(key));
-    this.opening.set(key, promise);
-    return promise;
+    if (signal.aborted) return Promise.reject(signal.reason ?? new Error('Cancelled'));
+    let shared = this.opening.get(key);
+    if (!shared || shared.controller.signal.aborted) {
+      this.makeRoom();
+      const controller = new AbortController();
+      const opened: SharedOpen = {
+        controller,
+        waiters: 0,
+        promise: this.openNew(key, resolved, controller.signal).finally(() => {
+          if (this.opening.get(key) === opened) this.opening.delete(key);
+        }),
+      };
+      // Everyone may have gone when it fails: that is not an unhandled rejection.
+      opened.promise.catch(() => undefined);
+      this.opening.set(key, opened);
+      shared = opened;
+    }
+    const joined = shared;
+    joined.waiters += 1;
+    return new Promise<DiskSession>((resolve, reject) => {
+      let settled = false;
+      const settle = () => {
+        if (settled) return false;
+        settled = true;
+        joined.waiters -= 1;
+        signal.removeEventListener('abort', onAbort);
+        return true;
+      };
+      const onAbort = () => {
+        if (!settle()) return;
+        if (joined.waiters === 0) joined.controller.abort(signal.reason);
+        reject(signal.reason ?? new Error('Cancelled'));
+      };
+      signal.addEventListener('abort', onAbort, { once: true });
+      joined.promise.then(
+        (session) => settle() && resolve(session),
+        (error: unknown) => settle() && reject(error),
+      );
+    });
   }
 
   private async openNew(
@@ -482,6 +528,12 @@ export class DiskSessions {
         },
         ...image.summary,
       };
+      if (signal.aborted) {
+        // Everyone gave up just as it opened: nothing is kept (a newer opening may already be under way).
+        image.cache?.close();
+        image.disk.close();
+        throw signal.reason ?? new Error('Cancelled');
+      }
       const session = new DiskSession(
         key,
         resolved,

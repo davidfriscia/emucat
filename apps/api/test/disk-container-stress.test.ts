@@ -37,6 +37,7 @@ import {
   openSync,
   readdirSync,
   readFileSync,
+  read as readFd,
   readSync,
   rmSync,
   statSync,
@@ -45,6 +46,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import { gunzipSync } from 'node:zlib';
 import sharp from 'sharp';
 import { afterAll, describe, expect, it } from 'vitest';
@@ -70,6 +72,7 @@ const docker = (...args: string[]) =>
   execFileSync('docker', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+const readAsync = promisify(readFd);
 const realFiles: number[] = [];
 afterAll(async () => {
   await closeWorlds();
@@ -355,9 +358,12 @@ describe.skipIf(!enabled)('combined load in the production API container (1 GiB)
             {
               sizeBytes: size,
               mtimeMs,
+              // Asynchronously: this process also serves SFTP and drives the load, and a synchronous read of a
+              // large OVA would stall both (the M5 acceptance saw SSH connections time out while it did).
               async read(at, n) {
                 const out = Buffer.alloc(n);
-                return out.subarray(0, readSync(fd, out, 0, n, at));
+                const { bytesRead } = await readAsync(fd, out, 0, n, at);
+                return out.subarray(0, bytesRead);
               },
             },
             digest.digest('hex'),

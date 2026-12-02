@@ -492,6 +492,45 @@ describe('Disk Image Explorer: sessions and resources', () => {
     await released(w);
   });
 
+  it('opens a disk for a second request even when the first one waiting for it is cancelled', async () => {
+    // M5 acceptance: a disk being opened was opened under the first request's signal, so that request's
+    // cancellation failed every other request waiting for the same disk (408 request_cancelled, or 502
+    // repository_unreachable when it ended the SSH connection).
+    const w = await serverWorld({ overrides: { disks: diskPolicy({ idleMs: 100 }) } });
+    const { base } = await diskVersion(w, {
+      'disks/hdd0.img': image('fat16-mbr.img'),
+      'disks/floppy.img': image('floppy.img'),
+    });
+    // The archive's index is read first, so that both requests below meet only at the disk's opening.
+    expect((await summary(w, base, 'disks/floppy.img')).scheme).toBe('superfloppy');
+    const release = w.sftp.holdReads();
+    const address = w.context.app.server.address() as AddressInfo;
+    const first = httpRequest({
+      host: '127.0.0.1',
+      port: address.port,
+      path: `/api/v1${base}?${q('disks/hdd0.img')}`,
+      agent: false,
+      headers: { host: 'emucat.test', cookie: `${w.admin.cookieName}=${w.admin.cookie}` },
+    });
+    const firstClosed = new Promise((resolve) => first.once('close', resolve));
+    first.on('error', () => undefined);
+    first.end();
+    for (let i = 0; i < 250 && w.sftp.heldReads() === 0; i += 1)
+      await new Promise((r) => setTimeout(r, 20));
+    expect(w.sftp.heldReads()).toBeGreaterThan(0);
+    // The same person asks for the same disk again, and waits for the same opening.
+    const second = w.admin.get(`${base}?${q('disks/hdd0.img')}`);
+    await new Promise((r) => setTimeout(r, 300));
+    first.destroy();
+    await firstClosed;
+    await new Promise((r) => setTimeout(r, 100));
+    release();
+    const response = await second;
+    expect(response.statusCode, response.body).toBe(200);
+    expect(diskSummarySchema.parse(response.json()).scheme).toBe('mbr');
+    await released(w);
+  });
+
   it('writes nothing anywhere: no temporary image, no extracted guest file, no staging', async () => {
     const w = await serverWorld({ overrides: { disks: diskPolicy({ idleMs: 100 }) } });
     const { base } = await diskVersion(
