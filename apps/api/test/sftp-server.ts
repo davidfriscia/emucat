@@ -15,6 +15,7 @@ import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve, sep } from 'node:path';
 import { timingSafeEqual } from 'node:crypto';
+import type { Server as NetServer, Socket } from 'node:net';
 import { Server, utils, type Connection } from 'ssh2';
 
 /**
@@ -74,6 +75,11 @@ export interface TestSftpServer {
   /** Open SFTP file handles and SSH connections right now: both must return to 0. */
   openHandles(): number;
   openConnections(): number;
+  /**
+   * Each TCP connection the server accepted: when (epoch ms), when its SSH session was ready (authenticated), when it
+   * closed. For telling a slow or lost connection apart from a slow handshake in load tests.
+   */
+  handshakes(): Array<{ acceptedAt: number; readyAt: number | null; closedAt: number | null }>;
   /** Delays every READ answer, to test deadlines and cancellation. */
   readDelayMs: number;
   /**
@@ -150,9 +156,14 @@ export async function startSftpServer(): Promise<TestSftpServer> {
   let hold: { after: number; seen: number; held: Array<() => void> } | null = null;
   const stats = { bytesRead: 0, reads: [] as Array<[number, number]> };
   let handleCount = 0;
+  type Handshake = { acceptedAt: number; readyAt: number | null; closedAt: number | null };
+  const handshakes: Handshake[] = [];
+  const bySocket = new WeakMap<object, Handshake>();
   const server = new Server({ hostKeys: [host.private] }, (connection) => {
     connections.add(connection);
     connection.on('close', () => connections.delete(connection));
+    const handshake = bySocket.get((connection as unknown as { _sock: object })._sock);
+    if (handshake) connection.once('ready', () => (handshake.readyAt = Date.now()));
     connection.on('error', () => undefined);
     connection.on('authentication', (context) => {
       if (context.method !== 'publickey' || context.username !== username) {
@@ -382,6 +393,12 @@ export async function startSftpServer(): Promise<TestSftpServer> {
     });
   });
 
+  (server as unknown as { _srv: NetServer })._srv.on('connection', (socket: Socket) => {
+    const handshake: Handshake = { acceptedAt: Date.now(), readyAt: null, closedAt: null };
+    handshakes.push(handshake);
+    bySocket.set(socket, handshake);
+    socket.once('close', () => (handshake.closedAt = Date.now()));
+  });
   const port = await new Promise<number>((resolvePort) => {
     server.listen(0, '127.0.0.1', () => {
       resolvePort((server.address() as { port: number }).port);
@@ -428,6 +445,7 @@ export async function startSftpServer(): Promise<TestSftpServer> {
     },
     openHandles: () => handleCount,
     openConnections: () => connections.size,
+    handshakes: () => handshakes.map((handshake) => ({ ...handshake })),
     get readDelayMs() {
       return state.readDelayMs;
     },

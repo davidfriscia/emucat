@@ -707,6 +707,15 @@ describe.skipIf(!enabled)('combined load in the production API container (1 GiB)
           [];
         const tmpSeen = new Set<string>();
         let sampling = true;
+        // The harness's own event loop also serves the repository (the in-process SFTP server): its stalls are
+        // recorded, to tell them apart from the API's.
+        const harnessStalls: Array<{ at: number; ms: number }> = [];
+        let lastTick = Date.now();
+        const stallTimer = setInterval(() => {
+          const now = Date.now();
+          if (now - lastTick > 1100) harnessStalls.push({ at: now, ms: now - lastTick - 100 });
+          lastTick = now;
+        }, 100);
         const sampler = (async () => {
           while (sampling) {
             const { current } = cgroup();
@@ -834,7 +843,13 @@ describe.skipIf(!enabled)('combined load in the production API container (1 GiB)
         }
         await sleep(IDLE_WAIT_MS);
         sampling = false;
+        clearInterval(stallTimer);
         await Promise.all([sampler, prober]);
+        const handshakes = w.sftp.handshakes();
+        const slowHandshake = (h: (typeof handshakes)[number]) =>
+          h.readyAt === null
+            ? h.closedAt === null || h.closedAt - h.acceptedAt > 2000
+            : h.readyAt - h.acceptedAt > 2000;
         const final = cgroup();
         const restarts = Number(inspect('{{.RestartCount}}'));
         const oomKilled = inspect('{{.State.OOMKilled}}');
@@ -860,6 +875,19 @@ describe.skipIf(!enabled)('combined load in the production API container (1 GiB)
             .reduce((total, [, n]) => total + n, 0);
         const result = {
           security,
+          harness: {
+            stallsOver1s: harnessStalls.map(({ at, ms }) => ({
+              at: new Date(at).toISOString(),
+              ms,
+            })),
+            repositoryConnections: handshakes.length,
+            repositoryHandshakesNotReady: handshakes.filter((h) => h.readyAt === null).length,
+            repositoryHandshakesSlow: handshakes.filter(slowHandshake).map((h) => ({
+              acceptedAt: new Date(h.acceptedAt).toISOString(),
+              readyMs: h.readyAt === null ? null : h.readyAt - h.acceptedAt,
+              closedMs: h.closedAt === null ? null : h.closedAt - h.acceptedAt,
+            })),
+          },
           limitBytes: LIMIT_BYTES,
           container: {
             baselineBytes: baseline.current,
