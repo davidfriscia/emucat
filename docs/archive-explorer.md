@@ -118,16 +118,17 @@ Disk overview. A disk saved without an extension (86Box often does this) is offe
 is selected (below). Guest files open in the usual viewers and can be downloaded one by one. The image
 itself is never downloaded or copied.
 
-| Supported                                              | Not yet                                                          |
-| ------------------------------------------------------ | ---------------------------------------------------------------- |
-| RAW hard disks and floppies, also without an extension | VMDK (VMware, and the disks inside VirtualBox OVA exports), VHDX |
-| VHD fixed and dynamic (86Box, Virtual PC)              | Differencing disks, QCOW2 backing files, snapshot chains         |
-| QCOW2 v2 and v3, also with compressed clusters (QEMU)  | Encrypted QCOW2, external data files                             |
-| VDI fixed and dynamic (VirtualBox)                     | VDI differencing                                                 |
-| MBR with extended partitions, GPT, floppies, CDs       |                                                                  |
-| FAT12, FAT16, FAT32, with long names                   | exFAT, ext2/3/4, UDF, HFS                                        |
-| NTFS: folders, files, times, attributes, short names   | NTFS compressed or encrypted files, alternate streams, links     |
-| ISO 9660, High Sierra, Joliet, Rock Ridge              | UDF-only DVDs                                                    |
+| Supported                                                                       | Not yet                                                             |
+| ------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| RAW hard disks and floppies, also without an extension                          | VHDX                                                                |
+| VMDK: Stream Optimized (OVA exports) and Monolithic Sparse, one embedded extent | VMDK split, flat, external, multi-extent, encrypted, snapshots, RDM |
+| VHD fixed and dynamic (86Box, Virtual PC)                                       | Differencing disks, QCOW2 backing files, snapshot chains            |
+| QCOW2 v2 and v3, also with compressed clusters (QEMU)                           | Encrypted QCOW2, external data files                                |
+| VDI fixed and dynamic (VirtualBox)                                              | VDI differencing                                                    |
+| MBR with extended partitions, GPT, floppies, CDs                                |                                                                     |
+| FAT12, FAT16, FAT32, with long names                                            | exFAT, ext2/3/4, UDF, HFS                                           |
+| NTFS: folders, files, times, attributes, short names                            | NTFS compressed or encrypted files, alternate streams, links        |
+| ISO 9660, High Sierra, Joliet, Rock Ridge                                       | UDF-only DVDs                                                       |
 
 **Explore as disk image.** A disk image is recognized by its name (`.img`, `.vhd`, `.qcow2`, …) and opens in the
 tree. Any other file of at least 64 KiB, such as an 86Box hard disk without an extension, has an **Explore as disk
@@ -176,9 +177,15 @@ the whole image's CRC-32 is checked when it is restored or verified, not when it
 earlier agents, and an index the server does not support or finds wrong, are read as above (the overview then says
 why the index is not used).
 
-**OVA files.** An OVA is a TAR file, so its members are read in place, but VirtualBox and VMware export their disks
-inside it as VMDK ("stream-optimized"), which is not supported yet. Such a disk is shown and refused with "This disk
-image format is not supported yet."
+**OVA files and VMDK** ([decision 0066](decisions/0066-vmdk-disk-image-support.md)). An OVA is a TAR file, so its
+members are read in place. VirtualBox and VMware export their disks inside it as Stream Optimized VMDK, which is
+browsed like any other disk, in place and partly: only the VMDK's header, descriptor, directory and the grain tables
+and grains a read needs are read, and at most four decoded grains are kept per disk. A standalone `.vmdk` in a ZIP
+archive (Stored, ZIP64, Deflated, prepared or seekable) is read the same way, as is a Monolithic Sparse VMDK. The Disk
+overview shows the VMDK's variant (Stream Optimized or Monolithic Sparse), its index layout (footer or front), grain
+size and internal compression. The VMDK must hold its descriptor and exactly one extent, which names the file itself;
+split, flat, multi-extent, externally described, encrypted, snapshot, differencing and raw-device VMDKs are refused,
+each with its reason. A VMDK carries no checksum of its contents, so only the structures and grains read are checked.
 
 **Capacity and size.** A disk's **capacity** is what the guest sees (for example 15 GiB); the **image size** is the
 file in the archive. A dynamic VHD, QCOW2 or VDI grows only with what was written, so it can be far smaller than its
@@ -192,7 +199,7 @@ a guest file is shown and downloaded as read, **not verified**. If the archive i
 disk is open, the next request says so and the disk is closed.
 
 - **Which rows expand.** A file whose name `isDiskImageCandidate` accepts (`.img`, `.ima`, `.vfd`, `.flp`, `.dsk`,
-  `.raw`, `.hdd`, `.vhd`, `.qcow`, `.qcow2`, `.vdi`, `.iso`, and the recognized but refused `.vhdx`, `.vmdk`)
+  `.raw`, `.hdd`, `.vhd`, `.qcow`, `.qcow2`, `.vdi`, `.iso`, `.vmdk`, and the recognized but refused `.vhdx`)
   gets an expand arrow and a Disk overview. Any other binary file of at least 64 KiB offers "Explore as disk image",
   which asks the server (`TreeRequest.asDisk`). Nested archives' files are never browsed as disks.
 - **Candidates and the right panel (M3).** Entry details carry `diskCandidate` (`disk`, `undecided`, `not-disk`,

@@ -316,6 +316,10 @@ independent tools, never by EmuCat:
 | `disk-stress.test.ts`                   | Combined load: large preparations, stored and NTFS disks, previews, downloads, repeated; memory growth bounded                                                                                                                                                                                                                                                         | `EMUCAT_STRESS=1`, MariaDB                                    |
 | `disk-real-archives.test.ts`            | The owner's real agent archives (DOS 6.22, NT 4.0) through the web app's request sequence, integrity checked                                                                                                                                                                                                                                                           | `EMUCAT_REAL_ARCHIVES=1`, the archives (below)                |
 | `zip64-beyond-4gib.test.ts`             | A 9 GiB entry of a real agent ZIP64: the index over 4.9 GB, reads past 4 and 8 GiB; the API listing and preview past 4.9 GB                                                                                                                                                                                                                                            | `EMUCAT_BIG_ZIP64=<zip>`                                      |
+| `disk-vmdk.test.ts`                     | VMDK (decision 0066): the three profiles made from the public RAW disk, every refusal, malformed structures, cancellation, budgets and the decoder's 512 KiB bound; with `EMUCAT_VMDK_ASSESSMENT`, the owner's real VirtualBox images against QEMU and 7-Zip                                                                                                           |
+| `disk-vmdk-archives.test.ts`            | Each VMDK profile through the API and SFTP as an OVA member, ZIP Stored, ZIP64 Stored, small Deflated, legacy-prepared and seekable, browsing exactly as the RAW disk in the same archive; an NTFS VMDK in an OVA                                                                                                                                                      |
+| `disk-vmdk-real.test.ts`                | Opt-in (`EMUCAT_VMDK_ASSESSMENT`): the owner's Xenix and XP OVAs and DOS and XP VMDKs through the managed routes against independent references, warm reads costing nothing; `EMUCAT_VMDK_MANAGED_OUT` writes metrics                                                                                                                                                  |
+| `../e2e/disk-vmdk.e2e.test.ts`          | An OVA's VMDK and Stored/Deflated VMDKs in a real browser: Disk overview facts, browse, preview, information, download, switching disks, close and reopen, cleanup                                                                                                                                                                                                     |
 | `../e2e/disk.e2e.test.ts`               | Sign in, expand, browse, preview, download, refusals and cleanup in a real browser against a real OpenSSH server                                                                                                                                                                                                                                                       | As `pnpm test:e2e`                                            |
 | `../e2e/disk-extensionless.e2e.test.ts` | The extensionless Deflated disk from its candidate card to its Disk overview and partitions, Hex on request, refusals, a `.qcow2.img`; optionally the real archive                                                                                                                                                                                                     | As `pnpm test:e2e`; `EMUCAT_REAL_ARCHIVES=1` for the real one |
 
@@ -390,6 +394,17 @@ its 1 GiB limit, against a test database and the SFTP test server of the other s
 memory, peak and OOM events. Two phases of rounds are each followed by an idle wait past the sessions' idle time, so it
 takes about 5 minutes. Optional real archives join it (`EMUCAT_CONTAINER_REAL_SEEKABLE`, `EMUCAT_CONTAINER_REAL_LEGACY`:
 agent archives of `486-dos622ita`). It removes its container, database user and directories.
+
+Since M5 the load includes VMDK disks (each profile Stored, an NTFS VMDK, a Deflated front-indexed VMDK, a seekable and
+a legacy-prepared Monolithic Sparse, and two footer VMDKs in an OVA read in place). `EMUCAT_CONTAINER_STRESS_MINUTES`
+keeps the first phase going for that many minutes (15 for M5 acceptance); `EMUCAT_CONTAINER_REAL_OVA`
+(`<ova>::<member>;…`) adds the owner's real OVAs, read in place and left unchanged; `EMUCAT_CONTAINER_LOGS_OUT` keeps
+the container's log and exit state, and `EMUCAT_CONTAINER_NODE_REPORT=1` adds Node's report of a fatal error or an
+uncaught exception to it. The report's `harness` section records, for the in-process SFTP repository, every connection
+accepted and how long it took to become ready, and any stall of the harness's own event loop over 1 s: on Windows the
+container reaches that repository through Docker Desktop's host gateway, and a connect lost there shows as a
+`502 repository_unreachable` after the SSH connect timeout with no slow connection on the server's side (M5 report,
+section 8.1).
 
 ```powershell
 $env:EMUCAT_CONTAINER_STRESS = "1"; $env:EMUCAT_CONTAINER_STRESS_OUT = "$env:TEMP\container-stress.json"; pnpm --filter @emucat/api exec vitest run test/disk-container-stress.test.ts

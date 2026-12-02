@@ -70,3 +70,4 @@ file for a new decision. To change one, add a new record that supersedes it.
 | [0063](0063-deflate-random-access.md)                   | Large Deflated disk images are read through a checkpoint index in memory       |
 | [0064](0064-disk-overview-and-production-hardening.md)  | Disk images open on a Disk overview; candidates hinted; the disk path hardened |
 | [0065](0065-seekable-archive-packaging.md)              | Agents write large Deflate entries seekable; the server reads them directly    |
+| [0066](0066-vmdk-disk-image-support.md)                 | VMDK disk images are read in place, for three hosted sparse profiles only      |

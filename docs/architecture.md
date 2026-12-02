@@ -25,7 +25,7 @@ repository, with a dedicated key and strict `known_hosts` checks. It uses it for
 - **Server-side clones.** The server copies one version's archive into a new VM itself; no agent takes part.
 - **Archive Explorer** ([decision 0056](decisions/0056-archive-explorer.md)). It reads an archive's central directory and
   manifest to list it, then one file's own bytes to preview or stream it, without downloading the archive, writing
-  anything to disk, using staging or changing anything. A disk image in it (RAW, VHD, QCOW2, VDI, ISO) is read in place
+  anything to disk, using staging or changing anything. A disk image in it (RAW, VHD, QCOW2, VDI, VMDK, ISO) is read in place
   too: its partitions and FAT, NTFS or ISO 9660 filesystems are browsed by the server, which reads only the blocks
   it needs ([decision 0062](decisions/0062-disk-image-explorer.md)). An archive inside it (ZIP, TAR, OVA, GZIP) is downloaded once through the same single-file
   download and opened in the browser, by a web worker, with everything deeper
