@@ -485,6 +485,9 @@ export async function openVmdk(
         kept.data.copy(output, offset, within, within + take);
         return;
       }
+      // A consumer given up on (for example while its grain table was read) neither starts a decode nor joins one:
+      // it would be the decode's only user and leave at once (M5.1, M5-02).
+      ctx.signal.throwIfAborted();
       let job = jobs.get(index);
       if (!job) {
         const controller = new AbortController();
@@ -500,6 +503,10 @@ export async function openVmdk(
               settle(index, pending);
             }),
         };
+        // The decode's own observer, independent of its consumers: each consumer only races it against its own signal,
+        // so a decode whose consumers have all gone (or never attached) still fails to someone, and its reservations
+        // follow it until it really settles. Live consumers still receive its result or error through their race.
+        pending.result.catch(() => undefined);
         jobs.set(index, pending);
         job = pending;
       }
