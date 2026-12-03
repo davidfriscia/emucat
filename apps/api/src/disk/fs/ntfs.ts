@@ -137,38 +137,92 @@ export function ntfsModule(): WasmModule {
   return module;
 }
 
-/** Slots for NTFS workers across the process. A volume that cannot get one is refused, not queued. */
+/**
+ * One worker's slot and memory reservation. Both belong to the worker thread for as long as it exists: `retire` marks
+ * a worker being stopped (it still holds both), and `release`, called once its thread has really exited, frees both,
+ * exactly once (M5.1, finding M5-03 of the independent M5 review: they used to be freed as soon as the worker was told
+ * to stop, so that a replacement could start while the old thread still ran and held its memory).
+ */
+export interface NtfsWorkerSlot {
+  readonly reservation: Reservation;
+  retire(): void;
+  release(): void;
+}
+
+/**
+ * Slots for NTFS workers across the process. A volume that cannot get one is refused, not queued: when every slot is
+ * held, it waits only for a worker already being stopped, or for one it stops itself by closing an idle volume
+ * elsewhere, and only until that worker's thread has exited (or its own request ends).
+ */
 export class NtfsWorkers {
   private live = 0;
+  private retiringCount = 0;
+  private readonly waiting = new Set<() => void>();
 
   constructor(
     private readonly policy: DiskPolicy,
     private readonly memory: MemoryBudget,
-    /** Frees a slot by closing an idle volume elsewhere; says whether it did. */
+    /** Stops a worker by closing an idle volume elsewhere; says whether it did. */
     private readonly evictIdle: () => boolean = () => false,
   ) {}
 
+  /** Workers whose threads exist, those being stopped included. */
   get count(): number {
     return this.live;
   }
 
-  acquire(): { reservation: Reservation; release: () => void } {
-    if (this.live >= this.policy.ntfsWorkers) this.evictIdle();
-    if (this.live >= this.policy.ntfsWorkers) {
-      throw new DiskError('disk_busy', 'Every NTFS worker is in use');
+  /** Workers told to stop whose threads have not exited yet. */
+  get retiring(): number {
+    return this.retiringCount;
+  }
+
+  async acquire(signal: AbortSignal): Promise<NtfsWorkerSlot> {
+    while (this.live >= this.policy.ntfsWorkers) {
+      signal.throwIfAborted();
+      // A slot will be free once a worker being stopped has exited: one already stopping, or one stopped now.
+      if (this.retiringCount === 0) this.evictIdle();
+      if (this.retiringCount === 0) {
+        throw new DiskError('disk_busy', 'Every NTFS worker is in use');
+      }
+      await this.exited(signal);
     }
     const reservation = this.memory.reserve(this.policy.ntfs.reservationBytes);
     this.live += 1;
+    let retired = false;
     let released = false;
     return {
       reservation,
+      retire: () => {
+        if (retired || released) return;
+        retired = true;
+        this.retiringCount += 1;
+      },
       release: () => {
         if (released) return;
         released = true;
+        if (retired) this.retiringCount -= 1;
         this.live -= 1;
         reservation.release();
+        for (const wake of [...this.waiting]) wake();
       },
     };
+  }
+
+  /** Waits for the next worker thread to exit, or for `signal`. */
+  private exited(signal: AbortSignal): Promise<void> {
+    return new Promise<void>((resolve, reject) => {
+      const done = () => {
+        this.waiting.delete(done);
+        signal.removeEventListener('abort', onAbort);
+        resolve();
+      };
+      const onAbort = () => {
+        this.waiting.delete(done);
+        reject(signal.reason ?? new Error('Cancelled'));
+      };
+      this.waiting.add(done);
+      signal.addEventListener('abort', onAbort, { once: true });
+    });
   }
 }
 
@@ -197,7 +251,7 @@ class NtfsWorker {
   constructor(
     private readonly volume: ByteSource,
     private readonly policy: DiskPolicy,
-    private readonly onExit: () => void,
+    private readonly slot: NtfsWorkerSlot,
   ) {
     this.worker = new Worker(NTFS_WORKER_SOURCE, {
       eval: true,
@@ -237,13 +291,17 @@ class NtfsWorker {
     });
     const fail = (error: unknown) => {
       if (!this.dead) this.dead = error;
+      this.slot.retire();
       const pending = this.pending;
       this.pending = null;
       pending?.reject(new DiskError('disk_worker_failed', 'The NTFS worker stopped'));
-      this.onExit();
     };
+    // An uncaught error in the worker is followed by its exit: only the exit frees the slot and the memory.
     this.worker.on('error', fail);
-    this.worker.on('exit', () => fail(new Error('exit')));
+    this.worker.on('exit', () => {
+      fail(new Error('exit'));
+      this.slot.release();
+    });
   }
 
   get alive(): boolean {
@@ -320,9 +378,12 @@ class NtfsWorker {
       });
   }
 
+  /** Stops the worker. It is never used again; its slot and memory stay held until its thread has exited. */
   terminate(): void {
     if (!this.dead) this.dead = new Error('terminated');
-    void this.worker.terminate();
+    this.slot.retire();
+    // The exit event follows (and releases the slot); the promise itself carries nothing more.
+    this.worker.terminate().catch(() => undefined);
   }
 }
 
@@ -367,7 +428,6 @@ export class NtfsFilesystem implements GuestFilesystem<NtfsHandle> {
   private constructor(
     private readonly worker: NtfsWorker,
     private readonly info: WasmVolume,
-    private readonly release: () => void,
     private readonly policy: DiskPolicy,
   ) {
     this.label = info.label && !info.labelLossy ? info.label : null;
@@ -390,16 +450,22 @@ export class NtfsFilesystem implements GuestFilesystem<NtfsHandle> {
     policy: DiskPolicy,
     workers: NtfsWorkers,
   ): Promise<NtfsFilesystem> {
-    const slot = workers.acquire();
-    let worker: NtfsWorker | null = null;
+    const slot = await workers.acquire(context.signal);
+    let worker: NtfsWorker;
     try {
-      worker = new NtfsWorker(volume, policy, slot.release);
+      worker = new NtfsWorker(volume, policy, slot);
+    } catch (error) {
+      // No thread was started: nothing holds the slot.
+      slot.release();
+      throw error;
+    }
+    try {
       const result = await worker.call('open', [volume.sizeBytes], context);
       const info = JSON.parse(result.json) as WasmVolume;
-      return new NtfsFilesystem(worker, info, slot.release, policy);
+      return new NtfsFilesystem(worker, info, policy);
     } catch (error) {
-      worker?.terminate();
-      slot.release();
+      // Its slot and memory are freed when its thread has exited.
+      worker.terminate();
       throw error;
     }
   }
@@ -549,7 +615,7 @@ export class NtfsFilesystem implements GuestFilesystem<NtfsHandle> {
   close(): void {
     if (this.closed) return;
     this.closed = true;
+    // The worker's slot and memory stay held until its thread has exited (M5-03).
     this.worker.terminate();
-    this.release();
   }
 }

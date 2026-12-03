@@ -11,6 +11,8 @@ import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { GuestFilesystem, GuestNode } from '../src/disk/fs/types.js';
+import { NtfsWorkers, type NtfsWorkerSlot } from '../src/disk/fs/ntfs.js';
+import { MemoryBudget } from '../src/disk/io.js';
 import { DEFAULT_DISK_POLICY } from '../src/disk/policy.js';
 import { insertVm } from './browser-app.js';
 import { bufferEntry, context, openLocal, readWhole } from './disk-helpers.js';
@@ -82,6 +84,89 @@ describe('NTFS worker calls given up on', () => {
     local.close();
     await new Promise((resolve) => setTimeout(resolve, 500));
     expect(unhandled).toEqual([]);
+  });
+});
+
+/**
+ * A worker's slot and memory belong to its thread until the thread has exited (M5.1, finding M5-03 of the independent
+ * M5 review): a worker told to stop is retiring, still counted and still reserved; the next volume waits for its exit,
+ * never for longer than its own request; both are freed exactly once.
+ */
+describe('NTFS worker retirement', () => {
+  const policy = { ...DEFAULT_DISK_POLICY, ntfsWorkers: 1 };
+  const reservation = policy.ntfs.reservationBytes;
+
+  it('admits the next worker only once a retiring one has exited, and frees its slot and memory once', async () => {
+    const memory = new MemoryBudget(reservation);
+    let first: NtfsWorkerSlot | null = null;
+    const workers = new NtfsWorkers(policy, memory, () => {
+      // Closing an idle volume stops its worker: it retires, its thread still running.
+      first!.retire();
+      return true;
+    });
+    first = await workers.acquire(new AbortController().signal);
+    expect([workers.count, workers.retiring, memory.usedBytes]).toEqual([1, 0, reservation]);
+
+    let admitted: NtfsWorkerSlot | null = null;
+    const next = workers.acquire(new AbortController().signal).then((slot) => (admitted = slot));
+    await new Promise((resolve) => setImmediate(resolve));
+    // The retiring worker still holds its slot and its memory: the next one has not started.
+    expect(admitted).toBeNull();
+    expect([workers.count, workers.retiring, memory.usedBytes]).toEqual([1, 1, reservation]);
+
+    // Its thread exits; release is idempotent, and retiring after the exit changes nothing.
+    first.release();
+    first.release();
+    first.retire();
+    await next;
+    expect(admitted).not.toBeNull();
+    expect([workers.count, workers.retiring, memory.usedBytes]).toEqual([1, 0, reservation]);
+    admitted!.release();
+    expect([workers.count, workers.retiring, memory.usedBytes]).toEqual([0, 0, 0]);
+  });
+
+  it('refuses at once when no worker is retiring and no idle volume holds one', async () => {
+    const workers = new NtfsWorkers(policy, new MemoryBudget(reservation), () => false);
+    const held = await workers.acquire(new AbortController().signal);
+    await expect(workers.acquire(new AbortController().signal)).rejects.toMatchObject({
+      code: 'disk_busy',
+    });
+    held.release();
+    expect(workers.count).toBe(0);
+  });
+
+  it('stops waiting for a retiring worker when its own request ends, without taking or leaking a slot', async () => {
+    const memory = new MemoryBudget(reservation);
+    const workers = new NtfsWorkers(policy, memory, () => false);
+    const held = await workers.acquire(new AbortController().signal);
+    held.retire();
+    const request = new AbortController();
+    const waiting = workers.acquire(request.signal);
+    request.abort(new Error('the person went away'));
+    await expect(waiting).rejects.toMatchObject({ message: 'the person went away' });
+    held.release();
+    expect([workers.count, workers.retiring, memory.usedBytes]).toEqual([0, 0, 0]);
+  });
+
+  it('keeps a closed volume’s worker counted and reserved until its thread exits', async () => {
+    const local = await openLocal(bufferEntry(image('ntfs-mbr.img')));
+    const { ntfs, workerMemory } = local.own;
+    try {
+      const fs = await local.fs('p1');
+      expect(ntfs.count).toBe(1);
+      fs.close();
+      // Told to stop, not yet exited: still the process's worker, still reserved.
+      expect([ntfs.count, ntfs.retiring, workerMemory.usedBytes]).toEqual([
+        1,
+        1,
+        DEFAULT_DISK_POLICY.ntfs.reservationBytes,
+      ]);
+      for (let i = 0; i < 500 && ntfs.count > 0; i += 1)
+        await new Promise((r) => setTimeout(r, 10));
+      expect([ntfs.count, ntfs.retiring, workerMemory.usedBytes]).toEqual([0, 0, 0]);
+    } finally {
+      local.close();
+    }
   });
 });
 
