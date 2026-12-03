@@ -81,6 +81,12 @@ async function overview(name: string, facts: RegExp[]) {
   const text = await disk.getByLabel('Disk image', { exact: true }).innerText();
   expect(text).toMatch(/VMDK/);
   for (const fact of facts) expect(text).toMatch(fact);
+  // The virtual capacity shown is the RAW disk's own size, every VMDK here being made from it (M5.1, M5-08).
+  expect(text).toMatch(
+    new RegExp(
+      `Capacity\\s+[\\d.]+ (?:KiB|MiB|GiB) \\(${RAW.length.toLocaleString('en')} bytes\\)`,
+    ),
+  );
   expect(await disk.getByRole('table').innerText()).toMatch(/FAT16[\s\S]*Browsable, read-only/);
   return disk;
 }
@@ -164,8 +170,14 @@ describe('VMDK disk images, end to end', () => {
       60_000,
     );
     browser = recordBrowser(
+      // A named browser executable (for example Chromium on Linux), as the web browser tests take it; otherwise
+      // Edge, then Chrome.
       await chromium
-        .launch({ channel: 'msedge', headless: true })
+        .launch(
+          process.env.EMUCAT_BROWSER_PATH
+            ? { executablePath: process.env.EMUCAT_BROWSER_PATH, headless: true }
+            : { channel: 'msedge', headless: true },
+        )
         .catch(() => chromium.launch({ channel: 'chrome', headless: true })),
     );
     const context = await browser.newContext({

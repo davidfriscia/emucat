@@ -358,7 +358,15 @@ describe.skipIf(!enabled)('combined load in the production API container (1 GiB)
           .split(';')
           .filter(Boolean)
           .entries()) {
-          const [file, member] = spec.split('::') as [string, string];
+          // Optionally `<ova>::<member>::<partition>::<root file>::<sha256>`: a representative guest file whose hash
+          // the post-workload pass asserts (M5.1, M5-06), for example IO.SYS on Xenix's p1 and ntldr on XP's p1.
+          const [file, member, partition, guestFile, guestSha256] = spec.split('::') as [
+            string,
+            string,
+            string?,
+            string?,
+            string?,
+          ];
           const vmName = `RealOva${index}`;
           const fd = openSync(file, 'r');
           realFiles.push(fd);
@@ -392,6 +400,9 @@ describe.skipIf(!enabled)('combined load in the production API container (1 GiB)
             source: 'tar-member',
             kind: 'vmdk-real',
             view: 'physical',
+            ...(partition && guestFile && guestSha256
+              ? { check: { partition, file: guestFile, sha256: guestSha256.toLowerCase() } }
+              : {}),
           });
         }
         const real: Array<[string | undefined, Disk['source']]> = [
@@ -1082,6 +1093,13 @@ describe.skipIf(!enabled)('combined load in the production API container (1 GiB)
           outcomes,
           opens,
           after,
+          // Every disk is reopened after the load; those with a configured guest file are hashed too. Each check is
+          // asserted as it runs, so a result written here had every configured check executed and matching.
+          afterSummary: {
+            reopened: after.length,
+            guestHashesConfigured: disks.filter((d) => d.check).length,
+            guestHashesExecuted: after.filter((a) => a.check !== null).length,
+          },
           phases,
           diskless: {
             tmpFilesSeen: [...tmpSeen],
