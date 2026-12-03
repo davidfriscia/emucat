@@ -1,5 +1,9 @@
 # EmuCat — M5: VMDK disk image support — report
 
+> **Corrected by M5.1.** An independent review of M5 found statements in this report stronger than the evidence. They
+> are corrected in place below, each marked **[corrected M5.1]**; the original runs, numbers and decisions are kept.
+> What changed and why: [M5.1 report](emucat-m5-1-lifecycle-linux-acceptance-report.md), section 9.
+
 Markers used throughout:
 
 | Marker                     | Meaning                                                                                              |
@@ -30,7 +34,8 @@ claimed.
   Windows XP standalone VMDKs, browse through the managed API and SFTP with the same entries and file hashes as QEMU
   and 7-Zip **[verified-real, verified-path]**. Repository reads are within every target (section 6).
 - **The XP decoder memory regression is fixed.** One XP browse's tracked decoder peak fell from 562,773 B
-  **[copilot-retained]** to 497,242 B, under the assessment's 512 KiB guardrail **[verified-real]**.
+  **[copilot-retained]** to 497,242 B, under the assessment's 512 KiB guardrail **[verified-real]**. **[corrected
+  M5.1]** This is the tracked decoder memory of that fixture's browse, not a bound for every image.
 - **The container acceptance found three defects older than M5**, all in code shared by every disk format, and all
   fixed with regression tests that fail on the previous code:
   - the NTFS worker could serve a cancelled call's answer to the next call, and crash the API when it stopped;
@@ -39,10 +44,12 @@ claimed.
   - a disk's shared opening failed for everyone when the first request waiting for it was given up on (`408`, `502`).
 - **Browser acceptance passed** in headless Microsoft Edge: 5 of 5 **[verified-path]**.
 - **The 15-minute production-container acceptance did not pass in full.** At the unchanged 1 GiB limit: peak 335
-  MiB, no OOM or restart, 0 of 3,286 readiness probes failed, nothing written to disk, all 23 disks reopened with their
-  guest files' hashes. Two assertions are not met: 15 requests (of about 43,300) failed `502 repository_unreachable`
-  on SSH connects that, by the diagnostics, never reached the Windows-hosted test repository (Docker Desktop's host
-  gateway); and served-to-refused is 3.85 to 1, below the harness's 4 **[verified-container]**. Neither was masked.
+  MiB, no OOM or restart, 0 of 3,286 readiness probes failed, no write seen by the samples, 23 of 23 disks reopened
+  and 17 of 17 configured guest-file hashes matched **[corrected M5.1]** (six disks, both real OVAs among them, were
+  reopen-only). Two assertions are not met: 15 requests (of about 43,300) failed `502 repository_unreachable` on SSH
+  connects that the test repository did not record as slow (the run was in Docker Desktop; **[corrected M5.1]** the
+  cause was not established); and served-to-refused is 3.85 to 1, below the harness's 4 **[verified-container]**.
+  Neither was masked.
 - **Full regression matrix green** (section 8.3); the four originals are unchanged.
 - **Nothing was deployed. `main` is unchanged.** Readiness (section 13): implementation **GO**; MARS **CONDITIONAL
   GO**; MOON **NO-GO** until MARS acceptance passes.
@@ -65,7 +72,8 @@ claimed.
 
 - The Copilot session's robustness test file (`apps/api/test/disk-vmdk-fuzz.test.ts`) was declined by its provider.
   As instructed, it is preserved untracked, was **not run, not extended and not committed**, and every type-check and
-  test run in this report excludes it.
+  test run in this report excludes it. **[corrected M5.1]** The owner has since removed it from the checkout; its
+  preservation is recorded in the M5.1 report, section 2.
 
 ## 3. Design (summary of decision 0066)
 
@@ -125,7 +133,9 @@ Repository reads, against the assessment's targets **[verified-real]**:
 | XP    | 132,608 B, 7 READs               | 160 KiB, 9 | 1,313,792 B, 64 READs | 1.5 MiB, 76 | 0 B  |
 
 Ten runs each gave the same byte and READ counts. Through the managed routes (summary, listing, details, preview,
-download) the warm pass read 0 B for all four images.
+download) the warm pass read 0 B for all four images. **[corrected M5.1]** "Warm" means a second pass over the same
+items while the disk session that read them is still open: it is served from that session's caches. A disk reopened
+after its session closed (idle time, eviction) reads its structures from the repository again.
 
 ## 7. Browser acceptance
 
@@ -145,7 +155,9 @@ as `deploy/compose.yaml` runs it: read-only root, `init`, `no-new-privileges`, e
 every profile and access path, two large VMDKs that really exceed the in-memory limit, and the owner's two real OVAs,
 read from where they lie (`EMUCAT_CONTAINER_REAL_OVA`). It runs a **15-minute sustained phase**
 (`EMUCAT_CONTAINER_STRESS_MINUTES=15`), then a second phase, each followed by an idle wait past the session idle
-time, then a sequential pass that opens all 23 disks again and checks a guest file's SHA-256 on each.
+time, then a sequential pass that opens all 23 disks again and checks a guest file's SHA-256 on each. **[corrected
+M5.1]** On each disk that has a configured guest file: 17 of the 23; the other six, both real OVAs among them, were
+only reopened.
 
 Image: `emucat-api:m5-rc4`, built from `6f2e99d` through `git archive` (id `sha256:2a0c7d33…`, OCI revision label
 `6f2e99d4df64…`). Its `verify` stage passed 456/456 and 241/241 tests. Runs and evidence, in
@@ -163,22 +175,23 @@ Image: `emucat-api:m5-rc4`, built from `6f2e99d` through `git archive` (id `sha2
 
 Result of the reference run: **the test did not pass**. Two of its assertions are not met. Everything else holds:
 
-| Measure                            | Value (`rc4-diag`)                                                                                                               |
-| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| Container memory (cgroup)          | 68 MiB at start, **335 MiB peak** (`memory.peak`), 233 MiB at the end; limit 1,024 MiB                                           |
-| After each idle wait               | 256 MiB, 273 MiB; repository connections and handles 0 and 0 each time                                                           |
-| Process                            | RSS 116 → 380 peak → 286 MiB; V8 heap peak 47 MiB; external peak 179 MiB; threads 11 → 16 → 11                                   |
-| OOM, restarts                      | `oom 0`, `oom_kill 0`; `OOMKilled` false; 0 restarts; running throughout                                                         |
-| Event-loop delay (API, per second) | median of the per-second p99s 11.0 ms; their p99 12.8 ms; largest single delay 83.5 ms                                           |
-| Readiness (every 250 ms, 1,122 s)  | **3,286 probes, 0 failed**; p50 5.2 ms, p99 17.0 ms, max 51.4 ms                                                                 |
-| Requests                           | **33,160 served**, 8,613 refused as busy (`503 *_busy`), 2 "needs preparation", 1,525 abandoned by the client, **15 unexpected** |
-| Opened as expected                 | Every disk through its own source every time (no silent fallback); 0 seek indexes rejected; 0 fatal                              |
-| Every kind listed and previewed    | Yes, including `vmdk-real` (54 listings) and `vmdk-ntfs` (34)                                                                    |
-| Final pass                         | All 23 disks opened at the first attempt; every guest-file SHA-256 as expected                                                   |
+| Measure                            | Value (`rc4-diag`)                                                                                                                |
+| ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| Container memory (cgroup)          | 68 MiB at start, **335 MiB peak** (`memory.peak`), 233 MiB at the end; limit 1,024 MiB                                            |
+| After each idle wait               | 256 MiB, 273 MiB; repository connections and handles 0 and 0 each time                                                            |
+| Process                            | RSS 116 → 380 peak → 286 MiB; V8 heap peak 47 MiB; external peak 179 MiB; threads 11 → 16 → 11                                    |
+| OOM, restarts                      | `oom 0`, `oom_kill 0`; `OOMKilled` false; 0 restarts; running throughout                                                          |
+| Event-loop delay (API, per second) | median of the per-second p99s 11.0 ms; their p99 12.8 ms; largest single delay 83.5 ms                                            |
+| Readiness (every 250 ms, 1,122 s)  | **3,286 probes, 0 failed**; p50 5.2 ms, p99 17.0 ms, max 51.4 ms                                                                  |
+| Requests                           | **33,160 served**, 8,613 refused as busy (`503 *_busy`), 2 "needs preparation", 1,525 abandoned by the client, **15 unexpected**  |
+| Opened as expected                 | Every disk through its own source every time (no silent fallback); 0 seek indexes rejected; 0 fatal                               |
+| Every kind listed and previewed    | Yes, including `vmdk-real` (54 listings) and `vmdk-ntfs` (34)                                                                     |
+| Final pass                         | All 23 disks opened at the first attempt; 17 of 17 configured guest-file SHA-256 as expected (6 reopen-only) **[corrected M5.1]** |
 
 **Not met (1): 15 × `502 repository_unreachable`** (14 in `rc4-502`). Each request waited about 15 s, the SSH
 connect timeout (`REPOSITORY_SSH_CONNECT_TIMEOUT_SECONDS`), spread over the whole run and over every disk kind, not
-only VMDK. The evidence places the loss **outside the API, in the test environment**:
+only VMDK. The evidence pointed to the test environment **[corrected M5.1: this was an attribution, not an
+established cause; the observations below are kept, the conclusion is withdrawn]**:
 
 - The repository in this harness is the in-process SFTP test server, on the Windows host at `127.0.0.1`, reached from
   the container through Docker Desktop's host gateway (`host.docker.internal`).
@@ -190,7 +203,9 @@ only VMDK. The evidence places the loss **outside the API, in the test environme
 - The harness's own event loop, which also serves the repository, never stalled for more than 1 s.
 - The API's event loop never stalled for more than 83.5 ms, and readiness never failed.
 
-This is about 0.17 % of connects, lost between the container and the Windows host. It was **not** reproduced with a
+This is about 0.17 % of connects. The observations are consistent with a loss between the container and the Windows
+host, but the API side did not record how far those attempts got, so that was not shown **[corrected M5.1]**; M5.1
+added that diagnostic. It was **not** reproduced with a
 repository on a real network (MARS's NAS), and the assertion was not changed. The API's answer to a connect timeout
 (`502`, the next request connects again) is M3 behaviour and unchanged.
 
@@ -201,7 +216,9 @@ threshold not lowered; the assertion stands as not met.
 
 ### 8.2 Diskless
 
-Measured in the reference container run **[verified-container]**: nothing appeared in `/tmp` (sampled every second);
+Measured in the reference container run **[verified-container]** (**[corrected M5.1]** sampling every second cannot
+show a file written and removed between samples; `docker diff` shows only what remains at its end): nothing appeared
+in `/tmp` (sampled every second);
 media and notes stayed empty; the staging area held only the two empty directories the API creates at startup; the
 repository directory was byte-for-byte unchanged; `docker diff` showed only Docker's own mount points and the probe.
 The VMDK reader writes nothing: grains are decoded into budgeted memory **[source, verified-container]**.
@@ -277,25 +294,25 @@ containers and the owner's VMs.
 
 ## 12. Risks and residuals
 
-| Risk                                                                   | Treatment                                                                                                                                                                                                       |
-| ---------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| The declined robustness gate (malformed-input exploration) is not done | Not run, extended or committed; its gate stays open. The decoder's bounds checks are covered by the unit tests only                                                                                             |
-| Verification is selective: a VMDK has no whole-image checksum          | Said in the overview; guest-file downloads say they are not verified                                                                                                                                            |
-| VMDK variants outside the three profiles                               | Refused with their reason; adding one needs its own decision                                                                                                                                                    |
-| Performance and memory on MARS                                         | Not measured: runbook V8 records memory                                                                                                                                                                         |
-| CI has not run on M5's commits                                         | It runs on the pull request to `main`; required green before MOON                                                                                                                                               |
-| D1–D3 are also in the server MARS runs now (M4)                        | Fixed by this release; no workaround needed on M4 beyond retrying a failed request                                                                                                                              |
-| Container acceptance not fully passed (section 8.1)                    | 15 × `502` attributed to the local Docker Desktop gateway, not reproduced on a real network; ratio 3.85 < 4. MARS V7 and V8 check errors and memory; a rerun with the repository on a Linux host would close it |
-| More `disk_busy` refusals under heavy mixed load with many VMDK disks  | The limits are unchanged and working; a person sees "busy, try again"                                                                                                                                           |
+| Risk                                                                   | Treatment                                                                                                                                                                                                                               |
+| ---------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The declined robustness gate (malformed-input exploration) is not done | Not run, extended or committed; its gate stays open. The decoder's bounds checks are covered by the unit tests only                                                                                                                     |
+| Verification is selective: a VMDK has no whole-image checksum          | Said in the overview; guest-file downloads say they are not verified                                                                                                                                                                    |
+| VMDK variants outside the three profiles                               | Refused with their reason; adding one needs its own decision                                                                                                                                                                            |
+| Performance and memory on MARS                                         | Not measured: runbook V8 records memory                                                                                                                                                                                                 |
+| CI has not run on M5's commits                                         | It runs on the pull request to `main`; required green before MOON                                                                                                                                                                       |
+| D1–D3 are also in the server MARS runs now (M4)                        | Fixed by this release; no workaround needed on M4 beyond retrying a failed request                                                                                                                                                      |
+| Container acceptance not fully passed (section 8.1)                    | 15 × `502` observed in Docker Desktop, cause not established **[corrected M5.1]**, not reproduced on a real network; ratio 3.85 < 4. MARS V7 and V8 check errors and memory; a rerun with the repository on a Linux host would close it |
+| More `disk_busy` refusals under heavy mixed load with many VMDK disks  | The limits are unchanged and working; a person sees "busy, try again"                                                                                                                                                                   |
 
 ## 13. Readiness
 
-| Item                                           | Decision           | Condition                                                                                                                                                                                                                                                       |
-| ---------------------------------------------- | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| M5 implementation on `develop`                 | **GO**             | —                                                                                                                                                                                                                                                               |
-| Real-image correctness and repository reads    | **GO**             | Section 6                                                                                                                                                                                                                                                       |
-| Linux production-container resource validation | **CONDITIONAL GO** | Memory, OOM, restarts, readiness, release, diskless and final pass met at 1 GiB (8.1). **Not passed**: 15 × `502` attributed to Docker Desktop's host gateway, and the served-to-refused ratio 3.85 (wants > 4). Confirmed on MARS by V7 (no error line) and V8 |
-| Browser acceptance                             | **GO**             | Section 7                                                                                                                                                                                                                                                       |
-| MARS                                           | **CONDITIONAL GO** | Runbook 0066 sections 2–5 and V1–V9 pass on MARS                                                                                                                                                                                                                |
-| MOON promotion                                 | **NO-GO**          | Until MARS is accepted and CI is green on the pull request to `main`                                                                                                                                                                                            |
-| Unconditional production readiness             | **Not declared**   | MARS acceptance pending; container acceptance not fully passed; the declined robustness gate open                                                                                                                                                               |
+| Item                                           | Decision                   | Condition                                                                                                                                                                                                                                                                                   |
+| ---------------------------------------------- | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| M5 implementation on `develop`                 | **GO**                     | —                                                                                                                                                                                                                                                                                           |
+| Real-image correctness and repository reads    | **GO**                     | Section 6                                                                                                                                                                                                                                                                                   |
+| Linux production-container resource validation | **CONDITIONAL GO**         | Memory, OOM, restarts, readiness, release, diskless and final pass met at 1 GiB (8.1). **Not passed**: 15 × `502` observed in Docker Desktop (cause not established **[corrected M5.1]**), and the served-to-refused ratio 3.85 (wants > 4). Confirmed on MARS by V7 (no error line) and V8 |
+| Browser acceptance                             | **GO** (Windows Edge only) | Section 7; Linux Chromium acceptance open **[corrected M5.1]**                                                                                                                                                                                                                              |
+| MARS                                           | **CONDITIONAL GO**         | Runbook 0066 sections 2–5 and V1–V9 pass on MARS                                                                                                                                                                                                                                            |
+| MOON promotion                                 | **NO-GO**                  | Until MARS is accepted and CI is green on the pull request to `main`                                                                                                                                                                                                                        |
+| Unconditional production readiness             | **Not declared**           | MARS acceptance pending; container acceptance not fully passed; the declined robustness gate open                                                                                                                                                                                           |

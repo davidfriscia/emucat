@@ -56,8 +56,11 @@ between requests or restarts, and decoding in the browser.
   reservation for zlib's native state. At most **four** decoded grains (256 KiB) are kept per disk
   (`vmdkGrainCacheBytes`, also charged to the global budget). Decodes go through `DecodeSlots(2, 8)`: two at a time,
   eight waiting, the rest refused as busy.
-- **Cancellation.** Every wait and decode races the request's and the disk session's abort signals; closing a session
-  releases its reservations and cache once its last decode has finished.
+- **Cancellation.** A request given up on stops waiting at once: its waits race its own and the disk session's abort
+  signals. A grain decode already running is not interrupted; it finishes for any reader still waiting for it, keeps
+  its memory reserved until it settles, and its result or failure is always observed. A reader given up on before its
+  decode starts starts none (M5.1). Closing a session releases its reservations and cache once its last decode has
+  finished.
 - **Every source.** It works on each way an archive member is read: a TAR member (OVA, physical view), ZIP Stored,
   ZIP64 Stored, a small Deflated entry in memory, a large Deflated entry prepared through the legacy index (0063) and
   an M4 seekable entry (0065).
@@ -72,7 +75,25 @@ checked. Partitions, filesystems, previews and downloads are those of 0062.
 
 - An OVA's disk can be browsed in place, without importing the VM or extracting the image.
 - No new dependency: the decoder is about 600 lines of TypeScript using Node's own zlib.
-- The memory of one browse of a real Windows XP image is bounded by 512 KiB of decoder memory (measured peak
-  497,242 B with the cache, 235,094 B without).
-- VMDK variants outside the three profiles remain refused; adding one needs its own decision.
+- One browse of the owner's Windows XP OVA measured a tracked decoder memory peak of 497,242 B with the cache
+  (235,094 B without), under the assessment's 512 KiB guardrail. This is a measurement for that fixture and that
+  browse, not a general bound: what bounds every image is the per-disk cache, `DecodeSlots(2, 8)` and the global disk
+  metadata budget, each reservation made before its buffer exists.
+- VMDK variants outside the three profiles remain refused; adding one needs its own decision. The profiles were checked
+  against the owner's two VirtualBox OVAs and two standalone VMDKs and against synthetic images, not against every
+  exporter: an OVA works only when its disk is in one of the profiles.
 - Verification is selective: a VMDK has no whole-image checksum, and the server does not compute one.
+
+## Amendment (M5.1): provenance and review
+
+- **Provenance.** The decoder, its recognition and its first tests were written by an earlier GitHub Copilot session
+  and committed as recovered (`1766fd9`); the takeover reviewed and fixed them (M5 report, section 4). An independent
+  review of M5 then found that a decode could be left without an observer when its reader was cancelled during a
+  cached grain-table lookup (M5-02); M5.1 fixed it (`9f1d1d1`) and narrowed the cancellation statement above to what
+  the code does. Findings in code shared by every format (NTFS worker retirement, shared openings) are in the
+  [M5.1 report](../reports/emucat-m5-1-lifecycle-linux-acceptance-report.md).
+- **Evidence strength.** Real-image correctness rests on representative guest files and directory listings compared
+  with QEMU and 7-Zip, not on every file. A version's catalogued archive SHA-256 says the archive is the one registered;
+  it says nothing about the guest bytes the decoder produces.
+- **Open.** The robustness gate on malformed input (declined in M5) remains open; native Linux container acceptance
+  and Linux browser acceptance are M5.1 Stage A, not yet run.

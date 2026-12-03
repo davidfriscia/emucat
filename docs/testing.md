@@ -316,10 +316,10 @@ independent tools, never by EmuCat:
 | `disk-stress.test.ts`                   | Combined load: large preparations, stored and NTFS disks, previews, downloads, repeated; memory growth bounded                                                                                                                                                                                                                                                         | `EMUCAT_STRESS=1`, MariaDB                                    |
 | `disk-real-archives.test.ts`            | The owner's real agent archives (DOS 6.22, NT 4.0) through the web app's request sequence, integrity checked                                                                                                                                                                                                                                                           | `EMUCAT_REAL_ARCHIVES=1`, the archives (below)                |
 | `zip64-beyond-4gib.test.ts`             | A 9 GiB entry of a real agent ZIP64: the index over 4.9 GB, reads past 4 and 8 GiB; the API listing and preview past 4.9 GB                                                                                                                                                                                                                                            | `EMUCAT_BIG_ZIP64=<zip>`                                      |
-| `disk-vmdk.test.ts`                     | VMDK (decision 0066): the three profiles made from the public RAW disk, every refusal, malformed structures, cancellation, budgets and the decoder's 512 KiB bound; with `EMUCAT_VMDK_ASSESSMENT`, the owner's real VirtualBox images against QEMU and 7-Zip                                                                                                           |
+| `disk-vmdk.test.ts`                     | VMDK (decision 0066): the three profiles made from the public RAW disk, every refusal, malformed structures, cancellation, budgets, and the tracked decoder memory of the real XP browse (a fixture-specific measurement under the 512 KiB guardrail, not a general bound); with `EMUCAT_VMDK_ASSESSMENT`, the owner's real VirtualBox images against QEMU and 7-Zip   |
 | `disk-vmdk-archives.test.ts`            | Each VMDK profile through the API and SFTP as an OVA member, ZIP Stored, ZIP64 Stored, small Deflated, legacy-prepared and seekable, browsing exactly as the RAW disk in the same archive; an NTFS VMDK in an OVA                                                                                                                                                      |
-| `disk-vmdk-real.test.ts`                | Opt-in (`EMUCAT_VMDK_ASSESSMENT`): the owner's Xenix and XP OVAs and DOS and XP VMDKs through the managed routes against independent references, warm reads costing nothing; `EMUCAT_VMDK_MANAGED_OUT` writes metrics                                                                                                                                                  |
-| `../e2e/disk-vmdk.e2e.test.ts`          | An OVA's VMDK and Stored/Deflated VMDKs in a real browser: Disk overview facts, browse, preview, information, download, switching disks, close and reopen, cleanup                                                                                                                                                                                                     |
+| `disk-vmdk-real.test.ts`                | Opt-in (`EMUCAT_VMDK_ASSESSMENT`): the owner's Xenix and XP OVAs and DOS and XP VMDKs through the managed routes against independent references (representative guest files, not every file), and a second pass in the same open session reading nothing from the repository; `EMUCAT_VMDK_MANAGED_OUT` writes metrics                                                 |
+| `../e2e/disk-vmdk.e2e.test.ts`          | An OVA's VMDK and Stored/Deflated VMDKs in a real browser: Disk overview facts and virtual capacity, browse, preview, information, download, switching disks, close and reopen, cleanup; Edge, then Chrome, or `EMUCAT_BROWSER_PATH` (Chromium on Linux: not yet run)                                                                                                  |
 | `../e2e/disk.e2e.test.ts`               | Sign in, expand, browse, preview, download, refusals and cleanup in a real browser against a real OpenSSH server                                                                                                                                                                                                                                                       | As `pnpm test:e2e`                                            |
 | `../e2e/disk-extensionless.e2e.test.ts` | The extensionless Deflated disk from its candidate card to its Disk overview and partitions, Hex on request, refusals, a `.qcow2.img`; optionally the real archive                                                                                                                                                                                                     | As `pnpm test:e2e`; `EMUCAT_REAL_ARCHIVES=1` for the real one |
 
@@ -401,10 +401,35 @@ keeps the first phase going for that many minutes (15 for M5 acceptance); `EMUCA
 (`<ova>::<member>;…`) adds the owner's real OVAs, read in place and left unchanged; `EMUCAT_CONTAINER_LOGS_OUT` keeps
 the container's log and exit state, and `EMUCAT_CONTAINER_NODE_REPORT=1` adds Node's report of a fatal error or an
 uncaught exception to it. The report's `harness` section records, for the in-process SFTP repository, every connection
-accepted and how long it took to become ready, and any stall of the harness's own event loop over 1 s: on Windows the
-container reaches that repository through Docker Desktop's host gateway, and a connect lost there shows as a
-`502 repository_unreachable` after the SSH connect timeout with no slow connection on the server's side (M5 report,
-section 8.1).
+accepted (with its peer address and port) and how long it took to become ready, and any stall of the harness's own
+event loop over 1 s. Its `connections` section (M5.1) lists each repository connection attempt the API logged as not
+completed (`Repository connection attempt did not complete`, with how long TCP and the SSH handshake took and the
+attempt's source port), matched to the repository's record of the same TCP connection where the ports agree, and each
+`502` request with its request id, start and end. On Docker Desktop the container reaches the repository through
+address translation, so attempts and repository records do not match by port there; on a native Linux bridge they do.
+The M5 run's fifteen `502 repository_unreachable` were observed in the Docker Desktop environment; their cause was not
+established (M5.1 report).
+
+An optional representative guest file can be hashed on each real OVA in the post-workload pass:
+`<ova>::<member>::<partition>::<root file>::<sha256>`. `afterSummary` gives the disks reopened and the guest hashes
+configured and executed; each configured hash is asserted when it runs.
+
+**Native Linux network (M5.1).** By default the test repository listens on `127.0.0.1` and the container reaches it
+and the database as `host.docker.internal`, which suits Docker Desktop. A native Linux host runs the container on a
+dedicated bridge network instead, and the test repository listens only on that network's gateway address:
+
+| Variable                     | Meaning                                                                                                              |
+| ---------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `EMUCAT_TEST_SFTP_HOST`      | The single address the in-process SFTP test server listens on (default `127.0.0.1`; `0.0.0.0` and `::` are refused)  |
+| `EMUCAT_CONTAINER_NETWORK`   | The Docker network the API container joins (`docker run --network`); default Docker's own                            |
+| `EMUCAT_CONTAINER_DB_HOST`   | The database host as the container reaches it (default `host.docker.internal`)                                       |
+| `EMUCAT_CONTAINER_DB_PORT`   | The database port as the container reaches it (default `DB_PORT`, then `3307`)                                       |
+| `EMUCAT_CONTAINER_SFTP_HOST` | The repository host as the container reaches it, also the name in its `known_hosts` (default `host.docker.internal`) |
+
+Before the timed workload the harness checks, from inside the API container, `GET /api/v1/ready` (database and
+migrations `ok`) and Test Server Connection on the test repository (every step, host key included); it stops there if
+either fails, and the report's `preflight` section records both. The full procedure is
+[the M5.1 native Linux runbook](runbook-m5-1-native-linux-acceptance.md).
 
 ```powershell
 $env:EMUCAT_CONTAINER_STRESS = "1"; $env:EMUCAT_CONTAINER_STRESS_OUT = "$env:TEMP\container-stress.json"; pnpm --filter @emucat/api exec vitest run test/disk-container-stress.test.ts

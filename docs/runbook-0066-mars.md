@@ -9,13 +9,21 @@ MARS is the test server:
 - installation root `/opt/emucat`;
 - Compose project `emucat`, with containers `emucat-api-1` and `emucat-web-1`.
 
-M5 is an **application-only** update in **one stage**: no agent, no migration, no configuration, no tooling change.
+M5 is an **application-only** update: no agent, no migration, no configuration, no tooling change.
+
+**Stage A first (M5.1).** Do not update MARS until
+[Stage A, native Linux acceptance](runbook-m5-1-native-linux-acceptance.md), has passed **on the exact candidate
+commit**, and the owner has recorded that decision. Stage A runs the container acceptance and the Linux browser
+acceptance on a native Linux host, with no access to MARS's deployment. Everything from section 3 on is **Stage B**: it
+is run only after Stage A passes, only for the candidate Stage A accepted, and only by the owner or on the owner's
+explicit authorization. If Stage A fails, stop here: MARS stays on what it runs.
 
 Every command below exists in this release's `deploy/bin/emucatctl`, or is a standard Docker, Git or shell command.
 Nothing below was run against MARS or MOON from the development environment.
 
-**Placeholders.** `<commit>` is the tip of `develop` you deploy (the M5 report names it), as a full 40-character
-lowercase commit ID, which `--expect` requires; `<previous>` is what MARS
+**Placeholders.** `<commit>` is the **final M5.1 candidate that passed Stage A** (the Stage A record names it; the
+M5.1 completion report gives the candidate pushed to `develop`), as a full 40-character lowercase commit ID, which
+`--expect` requires. Never an earlier M5 release candidate; `<previous>` is what MARS
 runs now (`Deployed:` in `emucatctl status`), M4 (`857721e…`) or older.
 
 ## 1. What this release changes
@@ -45,6 +53,18 @@ release also fixes. They change no route, contract or setting:
 - **Shared disk opening.** Requests for a disk being opened share its opening, which ran under the first request's
   signal: when that request was given up on, the others failed with `408 request_cancelled` (or `502
 repository_unreachable`). An opening now ends only when every request waiting for it has gone.
+
+**Lifecycle fixes (M5.1).** An independent review of M5 found three more, fixed in the candidate:
+
+- **VMDK decode owner.** A VMDK read given up on during a cached grain-table lookup could leave its grain decode
+  unobserved (an unhandled rejection). It now starts no decode, and every decode is observed.
+- **NTFS worker retirement.** A stopped NTFS worker's slot and 128 MiB reservation were freed before its thread had
+  exited. They are now held until it has.
+- **Disk openings at shutdown.** Closing the Disk Explorer did not wait for disks still being opened, and an opening
+  given up on stopped counting toward the disk limit. Both are fixed.
+
+A failed repository connection attempt now logs one `warn` line, "Repository connection attempt did not complete",
+with how far it got (TCP, SSH handshake, times, source port), never a key, user name or payload.
 
 ## 2. Pre-deployment checks
 
@@ -84,11 +104,14 @@ free -m
 sudo /opt/emucat/tooling/bin/emucatctl backup
 ```
 
-**Test data.** M5 needs a version whose archive holds a VMDK. Any VirtualBox VM registered as an OVA works (its disk is
-`<name>-disk001.vmdk`). If MARS has none, register one **from a copy** of an exported VM, never from a master: for
+**Test data.** M5 needs a version whose archive holds a VMDK. A VirtualBox VM registered as an OVA (its disk is
+`<name>-disk001.vmdk`) works when that disk is one of decision 0066's profiles, as VirtualBox's Stream Optimized
+exports checked so far were; another variant is refused with its reason, which is not a failure of this release. If MARS has none, register one **from a copy** of an exported VM, never from a master: for
 example a copy of `Xenix_386.ova`. Note, from Version Information, that version's archive size and SHA-256.
 
-## 3. Deployment
+## 3. Deployment (Stage B: only after Stage A passed for `<commit>`)
+
+Future instruction, for the final candidate only. Do not run it before Stage A's record names `<commit>` as accepted:
 
 ```bash
 sudo /opt/emucat/tooling/bin/emucatctl update --expect <commit>
@@ -134,7 +157,7 @@ Read-only. Reload with Ctrl+F5 after the update.
 | V4  | Download a guest file   | **Download file** on a small file                                                                   | Downloads; the panel says it is not verified (a guest filesystem records no checksum)                                                                                                            |
 | V5  | Reopen                  | Close Archive Explorer, open it again, the same disk                                                | Opens again; the second browse of the same folder is immediate                                                                                                                                   |
 | V6  | Older formats unchanged | M4's S4 and S5 ([runbook 0065](runbook-0065-mars.md#24-stage-1-acceptance-old-archives-new-server)) | As in M4                                                                                                                                                                                         |
-| V7  | Logs                    | `sudo /opt/emucat/tooling/bin/emucatctl logs api --tail 300`                                        | "Disk image opened" with `format: vmdk`, `source: tar-member`; no error lines                                                                                                                    |
+| V7  | Logs                    | `sudo /opt/emucat/tooling/bin/emucatctl logs api --tail 300`                                        | "Disk image opened" with `format: vmdk`, `source: tar-member`; no error lines and no "Repository connection attempt did not complete" warning                                                    |
 | V8  | Memory                  | `sudo docker stats --no-stream emucat-api-1` while browsing V3                                      | Under 800 MiB, as in M4                                                                                                                                                                          |
 | V9  | Archive unchanged       | Version Information of the version noted in section 2                                               | Same size and SHA-256                                                                                                                                                                            |
 
@@ -160,7 +183,7 @@ With M4 back, VMDK disks are refused again as an unsupported format; everything 
 
 Do not promote before all of these hold:
 
-- MARS accepted (V1–V9), after M4's acceptance (runbook 0065) if MARS was not yet on M4.
+- Stage A (M5.1, native Linux) passed on the candidate, then MARS accepted (V1–V9), after M4's acceptance (runbook 0065) if MARS was not yet on M4.
 - MARS ran M5 for at least one ordinary working session with no API restart and no unexpected error line.
 - The pull request from `develop` to `main` is green in CI (TypeScript, both WebAssembly reproducibility jobs, Rust
   on Windows and Linux).

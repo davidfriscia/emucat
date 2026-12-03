@@ -178,8 +178,10 @@ earlier agents, and an index the server does not support or finds wrong, are rea
 why the index is not used).
 
 **OVA files and VMDK** ([decision 0066](decisions/0066-vmdk-disk-image-support.md)). An OVA is a TAR file, so its
-members are read in place. VirtualBox and VMware export their disks inside it as Stream Optimized VMDK, which is
-browsed like any other disk, in place and partly: only the VMDK's header, descriptor, directory and the grain tables
+members are read in place. VirtualBox and VMware usually export their disks inside it as Stream Optimized VMDK. Such a
+disk is browsed when its VMDK is one of decision 0066's three profiles (not every OVA qualifies: the profiles were
+checked against the owner's two VirtualBox OVAs and synthetic images, not against every exporter or version), in place
+and partly: only the VMDK's header, descriptor, directory and the grain tables
 and grains a read needs are read, and at most four decoded grains are kept per disk. A standalone `.vmdk` in a ZIP
 archive (Stored, ZIP64, Deflated, prepared or seekable) is read the same way, as is a Monolithic Sparse VMDK. The Disk
 overview shows the VMDK's variant (Stream Optimized or Monolithic Sparse), its index layout (footer or front), grain
