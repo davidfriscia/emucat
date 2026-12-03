@@ -23,7 +23,7 @@ interface BaseProps extends Omit<
   ButtonHTMLAttributes<HTMLButtonElement>,
   'children' | 'aria-label'
 > {
-  icon: LucideIcon;
+  icon?: LucideIcon;
   /** The accessible name, also shown as the tooltip unless `tooltip` says otherwise. */
   label: string;
   tooltip?: string;
@@ -69,9 +69,9 @@ function Content({
     <>
       {loading ? (
         <LoaderCircle size={ICON_SIZE} aria-hidden="true" className="icon-spin" />
-      ) : (
+      ) : Icon ? (
         <Icon size={ICON_SIZE} aria-hidden="true" className={iconClassName} />
-      )}
+      ) : null}
       {text !== undefined ? (
         <span className="icon-button-label" aria-hidden="true">
           {text}
@@ -289,6 +289,8 @@ export function IconLink({
   tooltip,
   tooltipPlacement,
   to,
+  target,
+  rel,
   className: extra,
 }: {
   icon: LucideIcon;
@@ -296,10 +298,18 @@ export function IconLink({
   tooltip?: string;
   tooltipPlacement?: 'below' | 'above' | 'start' | 'above-start';
   to: string;
+  target?: string;
+  rel?: string;
   className?: string;
 }) {
   return (
-    <Link to={to} className={`icon-button icon-link ${extra ?? ''}`} aria-label={label}>
+    <Link
+      to={to}
+      target={target}
+      rel={rel}
+      className={`icon-button icon-link ${extra ?? ''}`}
+      aria-label={label}
+    >
       <Icon size={ICON_SIZE} aria-hidden="true" />
       <span
         className={`icon-tooltip icon-tooltip-${tooltipPlacement ?? 'below'}`}

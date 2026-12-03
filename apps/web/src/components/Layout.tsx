@@ -1,10 +1,9 @@
 import { useState } from 'react';
-import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
+import { Link, Outlet, useLocation, useNavigate } from 'react-router';
 import { useAuth } from '../auth';
 import { ADMIN_PATH, CATALOG_PATH, globalAreaOf } from '../navigation';
-import { ApiStatusBadge } from './ApiStatusBadge';
 import { BrandLogo } from './Brand';
-import { ThemeButton } from './ThemeButton';
+import { HeaderActions } from './HeaderActions';
 
 /**
  * A global area is active anywhere inside it, which a link's own path matching cannot tell: a VM's management is
@@ -30,14 +29,14 @@ export function Layout() {
 
   return (
     <div className="d-flex flex-column min-vh-100">
-      <nav className="navbar navbar-expand-lg border-bottom bg-body-tertiary">
+      <nav className="app-header navbar navbar-expand-lg border-bottom bg-body-tertiary">
         <div className="container">
-          <Link to="/" className="navbar-brand" onClick={closeMenu}>
+          <Link to="/" className="navbar-brand me-auto me-lg-3" onClick={closeMenu}>
             <BrandLogo />
           </Link>
           <button
             type="button"
-            className="navbar-toggler"
+            className="navbar-toggler header-nav-toggle"
             aria-controls="main-navigation"
             aria-expanded={menuOpen}
             aria-label="Toggle navigation"
@@ -47,7 +46,7 @@ export function Layout() {
           </button>
           <div
             id="main-navigation"
-            className={`navbar-collapse collapse${menuOpen ? ' show' : ''}`}
+            className={`navbar-collapse collapse order-1 order-lg-0${menuOpen ? ' show' : ''}`}
           >
             <ul className="navbar-nav me-auto">
               <li className="nav-item">
@@ -73,33 +72,8 @@ export function Layout() {
                 </li>
               ) : null}
             </ul>
-            <div className="d-flex flex-wrap align-items-center gap-3 py-2 py-lg-0">
-              <ApiStatusBadge />
-              <ThemeButton />
-              {session ? (
-                <>
-                  <NavLink
-                    to="/account"
-                    className="btn btn-sm btn-outline-primary"
-                    onClick={closeMenu}
-                  >
-                    {session.user.displayName}
-                  </NavLink>
-                  <button
-                    type="button"
-                    className="btn btn-sm btn-outline-secondary theme-button"
-                    onClick={() => void handleSignOut()}
-                  >
-                    Sign out
-                  </button>
-                </>
-              ) : (
-                <NavLink to="/login" className="btn btn-sm btn-primary" onClick={closeMenu}>
-                  Sign in
-                </NavLink>
-              )}
-            </div>
           </div>
+          <HeaderActions user={session?.user} onNavigate={closeMenu} onSignOut={handleSignOut} />
         </div>
       </nav>
       <main className="container flex-grow-1 py-4">

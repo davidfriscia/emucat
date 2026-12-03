@@ -196,6 +196,11 @@ EMUCAT_BROWSER_PATH=/usr/bin/chromium pnpm --filter @emucat/web test:browser
 
 `EMUCAT_BROWSER_SCREENSHOTS=<directory>` also saves screenshots and the measurements as `measurements.json`.
 
+The header browser tests check Light, Dark and System across reloads, keyboard focus and dismissal, the account
+menu, Admin readiness, and touch controls at 320 px. They save `header-*.png` when screenshots are enabled.
+For the same sign-in and sign-out flow against the real API and a disposable MariaDB database, run
+`pnpm --filter @emucat/api test:e2e e2e/header-auth.e2e.test.ts` after `pnpm build:contracts` and `pnpm db:up`.
+
 The same command runs `e2e/version-history.browser.test.ts` (decision 0059). It builds the **whole** application into
 `apps/web/e2e/dist-app` (ignored by Git), serves it with nginx's `try_files … /index.html` fallback, and answers only
 the routes Version History reads, from the synthetic histories in `e2e/version-history-fixtures.ts`. It checks card

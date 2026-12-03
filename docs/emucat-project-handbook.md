@@ -481,8 +481,9 @@ with one splat route rendering [`App.tsx`](../apps/web/src/App.tsx) (so the note
 
 **Routing and navigation** ([0054](decisions/0054-navigation.md), [architecture](architecture.md#navigation)). Two
 levels, defined in [`navigation.ts`](../apps/web/src/navigation.ts): the header ([`Layout.tsx`](../apps/web/src/components/Layout.tsx))
-with **Catalog** and, for administrators, **Admin**; and one contextual sidebar ([`SidebarLayout.tsx`](../apps/web/src/components/SidebarLayout.tsx))
-used by [`AdminLayout.tsx`](../apps/web/src/pages/admin/AdminLayout.tsx) or [`VmManageLayout.tsx`](../apps/web/src/pages/admin/vm/VmManageLayout.tsx).
+with **Catalog** and, for administrators, **Admin**, plus the GitHub link and theme and account menus; and one
+contextual sidebar ([`SidebarLayout.tsx`](../apps/web/src/components/SidebarLayout.tsx)) used by
+[`AdminLayout.tsx`](../apps/web/src/pages/admin/AdminLayout.tsx) or [`VmManageLayout.tsx`](../apps/web/src/pages/admin/vm/VmManageLayout.tsx).
 The catalog is the only way into a VM's management. Navigation state is in the URL. Old addresses redirect.
 
 **Public and administrative areas.** Public: `/`, `/vms/:emulatorType/:vmName`, `/login`, `/setup`. Guarded:

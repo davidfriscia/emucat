@@ -1,6 +1,6 @@
 import { fireEvent, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { adminSession, mockApi, renderAt, resetApiState, signedInAsAdmin } from './mock-api';
+import { adminSession, mockApi, renderAt, Reply, resetApiState, signedInAsAdmin } from './mock-api';
 
 const NOT_READY = { status: 'not_ready', checks: { database: 'failed', migrations: 'skipped' } };
 const INFO = {
@@ -27,12 +27,16 @@ afterEach(() => {
 
 describe('application shell', () => {
   it('shows the brand and the public navigation', async () => {
+    const api = mockApi();
     renderAt('/');
     expect(screen.getByText('EmuCat')).toBeTruthy();
     const nav = screen.getByRole('navigation');
     expect(within(nav).getByRole('link', { name: 'Catalog' })).toBeTruthy();
-    expect(await within(nav).findByRole('link', { name: 'Sign in' })).toBeTruthy();
-    await screen.findByText('API online');
+    fireEvent.click(within(nav).getByRole('button', { name: 'Account menu' }));
+    expect(within(nav).getByRole('link', { name: 'Sign in' }).getAttribute('href')).toBe('/login');
+    await screen.findByText('No virtual machines yet');
+    expect(within(nav).queryByRole('status')).toBeNull();
+    expect(api.callsTo('GET', '/ready')).toEqual([]);
   });
 
   it('navigates between pages', async () => {
@@ -52,52 +56,45 @@ describe('application shell', () => {
     renderAt('/');
     fireEvent.click(await screen.findByRole('link', { name: 'Admin' }));
     const sidebar = within(await screen.findByRole('navigation', { name: 'Admin' }));
+    expect(await screen.findByRole('region', { name: 'System status' })).toBeTruthy();
     fireEvent.click(sidebar.getByRole('link', { name: 'Appearance' }));
     expect(await screen.findByRole('heading', { level: 1, name: 'Appearance' })).toBeTruthy();
-    await screen.findByText('API online');
+    expect(screen.queryByRole('region', { name: 'System status' })).toBeNull();
   });
 
-  it('opens the collapsed menu', async () => {
+  it('opens and closes the collapsed navigation independently of the header actions', () => {
     renderAt('/');
     const toggle = screen.getByRole('button', { name: 'Toggle navigation' });
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
     fireEvent.click(toggle);
     expect(toggle.getAttribute('aria-expanded')).toBe('true');
-    await screen.findByText('API online');
+    expect(screen.getByRole('button', { name: 'Account menu' })).toBeTruthy();
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
   });
 
-  it('shows a not-found page for unknown routes', async () => {
+  it('shows a not-found page for unknown routes', () => {
     renderAt('/no/such/page');
     expect(screen.getByRole('heading', { name: 'Page not found' })).toBeTruthy();
-    await screen.findByText('API online');
   });
 });
 
 describe('API status', () => {
-  it('reports online when the API is ready', async () => {
-    renderAt('/');
-    expect(await screen.findByText('API online')).toBeTruthy();
-  });
-
-  it('reports degraded when the API is up but not ready', async () => {
-    mockApi({ 'GET /ready': NOT_READY });
-    renderAt('/');
-    expect(await screen.findByText('API degraded')).toBeTruthy();
-  });
-
-  it('reports offline when the API cannot be reached', async () => {
-    mockApi({}, { defaults: false });
-    renderAt('/');
-    expect(await screen.findByText('API offline')).toBeTruthy();
-  });
-
-  it('reports offline when something other than the API answers', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => new Response('Bad gateway', { status: 502 })),
-    );
-    renderAt('/');
-    expect(await screen.findByText('API offline')).toBeTruthy();
+  it.each([
+    ['ready', 'API online', { status: 'ready', checks: { database: 'ok', migrations: 'ok' } }],
+    ['not ready', 'API degraded', new Reply(503, NOT_READY)],
+    ['unreachable', 'API offline', () => Promise.reject(new TypeError('Failed to fetch'))],
+    ['a gateway error', 'API offline', () => new Response('Bad gateway', { status: 502 })],
+    ['still checking', 'Checking API', () => new Promise(() => undefined)],
+  ])('reports %s on the Admin landing page only', async (_state, label, readiness) => {
+    const api = mockApi({ ...signedInAsAdmin, 'GET /ready': readiness });
+    renderAt('/admin');
+    const region = within(await screen.findByRole('region', { name: 'System status' }));
+    expect(region.getByText('EmuCat API')).toBeTruthy();
+    expect(await region.findByText(label, { exact: true })).toBeTruthy();
+    expect(region.getByRole('status').textContent).toContain(label);
+    expect(screen.getByRole('navigation', { name: '' }).textContent).not.toContain(label);
+    expect(api.callsTo('GET', '/ready')).toHaveLength(1);
   });
 });
 
@@ -152,13 +149,13 @@ describe('Appearance, for an administrator', () => {
 });
 
 describe('theme', () => {
-  it('follows the system preference by default', async () => {
+  it('follows the system preference by default', () => {
     renderAt('/');
     expect(document.documentElement.getAttribute('data-bs-theme')).toBe('light');
-    await screen.findByText('API online');
+    expect(screen.getByRole('button', { name: 'Theme: System' })).toBeTruthy();
   });
 
-  it('follows a dark system preference, including when it changes', async () => {
+  it('follows a dark system preference, including when it changes', () => {
     const listeners: (() => void)[] = [];
     const media = {
       matches: true,
@@ -171,32 +168,50 @@ describe('theme', () => {
     media.matches = false;
     listeners.forEach((listener) => listener());
     expect(document.documentElement.getAttribute('data-bs-theme')).toBe('light');
-    await screen.findByText('API online');
   });
 
-  it('cycles through preferences and remembers the choice', async () => {
+  it('selects from all three choices, closes, and returns focus to the trigger', () => {
     renderAt('/');
-    const button = screen.getByRole('button', { name: /^Theme: Auto/ });
-    fireEvent.click(button);
-    expect(document.documentElement.getAttribute('data-bs-theme')).toBe('light');
-    expect(localStorage.getItem('emucat.theme')).toBe('light');
-    fireEvent.click(button);
-    expect(document.documentElement.getAttribute('data-bs-theme')).toBe('dark');
-    expect(localStorage.getItem('emucat.theme')).toBe('dark');
-    await screen.findByText('API online');
+    const trigger = () => screen.getByRole('button', { name: /^Theme:/ });
+    for (const [label, value, resolved] of [
+      ['Light', 'light', 'light'],
+      ['Dark', 'dark', 'dark'],
+      ['System', 'auto', 'light'],
+    ] as const) {
+      fireEvent.click(trigger());
+      const dialog = screen.getByRole('dialog', { name: 'Theme' });
+      expect(trigger().getAttribute('aria-expanded')).toBe('true');
+      expect(
+        within(dialog)
+          .getAllByRole('button')
+          .map((item) => item.textContent),
+      ).toEqual(['Light', 'Dark', 'System']);
+      fireEvent.click(within(dialog).getByRole('button', { name: label }));
+      expect(screen.queryByRole('dialog', { name: 'Theme' })).toBeNull();
+      expect(trigger().getAttribute('aria-label')).toBe(`Theme: ${label}`);
+      expect(document.activeElement).toBe(trigger());
+      expect(document.documentElement.getAttribute('data-bs-theme')).toBe(resolved);
+      expect(localStorage.getItem('emucat.theme')).toBe(value);
+    }
   });
 
-  it('restores a saved preference', async () => {
-    localStorage.setItem('emucat.theme', 'dark');
+  it.each([
+    ['light', 'Light', 'light'],
+    ['dark', 'Dark', 'dark'],
+    ['auto', 'System', 'light'],
+  ])('preserves the existing stored %s preference', (value, label, resolved) => {
+    localStorage.setItem('emucat.theme', value);
     renderAt('/');
-    expect(document.documentElement.getAttribute('data-bs-theme')).toBe('dark');
-    await screen.findByText('API online');
+    expect(document.documentElement.getAttribute('data-bs-theme')).toBe(resolved);
+    fireEvent.click(screen.getByRole('button', { name: `Theme: ${label}` }));
+    expect(screen.getByRole('button', { name: label, pressed: true })).toBeTruthy();
+    expect(localStorage.getItem('emucat.theme')).toBe(value);
   });
 
-  it('ignores an invalid saved preference', async () => {
+  it('ignores an invalid saved preference', () => {
     localStorage.setItem('emucat.theme', 'neon');
     renderAt('/');
     expect(document.documentElement.getAttribute('data-bs-theme')).toBe('light');
-    await screen.findByText('API online');
+    expect(screen.getByRole('button', { name: 'Theme: System' })).toBeTruthy();
   });
 });

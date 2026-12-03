@@ -22,6 +22,7 @@ import {
   describePlatform,
   formatTime,
 } from '../../components/Agents';
+import { ApiStatusBadge } from '../../components/ApiStatusBadge';
 import { EmptyState, ErrorState, FormError, LoadingState } from '../../components/States';
 import { usePolledData } from '../../usePolledData';
 
@@ -334,6 +335,15 @@ export function AgentsPage() {
       <p className="text-body-secondary mb-4">
         An agent runs on a computer that holds virtual machines, and connects out to this server.
       </p>
+      <section className="mb-4" aria-labelledby="system-status-heading">
+        <h2 className="h5" id="system-status-heading">
+          System status
+        </h2>
+        <div className="d-flex flex-wrap align-items-center gap-2">
+          <span>EmuCat API</span>
+          <ApiStatusBadge />
+        </div>
+      </section>
       {agents.error && agents.data ? (
         <div className="alert alert-warning" role="alert">
           The server cannot be reached right now. What you see may be out of date, and this page

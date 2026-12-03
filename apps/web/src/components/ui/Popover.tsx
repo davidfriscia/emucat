@@ -20,8 +20,12 @@ export function InfoPopover({
   text,
   iconClassName,
   buttonClassName,
+  buttonContent,
+  className,
+  dismissOnBlur,
+  dismissOnAction,
 }: {
-  icon: LucideIcon;
+  icon?: LucideIcon;
   /** The button's accessible name, such as "File information". */
   label: string;
   /** The panel's heading and accessible name. */
@@ -38,6 +42,10 @@ export function InfoPopover({
   iconClassName?: string;
   /** A class for the button, such as an operation's tone. */
   buttonClassName?: string;
+  buttonContent?: ReactNode;
+  className?: string;
+  dismissOnBlur?: boolean;
+  dismissOnAction?: boolean;
 }) {
   const ids = useId();
   const [open, setOpen] = useState(false);
@@ -62,8 +70,11 @@ export function InfoPopover({
 
   return (
     <div
-      className="info-popover-root"
+      className={className ? `info-popover-root ${className}` : 'info-popover-root'}
       ref={root}
+      onBlur={(event) => {
+        if (dismissOnBlur && !event.currentTarget.contains(event.relatedTarget)) setOpen(false);
+      }}
       onKeyDown={(event) => {
         if (open && event.key === 'Escape') {
           event.preventDefault();
@@ -73,7 +84,7 @@ export function InfoPopover({
     >
       <IconToggleButton
         ref={button}
-        icon={icon}
+        {...(icon ? { icon } : {})}
         label={label}
         pressed={open}
         disabled={disabled}
@@ -86,7 +97,9 @@ export function InfoPopover({
         {...(text !== undefined ? { text } : {})}
         {...(iconClassName ? { iconClassName } : {})}
         {...(buttonClassName ? { className: buttonClassName } : {})}
-      />
+      >
+        {buttonContent}
+      </IconToggleButton>
       {open ? (
         <div
           ref={panel}
@@ -99,7 +112,18 @@ export function InfoPopover({
           <h3 id={`${ids}-title`} className="info-popover-title">
             {title}
           </h3>
-          <div className="info-popover-body">
+          <div
+            className="info-popover-body"
+            onClick={(event) => {
+              if (
+                dismissOnAction &&
+                event.target instanceof Element &&
+                event.target.closest('button, a[href]')
+              ) {
+                close();
+              }
+            }}
+          >
             {typeof children === 'function' ? children() : children}
           </div>
         </div>

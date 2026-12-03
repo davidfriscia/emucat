@@ -37,7 +37,7 @@ export function ThemeSettingsCard() {
           ))}
         </fieldset>
         <p className="small text-body-secondary mb-0 mt-2">
-          Saved in this browser. The button in the header switches it too.
+          Saved in this browser. You can also change it from the theme menu in the header.
         </p>
       </div>
     </section>

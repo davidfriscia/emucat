@@ -985,7 +985,6 @@ describe('the requests the page of a VirtualBox VM makes', () => {
     const counts = byEndpoint(api.calls);
     expect(counts).toEqual({
       'GET /auth/session': 1,
-      'GET /ready': 15, // every 15 s
       [`GET ${VM_PATH}`]: 1,
       // The run panel of a running machine: every 10 s.
       [`GET ${VM_PATH}/execution-options`]: 23,
@@ -1000,8 +999,8 @@ describe('the requests the page of a VirtualBox VM makes', () => {
     });
     // Was 601, 444 of them for the three ended sessions, when every panel was on one page. General shows only the
     // run panel: the version history, screenshots and notes are read only in their own sections. Decision 0060 adds
-    // the operations listing's 15.
-    expect(api.calls).toHaveLength(104);
+    // the operations listing's 15. API readiness is polled only on the Admin landing page.
+    expect(api.calls).toHaveLength(89);
   });
 
   it('requests nothing while the tab is hidden, and catches up when it shows', async () => {
@@ -1022,7 +1021,6 @@ describe('the requests the page of a VirtualBox VM makes', () => {
     const caughtUp = byEndpoint(api.calls.slice(before));
     // What was due is read once; what is read once is not read again.
     expect(caughtUp).toEqual({
-      'GET /ready': 1,
       [`GET ${VM_PATH}/execution-options`]: 1,
       'GET /admin/sessions': 1,
       [`GET ${MANAGEMENT_PATH}`]: 1,

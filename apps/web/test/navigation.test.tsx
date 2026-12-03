@@ -148,6 +148,7 @@ describe('the header', () => {
   it('offers an anonymous visitor the catalog, and no Admin', async () => {
     mockApi();
     renderAt('/');
+    fireEvent.click(header().getByRole('button', { name: 'Account menu' }));
     await header().findByRole('link', { name: 'Sign in' });
     expect(header().getByRole('link', { name: 'Catalog' }).getAttribute('aria-current')).toBe(
       'page',
@@ -158,6 +159,7 @@ describe('the header', () => {
   it('hides Admin from a user who is not an administrator', async () => {
     mockApi({ 'GET /auth/session': { session: adminSession({ role: 'user' }) } });
     renderAt('/');
+    fireEvent.click(header().getByRole('button', { name: 'Account menu' }));
     await header().findByRole('button', { name: 'Sign out' });
     expect(header().queryByRole('link', { name: 'Admin' })).toBeNull();
   });

@@ -124,6 +124,7 @@ describe('navigation', () => {
   it('does not offer Agents to anyone else', async () => {
     mockApi();
     renderAt('/');
+    fireEvent.click(screen.getByRole('button', { name: 'Account menu' }));
     await screen.findByRole('link', { name: 'Sign in' });
     expect(screen.queryByRole('link', { name: 'Agents' })).toBeNull();
   });

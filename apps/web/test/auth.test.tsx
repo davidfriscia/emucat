@@ -37,12 +37,17 @@ function typeCredentials(username: string, password: string) {
   fireEvent.change(screen.getByLabelText('Password'), { target: { value: password } });
 }
 
+function openAccount() {
+  fireEvent.click(screen.getByRole('button', { name: 'Account menu' }));
+  return within(screen.getByRole('dialog', { name: 'Account' }));
+}
+
 describe('navigation by authentication state', () => {
   it('offers only public links to an anonymous visitor', async () => {
     mockApi();
     renderAt('/');
     const nav = screen.getByRole('navigation');
-    expect(await within(nav).findByRole('link', { name: 'Sign in' })).toBeTruthy();
+    expect(openAccount().getByRole('link', { name: 'Sign in' })).toBeTruthy();
     expect(within(nav).getByRole('link', { name: 'Catalog' })).toBeTruthy();
     for (const name of ['Admin', 'Dashboard', 'Manage', 'Settings']) {
       expect(within(nav).queryByRole('link', { name })).toBeNull();
@@ -61,8 +66,11 @@ describe('navigation by authentication state', () => {
     for (const name of ['Dashboard', 'Manage', 'Settings', 'Agents', 'Repositories']) {
       expect(within(nav).queryByRole('link', { name })).toBeNull();
     }
-    expect(within(nav).getByRole('link', { name: 'Ada Admin' })).toBeTruthy();
-    expect(within(nav).getByRole('button', { name: 'Sign out' })).toBeTruthy();
+    expect(within(nav).getByRole('button', { name: 'Account menu' }).textContent).toContain('A');
+    const account = openAccount();
+    expect(account.getByRole('link', { name: /Ada Admin/ }).getAttribute('href')).toBe('/account');
+    expect(account.getByText('admin · Administrator')).toBeTruthy();
+    expect(account.getByRole('button', { name: 'Sign out' })).toBeTruthy();
     expect(within(nav).queryByRole('link', { name: 'Sign in' })).toBeNull();
   });
 
@@ -70,10 +78,22 @@ describe('navigation by authentication state', () => {
     mockApi({ 'GET /auth/session': { session: adminSession({ role: 'user' }) } });
     renderAt('/');
     const nav = screen.getByRole('navigation');
-    expect(await within(nav).findByRole('button', { name: 'Sign out' })).toBeTruthy();
+    expect(await openAccount().findByRole('button', { name: 'Sign out' })).toBeTruthy();
     expect(within(nav).getByRole('link', { name: 'Catalog' })).toBeTruthy();
     expect(within(nav).queryByRole('link', { name: 'Admin' })).toBeNull();
     expect(within(nav).queryByRole('link', { name: 'Dashboard' })).toBeNull();
+  });
+
+  it('renders the neutral icon for an authenticated identity without a usable initial', async () => {
+    mockApi({
+      'GET /auth/session': { session: adminSession({ displayName: ' … ', username: '?' }) },
+    });
+    renderAt('/');
+    await screen.findByRole('link', { name: 'Admin' });
+    const avatar = screen.getByRole('button', { name: 'Account menu' }).firstElementChild;
+    expect(avatar?.textContent).toBe('');
+    expect(avatar?.querySelector('svg')).toBeTruthy();
+    expect(openAccount().getByRole('link', { name: /\bAdministrator\b/ })).toBeTruthy();
   });
 
   it('marks the area that is open as the current page', async () => {
@@ -266,9 +286,9 @@ describe('signing out', () => {
     });
     renderAt('/admin/appearance');
     await screen.findByRole('heading', { name: 'Appearance' });
-    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+    fireEvent.click(openAccount().getByRole('button', { name: 'Sign out' }));
     expect(await screen.findByRole('heading', { name: 'Catalog' })).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Sign in' })).toBeTruthy();
+    expect(await openAccount().findByRole('link', { name: 'Sign in' })).toBeTruthy();
     expect(api.callsTo('POST', '/auth/logout')[0]?.headers['x-csrf-token']).toBe('test-csrf-token');
     expect(location()).toBe('/');
   });
@@ -281,8 +301,8 @@ describe('signing out', () => {
     });
     renderAt('/admin/appearance');
     await screen.findByRole('heading', { name: 'Appearance' });
-    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
-    fireEvent.click(await screen.findByRole('link', { name: 'Sign in' }));
+    fireEvent.click(openAccount().getByRole('button', { name: 'Sign out' }));
+    fireEvent.click(await openAccount().findByRole('link', { name: 'Sign in' }));
     await screen.findByRole('heading', { name: 'Sign in' });
     typeCredentials('admin', 'x');
     fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
@@ -294,8 +314,8 @@ describe('signing out', () => {
     mockApi(signedInAsAdmin);
     renderAt('/admin/appearance');
     await screen.findByRole('heading', { name: 'Appearance' });
-    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
-    expect(await screen.findByRole('link', { name: 'Sign in' })).toBeTruthy();
+    fireEvent.click(openAccount().getByRole('button', { name: 'Sign out' }));
+    expect(await openAccount().findByRole('link', { name: 'Sign in' })).toBeTruthy();
   });
 });
 

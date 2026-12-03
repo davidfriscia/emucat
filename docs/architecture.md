@@ -136,8 +136,10 @@ The web app has two coordinated navigation levels ([decision 0054](decisions/005
 `apps/web/src/navigation.ts`:
 
 1. **The header** (`components/Layout.tsx`) shows the global areas, **Catalog** and, to administrators only,
-   **Admin**, beside the brand, the API status, the theme button, the account and sign-in or sign-out. An area is
-   highlighted (`aria-current="page"`) anywhere inside it; a VM's management belongs to Catalog.
+   **Admin**, beside the brand. The right edge holds the GitHub repository link, theme chooser and account avatar,
+   even when the primary navigation is collapsed. The account menu offers Sign in to visitors; signed-in users can
+   open their existing account page via their name or Sign out. An area is highlighted (`aria-current="page"`)
+   anywhere inside it; a VM's management belongs to Catalog.
 2. **A contextual sidebar** (`components/SidebarLayout.tsx`) leads through the open area. The Admin layout
    (`pages/admin/AdminLayout.tsx`) lists Agents, Registrations, Repositories, Appearance and Application Updates. The
    VM Manage layout (`pages/admin/vm/VmManageLayout.tsx`) lists General, Version History, Local copies and restore,
@@ -145,6 +147,13 @@ The web app has two coordinated navigation levels ([decision 0054](decisions/005
    catalog and the public pages have no sidebar.
 
 The main content is each layout's `<Outlet />`.
+
+The theme chooser and Appearance/Settings share one browser-local preference (`emucat.theme`): Light, Dark or
+System (stored as the existing `auto` value). System is the default, follows OS changes while the page is open,
+and is resolved before the first paint. Existing explicit preferences are unchanged.
+
+The Admin landing page (**Agents**) shows **System status** for the EmuCat API. It uses the existing readiness
+check, polling while that page is visible, and distinguishes checking, online, degraded and offline.
 
 **The catalog is the only way into a VM's management.** An administrator's catalog (`pages/admin/AdminCatalog.tsx`,
 shown by `pages/CatalogPage.tsx`) lists every registered VM with its visibility, and the VM and media counts. A public
