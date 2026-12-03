@@ -91,9 +91,12 @@ export class DiskExplorer {
     ({ previews: this.previews, downloads: this.downloads } = archiveExplorer.slots);
   }
 
-  close(): void {
-    this.sessions.closeAll();
+  /** Closes every disk, and waits for every disk still opening to stop (M5-07). */
+  async close(): Promise<void> {
+    // Disks first, as before: closing them (and stopping their openings) starts now; preparations then stop too.
+    const drained = this.sessions.closeAll();
     this.preparations.close();
+    await drained;
   }
 
   /** The version a preparation belongs to: its id is usable under that version only. */

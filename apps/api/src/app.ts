@@ -240,7 +240,9 @@ export async function buildApp(dependencies: AppDependencies): Promise<FastifyIn
           browser.disks ?? DEFAULT_DISK_POLICY,
           archivePolicy,
         );
-        app.addHook('onClose', () => disks.close());
+        app.addHook('onClose', async () => {
+          await disks.close();
+        });
         app.addHook('onReady', async () => {
           // Recovery only: the API starts even when the database or the staging disk is not there yet.
           await transfers.start().catch((error: unknown) => {

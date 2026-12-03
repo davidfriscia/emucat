@@ -224,7 +224,8 @@ export class DiskSession {
     if (this.closed) return;
     this.closed = true;
     if (this.idleTimer) clearTimeout(this.idleTimer);
-    // Synchronously, so that a slot freed for another disk (closeIdleNtfs) is free when this returns.
+    // Synchronously, so that a worker stopped for another disk (closeIdleNtfs) is already retiring when this returns:
+    // its slot is free once its thread has exited, which the disk waiting for it waits for (M5-03).
     for (const fs of this.opened.values()) fs.close();
     this.opened.clear();
     // And those still opening, once they are (closing twice is harmless).
@@ -261,7 +262,15 @@ const CONNECTION_LOST = new Set([
 
 export class DiskSessions {
   private readonly sessions = new Map<string, DiskSession>();
+  /** The opening a new request for a disk joins: at most one per disk, and never one already stopped. */
   private readonly opening = new Map<string, SharedOpen>();
+  /**
+   * Every opening until it has settled, those replaced in `opening` or given up on included: they still hold a
+   * repository connection and memory while they unwind, so they count against the open-disk limit and are waited for
+   * on shutdown (M5.1, finding M5-07 of the independent M5 review).
+   */
+  private readonly inflight = new Set<SharedOpen>();
+  private closing = false;
   readonly cacheMemory: MemoryBudget;
   readonly deflateMemory: MemoryBudget;
   readonly metadata: MemoryBudget;
@@ -290,7 +299,7 @@ export class DiskSessions {
     return {
       open: this.sessions.size,
       active,
-      opening: this.opening.size,
+      opening: this.inflight.size,
       cacheBytes: this.cacheMemory.usedBytes,
       metadataBytes: this.metadata.usedBytes,
       deflateBytes: this.deflateMemory.usedBytes,
@@ -401,17 +410,25 @@ export class DiskSessions {
     session.close();
   }
 
-  closeAll(): void {
+  /**
+   * Closes every open disk and stops every opening, then waits until each opening has settled: none registers a disk
+   * afterwards, and whatever one had opened is closed by it. Requests after this are refused.
+   */
+  async closeAll(): Promise<void> {
+    this.closing = true;
+    for (const shared of this.inflight)
+      shared.controller.abort(new DiskError('disk_busy', 'Disk Explorer is closing'));
     for (const session of [...this.sessions.values()]) {
       this.sessions.delete(session.key);
       session.close();
     }
+    await Promise.allSettled([...this.inflight].map((shared) => shared.promise));
   }
 
-  /** Closes the least recently used idle disk that holds an NTFS worker. */
   /**
-   * Frees an NTFS worker by closing the least recently used idle disk that holds one. A disk without one is left
-   * open: closing it would free nothing (and was what happened before M5, so that a refusal followed anyway).
+   * Stops an NTFS worker by closing the least recently used idle disk that holds a live one. A disk without one is left
+   * open: closing it would free nothing (and was what happened before M5, so that a refusal followed anyway). The
+   * worker's slot is free once its thread has exited.
    */
   private closeIdleNtfs(): boolean {
     const idle = [...this.sessions.values()]
@@ -424,7 +441,7 @@ export class DiskSessions {
   }
 
   private makeRoom(): void {
-    while (this.sessions.size + this.opening.size >= this.policy.sessions.max) {
+    while (this.sessions.size + this.inflight.size >= this.policy.sessions.max) {
       const idle = [...this.sessions.values()]
         .filter((session) => session.active === 0)
         .sort((a, b) => a.lastUsedAt - b.lastUsedAt)[0];
@@ -441,8 +458,10 @@ export class DiskSessions {
    */
   private open(key: string, resolved: ResolvedEntry, signal: AbortSignal): Promise<DiskSession> {
     if (signal.aborted) return Promise.reject(signal.reason ?? new Error('Cancelled'));
+    if (this.closing) return Promise.reject(new DiskError('disk_busy', 'Disk Explorer is closing'));
     let shared = this.opening.get(key);
     if (!shared || shared.controller.signal.aborted) {
+      // A stopped opening is no longer joined, but it is still counted until it has settled (in `inflight`).
       this.makeRoom();
       const controller = new AbortController();
       const opened: SharedOpen = {
@@ -450,11 +469,13 @@ export class DiskSessions {
         waiters: 0,
         promise: this.openNew(key, resolved, controller.signal).finally(() => {
           if (this.opening.get(key) === opened) this.opening.delete(key);
+          this.inflight.delete(opened);
         }),
       };
       // Everyone may have gone when it fails: that is not an unhandled rejection.
       opened.promise.catch(() => undefined);
       this.opening.set(key, opened);
+      this.inflight.add(opened);
       shared = opened;
     }
     const joined = shared;
@@ -528,11 +549,14 @@ export class DiskSessions {
         },
         ...image.summary,
       };
-      if (signal.aborted) {
-        // Everyone gave up just as it opened: nothing is kept (a newer opening may already be under way).
+      if (signal.aborted || this.closing) {
+        // Everyone gave up just as it opened, or Disk Explorer is closing: nothing is kept (a newer opening may already
+        // be under way). The entry and the archive are closed below.
         image.cache?.close();
         image.disk.close();
-        throw signal.reason ?? new Error('Cancelled');
+        throw signal.aborted
+          ? (signal.reason ?? new Error('Cancelled'))
+          : new DiskError('disk_busy', 'Disk Explorer is closing');
       }
       const session = new DiskSession(
         key,
