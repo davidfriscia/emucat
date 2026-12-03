@@ -94,7 +94,7 @@ export async function serverWorld(
       port: 22,
       username: sftp.username,
       remoteRoot: sftp.remoteRoot,
-      serverHost: '127.0.0.1',
+      serverHost: sftp.host,
       serverPort: sftp.port,
     },
   });

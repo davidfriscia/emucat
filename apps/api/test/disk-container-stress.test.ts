@@ -27,6 +27,19 @@
  * Runs only with `EMUCAT_CONTAINER_STRESS=1`, Docker and MariaDB (`pnpm db:up`); minutes. `EMUCAT_CONTAINER_IMAGE`
  * (default `emucat-api:m4-final`), `EMUCAT_CONTAINER_STRESS_OUT=<file>` for the measurements as JSON. It removes its
  * container, database user and directories; it never touches another container.
+ *
+ * Where the container finds its database and repository (M5.1, native Linux). By default, as on Docker Desktop, both
+ * are on the host and reached as `host.docker.internal`. On native Linux a container on a bridge network cannot reach
+ * the host's loopback, so an isolated acceptance environment names them (docs/runbook-m5-1-native-linux-acceptance.md):
+ * - `EMUCAT_CONTAINER_NETWORK=<name>`: the Docker network the API container joins (default: Docker's default bridge);
+ * - `EMUCAT_CONTAINER_DB_HOST` / `EMUCAT_CONTAINER_DB_PORT`: the database as the container reaches it (default
+ *   `host.docker.internal` and `DB_PORT`), for example a disposable MariaDB container on that network;
+ * - `EMUCAT_CONTAINER_SFTP_HOST`: the test repository's address as the container reaches it (default
+ *   `host.docker.internal`); with `EMUCAT_TEST_SFTP_HOST`, the single address the test SFTP server listens on (for
+ *   example that network's gateway address, never every interface).
+ * Before any load, a preflight from the API container itself checks the database (readiness) and the repository (the
+ * server's own connection test: TCP, SSH host key against known_hosts, key authentication, remote root) and stops
+ * the run if either fails.
  */
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createCipheriv, createHash, randomBytes } from 'node:crypto';
@@ -57,6 +70,10 @@ import { vmdkFixture } from './vmdk-fixture.js';
 import { buildTar, buildZip, manifestFor, seekableDeflate } from './zip-builder.js';
 
 const enabled = process.env.EMUCAT_CONTAINER_STRESS === '1';
+const NETWORK = process.env.EMUCAT_CONTAINER_NETWORK || null;
+const DB_HOST_IN_CONTAINER = process.env.EMUCAT_CONTAINER_DB_HOST || 'host.docker.internal';
+const DB_PORT_IN_CONTAINER = process.env.EMUCAT_CONTAINER_DB_PORT || process.env.DB_PORT || '3307';
+const SFTP_HOST_IN_CONTAINER = process.env.EMUCAT_CONTAINER_SFTP_HOST || 'host.docker.internal';
 const IMAGE = process.env.EMUCAT_CONTAINER_IMAGE ?? 'emucat-api:m4-final';
 const ROUNDS = [3, 2];
 /** Optional: the first phase's rounds go on, without a pause, for at least this many minutes (M5 ran 15). */
@@ -193,7 +210,7 @@ describe.skipIf(!enabled)('combined load in the production API container (1 GiB)
             port: 22,
             username: w.sftp.username,
             remoteRoot: w.sftp.remoteRoot,
-            serverHost: 'host.docker.internal',
+            serverHost: SFTP_HOST_IN_CONTAINER,
             serverPort: w.sftp.port,
           },
         });
@@ -424,7 +441,7 @@ describe.skipIf(!enabled)('combined load in the production API container (1 GiB)
         writeFileSync(join(ssh, 'id'), readFileSync(w.sftp.clientKeyPath));
         writeFileSync(
           join(ssh, 'known_hosts'),
-          `${w.sftp.knownHostsLine('host.docker.internal')}\n`,
+          `${w.sftp.knownHostsLine(SFTP_HOST_IN_CONTAINER)}\n`,
         );
         const token = join(work, 'config/deployer.token');
         writeFileSync(token, 'stress-test-deployer-token-0123456789abcdef\n');
@@ -436,8 +453,8 @@ describe.skipIf(!enabled)('combined load in the production API container (1 GiB)
           envFile,
           [
             // app.env, as an installation has it
-            'DB_HOST=host.docker.internal',
-            `DB_PORT=${process.env.DB_PORT ?? 3307}`,
+            `DB_HOST=${DB_HOST_IN_CONTAINER}`,
+            `DB_PORT=${DB_PORT_IN_CONTAINER}`,
             `DB_NAME=${database}`,
             `DB_USER=${dbUser}`,
             `DB_PASSWORD=${dbPassword}`,
@@ -489,6 +506,7 @@ describe.skipIf(!enabled)('combined load in the production API container (1 GiB)
           '990',
           '--env-file',
           envFile,
+          ...(NETWORK ? ['--network', NETWORK] : []),
           '--add-host',
           'host.docker.internal:host-gateway',
           '--publish',
@@ -556,6 +574,48 @@ describe.skipIf(!enabled)('combined load in the production API container (1 GiB)
         expect(login.status).toBe(200);
         const cookie = (login.headers.get('set-cookie') ?? '').split(';')[0] as string;
         const csrf = ((await login.json()) as { csrfToken: string }).csrfToken;
+
+        // ---- Preflight, from the API container's own network: the database and the repository, before any load.
+        const readyBody = (await (await fetch(`${origin}/api/v1/ready`)).json()) as {
+          checks: Record<string, string>;
+        };
+        const serverTest = await fetch(
+          `${origin}/api/v1/admin/repositories/${w.repository.id}/server-test`,
+          { method: 'POST', headers: { cookie, 'x-csrf-token': csrf } },
+        );
+        const serverTestBody = (await serverTest.json()) as {
+          ok?: boolean;
+          error?: { code?: string } | null;
+          hostKeyFingerprint?: string | null;
+          steps?: Array<{ step: string; ok: boolean | null }>;
+        };
+        const preflight = {
+          network: NETWORK ?? 'default bridge',
+          database: {
+            host: DB_HOST_IN_CONTAINER,
+            port: DB_PORT_IN_CONTAINER,
+            checks: readyBody.checks,
+          },
+          repository: {
+            host: SFTP_HOST_IN_CONTAINER,
+            port: w.sftp.port,
+            listenHost: w.sftp.host,
+            status: serverTest.status,
+            ok: serverTestBody.ok ?? false,
+            error: serverTestBody.error?.code ?? null,
+            hostKeyFingerprint: serverTestBody.hostKeyFingerprint ?? null,
+            steps: (serverTestBody.steps ?? []).map(({ step, ok }) => ({ step, ok })),
+          },
+        };
+        console.log(`PREFLIGHT ${JSON.stringify(preflight)}`);
+        expect(
+          preflight.database.checks,
+          'database reachable from the API container',
+        ).toMatchObject({ database: 'ok', migrations: 'ok' });
+        expect(
+          preflight.repository,
+          'repository reachable, host key verified, from the API container',
+        ).toMatchObject({ status: 200, ok: true });
 
         interface Outcome {
           status: number;
@@ -873,8 +933,66 @@ describe.skipIf(!enabled)('combined load in the production API container (1 GiB)
           Object.entries(outcomes)
             .filter(([key]) => filter(key))
             .reduce((total, [, n]) => total + n, 0);
+        // Connection correlation (M5-05): each failed repository connection attempt the API logged, with the test
+        // repository's record of the same TCP connection when one has the attempt's source port as its peer port (on
+        // native Linux there is no address translation between them; on Docker Desktop there is, so none matches),
+        // and each request that failed 502, with its request id and its start and end.
+        const logLines = logs
+          .split('\n')
+          .filter((line) => line.startsWith('{'))
+          .map((line) => {
+            try {
+              return JSON.parse(line) as Record<string, unknown>;
+            } catch {
+              return null;
+            }
+          })
+          .filter((line): line is Record<string, unknown> => line !== null);
+        const failedAttempts = logLines
+          .filter((line) => line.msg === 'Repository connection attempt did not complete')
+          .map((line) => {
+            const endedAt = Number(line.time);
+            const localPort = typeof line.localPort === 'number' ? line.localPort : null;
+            const fixture =
+              localPort === null
+                ? null
+                : (handshakes.find(
+                    (h) => h.remotePort === localPort && Math.abs(h.acceptedAt - endedAt) < 120_000,
+                  ) ?? null);
+            return {
+              startedAt: new Date(endedAt - Number(line.elapsedMs)).toISOString(),
+              endedAt: new Date(endedAt).toISOString(),
+              outcome: line.outcome,
+              code: line.code,
+              elapsedMs: line.elapsedMs,
+              tcpConnectedMs: line.tcpConnectedMs,
+              handshakeMs: line.handshakeMs,
+              localPort,
+              fixture: fixture && {
+                acceptedAt: new Date(fixture.acceptedAt).toISOString(),
+                remoteAddress: fixture.remoteAddress,
+                readyMs: fixture.readyAt === null ? null : fixture.readyAt - fixture.acceptedAt,
+                closedMs: fixture.closedAt === null ? null : fixture.closedAt - fixture.acceptedAt,
+              },
+            };
+          });
+        const failedRequests = logLines
+          .filter(
+            (line) =>
+              line.msg === 'request completed' &&
+              (line.res as { statusCode?: number } | undefined)?.statusCode === 502,
+          )
+          .map((line) => ({
+            reqId: line.reqId,
+            path: String((line.req as { url?: string } | undefined)?.url ?? '').split('?')[0],
+            startedAt: new Date(Number(line.time) - Number(line.responseTime)).toISOString(),
+            endedAt: new Date(Number(line.time)).toISOString(),
+            responseTimeMs: Math.round(Number(line.responseTime)),
+          }));
         const result = {
+          preflight,
           security,
+          connections: { failedAttempts, failedRequests },
           harness: {
             stallsOver1s: harnessStalls.map(({ at, ms }) => ({
               at: new Date(at).toISOString(),
@@ -886,6 +1004,8 @@ describe.skipIf(!enabled)('combined load in the production API container (1 GiB)
               acceptedAt: new Date(h.acceptedAt).toISOString(),
               readyMs: h.readyAt === null ? null : h.readyAt - h.acceptedAt,
               closedMs: h.closedAt === null ? null : h.closedAt - h.acceptedAt,
+              remoteAddress: h.remoteAddress,
+              remotePort: h.remotePort,
             })),
           },
           limitBytes: LIMIT_BYTES,

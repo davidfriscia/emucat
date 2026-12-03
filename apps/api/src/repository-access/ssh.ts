@@ -270,8 +270,21 @@ export interface ConnectionStages {
   hostKey?: (fingerprint: string, verdict: HostKeyVerdict) => void;
 }
 
+/**
+ * Where a connection attempt got to (M5.1, finding M5-05 of the independent M5 review): one line per failed attempt
+ * at `warn`, one per successful attempt at `debug`. Times are milliseconds from the attempt's start; `localPort` is the
+ * TCP source port, which the repository side sees as the peer port when no address translation is in between. Never a
+ * key, passphrase, user name or payload.
+ */
+export interface ConnectionAttemptLog {
+  warn(details: Record<string, unknown>, message: string): void;
+  debug(details: Record<string, unknown>, message: string): void;
+}
+
 export class SshRepositoryAccess implements RepositoryAccess {
   readonly configured = true;
+  /** Set once the server's logger exists. */
+  log: ConnectionAttemptLog | null = null;
 
   constructor(private readonly settings: RepositoryAccessSettings) {}
 
@@ -361,7 +374,24 @@ export class SshRepositoryAccess implements RepositoryAccess {
         return verdict === 'trusted';
       },
     };
-    client.on('handshake', () => stages.connected?.());
+    const startedAt = Date.now();
+    const attempt = {
+      host: endpoint.host,
+      port: endpoint.port,
+      address,
+      localPort: null as number | null,
+      tcpConnectedMs: null as number | null,
+      handshakeMs: null as number | null,
+    };
+    client.on('connect', () => {
+      attempt.tcpConnectedMs = Date.now() - startedAt;
+      attempt.localPort =
+        (client as unknown as { _sock?: { localPort?: number } })._sock?.localPort ?? null;
+    });
+    client.on('handshake', () => {
+      attempt.handshakeMs = Date.now() - startedAt;
+      stages.connected?.();
+    });
 
     const ready = new Promise<void>((resolve, reject) => {
       client.once('ready', () => resolve());
@@ -378,7 +408,24 @@ export class SshRepositoryAccess implements RepositoryAccess {
     signal?.addEventListener('abort', abort, { once: true });
     try {
       client.connect(config);
-      await ready;
+      try {
+        await ready;
+      } catch (error) {
+        this.log?.[signal?.aborted ? 'debug' : 'warn'](
+          {
+            ...attempt,
+            elapsedMs: Date.now() - startedAt,
+            outcome: signal?.aborted ? 'cancelled' : 'failed',
+            code: error instanceof RepositoryAccessError ? error.code : null,
+          },
+          'Repository connection attempt did not complete',
+        );
+        throw error;
+      }
+      this.log?.debug(
+        { ...attempt, readyMs: Date.now() - startedAt, outcome: 'ready' },
+        'Repository connection attempt ready',
+      );
       const sftp = await new Promise<SFTPWrapper>((resolve, reject) => {
         client.sftp((error, wrapper) =>
           error

@@ -131,6 +131,40 @@ describe('the server’s repository connection', () => {
     ).rejects.toMatchObject({ code: 'ssh_authentication_failed' });
   });
 
+  it('logs how far a failed connection attempt got, matching the repository side, without secrets', async () => {
+    const lines: { level: string; details: Record<string, unknown>; message: string }[] = [];
+    const log = {
+      warn: (details: Record<string, unknown>, message: string) =>
+        lines.push({ level: 'warn', details, message }),
+      debug: (details: Record<string, unknown>, message: string) =>
+        lines.push({ level: 'debug', details, message }),
+    };
+    const wrong = join(server.directory, 'wrong_key');
+    await writeFile(wrong, utils.generateKeyPairSync('ed25519').private, { mode: 0o600 });
+    const refused = new SshRepositoryAccess(settings({ privateKeyPath: wrong }));
+    refused.log = log;
+    await expect(refused.open(endpoint())).rejects.toMatchObject({
+      code: 'ssh_authentication_failed',
+    });
+    const working = new SshRepositoryAccess(settings());
+    working.log = log;
+    (await working.open(endpoint())).close();
+
+    expect(lines.map(({ level, details }) => `${level} ${String(details.outcome)}`)).toEqual([
+      'warn failed',
+      'debug ready',
+    ]);
+    const failed = lines[0]!.details;
+    expect(failed).toMatchObject({ code: 'ssh_authentication_failed', port: server.port });
+    expect(failed.tcpConnectedMs).toEqual(expect.any(Number));
+    expect(failed.handshakeMs).toEqual(expect.any(Number));
+    // The repository side saw the same TCP connection: its peer port is the attempt's source port.
+    expect(server.handshakes().some((h) => h.remotePort === failed.localPort)).toBe(true);
+    const text = JSON.stringify(lines);
+    expect(text).not.toContain(server.directory);
+    expect(text).not.toContain(server.username);
+  });
+
   it('says when nothing listens', async () => {
     await expect(
       new SshRepositoryAccess(settings()).open(endpoint({ port: 1 })),

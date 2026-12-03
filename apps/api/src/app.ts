@@ -24,7 +24,7 @@ import { DiskExplorer } from './disk/explorer.js';
 import { DEFAULT_DISK_POLICY } from './disk/policy.js';
 import { DEFAULT_ARCHIVE_POLICY } from './archives/policy.js';
 import { ServerCloneRunner } from './clones/server-runner.js';
-import { NO_REPOSITORY_ACCESS } from './repository-access/ssh.js';
+import { NO_REPOSITORY_ACCESS, SshRepositoryAccess } from './repository-access/ssh.js';
 import { DEFAULT_TRANSFER_POLICY } from './transfers/policy.js';
 import { TransferService } from './transfers/service.js';
 import { StagingArea } from './transfers/staging.js';
@@ -214,6 +214,10 @@ export async function buildApp(dependencies: AppDependencies): Promise<FastifyIn
         app.addHook('onClose', () => remasters.close());
         // The server's own repository work (decision 0055): relayed transfers, clones and archive listings.
         const access = browser.repositoryAccess ?? NO_REPOSITORY_ACCESS;
+        // Failed connection attempts, with how far they got (M5-05); successful ones at debug only.
+        if (access instanceof SshRepositoryAccess) {
+          access.log = app.log.child({ component: 'repository-ssh' });
+        }
         const transferPolicy = browser.transfers ?? DEFAULT_TRANSFER_POLICY;
         const staging = new StagingArea(transferPolicy);
         const transfers = new TransferService(

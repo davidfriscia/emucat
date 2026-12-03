@@ -54,6 +54,8 @@ function readStrings(data: Buffer, count: number): string[] {
 }
 
 export interface TestSftpServer {
+  /** The address it listens on, which clients connect to (see `EMUCAT_TEST_SFTP_HOST`). */
+  host: string;
   port: number;
   /** The local directory holding what the repository holds. */
   root: string;
@@ -79,7 +81,13 @@ export interface TestSftpServer {
    * Each TCP connection the server accepted: when (epoch ms), when its SSH session was ready (authenticated), when it
    * closed. For telling a slow or lost connection apart from a slow handshake in load tests.
    */
-  handshakes(): Array<{ acceptedAt: number; readyAt: number | null; closedAt: number | null }>;
+  handshakes(): Array<{
+    acceptedAt: number;
+    readyAt: number | null;
+    closedAt: number | null;
+    remoteAddress: string | null;
+    remotePort: number | null;
+  }>;
   /** Delays every READ answer, to test deadlines and cancellation. */
   readDelayMs: number;
   /**
@@ -156,7 +164,13 @@ export async function startSftpServer(): Promise<TestSftpServer> {
   let hold: { after: number; seen: number; held: Array<() => void> } | null = null;
   const stats = { bytesRead: 0, reads: [] as Array<[number, number]> };
   let handleCount = 0;
-  type Handshake = { acceptedAt: number; readyAt: number | null; closedAt: number | null };
+  type Handshake = {
+    acceptedAt: number;
+    readyAt: number | null;
+    closedAt: number | null;
+    remoteAddress: string | null;
+    remotePort: number | null;
+  };
   const handshakes: Handshake[] = [];
   const bySocket = new WeakMap<object, Handshake>();
   const server = new Server({ hostKeys: [host.private] }, (connection) => {
@@ -394,22 +408,35 @@ export async function startSftpServer(): Promise<TestSftpServer> {
   });
 
   (server as unknown as { _srv: NetServer })._srv.on('connection', (socket: Socket) => {
-    const handshake: Handshake = { acceptedAt: Date.now(), readyAt: null, closedAt: null };
+    const handshake: Handshake = {
+      acceptedAt: Date.now(),
+      readyAt: null,
+      closedAt: null,
+      remoteAddress: socket.remoteAddress ?? null,
+      remotePort: socket.remotePort ?? null,
+    };
     handshakes.push(handshake);
     bySocket.set(socket, handshake);
     socket.once('close', () => (handshake.closedAt = Date.now()));
   });
+  // Loopback, unless a test environment names another single address: on native Linux, a container on a bridge
+  // network cannot reach the host's loopback, so the container acceptance (M5.1) listens on that network's gateway
+  // address only. Never all interfaces.
+  const listenHost = process.env.EMUCAT_TEST_SFTP_HOST || '127.0.0.1';
+  if (listenHost === '0.0.0.0' || listenHost === '::')
+    throw new Error('The test SFTP server never listens on every interface');
   const port = await new Promise<number>((resolvePort) => {
-    server.listen(0, '127.0.0.1', () => {
+    server.listen(0, listenHost, () => {
       resolvePort((server.address() as { port: number }).port);
     });
   });
-  const knownHostsLine = (name = '127.0.0.1') =>
+  const knownHostsLine = (name = listenHost) =>
     `[${name}]:${port} ${hostPublic[0]} ${hostPublic[1]}`;
   const knownHostsPath = join(directory, 'known_hosts');
   writeFileSync(knownHostsPath, `${knownHostsLine()}\n`);
 
   return {
+    host: listenHost,
     port,
     root,
     remoteRoot,
