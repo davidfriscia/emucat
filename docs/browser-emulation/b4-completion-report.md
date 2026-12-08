@@ -76,6 +76,8 @@ archive-inspection media-uploads media-order-tags --maxWorkers=2` passed 178 reg
   `EMUCAT_B4_LOCAL_DOS_E2E=1`. It passed in 346.74 seconds, including the existing
   reference machine, Creator-created PC floppy boot, full XT and AT installation and
   cold boot after Stop, and owner gallery capture and VM deletion for all three.
+  The same integrated scenario passed again in 305.66 seconds with migration 0028
+  applied, using the public GitHub release archive verified against the checked-in pin.
   The published B2 runtime also passed the original Chromium Workbench test.
   `EMUCAT_RUNTIME_ORIGIN_E2E=1` enabled the separate Nginx/Chromium origin and CSP test, which passed.
 - COMPAQ DeskPro 386, other tuples, optical, multidisk installation and other guest versions
@@ -83,6 +85,11 @@ archive-inspection media-uploads media-order-tags --maxWorkers=2` passed 178 reg
   lacks the exact RAM, ROM alias, VGA notification and controller-table mapping.
 
 ## Release identifiers
+
+Qualified EmuCat implementation commit:
+[`2fdec3daf5b85b39cdf6498bdaaa2fc645f9e211`](https://github.com/davidfriscia/emucat/commit/2fdec3daf5b85b39cdf6498bdaaa2fc645f9e211).
+The runbook verifies that executable snapshot before accepting the release-documentation
+tip of `develop`.
 
 Final runtime: [pcx86-emucat-b4](https://github.com/davidfriscia/pcjs/releases/tag/pcx86-emucat-b4), source
 `3f4b8fb08c8552256623b9ab93916beda1fa375c`, 540,160 bytes, SHA-256
@@ -92,5 +99,7 @@ guest-tested preview. The same strict dual-origin guest checks also passed indep
 on the final archive in the fork, including empty XT and AT slots and stable disk capture.
 The published tag and asset were verified against the qualified source and archive digest.
 The B2 release and its rollback pin are unchanged at the pre-B4 EmuCat revision.
+The production verifier acquired and independently revalidated the public archive using
+the checked-in pin.
 See the [qualification register](qualification/outstanding-qualification-register.md) for open
 checks. MARS acceptance remains owner-operated.
