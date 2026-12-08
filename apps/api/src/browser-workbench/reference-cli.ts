@@ -7,27 +7,23 @@ import {
   MARS_REFERENCE_ENV,
   MAX_PACKAGE_BYTES,
   preparePackage,
+  readBoundedFile,
   verifyPackage,
 } from './reference-package.js';
 
 try {
   const [command, ...args] = process.argv.slice(2);
-  if (command === 'prepare' && args.length === 7) {
-    const [bios, cga, install, approvedBy, approvedAt, reference, destination] = args;
-    if (!bios || !cga || !install || !reference || !approvedBy || !approvedAt || !destination) {
-      throw new Error('All package and owner rights fields are required');
+  if (command === 'prepare' && args.length === 4) {
+    const [bios, cga, install, destination] = args;
+    if (!bios || !cga || !install || !destination) {
+      throw new Error('BIOS, CGA, installation floppy and destination paths are required');
     }
-    const contents = await preparePackage(
-      { bios, cga, install },
-      {
-        approvedBy,
-        approvedAt,
-        reference,
-        purpose: 'private-browser-serving',
-      },
-    );
+    const contents = await preparePackage({ bios, cga, install });
     await writeFile(destination, contents, { flag: 'wx', mode: 0o600 });
-    console.log('Verified reference package prepared for MARS; keep it outside Git');
+    console.log('Verified reference package v2 prepared for MARS; keep it outside Git');
+  } else if (command === 'verify' && args.length === 1 && args[0]) {
+    const result = verifyPackage(await readBoundedFile(args[0], MAX_PACKAGE_BYTES));
+    console.log(`Verified reference package SHA-256: ${result.packageDigest}`);
   } else if (command === 'import' && args.length === 0) {
     const config = loadConfig();
     if (config.environment !== MARS_REFERENCE_ENV || !config.browserRuntimeUrl) {
@@ -52,9 +48,7 @@ try {
       await pool.end();
     }
   } else {
-    throw new Error(
-      'Usage: prepare BIOS CGA FLOPPY APPROVER APPROVAL_DATE RIGHTS_REFERENCE OUTPUT or import < PACKAGE',
-    );
+    throw new Error('Usage: prepare BIOS CGA FLOPPY OUTPUT | verify PACKAGE | import < PACKAGE');
   }
 } catch (error) {
   console.error(error instanceof Error ? error.message : 'Reference package operation failed');

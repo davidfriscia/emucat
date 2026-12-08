@@ -1,17 +1,130 @@
-import { browserVmRoute, type BrowserVmIdentity } from '@emucat/contracts';
+import {
+  browserVmRoute,
+  type BrowserSoftwareMountItem,
+  type BrowserVmIdentity,
+} from '@emucat/contracts';
 import { useCallback } from 'react';
 import { useNavigate } from 'react-router';
-import { ApiRequestError, fetchBrowserLaunch } from '../api';
+import {
+  ApiRequestError,
+  browserSoftwareWorkbenchList,
+  fetchBrowserLaunch,
+  fetchWorkbenchLibraryDisk,
+} from '../api';
 import { useAuth } from '../auth';
 import { ErrorState, LoadingState } from '../components/States';
 import { useBrowserVmRouteIdentity } from '../navigation';
 import { useAsync } from '../useAsync';
 import { Workbench } from '../workbench/Workbench';
+import type { CollectionMember, WorkbenchLibrary } from '../workbench/library-media';
 import { NotFoundPage } from './NotFoundPage';
+
+function libraryMember({
+  title,
+  release,
+  distribution,
+  set,
+  item,
+  image,
+}: BrowserSoftwareMountItem): CollectionMember {
+  const geometry = image.geometry;
+  return {
+    id: item?.id ?? image.id,
+    disk: {
+      id: image.id,
+      label: item?.label ?? image.name,
+      filename: image.originalFilename,
+      format: image.format,
+      size: image.size,
+      sha256: image.sha256,
+      geometry: geometry
+        ? `${geometry.cylinders} × ${geometry.heads} × ${geometry.sectorsPerTrack} × ${geometry.bytesPerSector}`
+        : null,
+      capacity: image.availability === 'available' ? image.capacity : null,
+      availability:
+        image.availability === 'available'
+          ? 'Available'
+          : image.availability === 'missing'
+            ? 'The managed media file is unavailable'
+            : 'Unsupported by the pinned runtime',
+    },
+    collection:
+      title && release && distribution && set && item
+        ? {
+            titleId: title.id,
+            title: title.name,
+            releaseId: release.id,
+            release: release.name,
+            distributionId: distribution.id,
+            distribution: distribution.name,
+            setId: set.id,
+            set: set.name,
+            ordinal: item.ordinal,
+          }
+        : null,
+  };
+}
 
 function OwnedWorkbench({ vm }: { vm: BrowserVmIdentity }) {
   const navigate = useNavigate();
-  const load = useCallback((signal: AbortSignal) => fetchBrowserLaunch(vm, signal), [vm]);
+  const load = useCallback(
+    async (signal: AbortSignal) => {
+      const launch = await fetchBrowserLaunch(vm, signal);
+      const initial = await browserSoftwareWorkbenchList(vm, { limit: 50 }, signal);
+      const reference = libraryMember(initial.reference);
+      if (
+        reference.disk.sha256 !== launch.assets.install.sha256 ||
+        reference.disk.size !== launch.assets.install.size ||
+        reference.disk.capacity !== 360
+      )
+        throw new ApiRequestError(
+          503,
+          'browser_media_unavailable',
+          'The reference library image is unavailable',
+        );
+      const members = initial.items.map(libraryMember);
+      const library: WorkbenchLibrary = {
+        members: members.some(({ id }) => id === reference.id) ? members : [reference, ...members],
+        nextOffset: initial.nextOffset,
+        reference,
+        readDisk: (disk, readSignal) => fetchWorkbenchLibraryDisk(vm, disk.id, disk, readSignal),
+        readPage: async (q, offset, pageSignal) => {
+          const page = await browserSoftwareWorkbenchList(
+            vm,
+            { ...(q ? { q } : {}), offset, limit: 50 },
+            pageSignal,
+          );
+          return { members: page.items.map(libraryMember), nextOffset: page.nextOffset };
+        },
+        readSet: async (parentId, setSignal) => {
+          const members: CollectionMember[] = [];
+          let offset = 0;
+          for (let index = 0; index < 2; index++) {
+            const page = await browserSoftwareWorkbenchList(
+              vm,
+              { parentId, offset, limit: 50 },
+              setSignal,
+            );
+            members.push(
+              ...page.items
+                .map(libraryMember)
+                .filter((entry) => entry.collection?.setId === parentId),
+            );
+            if (page.nextOffset === null) return members;
+            if (page.nextOffset <= offset) break;
+            offset = page.nextOffset;
+          }
+          throw new ApiRequestError(
+            502,
+            'browser_library_invalid',
+            'The media set response exceeded its bounds',
+          );
+        },
+      };
+      return { launch, library };
+    },
+    [vm],
+  );
   const { state, reload } = useAsync(load);
   if (state.status === 'loading') return <LoadingState label="Loading Workbench" />;
   if (state.status === 'error') {
@@ -25,7 +138,8 @@ function OwnedWorkbench({ vm }: { vm: BrowserVmIdentity }) {
   return (
     <Workbench
       vm={vm}
-      launch={state.data}
+      launch={state.data.launch}
+      library={state.data.library}
       exit={() => {
         void navigate(browserVmRoute(vm), { replace: true });
       }}

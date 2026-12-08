@@ -5,6 +5,9 @@
 evidence and outstanding checks. For the isolated PCjs Workbench, use the [B2 status and evidence](b2-completion-report.md)
 and [MARS deployment and acceptance runbook](b2-mars-deployment-and-acceptance-runbook.md).
 Local implementation or synthetic evidence does not imply a published runtime or a completed MARS deployment.
+For the B3 libraries, see the [qualification status](b3-completion-report.md),
+[PCjs package and import](b3-pcjs-library-import.md), and
+[MARS runbook](b3-mars-deployment-and-acceptance-runbook.md).
 The [development and runtime delivery workflow](development-and-runtime-delivery-workflow.md) records the
 approved environment split and independent fork releases ([ADR 0070](../decisions/0070-browser-runtime-release-delivery.md)).
 Read the B0.5 design and legacy B2 import procedure in light of

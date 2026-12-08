@@ -55,12 +55,15 @@ import { registerAgentPairingRoutes, type PairingRateLimits } from './agent-pair
 import { registerAuthRoutes, type AuthRateLimits } from './auth.js';
 import { registerPublicCatalogRoutes } from './public-catalog.js';
 import { registerBrowserCatalogRoutes } from './browser-catalog.js';
+import { registerBrowserHardwareLibraryRoutes } from './browser-hardware-library.js';
+import { registerBrowserSoftwareLibraryRoutes } from './browser-software-library.js';
 
 /** Everything the routes used by the web application need. */
 export interface BrowserDependencies {
   pool: Pool;
   browserEmulationEnabled?: boolean;
   browserWorkbench?: { runtimeUrl: string; mediaRoot: string } | undefined;
+  browserLibraryMediaRoot?: string | undefined;
   storage: MediaStorage;
   /** Per-VM Markdown notes (decision 0053). Without it, the notes routes answer 503 notes_unavailable. */
   notes?: NotesStorage | undefined;
@@ -131,8 +134,27 @@ export async function registerBrowserRoutes(
   registerAuthRoutes(api, dependencies);
   registerPublicCatalogRoutes(api, dependencies);
   const uploadGate = new UploadGate(dependencies.media.maxConcurrentUploads);
-  if (dependencies.browserEmulationEnabled)
+  if (dependencies.browserEmulationEnabled) {
     registerBrowserCatalogRoutes(api, dependencies, uploadGate);
+    const mediaRoot =
+      dependencies.browserLibraryMediaRoot ?? dependencies.browserWorkbench?.mediaRoot;
+    if (mediaRoot) {
+      registerBrowserHardwareLibraryRoutes(api, {
+        pool: dependencies.pool,
+        session: dependencies.session,
+        cookie: dependencies.cookie,
+        mediaRoot,
+        ...(dependencies.publicOrigin ? { publicOrigin: dependencies.publicOrigin } : {}),
+        ...(dependencies.browserWorkbench
+          ? { runtimeUrl: dependencies.browserWorkbench.runtimeUrl }
+          : {}),
+      });
+      registerBrowserSoftwareLibraryRoutes(api, dependencies, {
+        mediaRoot,
+        workbenchEnabled: Boolean(dependencies.browserWorkbench),
+      });
+    }
+  }
   registerAdminCatalogRoutes(api, dependencies, hub);
   registerAdminTagRoutes(api, dependencies);
   registerAgentMediaRoutes(api, dependencies, authenticateAgent, uploadGate);

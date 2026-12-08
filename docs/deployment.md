@@ -559,10 +559,14 @@ Media and notes are not in the dumps. Back up `/opt/emucat/data/media`, `/opt/em
 `/opt/emucat/backups` (and, separately and securely, `/opt/emucat/config`) with the host's usual file backups. A notes
 file is plain Markdown at `data/notes/<emulator>/<vm name>/<vm name> - notes.md`, and is the only copy of those notes.
 
-For B2 releases mounting `/data/browser-media`, `emucatctl` also writes a matching
+For releases mounting `/data/browser-media`, `emucatctl` also writes a matching
 `.browser-media.tar.gz` with the verified SQL backup. Keep the two together. It includes only the immutable
-reference firmware and library, not staging, guest session disks, or gallery images. Restore matched
-database and file backups offline as described in the [B2 MARS runbook](browser-emulation/b2-mars-deployment-and-acceptance-runbook.md#5-failure-and-recovery).
+firmware and software library bytes (including the reference assets), not staging, guest session disks, or
+gallery images. B3's `import-browser-library` takes its own matched backup before writing, independent
+of code deployment. The software library commits metadata only after placing immutable bytes and never
+deletes blobs on retirement, so the database-first backup can contain additional unreferenced bytes but
+cannot omit committed library bytes on account of concurrent uploads. Restore the matched pair offline as
+described in the [MARS runbook](browser-emulation/b3-mars-deployment-and-acceptance-runbook.md#4-failure-and-recovery).
 
 ### Upgrading to the release with VM notes
 

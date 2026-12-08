@@ -57,6 +57,12 @@ recorded without a declaration; known, documented restrictions can still be enfo
 
 ## B2 implementation gap and recommended follow-up
 
+The bullets below describe the B2 baseline. Migration `0024_browser_reference_optional_declaration`
+and the reference CLI's v2 format implement the versioned follow-up: new preparation requires only
+the three pinned input files and an output path. Verification still accepts v1 explicitly; package
+digests and stored v1 declaration references remain unchanged. The import command and MARS scope
+are unchanged.
+
 - `apps/api/src/browser-workbench/reference-cli.ts` requires approver, date and reference in
   `prepare`. `reference-package.ts` requires a nonempty `rights` record and the
   `private-browser-serving` purpose when preparing or verifying package v1. These check input

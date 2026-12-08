@@ -19,6 +19,28 @@ import {
   type ServerConnectionTest,
 } from '@emucat/contracts';
 import {
+  browserSoftwareAdminPageSchema,
+  browserSoftwareImportResultSchema,
+  browserSoftwareRecordSchema,
+  browserSoftwareWorkbenchPageSchema,
+  type BrowserSoftwareImport,
+  type BrowserSoftwareKind,
+  type BrowserSoftwareQuery,
+  type SaveBrowserSoftwareRecord,
+  type SaveBrowserSoftwareSetItems,
+} from '@emucat/contracts';
+import {
+  browserDiskTemplateDetailSchema,
+  browserDiskTemplatesSchema,
+  browserFirmwareAssetDetailSchema,
+  browserFirmwareAssetsSchema,
+  browserHardwareDraftAcceptedSchema,
+  browserHardwareProfileDetailSchema,
+  browserHardwareProfilesSchema,
+  type BrowserHardwareConfiguration,
+  type BrowserHardwareDraft,
+} from '@emucat/contracts';
+import {
   diskAccessSchema,
   diskPreparationSchema,
   diskSummarySchema,
@@ -423,19 +445,18 @@ async function browserDigest(bytes: ArrayBuffer): Promise<string> {
   ).join('');
 }
 
-export async function fetchBrowserAsset(
-  vm: BrowserVmIdentity,
-  role: BrowserAsset,
+async function fetchVerifiedBrowserBytes(
+  path: string,
   expected: BrowserLaunch['assets'][BrowserAsset],
   signal: AbortSignal,
 ): Promise<ArrayBuffer> {
-  const response = await send(`${relative(browserVmApiPath(vm))}/assets/${role}`, { signal });
+  const response = await send(path, { signal });
   if (!response.body || Number(response.headers.get('content-length')) !== expected.size) {
     await response.body?.cancel();
     throw new ApiRequestError(
       502,
       'browser_asset_invalid',
-      'Reference media length could not be verified',
+      'Browser media length could not be verified',
     );
   }
   const reader = response.body.getReader();
@@ -449,7 +470,7 @@ export async function fetchBrowserAsset(
         throw new ApiRequestError(
           502,
           'browser_asset_invalid',
-          'Reference media exceeds its expected length',
+          'Browser media exceeds its expected length',
         );
       }
       bytes.set(next.value, length);
@@ -460,13 +481,189 @@ export async function fetchBrowserAsset(
     reader.releaseLock();
   }
   if (length !== expected.size || (await browserDigest(bytes.buffer)) !== expected.sha256) {
-    throw new ApiRequestError(
-      502,
-      'browser_asset_invalid',
-      'Reference media could not be verified',
-    );
+    throw new ApiRequestError(502, 'browser_asset_invalid', 'Browser media could not be verified');
   }
   return bytes.buffer;
+}
+
+export function fetchBrowserAsset(
+  vm: BrowserVmIdentity,
+  role: BrowserAsset,
+  expected: BrowserLaunch['assets'][BrowserAsset],
+  signal: AbortSignal,
+): Promise<ArrayBuffer> {
+  return fetchVerifiedBrowserBytes(
+    `${relative(browserVmApiPath(vm))}/assets/${role}`,
+    expected,
+    signal,
+  );
+}
+
+export function browserSoftwareWorkbenchList(
+  vm: BrowserVmIdentity,
+  filters: Pick<BrowserSoftwareQuery, 'q' | 'parentId' | 'sort' | 'format' | 'offset' | 'limit'>,
+  signal?: AbortSignal,
+) {
+  return requestJson(
+    `${relative(browserVmApiPath(vm))}/library${queryString({ ...filters })}`,
+    browserSoftwareWorkbenchPageSchema,
+    { signal },
+  );
+}
+
+export function fetchWorkbenchLibraryDisk(
+  vm: BrowserVmIdentity,
+  imageId: string,
+  expected: { size: number; sha256: string },
+  signal: AbortSignal,
+) {
+  return fetchVerifiedBrowserBytes(
+    `${relative(browserVmApiPath(vm))}/library/${encodeURIComponent(imageId)}`,
+    expected,
+    signal,
+  );
+}
+
+export function browserSoftwareAdminList(filters: BrowserSoftwareQuery, signal?: AbortSignal) {
+  return requestJson(
+    `/browser/software${queryString({ ...filters })}`,
+    browserSoftwareAdminPageSchema,
+    { signal },
+  );
+}
+
+export function saveBrowserSoftwareRecord(body: SaveBrowserSoftwareRecord) {
+  return requestJson('/browser/software/records', browserSoftwareRecordSchema, {
+    method: 'POST',
+    body,
+  });
+}
+
+export async function deleteBrowserSoftwareRecord(
+  kind: BrowserSoftwareKind,
+  id: string,
+  revision: number,
+) {
+  await send(
+    `/browser/software/records/${kind}/${encodeURIComponent(id)}${queryString({ revision })}`,
+    {
+      method: 'DELETE',
+    },
+  );
+}
+
+export function importBrowserSoftware(body: BrowserSoftwareImport) {
+  return requestJson('/browser/software/import', browserSoftwareImportResultSchema, {
+    method: 'POST',
+    body,
+  });
+}
+
+export function saveBrowserSoftwareSetItems(setId: string, body: SaveBrowserSoftwareSetItems) {
+  return requestJson(
+    `/browser/software/sets/${encodeURIComponent(setId)}/items`,
+    browserSoftwareRecordSchema,
+    { method: 'PUT', body },
+  );
+}
+
+const hardwarePath = '/admin/browser-library/hardware';
+type HardwareQuery = { q?: string; offset?: number; limit?: number; retired?: 'true' | 'false' };
+type HardwareProfileQuery = Omit<HardwareQuery, 'retired'> & {
+  family?: string;
+  state?: string;
+  qualification?: string;
+  sort?: 'family' | 'title' | 'recent';
+};
+export function browserHardwareProfiles(filters: HardwareProfileQuery, signal?: AbortSignal) {
+  return requestJson(
+    `${hardwarePath}/profiles${queryString(filters)}`,
+    browserHardwareProfilesSchema,
+    { signal },
+  );
+}
+export function browserHardwareProfile(id: string, signal?: AbortSignal) {
+  return requestJson(
+    `${hardwarePath}/profiles/${encodeURIComponent(id)}`,
+    browserHardwareProfileDetailSchema,
+    { signal },
+  );
+}
+export function browserFirmwareAssets(filters: HardwareQuery, signal?: AbortSignal) {
+  return requestJson(
+    `${hardwarePath}/firmware${queryString(filters)}`,
+    browserFirmwareAssetsSchema,
+    { signal },
+  );
+}
+export function browserFirmwareAsset(id: string, signal?: AbortSignal) {
+  return requestJson(
+    `${hardwarePath}/firmware/${encodeURIComponent(id)}`,
+    browserFirmwareAssetDetailSchema,
+    { signal },
+  );
+}
+export function browserDiskTemplates(filters: HardwareQuery, signal?: AbortSignal) {
+  return requestJson(
+    `${hardwarePath}/disk-templates${queryString(filters)}`,
+    browserDiskTemplatesSchema,
+    { signal },
+  );
+}
+export function browserDiskTemplate(id: string, signal?: AbortSignal) {
+  return requestJson(
+    `${hardwarePath}/disk-templates/${encodeURIComponent(id)}`,
+    browserDiskTemplateDetailSchema,
+    { signal },
+  );
+}
+export function createBrowserHardwareDraft(id: string, body: BrowserHardwareDraft) {
+  return requestJson(
+    `${hardwarePath}/profiles/${encodeURIComponent(id)}/revisions`,
+    browserHardwareDraftAcceptedSchema,
+    {
+      method: 'POST',
+      body,
+    },
+  );
+}
+export async function createBrowserHardwareConfiguration(
+  id: string,
+  body: BrowserHardwareConfiguration,
+) {
+  await send(`${hardwarePath}/profiles/${encodeURIComponent(id)}/configuration-drafts`, {
+    method: 'POST',
+    body,
+  });
+}
+export async function updateBrowserHardwareDraft(
+  id: string,
+  revision: number,
+  body: BrowserHardwareDraft,
+) {
+  await send(`${hardwarePath}/profiles/${encodeURIComponent(id)}/revisions/${revision}`, {
+    method: 'PATCH',
+    body,
+  });
+}
+export async function changeBrowserHardwareRevision(
+  id: string,
+  revision: number,
+  action: 'publish' | 'retire',
+) {
+  await send(`${hardwarePath}/profiles/${encodeURIComponent(id)}/revisions/${revision}/${action}`, {
+    method: 'POST',
+  });
+}
+export async function changeBrowserHardwareAvailability(
+  kind: 'firmware' | 'disk-templates',
+  id: string,
+  retired: boolean,
+) {
+  await send(`${hardwarePath}/${kind}/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: { retired },
+  });
 }
 
 export async function uploadBrowserScreenshot(

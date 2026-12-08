@@ -39,6 +39,7 @@ async function main(): Promise<void> {
   const migrations = await loadMigrations();
   const browser: BrowserDependencies = {
     browserEmulationEnabled: config.browserEmulationEnabled,
+    browserLibraryMediaRoot: config.browserMediaPath,
     browserWorkbench:
       config.environment === MARS_REFERENCE_ENV && config.browserRuntimeUrl
         ? { runtimeUrl: config.browserRuntimeUrl, mediaRoot: config.browserMediaPath }

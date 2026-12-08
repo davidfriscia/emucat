@@ -15,3 +15,10 @@
 | Q9 Earlier owner acceptance not closed in supplied record | R2 reports 30/33 B0.4.1 owner checks; simulated insertion/ejection, multidisk navigation and conflict/partial-save follow-ups remained open. Later real evidence is separate from owner sign-off.                                                | Medium, B2/B3 media and B5 persistence                              | Use real Workbench flows for owner acceptance on each affected capability; include accepted keyboard/display overrides. Blocks claim of completed owner qualification, not B1.                                                                                                 |
 
 These items are production gating conditions, not a request to resume standalone implementation. Owner-supplied media and previous tests must remain unchanged.
+
+## B3 evidence (local)
+
+See the [B3 qualification report](../b3-completion-report.md) for the exact pin, full hardware
+package results and acceptance scope. The PCjs inventory does not close Q8. Local
+PC-DOS 3.30 install and cold boot after population preserve the B2 reference qualification only.
+They do not close Q4, demonstrate guest formatting on other hardware, or constitute MARS acceptance.

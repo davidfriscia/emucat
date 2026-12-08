@@ -1,52 +1,44 @@
-import { createHash } from 'node:crypto';
 import type { Page } from 'playwright-core';
 import sharp from 'sharp';
 import { expect, vi } from 'vitest';
 import {
-  decodeRom,
-  readBoundedFile,
+  preparePackage,
   sha256,
-  validateInstall,
+  verifyPackage,
   type VerifiedReference,
 } from '../src/browser-workbench/reference-package.js';
 
 export async function readLocalDosReference(): Promise<VerifiedReference> {
-  const sources = [
-    [
-      'EMUCAT_B2_DOS_BIOS',
-      474501,
-      'dce3fad2bbc4908e8c0e5c38a64ced4583718b8726d536a7ae4d769fa84381d7',
-    ],
-    [
-      'EMUCAT_B2_DOS_CGA',
-      57895,
-      '05ea57a23f1acdfdc5f979b91ab8116a37ffaf22c1eeda29d595ceb257d5c81f',
-    ],
-    [
-      'EMUCAT_B2_DOS_FLOPPY',
-      368640,
-      '402efc0f1a4895215cdfdbf851ec678a539a6a929a9c729c43b433970536b432',
-    ],
-  ] as const;
-  const [bios, cga, install] = await Promise.all(
-    sources.map(async ([key, size, digest]) => {
-      const path = process.env[key];
-      if (!path) throw new Error(`Provide the exact approved ${key}`);
-      const bytes = await readBoundedFile(path, size);
-      if (sha256(bytes) !== digest) throw new Error(`${key} is not the qualified reference source`);
-      return bytes;
-    }),
-  );
-  if (!bios || !cga || !install) throw new Error('Reference sources are incomplete');
-  return {
-    packageDigest: createHash('sha256').update(bios).update(cga).update(install).digest('hex'),
-    rightsReference: 'Locally authorized E2E; not an import package or MARS serving approval',
-    assets: {
-      bios: decodeRom(bios, 65536),
-      cga: decodeRom(cga, 8192),
-      install: validateInstall(install),
+  const bios = process.env.EMUCAT_B2_DOS_BIOS;
+  const cga = process.env.EMUCAT_B2_DOS_CGA;
+  const install = process.env.EMUCAT_B2_DOS_FLOPPY;
+  if (!bios || !cga || !install) throw new Error('Provide the three local DOS reference paths');
+  const packageV2 = await preparePackage({ bios, cga, install });
+  const verified = verifyPackage(packageV2);
+  expect(verified.rightsReference).toBeNull();
+  expect(verified.packageDigest).toBe(sha256(packageV2));
+
+  const v2: unknown = JSON.parse(packageV2.toString('utf8'));
+  if (!v2 || typeof v2 !== 'object') throw new Error('Expected a versioned reference package');
+  const v1 = {
+    ...v2,
+    version: 1,
+    rights: {
+      reference: 'Synthetic legacy test record',
+      approvedBy: 'Test fixture',
+      approvedAt: '2000-01-01',
+      purpose: 'private-browser-serving',
     },
   };
+  const legacy = Buffer.from(JSON.stringify(v1));
+  expect(verifyPackage(legacy)).toEqual({
+    assets: verified.assets,
+    packageDigest: sha256(legacy),
+    rightsReference: v1.rights.reference,
+  });
+  expect(() => verifyPackage(Buffer.from(JSON.stringify({ ...v1, version: 2 })))).toThrow();
+  expect(() => verifyPackage(Buffer.from(JSON.stringify({ ...v1, rights: undefined })))).toThrow();
+  return verified;
 }
 
 async function decodeTextScreen(png: Buffer, font: Buffer, columns: number): Promise<string> {
@@ -193,6 +185,10 @@ export async function installAndBootReferenceDos(page: Page, font: Buffer) {
   );
   await command('copy A:\\fdisk.com C:\\fdisk.com');
   await waitForScreen('FDISK copy', /1\s+File\(s\)\s+copied/i);
+  await command('copy C:\\fdisk.com A:\\b3probe.com');
+  await waitForScreen('write-protected library floppy', /write.protect[\s\S]*drive A/i);
+  await press('a');
+  await waitForScreen('DOS prompt after aborting the floppy write', /A>\s*$/i);
   await taskbar('Media Bay').click();
   await page.getByRole('button', { name: 'Eject A', exact: true }).click();
   await taskbar('Machine Control').click();

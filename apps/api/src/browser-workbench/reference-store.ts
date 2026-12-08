@@ -20,7 +20,7 @@ export interface ReferenceDigests extends RowDataPacket {
   bios_sha256: string;
   cga_sha256: string;
   install_sha256: string;
-  rights_reference: string;
+  rights_reference: string | null;
 }
 
 function assetDirectory(root: string, role: ReferenceRole): string {

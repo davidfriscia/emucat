@@ -384,6 +384,10 @@ describe('fresh installation under /opt/emucat', { skip: !isRoot && 'needs root'
     assert.deepEqual(owner(`${media}/written-as-1000`).uid, 1000);
     assert.deepEqual(owner(`${media}/written-as-1000`).gid, 1000);
     rmSync(`${media}/written-as-1000`);
+    const browserMedia = `${ROOT}/data/browser-media`;
+    assert.deepEqual(owner(browserMedia), { uid: 1000, gid: 1000, mode: 0o750 });
+    // The shell fake runs as the deployment user; real Docker reads the mount as the API UID.
+    chmodSync(browserMedia, 0o755);
 
     // 5. update: the first release.
     result = run(INSTALLED, 'update', '--yes');
@@ -399,11 +403,14 @@ describe('fresh installation under /opt/emucat', { skip: !isRoot && 'needs root'
     assert.equal(result.status, 0, result.stderr);
     const dumps = readdirSync(`${ROOT}/backups`).filter((file) => file.endsWith('-manual.sql.gz'));
     assert.equal(dumps.length, 1);
-    assert.deepEqual(owner(`${ROOT}/backups/${dumps[0]}`), {
+    const [dump] = dumps;
+    assert.ok(dump);
+    assert.deepEqual(owner(`${ROOT}/backups/${dump}`), {
       uid: deploy.uid,
       gid: deploy.gid,
       mode: 0o640,
     });
+    assert.ok(existsSync(`${ROOT}/backups/${dump.replace(/\.sql\.gz$/, '.browser-media.tar.gz')}`));
 
     // 7. A second release, then rollback-app to the first.
     const second = publish('Second release');

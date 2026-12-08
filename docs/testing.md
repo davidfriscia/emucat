@@ -29,6 +29,12 @@ Measured on the Windows workstation for M0.2 (14 cores, 16 GB, Docker Desktop), 
 
 The full counts of every suite are in the M0.2 report (`docs/reports/emucat-m0-2-cross-platform-test-baseline-stabilization-report.md`).
 
+Browser library qualification is tracked separately in the
+[B3 report](browser-emulation/b3-completion-report.md). To exercise the full hardware import,
+build the API and set `EMUCAT_HARDWARE_TEST_PACKAGE` to the private verified package described
+in the [import guide](browser-emulation/b3-pcjs-library-import.md). The package-backed test uses a
+disposable database; it is skipped without the variable. Never add the package to Git.
+
 The API tests create uniquely named `emucat_test_<random>` databases with the root password from `.env` and drop them
 when each test ends; they never open the development database. The e2e tests do the same, and use only temporary
 directories and containers named `emucat-e2e-<suite>-<random>` that they remove. `pnpm test:compose` uses its own

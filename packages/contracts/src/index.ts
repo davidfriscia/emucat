@@ -34,3 +34,5 @@ export * from './transfers.js';
 export * from './archive-preview.js';
 export * from './disk-explorer.js';
 export * from './browser-workbench.js';
+export * from './browser-hardware-library.js';
+export * from './browser-software-library.js';

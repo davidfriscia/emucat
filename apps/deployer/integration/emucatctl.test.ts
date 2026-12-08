@@ -328,7 +328,7 @@ describe('update', () => {
       secondUpdate.result.stderr + secondUpdate.result.stdout,
     );
     const backup = lastValue(secondUpdate.events, 'backup');
-    assert.ok(backup?.endsWith('.sql.gz'));
+    assert.ok(backup && backup.endsWith('.sql.gz'));
     const mediaBackup = join(h.backups, backup.replace(/\.sql\.gz$/, '.browser-media.tar.gz'));
     const contents = execFileSync('tar', ['-tzf', mediaBackup], { encoding: 'utf8' });
     assert.deepEqual(contents.trim().split('\n').sort(), [
@@ -345,6 +345,40 @@ describe('update', () => {
     const recorded = JSON.parse(readFileSync(join(h.root, 'state/current-release.json'), 'utf8'));
     assert.equal(recorded.browserRuntimeSha256, first.digest);
     assert.ok(existsSync(join(next.cacheEntry, 'artifact.tar')));
+  });
+
+  it('imports library bytes only after a matched backup and keeps stdin out of command arguments', () => {
+    const h = host();
+    const release = runtimeRelease(h, 'library-runtime');
+    const deployed = update(h, '--expect', release.commit);
+    assert.equal(deployed.result.status, 0, deployed.result.stderr);
+    const input = '{"version":1,"fixture":"synthetic"}';
+    const runImport = (...args: string[]) =>
+      spawnSync(CTL, ['import-browser-library', ...args], {
+        env: h.env,
+        encoding: 'utf8',
+        input,
+        timeout: 60_000,
+      });
+    h.setFake('fail', 'backup');
+    const refused = runImport();
+    assert.notEqual(refused.status, 0);
+    assert.match(refused.stderr, /pre-import backup failed/);
+    assert.equal(existsSync(join(h.fake, 'browser-library-stdin')), false);
+    h.setFake('fail', null);
+    const expected = 'd'.repeat(64);
+    assert.notEqual(runImport('--expect', 'invalid').status, 0);
+    const imported = runImport('--expect', expected);
+    assert.equal(imported.status, 0, imported.stderr);
+    assert.equal(readFileSync(join(h.fake, 'browser-library-stdin'), 'utf8'), input);
+    assert.equal(
+      h.calls().some((call) => call.includes(input)),
+      false,
+    );
+    assert.ok(h.calls().some((call) => call.includes(`import --expect ${expected}`)));
+    const dump = readdirSync(h.backups).find((name) => name.endsWith('-browser-library.sql.gz'));
+    assert.ok(dump);
+    assert.ok(existsSync(join(h.backups, dump.replace(/\.sql\.gz$/, '.browser-media.tar.gz'))));
   });
 
   for (const [fail, code] of [

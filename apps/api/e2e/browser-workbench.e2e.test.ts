@@ -1,15 +1,23 @@
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { authenticatedSessionSchema, browserVmDetailSchema } from '@emucat/contracts';
+import {
+  authenticatedSessionSchema,
+  browserSoftwareRecordSchema,
+  browserVmDetailSchema,
+  type BrowserSoftwareImport,
+  type SaveBrowserSoftwareRecord,
+} from '@emucat/contracts';
 import type { Request } from 'playwright-core';
 import { expect, it, vi } from 'vitest';
 import { bindReference } from '../src/browser-workbench/reference-store.js';
+import { verifyHardwarePackage } from '../src/browser-library/hardware/package.js';
+import { importHardwareLibrary } from '../src/browser-library/hardware/store.js';
 import {
   insertVm,
   startBrowserApp,
@@ -25,6 +33,7 @@ const verifier = new URL('../../../deploy/bin/browser-runtime.mjs', import.meta.
 const fixturePath = `/vms/pcjs/${encodeURIComponent(BROWSER_FIXTURE_NAME)}`;
 const apiPath = `/browser${fixturePath}`;
 const localDos = process.env.EMUCAT_B2_LOCAL_DOS_E2E === '1';
+const controllerBusy = !localDos && process.env.EMUCAT_B3_BUSY_E2E === '1';
 
 function stageRuntime(archive: string, pin: string, cache: string): string {
   return execFileSync(
@@ -50,6 +59,15 @@ function stageRuntime(archive: string, pin: string, cache: string): string {
 
 function diagnosticBios() {
   const bios = Buffer.alloc(65_536);
+  if (controllerBusy) {
+    // Enable the FDC and leave a guest-issued SENSE INTERRUPT result unread.
+    bios.set([
+      0xfa, 0xba, 0xf2, 0x03, 0x30, 0xc0, 0xee, 0xb0, 0x0c, 0xee, 0xba, 0xf5, 0x03, 0xb0, 0x08,
+      0xee, 0xf4, 0xeb, 0xfd,
+    ]);
+    bios.set([0xea, 0, 0, 0, 0xf0], 0xfff0);
+    return bios;
+  }
   // B0.2's generated reset ROM writes a single sector through the AT controller and halts.
   bios.set([
     0xfa, 0xba, 0xf2, 0x01, 0xb0, 0x01, 0xee, 0x42, 0xb0, 0x03, 0xee, 0x42, 0x30, 0xc0, 0xee, 0x42,
@@ -60,10 +78,58 @@ function diagnosticBios() {
   return bios;
 }
 
+async function seedSoftware(admin: TestClient) {
+  async function record(
+    kind: SaveBrowserSoftwareRecord['kind'],
+    name: string,
+    parentId: string | null,
+  ) {
+    const response = await admin.request({
+      method: 'POST',
+      url: '/browser/software/records',
+      payload: { kind, name, parentId, status: 'published', metadata: {} },
+    });
+    expect(response.statusCode, response.body).toBe(201);
+    return browserSoftwareRecordSchema.parse(response.json());
+  }
+  const title = await record('title', 'Synthetic tools', null);
+  const release = await record('release', '1.0', title.id);
+  const distribution = await record('distribution', 'Fixture edition', release.id);
+  const set = await record('set', 'Tools disks', distribution.id);
+  const images: BrowserSoftwareImport['images'] = [
+    { name: 'Tools disk 1', fill: 17, cylinders: 40, heads: 2 },
+    { name: 'Tools disk 2', fill: 34, cylinders: 40, heads: 2 },
+    { name: 'Unsupported geometry', fill: 51, cylinders: 80, heads: 1 },
+  ].map(({ name, fill, cylinders, heads }) => {
+    const bytes = Buffer.alloc(368_640, fill);
+    return {
+      name,
+      label: null,
+      status: 'published',
+      sha256: createHash('sha256').update(bytes).digest('hex'),
+      base64: bytes.toString('base64'),
+      metadata: {
+        originalFilename: `${name}.img`,
+        mediaKind: 'floppy',
+        format: 'raw',
+        geometry: { cylinders, heads, sectorsPerTrack: 9, bytesPerSector: 512 },
+      },
+    };
+  });
+  const response = await admin.request({
+    method: 'POST',
+    url: '/browser/software/import',
+    payload: { mode: 'commit', setId: set.id, revision: set.revision, images },
+  });
+  expect(response.statusCode, response.body).toBe(201);
+}
+
 it.skipIf(!localDos && !process.env.EMUCAT_B2_RUNTIME_ARCHIVE)(
   localDos
     ? 'installs PC-DOS on the blank disk and cold-boots the installed guest through EmuCat'
-    : 'runs the real PCx86 package in EmuCat and keeps launch, assets, and gallery owner-only',
+    : controllerBusy
+      ? 'refuses eject while a guest leaves the pinned floppy controller busy'
+      : 'runs the real PCx86 package in EmuCat and keeps launch, assets, and gallery owner-only',
   async () => {
     const archive = process.env.EMUCAT_B2_RUNTIME_ARCHIVE;
     const pin = process.env.EMUCAT_B2_RUNTIME_PIN;
@@ -158,6 +224,15 @@ it.skipIf(!localDos && !process.env.EMUCAT_B2_RUNTIME_ARCHIVE)(
           },
         },
       );
+      const population = process.env.EMUCAT_HARDWARE_TEST_PACKAGE;
+      if (dosReference && population) {
+        await importHardwareLibrary(
+          pool,
+          mediaRoot,
+          verifyHardwarePackage(await readFile(population)),
+        );
+      }
+      if (!dosReference && !controllerBusy) await seedSoftware(admin);
 
       const disabledApp = await context.buildAnother({ browserEmulationEnabled: false });
       const disabled = new TestClient(disabledApp);
@@ -178,9 +253,32 @@ it.skipIf(!localDos && !process.env.EMUCAT_B2_RUNTIME_ARCHIVE)(
         const post = MessagePort.prototype.postMessage;
         const signatures: string[] = [];
         const scans: number[][] = [];
+        const exchanges: { bay: number; readOnly: boolean | null }[] = [];
         Object.defineProperty(globalThis, 'emucatTestDiskSignatures', { value: signatures });
         Object.defineProperty(globalThis, 'emucatTestScans', { value: scans });
+        Object.defineProperty(globalThis, 'emucatTestExchanges', { value: exchanges });
         MessagePort.prototype.postMessage = function (message: unknown, ...transfer: unknown[]) {
+          if (
+            message &&
+            typeof message === 'object' &&
+            'command' in message &&
+            message.command === 'exchange' &&
+            'payload' in message &&
+            message.payload &&
+            typeof message.payload === 'object' &&
+            'bay' in message.payload &&
+            typeof message.payload.bay === 'number' &&
+            'floppy' in message.payload
+          ) {
+            const { bay, floppy } = message.payload;
+            exchanges.push({
+              bay,
+              readOnly:
+                floppy && typeof floppy === 'object'
+                  ? Reflect.get(floppy, 'readOnly') === true
+                  : null,
+            });
+          }
           if (
             message &&
             typeof message === 'object' &&
@@ -243,6 +341,16 @@ it.skipIf(!localDos && !process.env.EMUCAT_B2_RUNTIME_ARCHIVE)(
         await installAndBootReferenceDos(page, dosReference.assets.cga);
         return;
       }
+      if (controllerBusy) {
+        await button('Media Bay').click();
+        const bay = page.getByRole('region', { name: 'Media Bay' });
+        const eject = bay.getByRole('button', { name: 'Eject A', exact: true });
+        await eject.click();
+        await bay.getByText(/Floppy controller busy/i).waitFor();
+        expect(await eject.isEnabled()).toBe(true);
+        expect(await page.getByLabel('Machine state').textContent()).toBe('Running');
+        return;
+      }
       await control('Pause').click();
       await control('Resume').click();
       expect(await diskSignatures()).toEqual(['blank']);
@@ -282,6 +390,41 @@ it.skipIf(!localDos && !process.env.EMUCAT_B2_RUNTIME_ARCHIVE)(
       await button('Media Bay').click();
       await button('Eject B').click();
       await vi.waitFor(async () => expect(await button('Eject B').isDisabled()).toBe(true));
+      await button('Browse Media').click();
+      const browserPanel = page.getByRole('region', { name: 'Media Browser' });
+      const insert = browserPanel.getByRole('button', { name: 'Insert', exact: true });
+      await browserPanel.getByLabel('View').selectOption('images');
+      await browserPanel.getByRole('button', { name: 'Unsupported geometry', exact: true }).click();
+      expect(await insert.isDisabled()).toBe(true);
+      await browserPanel.getByRole('button', { name: 'Tools disk 1', exact: true }).click();
+      await button('Open Collection').click();
+      await page.getByLabel('Target drive').selectOption('0');
+      await insert.click();
+      await button('Media Bay').click();
+      await button('Next A').click();
+      await vi.waitFor(async () =>
+        expect(await page.getByRole('region', { name: 'Media Bay' }).textContent()).toContain(
+          'Tools disk 2',
+        ),
+      );
+      await button('Previous A').click();
+      await vi.waitFor(async () =>
+        expect(await page.getByRole('region', { name: 'Media Bay' }).textContent()).toContain(
+          'Tools disk 1',
+        ),
+      );
+      await button('Eject A').click();
+      await vi.waitFor(async () =>
+        expect(await page.evaluate(() => Reflect.get(globalThis, 'emucatTestExchanges'))).toEqual([
+          { bay: 0, readOnly: null },
+          { bay: 1, readOnly: true },
+          { bay: 1, readOnly: null },
+          { bay: 0, readOnly: true },
+          { bay: 0, readOnly: true },
+          { bay: 0, readOnly: true },
+          { bay: 0, readOnly: null },
+        ]),
+      );
       await button('Machine Control').click();
       await control('Capture Screenshot').click();
       await control('Save to Gallery').click();
@@ -321,10 +464,22 @@ it.skipIf(!localDos && !process.env.EMUCAT_B2_RUNTIME_ARCHIVE)(
       expect(native.ok()).toBe(true);
       expect(await native.text()).toContain('Native reference');
       routedApp = disabledApp;
-      const launchedFrames = requests.length;
-      await page.goto(`${appOrigin}${fixturePath}/workbench`);
-      await page.getByRole('heading', { name: 'Page not found' }).waitFor();
-      expect(requests).toHaveLength(launchedFrames);
+      const disabledPage = await browser.newPage();
+      expect(
+        (
+          await disabledPage.request.post(`${appOrigin}/api/v1/auth/login`, {
+            data: { username: 'b2-owner', password },
+          })
+        ).status(),
+      ).toBe(200);
+      await disabledPage.goto(`${appOrigin}${fixturePath}/workbench`);
+      await vi.waitFor(
+        async () => {
+          expect(await disabledPage.locator('h1').allTextContents()).toContain('Page not found');
+        },
+        { timeout: 12_000 },
+      );
+      expect(await disabledPage.locator('iframe').count()).toBe(0);
     } finally {
       try {
         await browser?.close();

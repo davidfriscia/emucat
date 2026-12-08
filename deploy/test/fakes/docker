@@ -80,6 +80,16 @@ case ${1:-} in
         exit 0
         ;;
       exec)
+        if [[ $* == 'exec -T api test -f dist/browser-library/hardware/cli.js' ]]; then
+          [[ $fail != browser-library-unsupported ]]
+          exit
+        fi
+        if [[ $* == 'exec -T api node dist/browser-library/hardware/cli.js import' ||
+              $* =~ ^exec\ -T\ api\ node\ dist/browser-library/hardware/cli\.js\ import\ --expect\ [0-9a-f]{64}$ ]]; then
+          cat >"$fake/browser-library-stdin"
+          [[ $fail != browser-library-import ]]
+          exit
+        fi
         [[ ${2:-} == -T && ${3:-} == api && ${4:-} == sh && $* == *'/data/browser-media'* ]] || exit 64
         root=$(cd "$fake/../.." && pwd)
         cd "$root/data/browser-media" || exit 1

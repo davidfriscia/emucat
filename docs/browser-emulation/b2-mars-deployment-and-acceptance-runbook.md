@@ -3,6 +3,9 @@
 **B2 package v1 compatibility:** the released importer requires the recorded reference, approver
 and date as manifest fields. Reuse the original package or the existing recorded values for
 this same fixture; do not solicit a new declaration or treat these fields as a license check.
+An importer with migration `0024_browser_reference_optional_declaration` can also verify legacy
+v1 packages and prepare a declaration-free v2 package. Do not prepare v2 for an existing v1 binding:
+only an exact retry of the original is accepted. An importer from the B2 release cannot read v2.
 See [ADR 0071](../decisions/0071-separate-technical-development-and-licensing.md) for current
 governance and the proposed follow-up. Use the qualified EmuCat commit from the implementation
 handoff and the published runtime in the [B2 completion report](b2-completion-report.md).
@@ -81,6 +84,11 @@ It contains no reference XML, prebuilt hard disk, or runtime JavaScript. The v1 
 in the package digest: if rebuilding, keep its recorded values exact and verify the resulting digest
 against the original before a retry. Keep the package and any separate historical declaration private;
 the package includes the firmware and installation floppy and is not a Git or GitHub release artifact.
+
+On a checkout with v2 support, for an **unbound** fixture and only after deploying the matching API,
+use the same `prepare` command without `$Approver`, `$ApprovalDate` or `$Rights`. Use
+`pnpm --filter @emucat/api exec tsx src/browser-workbench/reference-cli.ts verify $Package` to verify
+either version and report its digest without importing it. The MARS-only restriction still applies.
 
 Transfer the verified package:
 

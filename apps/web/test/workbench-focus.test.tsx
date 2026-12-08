@@ -3,6 +3,7 @@ import type { BrowserLaunch, BrowserVmIdentity } from '@emucat/contracts';
 import { afterEach, expect, it, vi } from 'vitest';
 import { Workbench } from '../src/workbench/Workbench';
 import { useWorkbenchSession } from '../src/workbench/session';
+import type { CollectionMember } from '../src/workbench/library-media';
 
 vi.mock('../src/workbench/session', () => ({ useWorkbenchSession: vi.fn() }));
 afterEach(() => vi.unstubAllGlobals());
@@ -17,10 +18,28 @@ it('delivers the matching break even if an operation or modifier changes after t
   );
   const key = vi.fn();
   const release = vi.fn();
-  const guest = {
+  const reference: CollectionMember = {
+    id: 'reference',
+    disk: {
+      id: 'reference',
+      label: 'Reference floppy',
+      filename: 'reference.img',
+      format: 'raw',
+      size: 368640,
+      sha256: 'a'.repeat(64),
+      geometry: '40 × 2 × 9 × 512',
+      capacity: 360,
+      availability: 'Available',
+    },
+    collection: null,
+  };
+  const guest: ReturnType<typeof useWorkbenchSession> = {
     state: 'Running' as const,
     status: null,
-    mounted: [true, false] as [boolean, boolean],
+    drives: [
+      { mounted: reference, last: reference },
+      { mounted: null, last: null },
+    ],
     pending: false,
     message: '',
     fault: '',
@@ -43,7 +62,12 @@ it('delivers the matching break even if an operation or modifier changes after t
     runtime: { url: 'https://runtime.example.test/runtime.html', protocol: 1, adapter: 1 },
     assets: { bios: asset, cga: asset, install: asset, disk: asset },
   };
-  const props = { vm, launch, exit: vi.fn() };
+  const props = {
+    vm,
+    launch,
+    library: { reference, members: [reference], readDisk: vi.fn() },
+    exit: vi.fn(),
+  };
   const { rerender } = render(<Workbench {...props} />);
   const display = screen.getByRole('application', { name: 'Guest display' });
   act(() => display.focus());

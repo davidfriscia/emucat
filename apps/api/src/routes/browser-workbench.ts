@@ -14,6 +14,7 @@ import {
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { noStore, requireSameOrigin, requireSession, sessionOf } from '../auth/guards.js';
+import { verifyB2LibraryReconciliation } from '../browser-library/hardware/store.js';
 import { referenceRoles } from '../browser-workbench/reference-package.js';
 import { findOwnedReference, readReferenceAsset } from '../browser-workbench/reference-store.js';
 import { ApiError } from '../errors.js';
@@ -82,6 +83,18 @@ export function registerBrowserWorkbenchRoutes(
         { schema: { params: browserVmIdentitySchema } },
         async (request): Promise<BrowserLaunch> => {
           const binding = await requireBinding(request);
+          const reconciliation = await verifyB2LibraryReconciliation(pool, mediaRoot, binding);
+          if (reconciliation.status === 'unavailable') {
+            request.log.error(
+              { reason: reconciliation.reason },
+              'Reference library reconciliation failed',
+            );
+            throw new ApiError(
+              503,
+              'browser_media_unavailable',
+              'Reference library firmware is unavailable',
+            );
+          }
           await Promise.all(
             referenceRoles.map((role) => assetBytes(request, role, binding[`${role}_sha256`])),
           );

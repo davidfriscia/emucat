@@ -32,10 +32,19 @@ const encoding = (role: ReferenceRole) =>
     data: z.base64().length(4 * Math.ceil(inventory[role].size / 3)),
   });
 
-export const packageSchema = z.strictObject({
-  version: z.literal(1),
+const referenceShape = {
   profile: z.literal(PCJS_REFERENCE_PROFILE),
   target: z.literal('MARS'),
+  sources: z.strictObject({
+    bios: encoding('bios'),
+    cga: encoding('cga'),
+    install: encoding('install'),
+  }),
+};
+
+const packageV1Schema = z.strictObject({
+  ...referenceShape,
+  version: z.literal(1),
   rights: z.strictObject({
     reference: z
       .string()
@@ -52,17 +61,13 @@ export const packageSchema = z.strictObject({
     approvedAt: z.iso.date(),
     purpose: z.literal('private-browser-serving'),
   }),
-  sources: z.strictObject({
-    bios: encoding('bios'),
-    cga: encoding('cga'),
-    install: encoding('install'),
-  }),
 });
+const packageV2Schema = z.strictObject({ ...referenceShape, version: z.literal(2) });
+const packageSchema = z.discriminatedUnion('version', [packageV1Schema, packageV2Schema]);
 
-export type PackageRights = z.infer<typeof packageSchema>['rights'];
 export interface VerifiedReference {
   packageDigest: string;
-  rightsReference: string;
+  rightsReference: string | null;
   assets: Record<ReferenceRole, Buffer>;
 }
 
@@ -153,15 +158,12 @@ export function verifyPackage(contents: Buffer): VerifiedReference {
   };
   return {
     packageDigest: sha256(contents),
-    rightsReference: manifest.rights.reference,
+    rightsReference: manifest.version === 1 ? manifest.rights.reference : null,
     assets: { bios: decode('bios'), cga: decode('cga'), install: decode('install') },
   };
 }
 
-export async function preparePackage(
-  input: Record<ReferenceRole, string>,
-  rights: PackageRights,
-): Promise<Buffer> {
+export async function preparePackage(input: Record<ReferenceRole, string>): Promise<Buffer> {
   const source = async (role: ReferenceRole) => {
     const bytes = await readBoundedFile(input[role], inventory[role].size);
     checkSource(role, bytes);
@@ -169,10 +171,9 @@ export async function preparePackage(
   };
   const contents = Buffer.from(
     JSON.stringify({
-      version: 1,
+      version: 2,
       profile: PCJS_REFERENCE_PROFILE,
       target: 'MARS',
-      rights,
       sources: {
         bios: await source('bios'),
         cga: await source('cga'),

@@ -23,6 +23,10 @@ Apply [ADR 0071](decisions/0071-separate-technical-development-and-licensing.md)
 language in earlier decisions and procedures. Agent entry points are [AGENTS.md](../AGENTS.md)
 and the [repository coding instructions](../.github/copilot-instructions.md).
 
+The [B3 report](browser-emulation/b3-completion-report.md) tracks hardware, firmware and software
+library qualification. See the [private population procedure](browser-emulation/b3-pcjs-library-import.md)
+for the package format, provenance and paired recovery.
+
 The authorized [B2 Workbench](browser-emulation/b2-completion-report.md) adds owner-only execution of the
 existing IBM AT reference VM (`apps/web/src/workbench`, `apps/api/src/routes/browser-workbench.ts`),
 with migration `0023_browser_reference_workbench` and managed import in `apps/api/src/browser-workbench`.

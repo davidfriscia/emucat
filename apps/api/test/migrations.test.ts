@@ -265,9 +265,55 @@ describe('migration runner', () => {
         const before = await vmSnapshot();
         expect((await migrate(scratch.options)).applied).toEqual([
           '0023_browser_reference_workbench',
+          '0024_browser_reference_optional_declaration',
+          '0025_browser_hardware_library',
+          '0026_browser_software_library',
         ]);
         expect(await vmSnapshot()).toEqual(before);
         expect((await db.query('SELECT * FROM browser_reference_bindings'))[0]).toEqual([]);
+      } finally {
+        await db.end();
+      }
+    });
+
+    it('preserves historical declarations on upgrade and accepts a binding without one', async () => {
+      for (const migration of (await loadMigrations()).filter(({ version }) => version < '0024')) {
+        await writeFile(join(directory, `${migration.version}.sql`), migration.sql);
+      }
+      await migrate(scratch.options, directory);
+      const db = scratch.createPool();
+      try {
+        const owner = randomUUID();
+        await db.execute(
+          "INSERT INTO users (id, username, display_name, role, password_hash) VALUES (?, 'owner', 'Owner', 'user', 'synthetic')",
+          [owner],
+        );
+        await seedBrowserVm(db, owner);
+        const insert = `INSERT INTO browser_reference_bindings
+          (emulator_type, vm_name, package_sha256, bios_sha256, cga_sha256, install_sha256, rights_reference)
+          VALUES ('pcjs', ?, ?, ?, ?, ?, ?)`;
+        const binding = [BROWSER_FIXTURE_NAME, hash('a'), hash('b'), hash('c'), hash('d')];
+        await db.execute(insert, [...binding, 'Historical declaration']);
+        const snapshot = async () =>
+          Promise.all(
+            ['browser_reference_bindings', 'browser_vms', 'virtual_machines'].map(
+              async (table) => (await db.query(`SELECT * FROM ${table}`))[0],
+            ),
+          );
+        const before = await snapshot();
+        expect((await migrate(scratch.options)).applied).toEqual([
+          '0024_browser_reference_optional_declaration',
+          '0025_browser_hardware_library',
+          '0026_browser_software_library',
+        ]);
+        expect(await snapshot()).toEqual(before);
+        await db.execute('DELETE FROM browser_reference_bindings WHERE vm_name = ?', [
+          BROWSER_FIXTURE_NAME,
+        ]);
+        await db.execute(insert, [...binding, null]);
+        expect(
+          (await db.query('SELECT rights_reference FROM browser_reference_bindings'))[0],
+        ).toEqual([{ rights_reference: null }]);
       } finally {
         await db.end();
       }

@@ -51,6 +51,11 @@ export const ADMIN_NAV_ITEMS: readonly NavItem[] = [
   { label: 'Application Updates', to: '/admin/updates' },
 ];
 
+export const BROWSER_LIBRARY_NAV_ITEMS: readonly NavItem[] = [
+  { label: 'Hardware and Firmware', to: '/admin/browser-hardware' },
+  { label: 'Software Library', to: '/admin/browser-software' },
+];
+
 /** Where /admin itself leads: the first destination of its sidebar. */
 export const ADMIN_HOME = ADMIN_NAV_ITEMS[0]?.to ?? '/admin/agents';
 

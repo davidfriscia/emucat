@@ -28,7 +28,7 @@ const assets = {
 };
 const reference = {
   packageDigest: 'c'.repeat(64),
-  rightsReference: 'disposable synthetic test',
+  rightsReference: null,
   assets,
 };
 let context: BrowserTestContext;
@@ -84,7 +84,11 @@ it('never publishes a partial import and retries safely without overwriting a co
   await expect(bindReference(context.pool, root, reference)).resolves.toBe('imported');
   await expect(bindReference(context.pool, root, reference)).resolves.toBe('already_imported');
   await expect(
-    bindReference(context.pool, root, { ...reference, packageDigest: 'd'.repeat(64) }),
+    bindReference(context.pool, root, {
+      ...reference,
+      packageDigest: 'd'.repeat(64),
+      rightsReference: 'historical synthetic declaration',
+    }),
   ).rejects.toThrow(/different reference package/);
 });
 
@@ -94,7 +98,7 @@ it('gates private asset reads by owner and feature flag and generates the exact 
   expect(launch.headers['cache-control']).toBe('no-store');
   const data = browserLaunchSchema.parse(launch.json());
   expect(data.runtime.url).toBe(runtimeUrl);
-  expect(launch.body).not.toContain(reference.rightsReference);
+  expect(launch.json()).not.toHaveProperty('rightsReference');
   const bios = await owner.get(`${vm}/assets/bios`);
   expect(bios.rawPayload).toEqual(assets.bios);
   const disk = await owner.get(`${vm}/assets/disk`);

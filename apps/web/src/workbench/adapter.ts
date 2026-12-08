@@ -19,7 +19,7 @@ interface DriveStatus {
 export interface Floppy {
   id: string;
   bytes: ArrayBuffer;
-  capacity: 360;
+  capacity: 360 | 1200;
   readOnly: true;
 }
 

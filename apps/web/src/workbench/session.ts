@@ -2,28 +2,35 @@ import { useEffect, useRef, useState, type RefObject } from 'react';
 import type { BrowserLaunch, BrowserVmIdentity } from '@emucat/contracts';
 import { fetchBrowserAsset, uploadBrowserScreenshot } from '../api';
 import type { Floppy, WorkbenchAdapter, WorkbenchStatus } from './adapter';
+import type { CollectionMember, WorkbenchLibrary } from './library-media';
 import { PCx86Adapter, WorkbenchRefusal } from './pcx86-adapter';
 
 type State =
   'Ready' | 'Starting' | 'Running' | 'Paused' | 'Stopping' | 'Stopped' | 'Faulted' | 'Closed';
-type Mounted = [boolean, boolean];
-type Inputs = { bios: ArrayBuffer; cga: ArrayBuffer; install: ArrayBuffer; disk: ArrayBuffer };
+type Drive = { mounted: CollectionMember | null; last: CollectionMember | null };
+type Drives = [Drive, Drive];
+type Inputs = { bios: ArrayBuffer; cga: ArrayBuffer; disk: ArrayBuffer };
 
 export function useWorkbenchSession(
   vm: BrowserVmIdentity,
   launch: BrowserLaunch,
   frame: RefObject<HTMLDivElement | null>,
+  library: WorkbenchLibrary,
 ) {
   const adapter = useRef<WorkbenchAdapter | null>(null);
   const media = useRef<Inputs | null>(null);
-  const mountedRef = useRef<Mounted>([true, false]);
+  const [drives, setDrives] = useState<Drives>(() => [
+    { mounted: library.reference, last: library.reference },
+    { mounted: null, last: null },
+  ]);
+  const driveState = useRef<Drives>(drives);
+  const mountedBytes = useRef<[Floppy | null, Floppy | null]>([null, null]);
   const operation = useRef(false);
   const scope = useRef<AbortController | null>(null);
   const statusPending = useRef(false);
   const recoveringInput = useRef(false);
   const [state, setState] = useState<State>('Ready');
   const [status, setStatus] = useState<WorkbenchStatus | null>(null);
-  const [mounted, setMounted] = useState<Mounted>([true, false]);
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState('');
   const [fault, setFault] = useState('');
@@ -75,6 +82,7 @@ export function useWorkbenchSession(
       adapter.current?.dispose();
       adapter.current = null;
       media.current = null;
+      mountedBytes.current = [null, null];
     };
   }, []);
 
@@ -87,7 +95,7 @@ export function useWorkbenchSession(
     void work(signal)
       .catch((error: unknown) => {
         if (signal.aborted) return;
-        if (recover && error instanceof WorkbenchRefusal && adapter.current) {
+        if (recover && error instanceof WorkbenchRefusal) {
           setState(recover);
           setMessage(error.message);
         } else faulted(error);
@@ -98,12 +106,21 @@ export function useWorkbenchSession(
       });
   }
 
-  const floppy = (bay: 0 | 1, image: Inputs): Floppy => ({
-    id: bay === 0 ? 'reference-install-a' : 'reference-install-b',
-    bytes: image.install,
-    capacity: 360,
-    readOnly: true,
-  });
+  async function loadFloppy(member: CollectionMember | null, signal: AbortSignal) {
+    if (!member) return null;
+    const { disk } = member;
+    if (disk.capacity === null) throw new WorkbenchRefusal(disk.availability);
+    let bytes: ArrayBuffer;
+    try {
+      bytes = await library.readDisk(disk, signal);
+    } catch (error) {
+      throw new WorkbenchRefusal(
+        error instanceof Error ? error.message : 'The media image is unavailable',
+        { cause: error },
+      );
+    }
+    return { id: disk.id, bytes, capacity: disk.capacity, readOnly: true } satisfies Floppy;
+  }
 
   function start() {
     if (state !== 'Ready' && state !== 'Stopped') return;
@@ -111,35 +128,44 @@ export function useWorkbenchSession(
       setState('Starting');
       if (!media.current) {
         const fetchSignal = AbortSignal.any([signal, AbortSignal.timeout(45_000)]);
-        const [bios, cga, install, disk] = await Promise.all([
+        const [bios, cga, disk] = await Promise.all([
           fetchBrowserAsset(vm, 'bios', launch.assets.bios, fetchSignal),
           fetchBrowserAsset(vm, 'cga', launch.assets.cga, fetchSignal),
-          fetchBrowserAsset(vm, 'install', launch.assets.install, fetchSignal),
           fetchBrowserAsset(vm, 'disk', launch.assets.disk, fetchSignal),
         ]);
         if (signal.aborted) return;
-        media.current = { bios, cga, install, disk };
+        media.current = { bios, cga, disk };
       }
+      const floppySignal = AbortSignal.any([signal, AbortSignal.timeout(15_000)]);
+      const [floppyA, floppyB] = await Promise.all([
+        mountedBytes.current[0] ?? loadFloppy(driveState.current[0].mounted, floppySignal),
+        mountedBytes.current[1] ?? loadFloppy(driveState.current[1].mounted, floppySignal),
+      ]);
+      if (signal.aborted) return;
+      mountedBytes.current = [floppyA, floppyB];
       if (!frame.current) throw new Error('The display is unavailable');
       const image = media.current;
       const current = new PCx86Adapter(frame.current, launch.runtime, faulted);
       adapter.current = current;
-      await current.initialize({
-        bios: image.bios,
-        cga: image.cga,
-        image: image.disk,
-        bays: [
-          mountedRef.current[0] ? floppy(0, image) : null,
-          mountedRef.current[1] ? floppy(1, image) : null,
-        ],
-      });
-      const next = await current.start();
-      if (!next.running || next.aborted) throw new Error('The emulator did not start');
-      if (!signal.aborted) {
-        setStatus(next);
-        setState('Running');
+      try {
+        await current.initialize({
+          bios: image.bios,
+          cga: image.cga,
+          image: image.disk,
+          bays: [floppyA, floppyB],
+        });
+        const next = await current.start();
+        if (!next.running || next.aborted) throw new Error('The emulator did not start');
+        if (!signal.aborted) {
+          setStatus(next);
+          setState('Running');
+        }
+      } catch (error) {
+        throw new Error(error instanceof Error ? error.message : 'The emulator did not start', {
+          cause: error,
+        });
       }
-    });
+    }, state);
   }
 
   function run(command: 'pause' | 'resume' | 'reset') {
@@ -185,35 +211,35 @@ export function useWorkbenchSession(
     }, state);
   }
 
-  function exchange(bay: 0 | 1, insert: boolean) {
-    function mark() {
-      const next: Mounted = [...mountedRef.current];
-      next[bay] = insert;
-      mountedRef.current = next;
-      setMounted(next);
-    }
-    if (state === 'Ready' || state === 'Stopped') mark();
-    else if (state === 'Running' || state === 'Paused') {
-      asynchronous(async (signal) => {
-        if (!adapter.current || !media.current) throw new Error('The guest drives are unavailable');
-        const next = await adapter.current.exchange(
-          bay,
-          insert ? floppy(bay, media.current) : null,
-        );
+  function exchange(bay: 0 | 1, member: CollectionMember | null) {
+    const live = state === 'Running' || state === 'Paused';
+    if (!live && state !== 'Ready' && state !== 'Stopped') return;
+    asynchronous(async (signal) => {
+      const floppy = await loadFloppy(
+        member,
+        AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
+      );
+      if (signal.aborted) return;
+      if (live) {
+        const current = adapter.current;
+        if (!current) throw new Error('The guest drives are unavailable');
+        const next = await current.exchange(bay, floppy);
         if (signal.aborted) return;
         if (
           next.aborted ||
           next.drives[bay]?.uncertain ||
-          (insert
-            ? next.drives[bay]?.id !== floppy(bay, media.current).id
-            : next.drives[bay] !== null)
+          (floppy ? next.drives[bay]?.id !== floppy.id : next.drives[bay] !== null)
         ) {
           throw new Error('The runtime did not verify the requested floppy state');
         }
         setStatus(next);
-        mark();
-      }, state);
-    }
+      }
+      const drives: Drives = [...driveState.current];
+      drives[bay] = { mounted: member, last: member ?? drives[bay].last };
+      mountedBytes.current[bay] = floppy;
+      driveState.current = drives;
+      setDrives(drives);
+    }, state);
   }
 
   function input(work: (guest: WorkbenchAdapter) => Promise<void>) {
@@ -272,13 +298,14 @@ export function useWorkbenchSession(
     adapter.current?.dispose();
     adapter.current = null;
     media.current = null;
+    mountedBytes.current = [null, null];
     setState('Closed');
   }
 
   return {
     state,
     status,
-    mounted,
+    drives,
     pending,
     message,
     fault,

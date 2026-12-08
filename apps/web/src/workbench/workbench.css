@@ -226,6 +226,9 @@
 .wb-drive button {
   color: #222;
 }
+.wb-drive-navigation {
+  grid-column: 2 / -1;
+}
 .wb-note {
   border-top: 1px solid #68665d;
   padding-top: 5px;
@@ -281,11 +284,13 @@
 }
 .wb-media-columns {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
   gap: 5px;
 }
 .wb-media-columns > div {
   min-height: 205px;
+  max-height: min(48vh, 36rem);
+  overflow: auto;
 }
 .wb-media-columns dl {
   display: grid;
@@ -294,6 +299,15 @@
 }
 .wb-media-columns dd {
   margin: 0;
+  overflow-wrap: anywhere;
+}
+.wb-media-columns [aria-pressed='true'] {
+  background: #a9a590;
+}
+.wb-media-columns th,
+.wb-media-columns td {
+  text-align: left;
+  padding-right: 6px;
 }
 .wb-inset {
   border: 2px solid;

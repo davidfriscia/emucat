@@ -535,8 +535,8 @@ backup_database() {
   fi
   if [[ -n $release ]] && grep -q 'target: /data/browser-media' "$RELEASES/$release/compose.yaml"; then
     browser_partial=${BACKUP_FILE%.sql.gz}.browser-media.tar.gz.partial
-    # Administrative imports share the deployment lock, so the dump and immutable bytes cannot
-    # cross an import boundary. The API account alone can read these directories on the host.
+    # CLI imports share the deployment lock. The software API places immutable bytes before
+    # committing metadata, and retirement never deletes bytes: backing up SQL first is safe.
     if ! compose_for "$release" exec -T api sh -eu -c '
       cd /data/browser-media
       set --
@@ -663,6 +663,8 @@ Usage: emucatctl <command> [options]
   backup                  Back up the application database now.
   import-browser-reference < PACKAGE
                           Validate and import the one private MARS browser reference package.
+  import-browser-library [--expect SHA256] < PACKAGE
+                          Validate and import a private hardware and firmware library package.
   rollback-app [--to COMMIT] [--yes]
                           Run a previously deployed release again, if the database allows it.
   logs [api|web] [--follow] [--tail N]
@@ -890,6 +892,26 @@ cmd_import_browser_reference() {
   compose_for "$current" exec -T api node dist/browser-workbench/reference-cli.js import ||
     abort "reference import was refused; retain the package for a safe retry"
   say "Reference package verified and bound to the existing private VM."
+}
+
+cmd_import_browser_library() {
+  [[ ( $# == 0 || ( $# == 2 && $1 == --expect && $2 =~ ^[0-9a-f]{64}$ ) ) && ! -t 0 ]] ||
+    abort "pass the library package on stdin: emucatctl import-browser-library [--expect SHA256] < PACKAGE"
+  acquire_lock || { say "An update is in progress." >&2; exit $EXIT_BUSY; }
+  local current
+  current=$(current_commit)
+  [[ -n $current ]] && ingress_ready &&
+    [[ $(running_revision api "$current") == "$current" ]] ||
+    abort "the current application must be healthy before library import"
+  grep -q 'target: /data/browser-media' "$RELEASES/$current/compose.yaml" ||
+    abort "the deployed release does not have browser library storage"
+  compose_for "$current" exec -T api test -f dist/browser-library/hardware/cli.js </dev/null ||
+    abort "the deployed API does not support browser library import"
+  backup_database browser-library "$current" || abort "the pre-import backup failed; nothing was imported"
+  say "Pre-import database backup: $BACKUP_FILE"
+  say "Paired browser media backup: ${BACKUP_FILE%.sql.gz}.browser-media.tar.gz"
+  compose_for "$current" exec -T api node dist/browser-library/hardware/cli.js import "$@" ||
+    abort "library import was refused; retain the original package for a safe retry"
 }
 
 cmd_rollback() {
@@ -1434,6 +1456,7 @@ main() {
     update) drop_privileges update "$@"; cmd_update "$@" ;;
     backup) drop_privileges backup "$@"; cmd_backup "$@" ;;
     import-browser-reference) drop_privileges import-browser-reference "$@"; cmd_import_browser_reference "$@" ;;
+    import-browser-library) drop_privileges import-browser-library "$@"; cmd_import_browser_library "$@" ;;
     rollback-app) drop_privileges rollback-app "$@"; cmd_rollback "$@" ;;
     logs) drop_privileges logs "$@"; cmd_logs "$@" ;;
     *) usage >&2; exit 2 ;;

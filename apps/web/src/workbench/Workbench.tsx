@@ -8,7 +8,10 @@ import {
   type ReactNode,
 } from 'react';
 import type { BrowserLaunch, BrowserVmIdentity } from '@emucat/contracts';
+import { useAsync } from '../useAsync';
 import { Keyboard, keyboardWidths, type KeyboardSize } from './Keyboard';
+import { adjacentDisk, type CollectionMember, type WorkbenchLibrary } from './library-media';
+import { MediaBrowser } from './MediaBrowser';
 import { scanBytes } from './pcx86-input';
 import { useWorkbenchSession } from './session';
 import './workbench.css';
@@ -141,17 +144,32 @@ type Visibility = 'open' | 'minimized' | 'closed';
 const windowSizes = { control: 540, bay: 540, media: 740 };
 const floor = (value: number) => Math.max(0, Math.floor(value));
 
+function useSetMembers(library: WorkbenchLibrary, setId: string | undefined) {
+  const { readSet, members } = library;
+  const load = useCallback(
+    (signal: AbortSignal) => (readSet && setId ? readSet(setId, signal) : Promise.resolve(members)),
+    [members, readSet, setId],
+  );
+  return useAsync(load).state;
+}
+
 export function Workbench({
   vm,
   launch,
+  library,
   exit,
 }: {
   vm: BrowserVmIdentity;
   launch: BrowserLaunch;
+  library: WorkbenchLibrary;
   exit: () => void;
 }) {
   const guestFrame = useRef<HTMLDivElement>(null);
-  const guest = useWorkbenchSession(vm, launch, guestFrame);
+  const guest = useWorkbenchSession(vm, launch, guestFrame, library);
+  const sets = [
+    useSetMembers(library, guest.drives[0].last?.collection?.setId),
+    useSetMembers(library, guest.drives[1].last?.collection?.setId),
+  ] as const;
   const desk = useRef<HTMLDivElement>(null);
   const display = useRef<HTMLDivElement>(null);
   const releaseRef = useRef(guest.release);
@@ -175,13 +193,8 @@ export function Workbench({
   const [full, setFull] = useState(false);
   const previewDownload = useRef<HTMLAnchorElement>(null);
   const [drive, setDrive] = useState<0 | 1>(0);
-  const [view, setView] = useState('Collections');
-  const [query, setQuery] = useState('');
   const [fullscreenError, setFullscreenError] = useState('');
   const active = guest.state === 'Running' && !guest.pending;
-  const matchingMedia = 'IBM PC-DOS 3.30 installation floppy'
-    .toLowerCase()
-    .includes(query.trim().toLowerCase());
   const hasGuest = guest.state === 'Running' || guest.state === 'Paused';
   const exchangeAllowed =
     !guest.pending && (hasGuest || guest.state === 'Ready' || guest.state === 'Stopped');
@@ -224,6 +237,19 @@ export function Workbench({
     releaseRef.current();
   }, []);
   const hasVolatileSession = guest.state !== 'Ready' && guest.state !== 'Closed';
+
+  function changeDisk(bay: 0 | 1, next: CollectionMember | null) {
+    const mounted = guest.drives[bay].mounted;
+    if (
+      next &&
+      mounted &&
+      (!mounted.collection || mounted.collection.setId !== next.collection?.setId) &&
+      !window.confirm(`Replace ${mounted.disk.label} in drive ${bay === 0 ? 'A' : 'B'}?`)
+    )
+      return;
+    clearInput();
+    guest.exchange(bay, next);
+  }
 
   useEffect(() => {
     releaseRef.current = guest.release;
@@ -531,28 +557,61 @@ export function Workbench({
           'bay',
           windowSizes.bay,
           <div className="wb-panel">
-            {([0, 1] as const).map((bay) => (
-              <div className="wb-drive" key={bay}>
-                <strong>Drive {bay === 0 ? 'A' : 'B'}</strong>
-                <span className="wb-readout">
-                  {guest.mounted[bay] ? 'PC-DOS 3.30 · write protected' : 'Empty'}
-                </span>
-                <button
-                  disabled={!exchangeAllowed || !guest.mounted[bay]}
-                  onClick={() => {
-                    clearInput();
-                    guest.exchange(bay, false);
-                  }}
-                >
-                  Eject {bay === 0 ? 'A' : 'B'}
-                </button>
-              </div>
-            ))}
+            {([0, 1] as const).map((bay) => {
+              const { mounted, last } = guest.drives[bay];
+              const label = bay === 0 ? 'A' : 'B';
+              const set = sets[bay];
+              const members = set.status === 'success' ? set.data : [];
+              const previous = adjacentDisk(members, last, -1);
+              const next = adjacentDisk(members, last, 1);
+              return (
+                <div className="wb-drive" key={bay}>
+                  <strong>Drive {label}</strong>
+                  <span className="wb-readout" aria-label={`Drive ${label} media`}>
+                    {mounted ? `${mounted.disk.label} · write protected` : 'Empty'}
+                  </span>
+                  <button
+                    disabled={!exchangeAllowed || !mounted}
+                    onClick={() => changeDisk(bay, null)}
+                  >
+                    Eject {label}
+                  </button>
+                  {last?.collection && (
+                    <div className="wb-actions wb-drive-navigation">
+                      <button
+                        disabled={!exchangeAllowed || !previous}
+                        onClick={() => previous && changeDisk(bay, previous)}
+                      >
+                        Previous {label}
+                      </button>
+                      <button
+                        disabled={!exchangeAllowed || !next}
+                        onClick={() => next && changeDisk(bay, next)}
+                      >
+                        Next {label}
+                      </button>
+                      <button
+                        onClick={() => {
+                          setDrive(bay);
+                          open('media');
+                        }}
+                      >
+                        Select disk for {label}
+                      </button>
+                      {set.status === 'error' && (
+                        <span role="status">Could not load the media set.</span>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
             <div className="wb-drive">
               <strong>Fixed Disk</strong>
               <span className="wb-readout">AT Type 2 · 615 × 4 × 17</span>
             </div>
             <button onClick={() => open('media')}>Browse Media</button>
+            {guest.message && <p role="status">{guest.message}</p>}
           </div>,
         )}
         {tool(
@@ -570,93 +629,21 @@ export function Workbench({
         {tool(
           'media',
           windowSizes.media,
-          <div className="wb-panel wb-media">
-            <div className="wb-actions">
-              <label>
-                Search <input value={query} onChange={(event) => setQuery(event.target.value)} />
-              </label>
-              <label>
-                View{' '}
-                <select value={view} onChange={(event) => setView(event.target.value)}>
-                  <option>Collections</option>
-                  <option>Image List</option>
-                </select>
-              </label>
-            </div>
-            <div className="wb-media-columns">
-              <div className="wb-inset">
-                {matchingMedia ? (
-                  view === 'Collections' ? (
-                    <details open>
-                      <summary>IBM PC-DOS</summary>
-                      <details open>
-                        <summary>3.30</summary>
-                        <p>Installation set</p>
-                        <p aria-current="true">Disk 1 — Installation floppy</p>
-                      </details>
-                    </details>
-                  ) : (
-                    <table>
-                      <thead>
-                        <tr>
-                          <th>Image</th>
-                          <th>Capacity</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        <tr>
-                          <td>PC-DOS 3.30 · Installation floppy</td>
-                          <td>360 KiB</td>
-                        </tr>
-                      </tbody>
-                    </table>
-                  )
-                ) : (
-                  <p>No matching media.</p>
-                )}
-              </div>
-              <div className="wb-inset">
-                {matchingMedia ? (
-                  <>
-                    <h2>Installation floppy</h2>
-                    <dl>
-                      <dt>Collection</dt>
-                      <dd>IBM PC-DOS · 3.30</dd>
-                      <dt>Geometry</dt>
-                      <dd>40 × 2 × 9 · RAW FAT12</dd>
-                      <dt>Compatibility</dt>
-                      <dd>Drive A or B · 360 KiB</dd>
-                      <dt>Access</dt>
-                      <dd>Private library · write protected</dd>
-                    </dl>
-                  </>
-                ) : (
-                  <p>No installation media selected.</p>
-                )}
-              </div>
-            </div>
-            <div className="wb-actions">
-              <label>
-                Target drive{' '}
-                <select
-                  value={drive}
-                  onChange={(event) => setDrive(event.target.value === '0' ? 0 : 1)}
-                >
-                  <option value={0}>Drive A</option>
-                  <option value={1}>Drive B</option>
-                </select>
-              </label>
-              <button
-                disabled={!exchangeAllowed || guest.mounted[drive] || !matchingMedia}
-                onClick={() => {
-                  clearInput();
-                  guest.exchange(drive, true);
-                }}
-              >
-                Insert
-              </button>
-            </div>
-          </div>,
+          <MediaBrowser
+            members={library.members}
+            nextOffset={library.nextOffset ?? null}
+            readPage={library.readPage}
+            initial={library.reference.id}
+            drive={drive}
+            onDrive={setDrive}
+            insert={(member) => changeDisk(drive, member)}
+            canInsert={(member) =>
+              exchangeAllowed &&
+              member.disk.capacity !== null &&
+              guest.drives[drive].mounted?.id !== member.id
+            }
+            message={guest.message}
+          />,
         )}
       </div>
       <footer className="wb-taskbar">

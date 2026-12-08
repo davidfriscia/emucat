@@ -1,5 +1,6 @@
 import { Navigate, Route, Routes, useLocation } from 'react-router';
-import { AuthProvider } from './auth';
+import type { ReactNode } from 'react';
+import { AuthProvider, useAuth } from './auth';
 import { RequireAdmin, RequireSession } from './components/Guards';
 import { Layout } from './components/Layout';
 import { ADMIN_HOME, VM_SECTIONS } from './navigation';
@@ -9,6 +10,7 @@ import { AgentDetailPage } from './pages/admin/AgentDetailPage';
 import { AgentsPage } from './pages/admin/AgentsPage';
 import { AppearancePage } from './pages/admin/AppearancePage';
 import { ApplicationUpdatesPage } from './pages/admin/ApplicationUpdatesPage';
+import { BrowserHardwareLibraryPage } from './pages/admin/BrowserHardwareLibraryPage';
 import { RegistrationsPage } from './pages/admin/RegistrationsPage';
 import { RepositoriesPage } from './pages/admin/RepositoriesPage';
 import { VmCopiesPage } from './pages/admin/vm/VmCopiesPage';
@@ -18,6 +20,7 @@ import { VmNotesPage } from './pages/admin/vm/VmNotesPage';
 import { VmScreenshotsPage } from './pages/admin/vm/VmScreenshotsPage';
 import { VmVersionsPage } from './pages/admin/vm/VmVersionsPage';
 import { CatalogPage } from './pages/CatalogPage';
+import { BrowserSoftwareLibraryPage } from './pages/BrowserSoftwareLibrary';
 import { LoginPage } from './pages/LoginPage';
 import { NotFoundPage } from './pages/NotFoundPage';
 import { SettingsPage } from './pages/SettingsPage';
@@ -30,6 +33,10 @@ import { ThemeProvider } from './theme';
 function ToCatalog() {
   const { search } = useLocation();
   return <Navigate to={{ pathname: '/', search }} replace />;
+}
+
+function BrowserLibrary({ children }: { children: ReactNode }) {
+  return useAuth().browserEmulationEnabled ? children : <NotFoundPage />;
 }
 
 /**
@@ -59,6 +66,22 @@ export function App() {
                   <Route path="repositories" element={<RepositoriesPage />} />
                   <Route path="appearance" element={<AppearancePage />} />
                   <Route path="updates" element={<ApplicationUpdatesPage />} />
+                  <Route
+                    path="browser-hardware"
+                    element={
+                      <BrowserLibrary>
+                        <BrowserHardwareLibraryPage />
+                      </BrowserLibrary>
+                    }
+                  />
+                  <Route
+                    path="browser-software"
+                    element={
+                      <BrowserLibrary>
+                        <BrowserSoftwareLibraryPage />
+                      </BrowserLibrary>
+                    }
+                  />
                 </Route>
                 <Route path="catalog" element={<ToCatalog />} />
                 <Route path="vms/:emulatorType/:vmName" element={<VmManageLayout />}>
