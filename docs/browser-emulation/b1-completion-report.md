@@ -1,5 +1,9 @@
 # B1 completion report — Private Production Foundation
 
+**Later operating decision:** The original B1 results below are unchanged. For owner fixture acceptance,
+use the [B1-R1 MARS runbook](b1-r1-mars-fixture-runbook.md); it supersedes the disposable-only restriction
+for the one approved synthetic fixture on MARS, not on MOON.
+
 ## 1. Executive summary
 
 B1 adds a private, owner-only PCjs **catalog definition**, not browser execution. Existing native identities,

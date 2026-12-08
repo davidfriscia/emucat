@@ -1,5 +1,10 @@
 # Runtime and adapter (WS03)
 
+**B1-R1 operating decision:** The PCjs fork will package and publish the pinned runtime and engine-side
+bridge/bootstrap. The EmuCat adapter remains the application-side orchestrator and credential boundary.
+See [ADR 0070](../../decisions/0070-browser-runtime-release-delivery.md) and the
+[runtime workflow](../development-and-runtime-delivery-workflow.md) for B2 handoff, not implementation status.
+
 **S [P1–P2, W1–W3].** B0.2 extracts pinned PCjs source, builds with Gulp/Closure and emits `pcx86.js`, attribution and a manifest. Workbench verifies the B0.2 bundle pin, stages the shared build, injects `pcx86-extension.txt` into the B0.2 adapter source and recompiles. Workbench PCx86 is `2.30`, source `34b65f9…`, Node `22.22.3`, Gulp `5.0.1`, Closure `20260128.0.0`; `3.01` is inventoried, not the running adapter. `PCx86Adapter` manages an iframe, same-origin/source/session/protocol checks, pending commands and timeouts; `frame.ts` sets up the engine and presents the actual canvas, validates requests, exports framebuffer PNG and transfers media buffers. `input.ts` maps host codes to scan bytes; the session hook arbitrates physical/virtual ownership and releases on focus change. Extension guards FDC and DMA, reads/writes floppy sectors and reports uncertainty; the session hook captures/validates HDD and floppies and owns the stopped copies. Disposing the frame cancels pending work; load, exchange and capture failures surface rather than imply a successful stop. These are PoC behaviors, not proof for another controller or origin.
 
 ```mermaid

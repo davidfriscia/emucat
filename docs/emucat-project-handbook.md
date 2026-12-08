@@ -13,6 +13,13 @@ The separately authorized [B1 production foundation](browser-emulation/b1-comple
 URL. The server flag is off by default. The contracts, catalog queries and readiness check are mapped in the report;
 native identities, Agent wire messages and archives are unchanged. Browser execution remains unimplemented.
 
+[B1-R1](browser-emulation/b1-r1-completion-report.md) makes MARS the primary owner acceptance environment.
+Windows remains the source/build/automated-test environment; no second local manual acceptance deployment
+is required. Only the [approved one-record fixture](browser-emulation/b1-r1-mars-fixture-runbook.md) may be
+seeded on MARS for B1, never MOON. [ADR 0070](decisions/0070-browser-runtime-release-delivery.md) and the
+[delivery workflow](browser-emulation/development-and-runtime-delivery-workflow.md) govern future pinned
+runtime releases from the independent PCjs fork and separate rights-cleared media import.
+
 ## 1. Document metadata
 
 | Field                | Value                                                                                                               |

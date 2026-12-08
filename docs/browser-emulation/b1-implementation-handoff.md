@@ -1,5 +1,9 @@
 # B1 handoff — Private Production Foundation
 
+**Later exception:** For current owner acceptance, follow the [B1-R1 MARS fixture runbook](b1-r1-mars-fixture-runbook.md)
+instead of the original disposable-only manual fixture restriction below. Automated tests remain disposable;
+MOON is excluded.
+
 **Ready for implementation handoff; not authorized by B0.5 closeout.** Start only on explicit B1 authorization. Use `develop` including this approved documentation. The assessed application baseline is `4a3e81ca26007e26cf95299eee73949fc8ba8c2f` (migrations through `0021`); verify it is an ancestor and review any intervening application changes before writing. Nothing from PCjs, the external assessment or owner media is required.
 
 ## In scope

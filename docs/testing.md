@@ -62,11 +62,13 @@ docker ps --filter name=emucat-mariadb --format '{{.Names}} {{.Status}}'
 
 MariaDB must report `healthy` and listen on `127.0.0.1:3307`.
 
-For B1, use a **disposable MariaDB 11.8** instance and the instructions in the
+For B1 automated checks, use disposable MariaDB (development Compose uses **11.8**) and the instructions in the
 [completion report](browser-emulation/b1-completion-report.md#22-local-windows-verification).
 The targeted suites `test/migrations.test.ts` and `test/browser-catalog.test.ts` cover a fresh and a populated
 schema upgrade, subtype integrity, native isolation and real session ownership. The web suite
 `test/browser-catalog.test.tsx` uses the existing mocked API harness, not an actual emulator.
+Manual owner acceptance is on MARS using the [B1-R1 runbook](browser-emulation/b1-r1-mars-fixture-runbook.md),
+not a second Windows installation. This exception never applies to MOON and does not replace local or CI tests.
 
 ## API test workers
 

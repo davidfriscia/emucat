@@ -629,6 +629,12 @@ credential).
 
 ## 16. MARS
 
+For the single approved B1 browser acceptance record, use the
+[B1-R1 fixture runbook](browser-emulation/b1-r1-mars-fixture-runbook.md) with the existing MARS database.
+This is not a deployment prerequisite and never applies to MOON. The future
+[runtime delivery workflow](browser-emulation/development-and-runtime-delivery-workflow.md) is a B2 handoff,
+not an installed capability.
+
 Test server, branch `develop`, `https://emucat-test.dfri.info`, updates from Admin › Application Updates enabled. The
 default [`deploy.env.example`](../deploy/config/deploy.env.example) has the MARS values: the web container
 listens on `10.0.0.2:8095` for the reverse proxy, and `app.env.example` has

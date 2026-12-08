@@ -35,6 +35,12 @@ browser sessions volatile; saves are explicit while stopped. The server keeps on
 with backup-based historical recovery. Do not add autosaves or permanent master history. B0.5 is closed;
 implement B1 or later milestones only when separately authorized.
 
+Use Windows for development and automated tests (including disposable MariaDB), and MARS for owner manual
+acceptance. The [B1-R1 fixture exception](../docs/browser-emulation/b1-r1-mars-fixture-runbook.md) is for the
+owner on MARS only, never MOON. Keep the PCjs fork independent; follow [ADR 0070](../docs/decisions/0070-browser-runtime-release-delivery.md)
+and the [delivery workflow](../docs/browser-emulation/development-and-runtime-delivery-workflow.md) for
+future authorized B2 work. Do not package proprietary firmware or media with application or engine releases.
+
 Follow the existing patterns: Zod schemas in `packages/contracts`, routes and `ApiError` codes in `apps/api`,
 [`apps/web/src/api.ts`](../apps/web/src/api.ts) as the only API client, and
 [UI conventions](../docs/ui-conventions.md) (Lucide icons, shared `components/ui` primitives).

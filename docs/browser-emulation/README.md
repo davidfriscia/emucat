@@ -1,7 +1,11 @@
 # Browser emulation
 
 **B0.5 is approved and closed. B1 is implemented, pending owner acceptance.** See the
-[B1 completion report](b1-completion-report.md) for verification, the disposable fixture and operating instructions.
+[B1 completion report](b1-completion-report.md) for historical implementation evidence and disposable tests.
+Use the [B1-R1 MARS runbook](b1-r1-mars-fixture-runbook.md) for the remaining owner fixture acceptance and the
+[B1-R1 report](b1-r1-completion-report.md) for validation. The
+[development and runtime delivery workflow](development-and-runtime-delivery-workflow.md) records the
+approved environment split and future independent fork releases ([ADR 0070](../decisions/0070-browser-runtime-release-delivery.md)).
 Browser execution is not implemented. No deployment is asserted and the qualification register is unchanged.
 
 1. Start with the [executive summary](architecture/00-executive-summary.md), [approved decisions and engineering gates](architecture/14-open-decisions-and-risks.md), and [closeout report](b0-5-closeout-report.md).

@@ -16,7 +16,20 @@ flowchart LR
   Backup --- Vol
 ```
 
-**P** Package runtime in existing release build; static vhost uses same proxy/web infrastructure separately configured, read-only artifact directory, allowlisted vhost and TLS; no DB/network endpoint on that origin. Verify manifests in build and readiness; prevent packaging firmware or media in app image. Create app-owned `data/browser-media/{firmware,library,revisions,staging,quarantine}`; same volume/device staging/final, app UID:GID, directories 0700/files 0600 where compatible, no static mount or executable permission. Configure root / enabled gate, exact allowed runtime origin/manifest and app frame ancestor, upload byte/duration/concurrency limits, free-space floor, stale staging/receipt retention. Missing volume/wrong ownership/rename/fsync failure disables browser publication or fails browser readiness, not native traffic. Firmware and hardware import admin-authenticated with report preview; rights/pins required, defaults disabled.
+**P**, refined by [ADR 0070](../../decisions/0070-browser-runtime-release-delivery.md): the fork builds and
+packages the runtime; EmuCat deployment acquires the explicit versioned release artifact, verifies its
+digest and manifest before activation, and retains compatible bundles for rollback. See the
+[delivery workflow](../development-and-runtime-delivery-workflow.md). The separately configured static vhost
+uses the same proxy/web infrastructure, read-only artifacts, an allowlisted host and TLS; no DB/network
+endpoint on that origin. Verify manifests at acquisition and readiness, and exclude firmware/media from
+application and runtime releases. The app-owned `data/browser-media/{firmware,library,revisions,staging,quarantine}`
+layout is phased in: only the required import areas in B2, revision storage at the persistence milestones.
+Keep staging and final data on the same volume/device, app UID:GID, directories 0700/files 0600 where
+compatible, with no static mount or executable permission. Configure the gate, exact runtime origin/manifest
+and app frame ancestor, upload byte/duration/concurrency limits, free-space floor, and stale staging/receipt
+retention as applicable. Storage failures affect browser readiness/publication, not native traffic. B2 uses
+controlled rights-gated import; Library administration follows in B3. MARS is primary manual acceptance;
+only the [B1-R1 fixture exception](../b1-r1-mars-fixture-runbook.md) applies today, never on MOON.
 
 Add route-specific request/rate/time/size constraints to both proxy layers and API; verify effective lowest limit and streaming without proxy buffering where applicable. Do not change global/native limits. Separate screenshot/request budgets. Test TLS origins/cache isolation and direct inaccessible paths with disposable Compose. Observe allocated and logical staging bytes, free-space headroom, concurrent uploads/reads, digest failures, missing masters, receipt/reconcile lag, safely reclaimable files and runtime health. Redact sensitive paths and credentials. B5b finalizes cleanup: reclaim private staging only after its lease ends, and superseded/orphan files only when no DB, active read, publication or pending recovery/backup step needs them. No live history windows or history quotas; filesystem admission limits and bounded receipt lifetime are operational controls, not history.
 

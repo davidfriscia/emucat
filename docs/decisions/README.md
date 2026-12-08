@@ -74,3 +74,4 @@ file for a new decision. To change one, add a new record that supersedes it.
 | [0067](0067-dual-vm-execution-model.md)                 | One catalog with separate native and browser execution paths                   |
 | [0068](0068-private-first-browser-execution.md)         | Browser execution is owner-only; public catalog and screenshots are unchanged  |
 | [0069](0069-explicit-browser-media-persistence.md)      | Explicit browser media saves and one current server master per medium          |
+| [0070](0070-browser-runtime-release-delivery.md)        | Pinned runtime releases and MARS-first manual acceptance                       |
