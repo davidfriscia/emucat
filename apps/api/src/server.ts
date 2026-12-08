@@ -17,6 +17,7 @@ import { databaseReadiness } from './readiness.js';
 import { DEFAULT_PAIRING_RATE_LIMITS } from './routes/agent-pairing.js';
 import { announceSetupToken, DEFAULT_AUTH_RATE_LIMITS } from './routes/auth.js';
 import type { BrowserDependencies } from './routes/browser.js';
+import { MARS_REFERENCE_ENV } from './browser-workbench/reference-package.js';
 import { NO_REPOSITORY_ACCESS, SshRepositoryAccess } from './repository-access/ssh.js';
 import { NotesStorage } from './notes/storage.js';
 import { fileMediaStorage } from './storage/media-storage.js';
@@ -38,6 +39,10 @@ async function main(): Promise<void> {
   const migrations = await loadMigrations();
   const browser: BrowserDependencies = {
     browserEmulationEnabled: config.browserEmulationEnabled,
+    browserWorkbench:
+      config.environment === MARS_REFERENCE_ENV && config.browserRuntimeUrl
+        ? { runtimeUrl: config.browserRuntimeUrl, mediaRoot: config.browserMediaPath }
+        : undefined,
     pool,
     storage: fileMediaStorage(config.storagePath),
     notes: new NotesStorage(config.notesPath),

@@ -79,9 +79,19 @@ case ${1:-} in
         echo "Previously applied: 1"
         exit 0
         ;;
+      exec)
+        [[ ${2:-} == -T && ${3:-} == api && ${4:-} == sh && $* == *'/data/browser-media'* ]] || exit 64
+        root=$(cd "$fake/../.." && pwd)
+        cd "$root/data/browser-media" || exit 1
+        media=()
+        for dir in firmware library; do [[ ! -d $dir ]] || media+=("$dir"); done
+        if ((${#media[@]})); then tar -czf - "${media[@]}"; else tar -czf - --files-from /dev/null; fi
+        exit
+        ;;
       up)
         if [[ $fail == up ]]; then echo "container unhealthy" >&2; exit 1; fi
         printf '%s' "${EMUCAT_RELEASE:?}" >"$fake/running"
+        printf '%s' "${EMUCAT_RUNTIME_DIGEST:-}" >"$fake/running-runtime"
         exit 0
         ;;
       ps) [[ -s $fake/running ]] && echo "container-${2:-}"; exit 0 ;;

@@ -305,6 +305,7 @@ export async function getOwnedBrowserVm(
   pool: Pool,
   ownerId: string,
   vm: BrowserVmIdentity,
+  runtimeAvailable = false,
 ): Promise<BrowserVmDetail | null> {
   const [rows] = await pool.execute<BrowserVmRow[]>(
     `SELECT vm.emulator_type, vm.vm_name, vm.display_name, vm.description
@@ -317,17 +318,62 @@ export async function getOwnedBrowserVm(
   if (!row) return null;
   const fields = browserCatalogFields(row);
   const tags = await tagsOfVms(pool, [fields]);
+  const [gallery] = await pool.execute<RowDataPacket[]>(
+    `SELECT media.id, media.width_px, media.height_px, media.is_main
+     ${BROWSER_CATALOG_FROM}
+     JOIN vm_media AS media ON media.emulator_type = vm.emulator_type AND media.vm_name = vm.vm_name
+     WHERE browser.owner_user_id = ? AND vm.visibility = 'private'
+       AND media.visibility = 'private' AND media.uploaded_by_user_id IS NOT NULL
+       AND vm.emulator_type = ? AND vm.vm_name = ?
+     ORDER BY ${MEDIA_ORDER}
+     LIMIT 200`,
+    [ownerId, vm.emulatorType, vm.vmName],
+  );
+  const images = gallery.map((item) => ({
+    id: item.id as string,
+    widthPx: item.width_px as number,
+    heightPx: item.height_px as number,
+    tags: [],
+  }));
+  const mainIndex = gallery.findIndex((item) => Boolean(item.is_main));
+  const main = images[mainIndex < 0 ? 0 : mainIndex];
+  const [bindings] = runtimeAvailable
+    ? await pool.execute<RowDataPacket[]>(
+        `SELECT 1 FROM browser_reference_bindings AS binding
+         JOIN browser_vms AS browser USING (emulator_type, vm_name)
+         WHERE browser.owner_user_id = ? AND binding.emulator_type = ? AND binding.vm_name = ?`,
+        [ownerId, vm.emulatorType, vm.vmName],
+      )
+    : [[]];
   return {
     ...fields,
     description: row.description,
     tags: tags.get(vmKey(fields)) ?? [],
-    gallery: [],
-    actions: { execution: 'unavailable' },
+    mainImage: main ? { id: main.id, widthPx: main.widthPx, heightPx: main.heightPx } : null,
+    gallery: images,
+    actions: { execution: bindings.length ? 'workbench' : 'unavailable' },
   };
 }
 
 function storageKeyColumn(variant: MediaVariant): 'jpeg_key' | 'thumbnail_key' {
   return variant === 'full' ? 'jpeg_key' : 'thumbnail_key';
+}
+
+export async function browserMediaKey(
+  pool: Pool,
+  ownerId: string,
+  mediaId: string,
+  variant: MediaVariant,
+): Promise<string | null> {
+  const [rows] = await pool.execute<RowDataPacket[]>(
+    `SELECT media.${storageKeyColumn(variant)} AS storage_key
+     ${BROWSER_CATALOG_FROM}
+     JOIN vm_media AS media ON media.emulator_type = vm.emulator_type AND media.vm_name = vm.vm_name
+     WHERE media.id = ? AND browser.owner_user_id = ? AND vm.visibility = 'private'
+       AND media.visibility = 'private' AND media.uploaded_by_user_id IS NOT NULL`,
+    [mediaId, ownerId],
+  );
+  return (rows[0]?.storage_key as string | undefined) ?? null;
 }
 
 /**

@@ -70,6 +70,30 @@ schema upgrade, subtype integrity, native isolation and real session ownership. 
 Manual owner acceptance is on MARS using the [B1-R1 runbook](browser-emulation/b1-r1-mars-fixture-runbook.md),
 not a second Windows installation. This exception never applies to MOON and does not replace local or CI tests.
 
+For B2, add the targeted `test/browser-workbench.test.ts` to the API migration and browser catalog tests,
+using disposable MariaDB 11.4 (minimum) and 11.8 (development). The web tests
+`test/workbench-focus.test.tsx` and `test/workbench-keyboard.test.tsx` cover physical make/break pairing,
+virtual modifier latching, and special AT scan sequences. The real browser checks require Docker,
+Chromium, and the normal test database. Set `EMUCAT_RUNTIME_ORIGIN_E2E=1` for the Nginx origin check, and
+set `EMUCAT_B2_RUNTIME_ARCHIVE` and `EMUCAT_B2_RUNTIME_PIN` to absolute paths for the integrated test of a
+locally verified runtime. Then run:
+
+```powershell
+pnpm --filter @emucat/api test:e2e e2e/browser-runtime-origin.e2e.test.ts e2e/browser-workbench.e2e.test.ts
+```
+
+The integrated test uses generated guest bytes, never proprietary assets. Neither loopback origin
+is a deployed HTTPS endpoint. See the [B2 report](browser-emulation/b2-completion-report.md) for
+actual results and the separate real DOS qualification.
+
+With explicit permission to use the exact reference assets locally, rerun only
+`e2e/browser-workbench.e2e.test.ts` with `EMUCAT_B2_LOCAL_DOS_E2E=1` and the absolute source paths in
+`EMUCAT_B2_DOS_BIOS`, `EMUCAT_B2_DOS_CGA` and `EMUCAT_B2_DOS_FLOPPY`. This opt-in run verifies source
+hashes and reads guest prompts from the live CGA canvas without adding debug access to the runtime.
+It uses the same loopback-only application,
+disposable database and static runtime. Do not use this setting in CI or as a substitute for the
+separate authorization and controlled MARS import.
+
 ## API test workers
 
 Each API test creates a database of its own and applies every migration to it: the isolation every test relies on.

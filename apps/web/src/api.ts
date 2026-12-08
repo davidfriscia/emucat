@@ -1,4 +1,9 @@
 import {
+  BROWSER_SCREENSHOT_MAX_BYTES,
+  browserLaunchSchema,
+  mediaUploadResponseSchema,
+  type BrowserAsset,
+  type BrowserLaunch,
   ARCHIVE_PREVIEW_HEADERS,
   archiveEntryDetailsSchema,
   archiveListingResponseSchema,
@@ -239,15 +244,17 @@ export function setSessionLostHandler(handler: (() => void) | null): void {
 interface RequestOptions {
   method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   body?: unknown;
+  bytes?: Blob;
   signal?: AbortSignal | undefined;
   /** Only the few a route documents, such as `if-match`. */
   headers?: Record<string, string>;
 }
 
 async function send(path: string, options: RequestOptions): Promise<Response> {
-  const { method = 'GET', body, signal } = options;
+  const { method = 'GET', body, bytes, signal } = options;
   const headers: Record<string, string> = { ...options.headers };
   if (body !== undefined) headers['content-type'] = 'application/json';
+  if (bytes !== undefined) headers['content-type'] = 'application/octet-stream';
   if (method !== 'GET' && csrfToken) headers[CSRF_HEADER] = csrfToken;
 
   let response: Response;
@@ -257,7 +264,11 @@ async function send(path: string, options: RequestOptions): Promise<Response> {
       headers,
       credentials: 'same-origin',
       signal: signal ?? null,
-      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+      ...(bytes !== undefined
+        ? { body: bytes }
+        : body !== undefined
+          ? { body: JSON.stringify(body) }
+          : {}),
     });
   } catch (error) {
     if (signal?.aborted) throw error;
@@ -400,6 +411,78 @@ export function fetchBrowserVm(
   signal?: AbortSignal,
 ): Promise<BrowserVmDetail> {
   return requestJson(relative(browserVmApiPath(vm)), browserVmDetailSchema, { signal });
+}
+
+export function fetchBrowserLaunch(vm: BrowserVmIdentity, signal?: AbortSignal) {
+  return requestJson(`${relative(browserVmApiPath(vm))}/launch`, browserLaunchSchema, { signal });
+}
+
+async function browserDigest(bytes: ArrayBuffer): Promise<string> {
+  return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), (byte) =>
+    byte.toString(16).padStart(2, '0'),
+  ).join('');
+}
+
+export async function fetchBrowserAsset(
+  vm: BrowserVmIdentity,
+  role: BrowserAsset,
+  expected: BrowserLaunch['assets'][BrowserAsset],
+  signal: AbortSignal,
+): Promise<ArrayBuffer> {
+  const response = await send(`${relative(browserVmApiPath(vm))}/assets/${role}`, { signal });
+  if (!response.body || Number(response.headers.get('content-length')) !== expected.size) {
+    await response.body?.cancel();
+    throw new ApiRequestError(
+      502,
+      'browser_asset_invalid',
+      'Reference media length could not be verified',
+    );
+  }
+  const reader = response.body.getReader();
+  const bytes = new Uint8Array(expected.size);
+  let length = 0;
+  try {
+    for (;;) {
+      const next = await reader.read();
+      if (next.done) break;
+      if (length + next.value.length > bytes.length) {
+        throw new ApiRequestError(
+          502,
+          'browser_asset_invalid',
+          'Reference media exceeds its expected length',
+        );
+      }
+      bytes.set(next.value, length);
+      length += next.value.length;
+    }
+  } finally {
+    await reader.cancel();
+    reader.releaseLock();
+  }
+  if (length !== expected.size || (await browserDigest(bytes.buffer)) !== expected.sha256) {
+    throw new ApiRequestError(
+      502,
+      'browser_asset_invalid',
+      'Reference media could not be verified',
+    );
+  }
+  return bytes.buffer;
+}
+
+export async function uploadBrowserScreenshot(
+  vm: BrowserVmIdentity,
+  png: Blob,
+  signal: AbortSignal,
+) {
+  if (png.type !== 'image/png' || png.size < 1 || png.size > BROWSER_SCREENSHOT_MAX_BYTES) {
+    throw new ApiRequestError(422, 'invalid_image', 'The Workbench capture is not a supported PNG');
+  }
+  const sha256 = await browserDigest(await png.arrayBuffer());
+  return requestJson(
+    `${relative(browserVmApiPath(vm))}/screenshots?sha256=${sha256}`,
+    mediaUploadResponseSchema,
+    { method: 'POST', bytes: png, signal },
+  );
 }
 
 // Administration

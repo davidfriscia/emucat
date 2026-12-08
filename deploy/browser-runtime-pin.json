@@ -1,0 +1,11 @@
+{
+  "engine": "pcx86",
+  "sourceRepository": "davidfriscia/pcjs",
+  "release": "pcx86-emucat-b2",
+  "asset": "pcx86-emucat-b2.tar",
+  "archiveSize": 536064,
+  "archiveSha256": "55b2b662433ea7493ebee490b235663c4a657c04eaa5129414b1dd809b3d1bac",
+  "sourceCommit": "7461b71afee6af4ff997d65602ef33b9d9ad28f4",
+  "bridgeProtocol": 1,
+  "adapterCompatibility": 1
+}

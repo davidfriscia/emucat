@@ -214,9 +214,7 @@ export type BrowserVmCard = z.infer<typeof browserVmCardSchema>;
 
 export const browserVmDetailSchema = publicVmDetailSchema.extend({
   ...browserCatalogFields,
-  mainImage: z.null(),
-  gallery: z.tuple([]),
-  actions: z.strictObject({ execution: z.literal('unavailable') }),
+  actions: z.strictObject({ execution: z.enum(['unavailable', 'workbench']) }),
 });
 export type BrowserVmDetail = z.infer<typeof browserVmDetailSchema>;
 

@@ -22,6 +22,13 @@ case $url in
     ;;
   */api/v1/info) ((healthy)) && echo '{"name":"EmuCat","version":"0.1.0"}' ;;
   */api/v1/agent/ws) ((write_out)) && printf '401' ;;
+  */runtime.html)
+    ((healthy)) || exit 22
+    digest=$(cat "$fake/running-runtime" 2>/dev/null || true)
+    [[ $digest =~ ^[0-9a-f]{64}$ && $url == */"$digest"/runtime.html ]] || exit 22
+    root=$(cd "$fake/../.." && pwd)
+    cat "$root/state/browser-runtimes/$digest/static/runtime.html" || exit 22
+    ;;
   *) ((healthy)) && echo '<!doctype html><div id="root"></div>' ;;
 esac
 exit 0

@@ -1,0 +1,50 @@
+worker_processes 1;
+pid /tmp/nginx.pid;
+error_log /dev/stderr warn;
+events { worker_connections 256; }
+http {
+    access_log off;
+    server_tokens off;
+    client_body_temp_path /tmp/client;
+    proxy_temp_path /tmp/proxy;
+    fastcgi_temp_path /tmp/fastcgi;
+    uwsgi_temp_path /tmp/uwsgi;
+    scgi_temp_path /tmp/scgi;
+    map $status $runtime_cache_control {
+        default "no-store";
+        200 "public, max-age=31536000, immutable";
+        206 "public, max-age=31536000, immutable";
+        304 "public, max-age=31536000, immutable";
+    }
+    types {
+        text/html html;
+        text/css css;
+        text/javascript js mjs;
+        text/plain txt;
+        application/json json;
+    }
+    server {
+        listen 8080;
+        server_name _;
+        location = /healthz {
+            allow 127.0.0.1;
+            deny all;
+            return 200 "ok\n";
+        }
+        location / { return 404; }
+    }
+    server {
+        listen 8080;
+        server_name @RUNTIME_HOST@;
+        add_header X-Content-Type-Options nosniff always;
+        add_header Referrer-Policy no-referrer always;
+        add_header Cache-Control $runtime_cache_control always;
+        add_header Permissions-Policy "camera=(), microphone=(), geolocation=(), usb=(), payment=(), serial=()" always;
+        add_header Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors @APP_ORIGIN@" always;
+        location ~ ^/@DIGEST@/(LICENSE\.txt|NOTICE\.txt|manifest\.json|pcx86\.js|runtime\.css|runtime\.html|runtime\.mjs)$ {
+            limit_except GET { deny all; }
+            alias /runtime/$1;
+        }
+        location / { return 404; }
+    }
+}

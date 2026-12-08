@@ -33,3 +33,4 @@ export * from './archive-inspection.js';
 export * from './transfers.js';
 export * from './archive-preview.js';
 export * from './disk-explorer.js';
+export * from './browser-workbench.js';

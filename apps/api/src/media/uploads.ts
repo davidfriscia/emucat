@@ -3,7 +3,13 @@ import { createWriteStream } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { Transform, type Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import type { FilesystemEmulatorType, MediaUploadResponse, VmIdentity } from '@emucat/contracts';
+import type {
+  BrowserVmIdentity,
+  CatalogVmIdentity,
+  FilesystemEmulatorType,
+  MediaUploadResponse,
+  VmIdentity,
+} from '@emucat/contracts';
 import type { FastifyBaseLogger } from 'fastify';
 import type { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { withTransaction } from '../db/pool.js';
@@ -146,7 +152,7 @@ export async function acknowledgedHashes(
 /** The deleted item these bytes were, while their deletion suppresses them for this VM. */
 async function findSuppressed(
   executor: Pool | PoolConnection,
-  vm: VmIdentity,
+  vm: CatalogVmIdentity,
   sha256: string,
 ): Promise<string | null> {
   const [rows] = await executor.execute<RowDataPacket[]>(
@@ -159,7 +165,7 @@ async function findSuppressed(
 
 async function findExisting(
   executor: Pool | PoolConnection,
-  vm: VmIdentity,
+  vm: CatalogVmIdentity,
   sha256: string,
 ): Promise<string | null> {
   const [rows] = await executor.execute<RowDataPacket[]>(
@@ -190,15 +196,15 @@ export class UploadGate {
   }
 }
 
-export interface UploadRequest {
-  agentId: string;
-  vm: VmIdentity;
+export type UploadRequest = {
   declaredSha256: string;
   sourcePath: string;
   capturedAt: Date | null;
-  captureId?: string;
   body: Readable;
-}
+} & (
+  | { agentId: string; vm: VmIdentity; captureId?: string; userId?: never }
+  | { userId: string; vm: BrowserVmIdentity; agentId?: never; captureId?: never }
+);
 
 export interface UploadOutcome extends MediaUploadResponse {
   sizeBytes: number;
@@ -268,7 +274,7 @@ export async function storeUpload(
   policy: MediaPolicy,
   request: UploadRequest,
 ): Promise<UploadOutcome> {
-  const { agentId, vm, declaredSha256, sourcePath, capturedAt, body, captureId } = request;
+  const { agentId, userId, vm, declaredSha256, sourcePath, capturedAt, body, captureId } = request;
   const staged = await storage.stagingPath('.upload');
   const stagedFull = `${staged}.full.jpg`;
   const stagedThumbnail = `${staged}.thumb.jpg`;
@@ -322,6 +328,9 @@ export async function storeUpload(
       }
       throw error;
     }
+    if (userId && image.mimeType !== 'image/png') {
+      throw new ApiError(415, 'unsupported_image', 'The Workbench capture must be a PNG');
+    }
 
     const mediaId = randomUUID();
     const originalKey = newMediaKey('media/originals', mediaId, image.extension);
@@ -338,18 +347,35 @@ export async function storeUpload(
 
       const winner = await withTransaction(pool, async (connection) => {
         // The same lock, in the same order, as every other change to this VM's media.
-        await connection.execute(
-          "SELECT 1 FROM virtual_machines WHERE execution_model = 'native' AND emulator_type = ? AND vm_name = ? FOR UPDATE",
-          [vm.emulatorType, vm.vmName],
-        );
-        const [allowed] = await connection.execute<RowDataPacket[]>(
-          `SELECT 1 FROM DUAL WHERE ${AGENT_MAY_UPLOAD}`,
-          mayUploadValues(agentId, vm),
-        );
-        // A revocation can arrive while the bytes are still on their way.
-        if (captureId) await requireCaptureUpload(connection, agentId, vm, captureId, sha256);
-        if (!captureId && allowed.length === 0) {
-          throw new ApiError(403, 'vm_not_assigned', 'This agent may no longer upload to this VM');
+        if (request.agentId !== undefined) {
+          await connection.execute(
+            "SELECT 1 FROM virtual_machines WHERE execution_model = 'native' AND emulator_type = ? AND vm_name = ? FOR UPDATE",
+            [vm.emulatorType, vm.vmName],
+          );
+          const [allowed] = await connection.execute<RowDataPacket[]>(
+            `SELECT 1 FROM DUAL WHERE ${AGENT_MAY_UPLOAD}`,
+            mayUploadValues(request.agentId, request.vm),
+          );
+          if (captureId)
+            await requireCaptureUpload(connection, request.agentId, request.vm, captureId, sha256);
+          if (!captureId && allowed.length === 0) {
+            throw new ApiError(
+              403,
+              'vm_not_assigned',
+              'This agent may no longer upload to this VM',
+            );
+          }
+        } else {
+          const [allowed] = await connection.execute<RowDataPacket[]>(
+            `SELECT 1 FROM virtual_machines AS vm
+             JOIN browser_vms AS browser USING (emulator_type, vm_name, execution_model)
+             JOIN browser_reference_bindings AS binding USING (emulator_type, vm_name)
+             WHERE vm.visibility = 'private' AND browser.owner_user_id = ?
+               AND vm.emulator_type = ? AND vm.vm_name = ? FOR UPDATE`,
+            [request.userId, vm.emulatorType, vm.vmName],
+          );
+          if (allowed.length === 0)
+            throw new ApiError(404, 'vm_not_found', 'Virtual machine not found');
         }
         const again = await findExisting(connection, vm, sha256);
         if (again) return again;
@@ -374,8 +400,8 @@ export async function storeUpload(
           `INSERT INTO vm_media
              (id, emulator_type, vm_name, original_filename, original_sha256, original_size_bytes,
               original_key, original_mime, jpeg_key, thumbnail_key, width_px, height_px, captured_at,
-              uploaded_by_agent_id, sort_order)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+              uploaded_by_agent_id, uploaded_by_user_id, sort_order)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
             mediaId,
             vm.emulatorType,
@@ -390,7 +416,8 @@ export async function storeUpload(
             image.widthPx,
             image.heightPx,
             capturedAt,
-            agentId,
+            agentId ?? null,
+            userId ?? null,
             Number(last[0]?.next_position ?? 1),
           ],
         );

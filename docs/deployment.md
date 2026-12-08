@@ -559,6 +559,11 @@ Media and notes are not in the dumps. Back up `/opt/emucat/data/media`, `/opt/em
 `/opt/emucat/backups` (and, separately and securely, `/opt/emucat/config`) with the host's usual file backups. A notes
 file is plain Markdown at `data/notes/<emulator>/<vm name>/<vm name> - notes.md`, and is the only copy of those notes.
 
+For B2 releases mounting `/data/browser-media`, `emucatctl` also writes a matching
+`.browser-media.tar.gz` with the verified SQL backup. Keep the two together. It includes only the immutable
+reference firmware and library, not staging, guest session disks, or gallery images. Restore matched
+database and file backups offline as described in the [B2 MARS runbook](browser-emulation/b2-mars-deployment-and-acceptance-runbook.md#5-failure-and-recovery).
+
 ### Upgrading to the release with VM notes
 
 That release adds `data/notes` and a Compose variable for it (`EMUCAT_NOTES_DIR`), and the installed tooling is
@@ -631,9 +636,10 @@ credential).
 
 For the single approved B1 browser acceptance record, use the
 [B1-R1 fixture runbook](browser-emulation/b1-r1-mars-fixture-runbook.md) with the existing MARS database.
-This is not a deployment prerequisite and never applies to MOON. The future
-[runtime delivery workflow](browser-emulation/development-and-runtime-delivery-workflow.md) is a B2 handoff,
-not an installed capability.
+This is not a deployment prerequisite and never applies to MOON. For B2, follow the
+[MARS Workbench runbook](browser-emulation/b2-mars-deployment-and-acceptance-runbook.md) for the
+separate runtime origin, tooling install, verified release pin and rights-gated import. Do not seed or
+import the reference on MOON.
 
 Test server, branch `develop`, `https://emucat-test.dfri.info`, updates from Admin › Application Updates enabled. The
 default [`deploy.env.example`](../deploy/config/deploy.env.example) has the MARS values: the web container

@@ -16,6 +16,7 @@ const REQUIRED_TABLES = [
   'agents',
   'virtual_machines',
   'browser_vms',
+  'browser_reference_bindings',
   'vm_versions',
   'agent_vm_state',
   'vm_sessions',
@@ -104,7 +105,7 @@ describe('migration runner', () => {
     });
 
     it('upgrades populated 0021 data without changing native keys, rows or relationships', async () => {
-      const migrations = await loadMigrations();
+      const migrations = (await loadMigrations()).filter(({ version }) => version < '0023');
       for (const migration of migrations.filter(({ version }) => version < '0022')) {
         await writeFile(join(directory, `${migration.version}.sql`), migration.sql);
       }
@@ -156,7 +157,12 @@ describe('migration runner', () => {
           return Promise.all(tables.map(async (sql) => (await db.query(sql))[0]));
         };
         const before = await populateSnapshot();
-        expect((await migrate(scratch.options)).applied).toEqual(['0022_browser_vm_foundation']);
+        const browserMigration = migrations.find(({ version }) => version.startsWith('0022_'));
+        if (!browserMigration) throw new Error('Missing B1 migration');
+        await writeFile(join(directory, `${browserMigration.version}.sql`), browserMigration.sql);
+        expect((await migrate(scratch.options, directory)).applied).toEqual([
+          '0022_browser_vm_foundation',
+        ]);
         expect(await populateSnapshot()).toEqual(before);
         expect(
           (await db.query('SELECT DISTINCT execution_model FROM virtual_machines'))[0],
@@ -230,7 +236,38 @@ describe('migration runner', () => {
         expect(readinessErrors).toEqual([
           expect.objectContaining({ message: 'Browser VM without its ownership subtype' }),
         ]);
-        expect((await migrate(scratch.options)).applied).toEqual([]);
+        expect((await migrate(scratch.options, directory)).applied).toEqual([]);
+      } finally {
+        await db.end();
+      }
+    });
+
+    it('upgrades B1 without changing the reference VM, assigning ownership or seeding its assets', async () => {
+      for (const migration of (await loadMigrations()).filter(({ version }) => version < '0023')) {
+        await writeFile(join(directory, `${migration.version}.sql`), migration.sql);
+      }
+      expect((await migrate(scratch.options, directory)).applied.at(-1)).toBe(
+        '0022_browser_vm_foundation',
+      );
+      const db = scratch.createPool();
+      try {
+        const owner = randomUUID();
+        await db.execute(
+          "INSERT INTO users (id, username, display_name, role, password_hash) VALUES (?, 'owner', 'Owner', 'user', 'synthetic')",
+          [owner],
+        );
+        await seedBrowserVm(db, owner);
+        const vmSnapshot = () =>
+          Promise.all([
+            db.query('SELECT * FROM browser_vms'),
+            db.query('SELECT * FROM virtual_machines'),
+          ]).then((queries) => queries.map(([rows]) => rows));
+        const before = await vmSnapshot();
+        expect((await migrate(scratch.options)).applied).toEqual([
+          '0023_browser_reference_workbench',
+        ]);
+        expect(await vmSnapshot()).toEqual(before);
+        expect((await db.query('SELECT * FROM browser_reference_bindings'))[0]).toEqual([]);
       } finally {
         await db.end();
       }

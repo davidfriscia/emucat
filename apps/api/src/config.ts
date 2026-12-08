@@ -1,5 +1,6 @@
 import { isAbsolute, resolve } from 'node:path';
 import {
+  browserRuntimeUrlSchema,
   TRANSFER_DEFAULT_CHUNK_BYTES,
   TRANSFER_MAX_CHUNK_BYTES,
   TRANSFER_MIN_CHUNK_BYTES,
@@ -32,6 +33,8 @@ const envSchema = z.object({
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   LOG_PRETTY: booleanFlag.default(false),
   BROWSER_EMULATION_ENABLED: emptyAsUndefined(booleanFlag.default(false)),
+  BROWSER_RUNTIME_URL: emptyAsUndefined(browserRuntimeUrlSchema.optional()),
+  BROWSER_MEDIA_PATH: z.string().min(1).default('var/browser-media'),
   DB_HOST: z.string().min(1).default('127.0.0.1'),
   DB_PORT: z.coerce.number().int().min(1).max(65535).default(3307),
   DB_NAME: z.string().min(1).default('emucat'),
@@ -191,6 +194,8 @@ export interface Config {
   logLevel: string;
   logPretty: boolean;
   browserEmulationEnabled: boolean;
+  browserRuntimeUrl: string | undefined;
+  browserMediaPath: string;
   database: {
     host: string;
     port: number;
@@ -235,6 +240,15 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     throw new ConfigError(`Invalid configuration:\n  ${problems.join('\n  ')}`);
   }
   const values = parsed.data;
+  if (
+    values.BROWSER_RUNTIME_URL &&
+    (!values.BROWSER_RUNTIME_URL.startsWith('https://') ||
+      !values.PUBLIC_ORIGIN ||
+      new URL(values.BROWSER_RUNTIME_URL).origin === new URL(values.PUBLIC_ORIGIN).origin)
+  )
+    throw new ConfigError(
+      'BROWSER_RUNTIME_URL must use HTTPS and requires a distinct PUBLIC_ORIGIN',
+    );
   if (values.ARCHIVE_DEFLATE_INDEX_CACHE_BYTES < values.ARCHIVE_DEFLATE_INDEX_MAX_BYTES) {
     throw new ConfigError(
       'Invalid configuration:\n  ARCHIVE_DEFLATE_INDEX_CACHE_BYTES must be at least ARCHIVE_DEFLATE_INDEX_MAX_BYTES',
@@ -264,6 +278,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     logLevel: values.LOG_LEVEL,
     logPretty: values.LOG_PRETTY,
     browserEmulationEnabled: values.BROWSER_EMULATION_ENABLED,
+    browserRuntimeUrl: values.BROWSER_RUNTIME_URL,
+    browserMediaPath: absolute(values.BROWSER_MEDIA_PATH),
     database: {
       host: values.DB_HOST,
       port: values.DB_PORT,

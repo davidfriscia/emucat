@@ -24,7 +24,7 @@ import {
   requireAgentVm,
   requireCaptureUpload,
   storeUpload,
-  UploadGate,
+  type UploadGate,
 } from '../media/uploads.js';
 import type { BrowserDependencies } from './browser.js';
 
@@ -92,9 +92,9 @@ export function registerAgentMediaRoutes(
   parent: FastifyInstance,
   dependencies: BrowserDependencies,
   authenticate: AgentAuthenticator,
+  gate: UploadGate,
 ): void {
   const { pool, storage, media: policy } = dependencies;
-  const gate = new UploadGate(policy.maxConcurrentUploads);
 
   void parent.register(
     async (api) => {

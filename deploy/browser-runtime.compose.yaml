@@ -1,0 +1,58 @@
+# Included only for releases with a verified runtime pin and generated release-local configuration.
+services:
+  api:
+    env_file:
+      - browser-runtime.env
+  web:
+    volumes:
+      - type: bind
+        source: ./browser-frame.conf
+        target: /etc/nginx/browser-frame.conf
+        read_only: true
+        bind:
+          create_host_path: false
+  browser-runtime:
+    image: emucat-web:${EMUCAT_RELEASE:?set by emucatctl}
+    entrypoint: [nginx, '-c', '/etc/nginx/browser-runtime.conf', '-g', 'daemon off;']
+    user: '101:101'
+    read_only: true
+    init: true
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    restart: unless-stopped
+    ports:
+      - '${EMUCAT_BIND_ADDRESS:-127.0.0.1}:${EMUCAT_BROWSER_RUNTIME_PORT:-8081}:8080'
+    tmpfs:
+      - /tmp:size=8m,uid=101,gid=101,mode=0700
+    volumes:
+      - type: bind
+        source: ./browser-runtime.conf
+        target: /etc/nginx/browser-runtime.conf
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${EMUCAT_RUNTIME_CACHE:?set by emucatctl}/${EMUCAT_RUNTIME_DIGEST:?set by emucatctl}/static
+        target: /runtime
+        read_only: true
+        bind:
+          create_host_path: false
+    networks: [browser-runtime]
+    healthcheck:
+      test: [CMD, wget, '-q', '-O', '/dev/null', 'http://127.0.0.1:8080/healthz']
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: '3'
+    deploy:
+      resources:
+        limits:
+          memory: 64m
+          pids: 64
+
+networks:
+  browser-runtime: {}

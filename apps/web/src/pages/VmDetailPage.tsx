@@ -1,6 +1,8 @@
 import { useCaptureGalleryRefresh } from '../components/CaptureScreenshot';
 import {
   adminVmRoute,
+  browserGalleryPath,
+  browserWorkbenchRoute,
   EMULATOR_LABELS,
   publicMediaPath,
   publicVmRoute,
@@ -9,13 +11,14 @@ import {
   type PublicMedia,
   type PublicVmDetail,
   type BrowserVmIdentity,
+  type BrowserVmDetail,
   type VmIdentity,
 } from '@emucat/contracts';
 import { useCallback, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { Link, Navigate } from 'react-router';
 import { ApiRequestError, fetchBrowserVm, fetchPublicVm } from '../api';
 import { useAuth } from '../auth';
-import { EmulatorBadge, VisibilityBadge, VmImage } from '../components/Catalog';
+import { EmulatorBadge, VisibilityBadge } from '../components/Catalog';
 import { VmLaunchDialog } from '../components/Execution';
 import {
   CardSizeControl,
@@ -269,13 +272,14 @@ function galleryItems(
   title: string,
   gallery: readonly PublicGalleryMedia[],
   mainImage: PublicMedia | null,
+  mediaPath = publicMediaPath,
 ): GalleryItem[] {
   return gallery.map((image, index) => ({
     id: image.id,
     label:
       image.id === mainImage?.id ? `Screenshot of ${title}` : `Screenshot ${index + 1} of ${title}`,
-    thumbnailSrc: publicMediaPath(image.id, 'thumbnail'),
-    fullSrc: publicMediaPath(image.id, 'full'),
+    thumbnailSrc: mediaPath(image.id, 'thumbnail'),
+    fullSrc: mediaPath(image.id, 'full'),
     widthPx: image.widthPx,
     heightPx: image.heightPx,
     isMain: image.id === mainImage?.id,
@@ -380,8 +384,17 @@ function BrowserVmDetail({ identity }: { identity: BrowserVmIdentity }) {
       />
     );
   }
-  const vm = state.data;
+  return <BrowserVmContent vm={state.data} />;
+}
+
+function BrowserVmContent({ vm }: { vm: BrowserVmDetail }) {
   const title = vmTitle(vm);
+  const items = useMemo(
+    () => galleryItems(title, vm.gallery, vm.mainImage, browserGalleryPath),
+    [title, vm.gallery, vm.mainImage],
+  );
+  const { open, registerThumbnail, viewer, openId } = useImageViewer(items);
+  const main = items.find((item) => item.isMain) ?? null;
   return (
     <>
       <title>{title} · EmuCat</title>
@@ -398,7 +411,7 @@ function BrowserVmDetail({ identity }: { identity: BrowserVmIdentity }) {
           </h2>
           <div className="vm-info-layout">
             <div className="vm-info-cover">
-              <VmImage src={null} alt="" />
+              <MainScreenshot item={main} onOpen={open} />
             </div>
             <div className="vm-info-text">
               <dl className="vm-facts">
@@ -412,7 +425,7 @@ function BrowserVmDetail({ identity }: { identity: BrowserVmIdentity }) {
                 </div>
                 <div>
                   <dt>Screenshots</dt>
-                  <dd>None yet</dd>
+                  <dd>{items.length || 'None yet'}</dd>
                 </div>
               </dl>
               <h3 className="h6 mt-3">Description</h3>
@@ -422,17 +435,34 @@ function BrowserVmDetail({ identity }: { identity: BrowserVmIdentity }) {
           </div>
         </div>
       </section>
-      <button
-        type="button"
-        className="btn btn-primary"
-        disabled
-        aria-describedby="workbench-unavailable"
-      >
-        Open Workbench
-      </button>
-      <p id="workbench-unavailable" className="form-text">
-        Browser runtime integration is not yet available.
-      </p>
+      {vm.actions.execution === 'workbench' ? (
+        <Link className="btn btn-primary mb-3" to={browserWorkbenchRoute(vm)}>
+          Open Workbench
+        </Link>
+      ) : (
+        <>
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled
+            aria-describedby="workbench-unavailable"
+          >
+            Open Workbench
+          </button>
+          <p id="workbench-unavailable" className="form-text">
+            Browser runtime integration is not yet available.
+          </p>
+        </>
+      )}
+      {items.length > 0 && (
+        <ScreenshotGallery
+          items={items}
+          onOpen={open}
+          registerThumbnail={registerThumbnail}
+          openId={openId}
+        />
+      )}
+      {viewer}
     </>
   );
 }

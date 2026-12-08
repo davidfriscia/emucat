@@ -15,7 +15,7 @@ import type {
   VersionDeletionOptions,
 } from '../cleanup/version-deletions.js';
 import type { ExecutionCoordinator } from '../execution/coordinator.js';
-import type { MediaPolicy } from '../media/uploads.js';
+import { UploadGate, type MediaPolicy } from '../media/uploads.js';
 import type { RegistrationCoordinator, RegistrationPolicy } from '../registration/coordinator.js';
 import type { RestoreCoordinator } from '../restore/coordinator.js';
 import type { RemasterCoordinator } from '../versions/remaster.js';
@@ -60,6 +60,7 @@ import { registerBrowserCatalogRoutes } from './browser-catalog.js';
 export interface BrowserDependencies {
   pool: Pool;
   browserEmulationEnabled?: boolean;
+  browserWorkbench?: { runtimeUrl: string; mediaRoot: string } | undefined;
   storage: MediaStorage;
   /** Per-VM Markdown notes (decision 0053). Without it, the notes routes answer 503 notes_unavailable. */
   notes?: NotesStorage | undefined;
@@ -129,10 +130,12 @@ export async function registerBrowserRoutes(
   });
   registerAuthRoutes(api, dependencies);
   registerPublicCatalogRoutes(api, dependencies);
-  if (dependencies.browserEmulationEnabled) registerBrowserCatalogRoutes(api, dependencies);
+  const uploadGate = new UploadGate(dependencies.media.maxConcurrentUploads);
+  if (dependencies.browserEmulationEnabled)
+    registerBrowserCatalogRoutes(api, dependencies, uploadGate);
   registerAdminCatalogRoutes(api, dependencies, hub);
   registerAdminTagRoutes(api, dependencies);
-  registerAgentMediaRoutes(api, dependencies, authenticateAgent);
+  registerAgentMediaRoutes(api, dependencies, authenticateAgent, uploadGate);
   registerAgentOvaImportRoutes(
     api,
     new OvaImportCoordinator(dependencies.pool, registrations, api.log),

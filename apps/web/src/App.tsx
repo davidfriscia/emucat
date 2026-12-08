@@ -23,6 +23,7 @@ import { NotFoundPage } from './pages/NotFoundPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { SetupPage } from './pages/SetupPage';
 import { VmDetailPage } from './pages/VmDetailPage';
+import { WorkbenchPage } from './pages/WorkbenchPage';
 import { ThemeProvider } from './theme';
 
 /** The old catalog management page is the catalog now: its filters, visibility included, still apply. */
@@ -40,6 +41,7 @@ export function App() {
     <ThemeProvider>
       <AuthProvider>
         <Routes>
+          <Route path="vms/:emulatorType/:vmName/workbench" element={<WorkbenchPage />} />
           <Route element={<Layout />}>
             <Route index element={<CatalogPage />} />
             <Route path="vms/:emulatorType/:vmName" element={<VmDetailPage />} />

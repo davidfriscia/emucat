@@ -110,6 +110,7 @@ load_config() {
   : "${EMUCAT_HEALTH_TIMEOUT_SECONDS:=180}"
   : "${EMUCAT_GIT_SSH_KEY:=}"
   : "${EMUCAT_PUBLIC_URL:=}"
+  : "${EMUCAT_BROWSER_RUNTIME_PORT:=8081}"
 
   for name in EMUCAT_ROOT EMUCAT_SOCKET_DIR; do
     require_absolute "$name"
@@ -121,6 +122,10 @@ load_config() {
   [[ -z $EMUCAT_GIT_SSH_KEY ]] || require_absolute EMUCAT_GIT_SSH_KEY
   [[ $EMUCAT_PROJECT =~ ^[a-z0-9][a-z0-9_-]{0,31}$ ]] || abort "EMUCAT_PROJECT is not valid"
   [[ $EMUCAT_HTTP_PORT =~ ^[0-9]{1,5}$ ]] || abort "EMUCAT_HTTP_PORT is not a port"
+  [[ $EMUCAT_BROWSER_RUNTIME_PORT =~ ^[0-9]{1,5}$ ]] &&
+    ((10#$EMUCAT_BROWSER_RUNTIME_PORT > 0 && 10#$EMUCAT_BROWSER_RUNTIME_PORT <= 65535 &&
+      10#$EMUCAT_BROWSER_RUNTIME_PORT != 10#$EMUCAT_HTTP_PORT)) ||
+    abort "EMUCAT_BROWSER_RUNTIME_PORT must be a separate port"
   [[ $EMUCAT_BIND_ADDRESS =~ ^[0-9a-fA-F.:]+$ ]] || abort "EMUCAT_BIND_ADDRESS must be an IP address"
   [[ $EMUCAT_KEEP_RELEASES =~ ^[0-9]+$ && $EMUCAT_KEEP_RELEASES -ge 2 ]] ||
     abort "EMUCAT_KEEP_RELEASES must be 2 or more"
@@ -146,6 +151,7 @@ load_config() {
   [[ $host == 0.0.0.0 ]] && host=127.0.0.1
   [[ $host == *:* ]] && host="[$host]"
   readonly INGRESS="http://$host:$EMUCAT_HTTP_PORT"
+  readonly RUNTIME_INGRESS="http://$host:$EMUCAT_BROWSER_RUNTIME_PORT"
 
   # The server's own repository connection (decision 0055): passed to the API only for the files that exist, as
   # paths inside the container. A key without known_hosts is still passed, so that the API refuses it visibly
@@ -162,9 +168,11 @@ load_config() {
 
   # Everything Compose substitutes into compose.yaml. The file and directory paths are derived.
   export EMUCAT_PROJECT EMUCAT_ENVIRONMENT EMUCAT_APP_ENV_FILE EMUCAT_DEPLOYER_TOKEN_FILE EMUCAT_MEDIA_DIR EMUCAT_NOTES_DIR \
+    EMUCAT_BROWSER_MEDIA_DIR \
     EMUCAT_SOCKET_DIR EMUCAT_SOCKET_GID EMUCAT_APP_UID EMUCAT_APP_GID EMUCAT_BIND_ADDRESS EMUCAT_HTTP_PORT \
     EMUCAT_TRUSTED_PROXIES EMUCAT_DB_HOST_GATEWAY EMUCAT_EDGE_SUBNET EMUCAT_INTERNAL_SUBNET EMUCAT_DATABASE_SUBNET \
     EMUCAT_API_MEMORY_LIMIT EMUCAT_TRANSFERS_DIR EMUCAT_REPOSITORY_SSH_DIR EMUCAT_REPOSITORY_SSH_KEY \
+    EMUCAT_RUNTIME_CACHE EMUCAT_BROWSER_RUNTIME_PORT \
     EMUCAT_REPOSITORY_SSH_KNOWN_HOSTS EMUCAT_REPOSITORY_SSH_PASSPHRASE EMUCAT_REPOSITORY_SUBNET
 }
 
@@ -176,6 +184,7 @@ load_config() {
 #   state/       current release, operations and their logs, the lock, build exports, the account's home
 #   data/media/  screenshots and other media, owned by the API container's UID
 #   data/notes/  per-VM Markdown notes, owned by the API container's UID
+#   data/browser-media/  private firmware and immutable library images, owned by the API container's UID
 #   data/transfers/  repository transfer and clone staging (decision 0055), owned by the API container's UID
 #   config/repository-ssh/  the server's own repository key and known_hosts, owned by the API container's UID
 #   backups/     database dumps
@@ -188,6 +197,7 @@ layout_paths() {
   readonly DATA_DIR=$EMUCAT_ROOT/data
   readonly BACKUP_DIR=$EMUCAT_ROOT/backups
   readonly BUILDS=$STATE/builds
+  readonly EMUCAT_RUNTIME_CACHE=$STATE/browser-runtimes
   readonly DEPLOY_HOME=$STATE/home
   readonly OPERATIONS=$STATE/operations
   readonly LOCK_FILE=$STATE/deploy.lock
@@ -197,6 +207,7 @@ layout_paths() {
   readonly EMUCAT_DEPLOYER_TOKEN_FILE=$CONFIG_DIR/deployer.token
   readonly EMUCAT_MEDIA_DIR=$DATA_DIR/media
   readonly EMUCAT_NOTES_DIR=$DATA_DIR/notes
+  readonly EMUCAT_BROWSER_MEDIA_DIR=$DATA_DIR/browser-media
   readonly EMUCAT_TRANSFERS_DIR=$DATA_DIR/transfers
   readonly EMUCAT_REPOSITORY_SSH_DIR=$CONFIG_DIR/repository-ssh
   readonly REPOSITORY_SSH_MOUNT=/run/secrets/repository-ssh
@@ -263,11 +274,68 @@ git_repo() {
 }
 
 compose_for() {
-  local release=$1
+  local release=$1 digest=''
   shift
   [[ $release =~ $COMMIT_RE ]] || abort "internal: invalid release $release"
-  EMUCAT_RELEASE=$release docker compose --project-name "$EMUCAT_PROJECT" \
-    --project-directory "$RELEASES/$release" --file "$RELEASES/$release/compose.yaml" "$@"
+  local dir=$RELEASES/$release options=()
+  if [[ -f $dir/browser-runtime-pin.json ]]; then
+    [[ -f $dir/browser-runtime.digest && -f $dir/browser-runtime.compose.yaml ]] || return 1
+    digest=$(<"$dir/browser-runtime.digest")
+    [[ $digest =~ ^[a-f0-9]{64}$ ]] || return 1
+    options=(--file "$dir/browser-runtime.compose.yaml")
+  fi
+  EMUCAT_RELEASE=$release EMUCAT_RUNTIME_DIGEST=$digest docker compose --project-name "$EMUCAT_PROJECT" \
+    --project-directory "$dir" --file "$dir/compose.yaml" "${options[@]}" "$@"
+}
+
+prepare_browser_runtime() {
+  local source=$1 dir=$2 digest runtime_host
+  local pin=$source/deploy/browser-runtime-pin.json
+  [[ -f $pin ]] || return 0
+  local B2_PUBLIC_ORIGIN='' B2_BROWSER_RUNTIME_ORIGIN=''
+  read_env_file "$EMUCAT_APP_ENV_FILE" '^(PUBLIC_ORIGIN|BROWSER_RUNTIME_ORIGIN)$' B2_
+  local origin_re='^https://[a-z0-9]([a-z0-9.-]*[a-z0-9])?$'
+  [[ $B2_PUBLIC_ORIGIN =~ $origin_re && $B2_BROWSER_RUNTIME_ORIGIN =~ $origin_re &&
+    $B2_PUBLIC_ORIGIN != "$B2_BROWSER_RUNTIME_ORIGIN" ]] ||
+    fail configuration_invalid "PUBLIC_ORIGIN and BROWSER_RUNTIME_ORIGIN must be distinct HTTPS hostnames"
+  runtime_host=${B2_BROWSER_RUNTIME_ORIGIN#https://}
+  [[ -d $EMUCAT_RUNTIME_CACHE && ! -L $EMUCAT_RUNTIME_CACHE ]] ||
+    fail configuration_invalid "The browser runtime cache is missing; run emucatctl install"
+  say "Verifying the pinned browser runtime"
+  digest=$(node "$TOOLING/bin/browser-runtime.mjs" acquire "$pin" "$EMUCAT_RUNTIME_CACHE") ||
+    fail runtime_acquisition_failed "Cannot verify the pinned browser runtime; the active release is unchanged"
+  [[ $digest =~ ^[a-f0-9]{64}$ ]] || fail runtime_acquisition_failed "Runtime verifier did not return a digest"
+  mkdir -p -- "$dir"
+  cp -- "$source/deploy/browser-runtime.compose.yaml" "$dir/browser-runtime.compose.yaml"
+  sed -e "s|@APP_ORIGIN@|$B2_PUBLIC_ORIGIN|g" -e "s|@RUNTIME_HOST@|$runtime_host|g" \
+    -e "s|@DIGEST@|$digest|g" "$source/deploy/nginx/browser-runtime.conf.template" >"$dir/browser-runtime.conf"
+  printf 'add_header Content-Security-Policy "frame-src %s" always;\n' "$B2_BROWSER_RUNTIME_ORIGIN" \
+    >"$dir/browser-frame.conf"
+  chmod 644 -- "$dir/browser-runtime.conf" "$dir/browser-frame.conf"
+  printf 'BROWSER_RUNTIME_URL=%s/%s/runtime.html\n' "$B2_BROWSER_RUNTIME_ORIGIN" "$digest" \
+    >"$dir/browser-runtime.env"
+  printf '%s\n' "$runtime_host" >"$dir/browser-runtime.host"
+  printf '%s\n' "$digest" >"$dir/browser-runtime.digest"
+  cp -- "$pin" "$dir/browser-runtime-pin.json"
+}
+
+verify_cached_runtime() {
+  local dir=$RELEASES/$1 digest
+  [[ -f $dir/browser-runtime-pin.json ]] || return 0
+  digest=$(node "$TOOLING/bin/browser-runtime.mjs" verify "$dir/browser-runtime-pin.json" "$EMUCAT_RUNTIME_CACHE") ||
+    return 1
+  [[ -f $dir/browser-runtime.digest && $(<"$dir/browser-runtime.digest") == "$digest" ]]
+}
+
+runtime_ready() {
+  local dir=$RELEASES/$1 digest host
+  [[ -f $dir/browser-runtime-pin.json ]] || return 0
+  [[ -f $dir/browser-runtime.digest && -f $dir/browser-runtime.host ]] || return 1
+  digest=$(<"$dir/browser-runtime.digest")
+  host=$(<"$dir/browser-runtime.host")
+  [[ $digest =~ ^[a-f0-9]{64}$ ]] || return 1
+  curl --silent --fail --max-time 5 --header "Host: $host" "$RUNTIME_INGRESS/$digest/runtime.html" |
+    cmp -s -- - "$EMUCAT_RUNTIME_CACHE/$digest/static/runtime.html"
 }
 
 json_string_or_null() {
@@ -404,8 +472,9 @@ restore_previous_release() {
     return
   fi
   say "Restoring the previous release $PREVIOUS_RELEASE"
-  if compose_for "$PREVIOUS_RELEASE" up --detach --wait --wait-timeout "$EMUCAT_HEALTH_TIMEOUT_SECONDS" \
-    --remove-orphans && ingress_ready; then
+  if verify_cached_runtime "$PREVIOUS_RELEASE" &&
+    compose_for "$PREVIOUS_RELEASE" up --detach --wait --wait-timeout "$EMUCAT_HEALTH_TIMEOUT_SECONDS" \
+      --remove-orphans && ingress_ready && runtime_ready "$PREVIOUS_RELEASE"; then
     emit rollback restored_previous "The previous release is running again"
   else
     emit rollback failed "The previous release did not come back healthy"
@@ -446,7 +515,7 @@ finish_success() {
 # temporary name and renamed only once it has been checked, so a file without the suffix is complete.
 BACKUP_FILE=
 backup_database() {
-  local label=$1 stamp partial
+  local label=$1 release=${2:-} stamp partial browser_partial
   mkdir -p -- "$BACKUP_DIR"
   write_db_option_file
   stamp=$(date -u +%Y%m%dT%H%M%S%3NZ)
@@ -464,6 +533,24 @@ backup_database() {
     rm -f -- "$partial"
     return 1
   fi
+  if [[ -n $release ]] && grep -q 'target: /data/browser-media' "$RELEASES/$release/compose.yaml"; then
+    browser_partial=${BACKUP_FILE%.sql.gz}.browser-media.tar.gz.partial
+    # Administrative imports share the deployment lock, so the dump and immutable bytes cannot
+    # cross an import boundary. The API account alone can read these directories on the host.
+    if ! compose_for "$release" exec -T api sh -eu -c '
+      cd /data/browser-media
+      set --
+      if [ -d firmware ]; then set -- "$@" firmware; fi
+      if [ -d library ]; then set -- "$@" library; fi
+      if [ "$#" -gt 0 ]; then tar -czf - "$@"; else tar -czf - --files-from /dev/null; fi
+      ' </dev/null >"$browser_partial" || ! gzip -t -- "$browser_partial" ||
+      ! tar -tzf "$browser_partial" >/dev/null; then
+      rm -f -- "$partial" "$browser_partial"
+      return 1
+    fi
+    chmod 640 -- "$browser_partial"
+    mv -- "$browser_partial" "${browser_partial%.partial}"
+  fi
   chmod 640 -- "$partial"
   mv -- "$partial" "$BACKUP_FILE"
   prune_backups
@@ -478,7 +565,7 @@ prune_backups() {
   # Names start with a UTC timestamp, so glob order is age order.
   for ((index = 0; index < count - EMUCAT_BACKUP_RETENTION_COUNT; index++)); do
     say "Removing old backup ${files[index]##*/} (EMUCAT_BACKUP_RETENTION_COUNT=$EMUCAT_BACKUP_RETENTION_COUNT)"
-    rm -f -- "${files[index]}"
+    rm -f -- "${files[index]}" "${files[index]%.sql.gz}.browser-media.tar.gz"
   done
 }
 
@@ -494,7 +581,10 @@ applied_migrations() {
 # --- Releases ------------------------------------------------------------------------------------------
 
 record_release() {
-  local commit=$1 previous=$2 at
+  local commit=$1 previous=$2 at digest=''
+  if [[ -f $RELEASES/$commit/browser-runtime-pin.json ]]; then
+    digest=$(<"$RELEASES/$commit/browser-runtime.digest")
+  fi
   at=$(now_iso)
   write_atomic "$CURRENT_FILE" <<JSON
 {
@@ -503,7 +593,8 @@ record_release() {
   "operationId": "$OPERATION_ID",
   "previous": "$previous",
   "branch": "$(json_escape "$EMUCAT_BRANCH")",
-  "environment": "$EMUCAT_ENVIRONMENT"
+  "environment": "$EMUCAT_ENVIRONMENT",
+  "browserRuntimeSha256": $(json_string_or_null "$digest")
 }
 JSON
   printf '%s\t%s\t%s\t%s\n' "$at" "$commit" "$previous" "$OPERATION_ID" >>"$RELEASES/history.tsv"
@@ -551,6 +642,8 @@ smoke_test() {
     [[ $revision == "$release" ]] ||
       fail verification_failed "The running $service container is not built from $release"
   done
+  runtime_ready "$release" ||
+    fail smoke_test_failed "The pinned browser runtime is not served through its dedicated ingress"
 }
 
 # --- Commands ------------------------------------------------------------------------------------------
@@ -568,6 +661,8 @@ Usage: emucatctl <command> [options]
   update [--yes] [--expect COMMIT]
                           Deploy the newest commit of the configured branch.
   backup                  Back up the application database now.
+  import-browser-reference < PACKAGE
+                          Validate and import the one private MARS browser reference package.
   rollback-app [--to COMMIT] [--yes]
                           Run a previously deployed release again, if the database allows it.
   logs [api|web] [--follow] [--tail N]
@@ -671,6 +766,8 @@ cmd_update() {
   [[ -d $EMUCAT_MEDIA_DIR ]] || fail configuration_invalid "The media directory does not exist"
   [[ -d $EMUCAT_NOTES_DIR && ! -L $EMUCAT_NOTES_DIR ]] ||
     fail configuration_invalid "The notes directory $EMUCAT_NOTES_DIR does not exist; run emucatctl install from this release"
+  [[ -d $EMUCAT_BROWSER_MEDIA_DIR && ! -L $EMUCAT_BROWSER_MEDIA_DIR ]] ||
+    fail configuration_invalid "The browser media directory is missing; run emucatctl install from this release"
   [[ -d $EMUCAT_TRANSFERS_DIR && ! -L $EMUCAT_TRANSFERS_DIR ]] ||
     fail configuration_invalid "The transfer staging directory $EMUCAT_TRANSFERS_DIR does not exist; run emucatctl install from this release"
   [[ -d $EMUCAT_REPOSITORY_SSH_DIR && ! -L $EMUCAT_REPOSITORY_SSH_DIR ]] ||
@@ -699,14 +796,17 @@ cmd_update() {
     fail target_changed "Branch $EMUCAT_BRANCH has moved since it was checked. Check for updates again."
   fi
   if [[ $TARGET == "$current" && $(running_revision api "$current") == "$current" ]] && ingress_ready; then
-    finish_success up_to_date "$TARGET is already deployed and healthy"
-    return 0
+    if verify_cached_runtime "$current" && runtime_ready "$current"; then
+      finish_success up_to_date "$TARGET is already deployed and healthy"
+      return 0
+    fi
   fi
 
   source=$BUILDS/$TARGET
   export_source "$TARGET" "$source" || fail fetch_failed "Cannot export commit $TARGET"
 
   stage building "API and web images"
+  prepare_browser_runtime "$source" "$RELEASES/$TARGET"
   started=$(now_iso)
   for component in api web; do
     docker build --file "$source/deploy/docker/$component.Dockerfile" --target runtime \
@@ -732,7 +832,7 @@ cmd_update() {
 
   stage backing_up_database
   if [[ -n ${current:-} ]] || [[ -n $(applied_migrations 2>/dev/null || true) ]]; then
-    backup_database "${current:0:12}" || fail backup_failed "The database backup failed; nothing was changed"
+    backup_database "${current:0:12}" "$current" || fail backup_failed "The application backup failed; nothing was changed"
     emit backup "${BACKUP_FILE##*/}"
     say "Backup ${BACKUP_FILE}"
   else
@@ -768,8 +868,28 @@ cmd_update() {
 
 cmd_backup() {
   acquire_lock || { say "An update is in progress." >&2; exit $EXIT_BUSY; }
-  backup_database manual || abort "the backup failed"
+  backup_database manual "$(current_commit)" || abort "the backup failed"
   say "Backup written to $BACKUP_FILE"
+  [[ ! -f ${BACKUP_FILE%.sql.gz}.browser-media.tar.gz ]] ||
+    say "Paired browser media backup: ${BACKUP_FILE%.sql.gz}.browser-media.tar.gz"
+}
+
+cmd_import_browser_reference() {
+  [[ $# == 0 && ! -t 0 ]] || abort "pass the reference package on stdin: emucatctl import-browser-reference < PACKAGE"
+  [[ $EMUCAT_ENVIRONMENT == test && $EMUCAT_BRANCH == develop ]] ||
+    abort "reference machine import is for MARS / develop only"
+  acquire_lock || { say "An update is in progress." >&2; exit $EXIT_BUSY; }
+  local current
+  current=$(current_commit)
+  [[ -n $current && -f $RELEASES/$current/browser-runtime-pin.json ]] &&
+    verify_cached_runtime "$current" && runtime_ready "$current" && ingress_ready &&
+    [[ $(running_revision api "$current") == "$current" ]] ||
+    abort "the current B2 application and pinned runtime must be healthy before import"
+  backup_database browser-reference "$current" || abort "the pre-import backup failed; nothing was imported"
+  say "Pre-import backup: $BACKUP_FILE"
+  compose_for "$current" exec -T api node dist/browser-workbench/reference-cli.js import ||
+    abort "reference import was refused; retain the package for a safe retry"
+  say "Reference package verified and bound to the existing private VM."
 }
 
 cmd_rollback() {
@@ -802,6 +922,7 @@ cmd_rollback() {
       exit $EXIT_UNSAFE
     fi
   done <<<"$applied"
+  verify_cached_runtime "$to" || abort "the pinned runtime of $to is missing or invalid; no release was changed"
   [[ $yes -eq 1 ]] || confirm "Run $to again instead of $current on $EMUCAT_ENVIRONMENT?"
 
   start_operation "cli:rollback"
@@ -1046,7 +1167,7 @@ create_layout() {
   # Readable by the deployment account (deploy.env, app.env, known_hosts), writable by root only.
   install -d -o root -g "$EMUCAT_DEPLOY_USER" -m 0750 "$CONFIG_DIR"
   install -d -o "$EMUCAT_DEPLOY_USER" -g "$EMUCAT_DEPLOY_USER" -m 0750 \
-    "$REPO" "$RELEASES" "$STATE" "$OPERATIONS" "$BUILDS" "$BACKUP_DIR"
+    "$REPO" "$RELEASES" "$STATE" "$OPERATIONS" "$BUILDS" "$BACKUP_DIR" "$EMUCAT_RUNTIME_CACHE"
   install -d -o "$EMUCAT_DEPLOY_USER" -g "$EMUCAT_DEPLOY_USER" -m 0700 "$DEPLOY_HOME"
   # The media belongs to the application account the API container runs as.
   local media_owner="$EMUCAT_APP_USER:$EMUCAT_APP_GROUP"
@@ -1084,6 +1205,12 @@ create_layout() {
     install -d -o "$EMUCAT_APP_USER" -g "$EMUCAT_APP_GROUP" -m 0750 "$EMUCAT_TRANSFERS_DIR"
   elif [[ $(stat -c %u:%g -- "$EMUCAT_TRANSFERS_DIR") != "$EMUCAT_APP_UID:$EMUCAT_APP_GID" ]]; then
     warn "$EMUCAT_TRANSFERS_DIR is not owned by $media_owner; fix it by hand (see docs/deployment.md)"
+  fi
+  [[ ! -L $EMUCAT_BROWSER_MEDIA_DIR ]] || abort "$EMUCAT_BROWSER_MEDIA_DIR must be a directory, not a link"
+  if [[ ! -d $EMUCAT_BROWSER_MEDIA_DIR ]]; then
+    install -d -o "$EMUCAT_APP_USER" -g "$EMUCAT_APP_GROUP" -m 0750 "$EMUCAT_BROWSER_MEDIA_DIR"
+  elif [[ $(stat -c %u:%g -- "$EMUCAT_BROWSER_MEDIA_DIR") != "$EMUCAT_APP_UID:$EMUCAT_APP_GID" ]]; then
+    abort "$EMUCAT_BROWSER_MEDIA_DIR must be owned by $media_owner"
   fi
   # The server's repository key lives here, readable by the application account only. 0711: others may reach a
   # file by its name, as emucatctl does to see whether a key exists, and list nothing. The key is never created
@@ -1221,6 +1348,7 @@ cmd_install() {
   staged=$(mktemp -d "$EMUCAT_ROOT/tooling.XXXXXX")
   install -d -m 0755 "$staged/bin" "$staged/deployer" "$staged/systemd"
   install -m 0755 "$source/deploy/bin/emucatctl" "$staged/bin/emucatctl"
+  install -m 0644 "$source/deploy/bin/browser-runtime.mjs" "$staged/bin/browser-runtime.mjs"
   # The deployment service, compiled to plain JavaScript in a container from this checkout's lockfile, so
   # that the host's Node.js needs no TypeScript support, global packages or node_modules. Built before
   # anything is replaced: a failed build leaves the installed tooling as it was.
@@ -1305,6 +1433,7 @@ main() {
     check-update) drop_privileges check-update "$@"; cmd_check_update "$@" ;;
     update) drop_privileges update "$@"; cmd_update "$@" ;;
     backup) drop_privileges backup "$@"; cmd_backup "$@" ;;
+    import-browser-reference) drop_privileges import-browser-reference "$@"; cmd_import_browser_reference "$@" ;;
     rollback-app) drop_privileges rollback-app "$@"; cmd_rollback "$@" ;;
     logs) drop_privileges logs "$@"; cmd_logs "$@" ;;
     *) usage >&2; exit 2 ;;

@@ -1,11 +1,21 @@
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import {
+  appendFileSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { gunzipSync } from 'node:zlib';
 import { after, afterEach, describe, it } from 'node:test';
 import { deriveOperation } from '../src/operations.ts';
-import { createHost, CTL, DB_PASSWORD, lastValue, type Host } from './harness.ts';
+import { createHost, CTL, DB_PASSWORD, lastValue, REPOSITORY, type Host } from './harness.ts';
 
 /**
  * emucatctl against a disposable host. Real bash, Git and flock; fake docker, mariadb and curl. Run in
@@ -53,6 +63,111 @@ function update(h: Host, ...args: string[]) {
 }
 
 const builds = (h: Host) => h.calls().filter((call) => call.startsWith('docker build'));
+const sha256 = (bytes: Buffer | string) => createHash('sha256').update(bytes).digest('hex');
+
+function runtimeRelease(h: Host, release: string) {
+  const cache = join(h.root, 'state/browser-runtimes');
+  const installed = join(h.root, 'tooling/bin');
+  const fixture = join(h.dir, release);
+  for (const path of [cache, installed, fixture, join(h.work, 'deploy/nginx')]) {
+    mkdirSync(path, { recursive: true });
+  }
+  for (const name of ['browser-runtime.compose.yaml', 'nginx/browser-runtime.conf.template']) {
+    copyFileSync(join(REPOSITORY, 'deploy', name), join(h.work, 'deploy', name));
+  }
+  const verifier = join(installed, 'browser-runtime.mjs');
+  copyFileSync(join(REPOSITORY, 'deploy/bin/browser-runtime.mjs'), verifier);
+  const appEnv = join(h.configDir, 'app.env');
+  if (!readFileSync(appEnv, 'utf8').includes('BROWSER_RUNTIME_ORIGIN=')) {
+    appendFileSync(
+      appEnv,
+      'PUBLIC_ORIGIN=https://app.example.invalid\nBROWSER_RUNTIME_ORIGIN=https://runtime.example.invalid\n',
+    );
+  }
+  const files = [
+    'LICENSE.txt',
+    'NOTICE.txt',
+    'pcx86.js',
+    'runtime.css',
+    'runtime.html',
+    'runtime.mjs',
+  ];
+  const artifacts = Object.fromEntries(
+    files.map((name) => {
+      const body = Buffer.from(`Synthetic ${release} ${name}\n`);
+      writeFileSync(join(fixture, name), body);
+      return [name, { size: body.length, sha256: sha256(body) }];
+    }),
+  );
+  const identity = {
+    engine: 'pcx86',
+    sourceRepository: 'davidfriscia/pcjs',
+    release,
+    sourceCommit: '1'.repeat(40),
+    bridgeProtocol: 1,
+    adapterCompatibility: 1,
+  };
+  writeFileSync(
+    join(fixture, 'manifest.json'),
+    JSON.stringify({
+      ...identity,
+      schemaVersion: 1,
+      engineVersion: '2.30',
+      profile: 'ibm-at-5170-rev3-cga',
+      toolchain: { node: '22.22.3' },
+      recipe: { id: 'synthetic-v1', sha256: sha256('recipe') },
+      lockSha256: sha256('lock'),
+      inputsSha256: sha256('input'),
+      artifacts,
+      qualification: { inherited: 'none', synthetic: 'deployment harness', guest: 'not used' },
+      license: 'LICENSE.txt',
+      notice: 'NOTICE.txt',
+    }),
+  );
+  const archive = execFileSync('tar', [
+    '--format=ustar',
+    '--mode=644',
+    '--mtime=@0',
+    '--owner=0',
+    '--group=0',
+    '--numeric-owner',
+    '-C',
+    fixture,
+    '-cf',
+    '-',
+    ...files,
+    'manifest.json',
+  ]);
+  const digest = sha256(archive);
+  const archivePath = join(fixture, `${release}.tar`);
+  const pinPath = join(h.work, 'deploy/browser-runtime-pin.json');
+  writeFileSync(archivePath, archive);
+  writeFileSync(
+    pinPath,
+    JSON.stringify({
+      ...identity,
+      asset: `${release}.tar`,
+      archiveSize: archive.length,
+      archiveSha256: digest,
+    }),
+  );
+  // Prime the actual validated cache without GitHub traffic; every emucatctl invocation still
+  // executes the installed verifier and checks that the app's pin matches the immutable cache.
+  execFileSync(process.execPath, [
+    '--input-type=module',
+    '--eval',
+    `import {readFile} from 'node:fs/promises';
+     const [verifier, pin, cache, archive] = process.argv.slice(1);
+     const {acquire} = await import(verifier);
+     await acquire(JSON.parse(await readFile(pin, 'utf8')), cache, false, () => readFile(archive));`,
+    pathToFileURL(verifier).href,
+    pinPath,
+    cache,
+    archivePath,
+  ]);
+  const commit = h.commit('develop', release);
+  return { commit, digest, cacheEntry: join(cache, digest) };
+}
 
 describe('update', () => {
   it('deploys the tip of the configured branch, never another branch', () => {
@@ -167,6 +282,69 @@ describe('update', () => {
     assert.equal(error, 'fetch_failed');
     assert.equal(lastValue(events, 'rollback'), 'not_needed');
     assert.equal(builds(h).length, 0);
+  });
+
+  it('does not build, back up, migrate or activate if the pinned runtime cannot be verified', () => {
+    const h = host();
+    assert.equal(update(h).done, 'succeeded');
+    const running = h.running();
+    const broken = runtimeRelease(h, 'broken-runtime');
+    writeFileSync(join(broken.cacheEntry, 'static/runtime.html'), 'tampered cache entry');
+    const before = h.calls().length;
+    const { result, events, error } = update(h, '--expect', broken.commit);
+    assert.equal(result.status, 1);
+    assert.equal(error, 'runtime_acquisition_failed');
+    assert.equal(lastValue(events, 'rollback'), 'not_needed');
+    assert.ok(
+      !h
+        .calls()
+        .slice(before)
+        .some((c) => /^docker build|^mariadb-dump|compose .* (up|run) /.test(c)),
+    );
+    assert.equal(h.running(), running);
+    assert.equal(h.current()?.commit, running);
+  });
+
+  it('activates and rolls back to the matching cached runtime without replacing the other bundle', () => {
+    const h = host();
+    const first = runtimeRelease(h, 'first-runtime');
+    const firstUpdate = update(h, '--expect', first.commit);
+    assert.equal(
+      firstUpdate.result.status,
+      0,
+      firstUpdate.result.stderr + firstUpdate.result.stdout,
+    );
+    const mediaRoot = join(h.root, 'data/browser-media');
+    for (const category of ['firmware', 'library', 'staging']) {
+      mkdirSync(join(mediaRoot, category));
+      writeFileSync(join(mediaRoot, category, 'fixture.bin'), `Synthetic ${category}\n`);
+    }
+    const next = runtimeRelease(h, 'next-runtime');
+    h.setFake('applied', '0001_initial_schema\n');
+    const secondUpdate = update(h, '--expect', next.commit);
+    assert.equal(
+      secondUpdate.result.status,
+      0,
+      secondUpdate.result.stderr + secondUpdate.result.stdout,
+    );
+    const backup = lastValue(secondUpdate.events, 'backup');
+    assert.ok(backup?.endsWith('.sql.gz'));
+    const mediaBackup = join(h.backups, backup.replace(/\.sql\.gz$/, '.browser-media.tar.gz'));
+    const contents = execFileSync('tar', ['-tzf', mediaBackup], { encoding: 'utf8' });
+    assert.deepEqual(contents.trim().split('\n').sort(), [
+      'firmware/',
+      'firmware/fixture.bin',
+      'library/',
+      'library/fixture.bin',
+    ]);
+    assert.equal(readFileSync(join(h.fake, 'running-runtime'), 'utf8').trim(), next.digest);
+    const rollback = h.run('rollback-app', '--yes', '--to', first.commit);
+    assert.equal(rollback.status, 0, rollback.stderr);
+    assert.equal(h.running(), first.commit);
+    assert.equal(readFileSync(join(h.fake, 'running-runtime'), 'utf8').trim(), first.digest);
+    const recorded = JSON.parse(readFileSync(join(h.root, 'state/current-release.json'), 'utf8'));
+    assert.equal(recorded.browserRuntimeSha256, first.digest);
+    assert.ok(existsSync(join(next.cacheEntry, 'artifact.tar')));
   });
 
   for (const [fail, code] of [
@@ -290,12 +468,20 @@ describe('update', () => {
     update(h);
     h.setFake('applied', '0001_initial_schema\n');
     for (let i = 0; i < 3; i++) assert.equal(h.run('backup').status, 0);
-    assert.equal(readdirSync(h.backups).length, 4);
+    assert.equal(readdirSync(h.backups).filter((file) => file.endsWith('.sql.gz')).length, 4);
+    assert.equal(
+      readdirSync(h.backups).filter((file) => file.endsWith('.browser-media.tar.gz')).length,
+      3,
+    );
     h.writeConfig({ EMUCAT_BACKUP_RETENTION_COUNT: '2' });
     assert.equal(h.run('backup').status, 0);
-    // Only emucatctl's own dumps are counted and pruned; any other file stays (checked after each test).
     const own = readdirSync(h.backups).filter((file) => file.startsWith('emucat-db-'));
-    assert.equal(own.length, 2);
+    const dumps = own.filter((file) => file.endsWith('.sql.gz'));
+    assert.equal(dumps.length, 2);
+    assert.deepEqual(
+      own.filter((file) => file.endsWith('.browser-media.tar.gz')).sort(),
+      dumps.map((file) => file.replace(/\.sql\.gz$/, '.browser-media.tar.gz')).sort(),
+    );
   });
 });
 

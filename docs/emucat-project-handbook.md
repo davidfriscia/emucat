@@ -11,7 +11,7 @@ it did not re-assess all implemented subsystems or authorize B1.
 The separately authorized [B1 production foundation](browser-emulation/b1-completion-report.md) adds migration
 `0022_browser_vm_foundation`, owner-only PCjs metadata at `/api/v1/browser/vms`, and a detail shell at the shared VM
 URL. The server flag is off by default. The contracts, catalog queries and readiness check are mapped in the report;
-native identities, Agent wire messages and archives are unchanged. Browser execution remains unimplemented.
+native identities, Agent wire messages and archives are unchanged. B1 itself does not execute browser VMs.
 
 [B1-R1](browser-emulation/b1-r1-completion-report.md) makes MARS the primary owner acceptance environment.
 Windows remains the source/build/automated-test environment; no second local manual acceptance deployment
@@ -19,6 +19,14 @@ is required. Only the [approved one-record fixture](browser-emulation/b1-r1-mars
 seeded on MARS for B1, never MOON. [ADR 0070](decisions/0070-browser-runtime-release-delivery.md) and the
 [delivery workflow](browser-emulation/development-and-runtime-delivery-workflow.md) govern future pinned
 runtime releases from the independent PCjs fork and separate rights-cleared media import.
+
+The authorized [B2 Workbench](browser-emulation/b2-completion-report.md) adds owner-only execution of the
+existing IBM AT reference VM (`apps/web/src/workbench`, `apps/api/src/routes/browser-workbench.ts`),
+with migration `0023_browser_reference_workbench` and managed import in `apps/api/src/browser-workbench`.
+The release verifier is `deploy/bin/browser-runtime.mjs`; the runtime has a dedicated static HTTPS origin,
+receives authorized bytes over a MessagePort, and never uses the Agent or persists guest disk changes.
+Consult the [B2 MARS runbook](browser-emulation/b2-mars-deployment-and-acceptance-runbook.md) for prerequisites,
+matched backups and remaining qualification before deployment.
 
 ## 1. Document metadata
 

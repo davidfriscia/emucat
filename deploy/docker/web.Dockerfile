@@ -48,7 +48,8 @@ LABEL org.opencontainers.image.title="emucat-web" \
 USER root
 # The stock entrypoint scripts rewrite configuration files, which a read-only root filesystem forbids.
 RUN rm -f /etc/nginx/conf.d/default.conf /docker-entrypoint.d/* \
-    && mkdir -p /run/emucat-web && chown 101:101 /run/emucat-web
+    && mkdir -p /run/emucat-web && chown 101:101 /run/emucat-web \
+    && printf '%s\n' "add_header Content-Security-Policy \"frame-src 'self'\" always;" >/etc/nginx/browser-frame.conf
 COPY --chmod=0644 deploy/docker/web/nginx.conf /etc/nginx/nginx.conf
 COPY --chmod=0644 deploy/docker/web/emucat.conf /etc/nginx/conf.d/emucat.conf
 COPY --chmod=0755 deploy/docker/web/40-emucat-real-ip.sh /docker-entrypoint.d/40-emucat-real-ip.sh

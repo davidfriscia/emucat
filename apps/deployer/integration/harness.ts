@@ -63,6 +63,7 @@ export function createHost(): Host {
   const configDir = join(root, 'config');
   const fake = join(configDir, 'fake');
   const media = join(root, 'data/media');
+  const browserMedia = join(root, 'data/browser-media');
   const notes = join(root, 'data/notes');
   const transfers = join(root, 'data/transfers');
   const repositorySsh = join(configDir, 'repository-ssh');
@@ -74,6 +75,7 @@ export function createHost(): Host {
     configDir,
     fake,
     media,
+    browserMedia,
     notes,
     transfers,
     repositorySsh,
