@@ -20,6 +20,7 @@ import { VmNotesPage } from './pages/admin/vm/VmNotesPage';
 import { VmScreenshotsPage } from './pages/admin/vm/VmScreenshotsPage';
 import { VmVersionsPage } from './pages/admin/vm/VmVersionsPage';
 import { CatalogPage } from './pages/CatalogPage';
+import { BrowserVmCreatorPage } from './pages/BrowserVmCreatorPage';
 import { BrowserSoftwareLibraryPage } from './pages/BrowserSoftwareLibrary';
 import { LoginPage } from './pages/LoginPage';
 import { NotFoundPage } from './pages/NotFoundPage';
@@ -55,6 +56,14 @@ export function App() {
             <Route path="login" element={<LoginPage />} />
             <Route path="setup" element={<SetupPage />} />
             <Route element={<RequireSession />}>
+              <Route
+                path="browser-vms/new"
+                element={
+                  <BrowserLibrary>
+                    <BrowserVmCreatorPage />
+                  </BrowserLibrary>
+                }
+              />
               <Route path="account" element={<AccountPage />} />
               <Route path="settings" element={<SettingsPage />} />
               <Route path="admin" element={<RequireAdmin />}>

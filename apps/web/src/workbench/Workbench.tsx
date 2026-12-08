@@ -7,7 +7,7 @@ import {
   type PointerEvent,
   type ReactNode,
 } from 'react';
-import type { BrowserLaunch, BrowserVmIdentity } from '@emucat/contracts';
+import type { BrowserWorkbenchLaunch, BrowserVmIdentity } from '@emucat/contracts';
 import { useAsync } from '../useAsync';
 import { Keyboard, keyboardWidths, type KeyboardSize } from './Keyboard';
 import { adjacentDisk, type CollectionMember, type WorkbenchLibrary } from './library-media';
@@ -160,12 +160,21 @@ export function Workbench({
   exit,
 }: {
   vm: BrowserVmIdentity;
-  launch: BrowserLaunch;
+  launch: BrowserWorkbenchLaunch;
   library: WorkbenchLibrary;
   exit: () => void;
 }) {
   const guestFrame = useRef<HTMLDivElement>(null);
   const guest = useWorkbenchSession(vm, launch, guestFrame, library);
+  const dynamic = 'machine' in launch ? launch : null;
+  const diskLabel = dynamic
+    ? dynamic.disk
+      ? `${dynamic.disk.controller} Type ${dynamic.disk.driveType} · ${dynamic.disk.chs.join(' × ')}`
+      : 'No hard disk installed'
+    : 'AT Type 2 · 615 × 4 × 17';
+  const compatible = (bay: 0 | 1, member: CollectionMember) =>
+    member.disk.capacity !== null &&
+    (!dynamic || dynamic.floppyBays[bay].includes(member.disk.capacity));
   const sets = [
     useSetMembers(library, guest.drives[0].last?.collection?.setId),
     useSetMembers(library, guest.drives[1].last?.collection?.setId),
@@ -475,7 +484,11 @@ export function Workbench({
           windowSizes.control,
           <div className="wb-panel">
             <h2>IBM PC AT 5170 Rev. 3</h2>
-            <p>Intel 80286 · 8 MHz · 1 MiB RAM · IBM CGA</p>
+            <p>
+              {dynamic
+                ? `${dynamic.title} · ${dynamic.qualification === 'experimental' ? 'Experimental' : 'Validated'} · Intel ${dynamic.cpu} · ${dynamic.cpuHz / 1_000_000} MHz · ${(dynamic.conventionalBytes + dynamic.extendedBytes) / 1024} KiB RAM · ${dynamic.video}`
+                : 'Intel 80286 · 8 MHz · 1 MiB RAM · IBM CGA'}
+            </p>
             <output className="wb-readout" aria-label="Machine state">
               {guest.state}
             </output>
@@ -579,13 +592,13 @@ export function Workbench({
                   {last?.collection && (
                     <div className="wb-actions wb-drive-navigation">
                       <button
-                        disabled={!exchangeAllowed || !previous}
+                        disabled={!exchangeAllowed || !previous || !compatible(bay, previous)}
                         onClick={() => previous && changeDisk(bay, previous)}
                       >
                         Previous {label}
                       </button>
                       <button
-                        disabled={!exchangeAllowed || !next}
+                        disabled={!exchangeAllowed || !next || !compatible(bay, next)}
                         onClick={() => next && changeDisk(bay, next)}
                       >
                         Next {label}
@@ -608,7 +621,7 @@ export function Workbench({
             })}
             <div className="wb-drive">
               <strong>Fixed Disk</strong>
-              <span className="wb-readout">AT Type 2 · 615 × 4 × 17</span>
+              <span className="wb-readout">{diskLabel}</span>
             </div>
             <button onClick={() => open('media')}>Browse Media</button>
             {guest.message && <p role="status">{guest.message}</p>}
@@ -633,13 +646,14 @@ export function Workbench({
             members={library.members}
             nextOffset={library.nextOffset ?? null}
             readPage={library.readPage}
-            initial={library.reference.id}
+            initial={library.reference?.id ?? ''}
             drive={drive}
             onDrive={setDrive}
             insert={(member) => changeDisk(drive, member)}
+            compatible={(member) => compatible(drive, member)}
             canInsert={(member) =>
               exchangeAllowed &&
-              member.disk.capacity !== null &&
+              compatible(drive, member) &&
               guest.drives[drive].mounted?.id !== member.id
             }
             message={guest.message}

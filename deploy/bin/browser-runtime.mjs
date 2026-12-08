@@ -25,6 +25,13 @@ const tuple = {
   adapterCompatibility: 1,
   profile: 'ibm-at-5170-rev3-cga',
 };
+const dynamicTuple = {
+  engine: tuple.engine,
+  engineVersion: tuple.engineVersion,
+  bridgeProtocol: 2,
+  adapterCompatibility: 2,
+  profiles: ['ibm-pc-5150-cga', 'ibm-xt-5160-cga', 'ibm-at-5170-rev3-cga'],
+};
 const files = [
   'LICENSE.txt',
   'NOTICE.txt',
@@ -93,8 +100,8 @@ export function validatePin(pin) {
       sha.test(pin.archiveSha256) &&
       typeof pin.sourceCommit === 'string' &&
       git.test(pin.sourceCommit) &&
-      pin.bridgeProtocol === tuple.bridgeProtocol &&
-      pin.adapterCompatibility === tuple.adapterCompatibility,
+      ((pin.bridgeProtocol === 1 && pin.adapterCompatibility === 1) ||
+        (pin.bridgeProtocol === 2 && pin.adapterCompatibility === 2)),
     'Invalid or unsupported browser runtime pin',
   );
   return pin;
@@ -162,11 +169,12 @@ export function verifyBundle(archive, pin) {
   const manifestBytes = entries.get('manifest.json');
   check(manifestBytes.length <= maxManifestBytes, 'Runtime manifest is too large');
   const manifest = JSON.parse(manifestBytes.toString('utf8'));
+  const expected = pin.bridgeProtocol === 2 ? dynamicTuple : tuple;
   const artifactNames = files.filter((file) => file !== 'manifest.json');
   check(
     exactKeys(manifest, [
       'schemaVersion',
-      ...Object.keys(tuple),
+      ...Object.keys(expected),
       'release',
       'sourceRepository',
       'sourceCommit',
@@ -179,8 +187,14 @@ export function verifyBundle(archive, pin) {
       'license',
       'notice',
     ]) &&
-      manifest.schemaVersion === 1 &&
-      Object.entries(tuple).every(([key, value]) => manifest[key] === value) &&
+      manifest.schemaVersion === pin.bridgeProtocol &&
+      Object.entries(expected).every(([key, value]) =>
+        Array.isArray(value)
+          ? Array.isArray(manifest[key]) &&
+            manifest[key].length === value.length &&
+            value.every((entry) => manifest[key].includes(entry))
+          : manifest[key] === value,
+      ) &&
       manifest.release === pin.release &&
       manifest.sourceRepository === pin.sourceRepository &&
       manifest.sourceCommit === pin.sourceCommit &&

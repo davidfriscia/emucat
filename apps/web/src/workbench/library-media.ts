@@ -29,7 +29,7 @@ export interface CollectionMember {
 export interface WorkbenchLibrary {
   members: readonly CollectionMember[];
   nextOffset?: number | null;
-  reference: CollectionMember;
+  reference: CollectionMember | null;
   readDisk: (disk: LibraryDisk, signal: AbortSignal) => Promise<ArrayBuffer>;
   readPage?: (query: string, offset: number, signal: AbortSignal) => Promise<LibraryPage>;
   readSet?: (setId: string, signal: AbortSignal) => Promise<readonly CollectionMember[]>;

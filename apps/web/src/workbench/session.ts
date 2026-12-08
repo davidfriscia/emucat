@@ -1,7 +1,11 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
-import type { BrowserLaunch, BrowserVmIdentity } from '@emucat/contracts';
-import { fetchBrowserAsset, uploadBrowserScreenshot } from '../api';
-import type { Floppy, WorkbenchAdapter, WorkbenchStatus } from './adapter';
+import type {
+  BrowserWorkbenchLaunch,
+  BrowserVmIdentity,
+  Pcx86FirmwareRole,
+} from '@emucat/contracts';
+import { fetchBrowserAsset, fetchDynamicBrowserAsset, uploadBrowserScreenshot } from '../api';
+import type { Floppy, MachineInput, WorkbenchAdapter, WorkbenchStatus } from './adapter';
 import type { CollectionMember, WorkbenchLibrary } from './library-media';
 import { PCx86Adapter, WorkbenchRefusal } from './pcx86-adapter';
 
@@ -9,11 +13,13 @@ type State =
   'Ready' | 'Starting' | 'Running' | 'Paused' | 'Stopping' | 'Stopped' | 'Faulted' | 'Closed';
 type Drive = { mounted: CollectionMember | null; last: CollectionMember | null };
 type Drives = [Drive, Drive];
-type Inputs = { bios: ArrayBuffer; cga: ArrayBuffer; disk: ArrayBuffer };
+type Inputs =
+  | Omit<Extract<MachineInput, { bios: ArrayBuffer }>, 'bays'>
+  | Omit<Extract<MachineInput, { machine: string }>, 'bays'>;
 
 export function useWorkbenchSession(
   vm: BrowserVmIdentity,
-  launch: BrowserLaunch,
+  launch: BrowserWorkbenchLaunch,
   frame: RefObject<HTMLDivElement | null>,
   library: WorkbenchLibrary,
 ) {
@@ -128,13 +134,34 @@ export function useWorkbenchSession(
       setState('Starting');
       if (!media.current) {
         const fetchSignal = AbortSignal.any([signal, AbortSignal.timeout(45_000)]);
-        const [bios, cga, disk] = await Promise.all([
-          fetchBrowserAsset(vm, 'bios', launch.assets.bios, fetchSignal),
-          fetchBrowserAsset(vm, 'cga', launch.assets.cga, fetchSignal),
-          fetchBrowserAsset(vm, 'disk', launch.assets.disk, fetchSignal),
-        ]);
-        if (signal.aborted) return;
-        media.current = { bios, cga, disk };
+        if ('machine' in launch) {
+          const fetchRole = async (role: Pcx86FirmwareRole) => {
+            const expected = launch.assets[role];
+            return expected
+              ? ([role, await fetchDynamicBrowserAsset(vm, role, expected, fetchSignal)] as const)
+              : null;
+          };
+          const [firmware, disk] = await Promise.all([
+            Promise.all((['bios', 'font', 'basic', 'hdc'] as const).map(fetchRole)),
+            launch.assets.disk
+              ? fetchDynamicBrowserAsset(vm, 'disk', launch.assets.disk, fetchSignal)
+              : undefined,
+          ]);
+          if (signal.aborted) return;
+          media.current = {
+            machine: launch.machine,
+            firmware: Object.fromEntries(firmware.filter((role) => role !== null)),
+            ...(disk ? { disk } : {}),
+          };
+        } else {
+          const [bios, cga, image] = await Promise.all([
+            fetchBrowserAsset(vm, 'bios', launch.assets.bios, fetchSignal),
+            fetchBrowserAsset(vm, 'cga', launch.assets.cga, fetchSignal),
+            fetchBrowserAsset(vm, 'disk', launch.assets.disk, fetchSignal),
+          ]);
+          if (signal.aborted) return;
+          media.current = { bios, cga, image };
+        }
       }
       const floppySignal = AbortSignal.any([signal, AbortSignal.timeout(15_000)]);
       const [floppyA, floppyB] = await Promise.all([
@@ -148,12 +175,7 @@ export function useWorkbenchSession(
       const current = new PCx86Adapter(frame.current, launch.runtime, faulted);
       adapter.current = current;
       try {
-        await current.initialize({
-          bios: image.bios,
-          cga: image.cga,
-          image: image.disk,
-          bays: [floppyA, floppyB],
-        });
+        await current.initialize({ ...image, bays: [floppyA, floppyB] });
         const next = await current.start();
         if (!next.running || next.aborted) throw new Error('The emulator did not start');
         if (!signal.aborted) {
@@ -202,7 +224,10 @@ export function useWorkbenchSession(
         );
         return;
       }
-      media.current.disk = result.image;
+      if (result.image) {
+        if ('machine' in media.current) media.current.disk = result.image;
+        else media.current.image = result.image;
+      }
       current.dispose();
       adapter.current = null;
       setStatus(null);
@@ -215,6 +240,12 @@ export function useWorkbenchSession(
     const live = state === 'Running' || state === 'Paused';
     if (!live && state !== 'Ready' && state !== 'Stopped') return;
     asynchronous(async (signal) => {
+      if (
+        member &&
+        'machine' in launch &&
+        (member.disk.capacity === null || !launch.floppyBays[bay].includes(member.disk.capacity))
+      )
+        throw new WorkbenchRefusal('The floppy image is incompatible with this drive');
       const floppy = await loadFloppy(
         member,
         AbortSignal.any([signal, AbortSignal.timeout(15_000)]),

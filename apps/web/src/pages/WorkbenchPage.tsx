@@ -71,11 +71,14 @@ function OwnedWorkbench({ vm }: { vm: BrowserVmIdentity }) {
     async (signal: AbortSignal) => {
       const launch = await fetchBrowserLaunch(vm, signal);
       const initial = await browserSoftwareWorkbenchList(vm, { limit: 50 }, signal);
-      const reference = libraryMember(initial.reference);
+      const install = 'machine' in launch ? launch.referenceInstall : launch.assets.install;
+      const reference = install && initial.reference ? libraryMember(initial.reference) : null;
       if (
-        reference.disk.sha256 !== launch.assets.install.sha256 ||
-        reference.disk.size !== launch.assets.install.size ||
-        reference.disk.capacity !== 360
+        install &&
+        (!reference ||
+          reference.disk.sha256 !== install.sha256 ||
+          reference.disk.size !== install.size ||
+          reference.disk.capacity !== 360)
       )
         throw new ApiRequestError(
           503,
@@ -84,7 +87,10 @@ function OwnedWorkbench({ vm }: { vm: BrowserVmIdentity }) {
         );
       const members = initial.items.map(libraryMember);
       const library: WorkbenchLibrary = {
-        members: members.some(({ id }) => id === reference.id) ? members : [reference, ...members],
+        members:
+          !reference || members.some(({ id }) => id === reference.id)
+            ? members
+            : [reference, ...members],
         nextOffset: initial.nextOffset,
         reference,
         readDisk: (disk, readSignal) => fetchWorkbenchLibraryDisk(vm, disk.id, disk, readSignal),

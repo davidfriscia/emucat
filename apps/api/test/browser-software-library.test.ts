@@ -130,7 +130,7 @@ it('reconciles the exact existing B2 media once and gates both views before acce
   const launch = browserLaunchSchema.parse(
     (await owner.get(vm.replace(/\/library$/, '/launch'))).json(),
   );
-  expect(listing.reference.image.sha256).toBe(launch.assets.install.sha256);
+  expect(listing.reference?.image.sha256).toBe(launch.assets.install.sha256);
   const referenceImage = listing.items.find(({ image }) => image.id === listing.referenceImageId);
   expect(referenceImage?.image).toMatchObject({
     availability: 'available',
@@ -379,7 +379,7 @@ it('reuses immutable bytes, distinguishes logical duplicates, and serves no tamp
   const filtered = browserSoftwareWorkbenchPageSchema.parse(
     (await owner.get(`${vm}?q=unmatched&offset=500`)).json(),
   );
-  expect(filtered.reference.image.id).toBe(page.referenceImageId);
+  expect(filtered.reference?.image.id).toBe(page.referenceImageId);
   const b2Path = join(root, 'library', `${b2.sha256}.bin`);
   await writeFile(b2Path, Buffer.alloc(368_640, 0x11));
   try {

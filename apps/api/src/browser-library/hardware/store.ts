@@ -7,7 +7,7 @@ import {
   type BrowserHardwareConfiguration,
 } from '@emucat/contracts';
 import type { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
-import { readBoundedFile, sha256 } from '../../browser-workbench/reference-package.js';
+import { decodeRom, readBoundedFile, sha256 } from '../../browser-workbench/reference-package.js';
 import { readReferenceAsset } from '../../browser-workbench/reference-store.js';
 import { withTransaction } from '../../db/pool.js';
 import { ApiError } from '../../errors.js';
@@ -15,6 +15,8 @@ import {
   B2_FIRMWARE,
   B2_RUNTIME_DIGEST,
   B2_TUPLE,
+  PC_5150_TUPLE,
+  XT_5160_TUPLE,
   digestSchema,
   firmwareId,
   MAX_ORIGINAL_BYTES,
@@ -50,11 +52,25 @@ async function syncDirectory(path: string): Promise<void> {
   }
 }
 
-async function verifyOriginal(directoryPath: string, digest: string, size: number): Promise<void> {
+async function verifyOriginal(directoryPath: string, digest: string, size: number) {
   const path = join(directoryPath, digestSchema.parse(digest));
   const bytes = await readBoundedFile(path, Math.min(size, MAX_ORIGINAL_BYTES));
   if (bytes.length !== size || sha256(bytes) !== digest)
     throw new Error(`Firmware original failed integrity: ${digest}`);
+  return bytes;
+}
+
+export async function readDecodedFirmware(
+  mediaRoot: string,
+  original: { size: number; sha256: string },
+  decoded: { size: number; sha256: string },
+) {
+  const bytes = decodeRom(
+    await verifyOriginal(await originalsDirectory(mediaRoot), original.sha256, original.size),
+    decoded.size,
+  );
+  if (sha256(bytes) !== decoded.sha256) throw new Error('Decoded firmware failed integrity');
+  return bytes;
 }
 
 async function installOriginal(
@@ -264,6 +280,12 @@ export async function importHardwareLibrary(
         [firmwareId(entry.path), role, entry.decodedSha256],
       );
     }
+    const [bindingMigration] = pinned
+      ? await db.execute<RowDataPacket[]>(
+          "SELECT version FROM schema_migrations WHERE version = '0027_browser_vm_hardware_binding' AND finished_at IS NOT NULL",
+        )
+      : [[]];
+    const creatorBaseline = bindingMigration.length > 0;
     for (const tuple of data.tuples) {
       const profile = profiles.get(tuple.normalized_profile);
       if (!profile?.members.includes(tuple.id) || profile.family !== tuple.family) {
@@ -278,7 +300,9 @@ export async function importHardwareLibrary(
           scopeTuple(tuple.id),
           profile.id,
           pinned
-            ? qualification(tuple, profile.classification)
+            ? creatorBaseline && tuple.id === PC_5150_TUPLE
+              ? 'experimental'
+              : qualification(tuple, profile.classification)
             : tuple.runtime_versions.includes('2.30')
               ? 'inventoried'
               : 'unsupported',
@@ -329,6 +353,25 @@ export async function importHardwareLibrary(
         },
         memberIds,
       );
+      if (creatorBaseline) {
+        const creatorTuple = profile.members.find((id) =>
+          [B2_TUPLE, PC_5150_TUPLE, XT_5160_TUPLE].includes(id),
+        );
+        const observed = creatorTuple ? tuples.get(creatorTuple) : undefined;
+        if (observed) {
+          await insertRevision(
+            db,
+            profile.id,
+            2,
+            { title: observed.display_name, defaultTupleId: observed.id, tupleIds: [observed.id] },
+            [observed.id],
+          );
+          await db.execute(
+            "UPDATE browser_hardware_revisions SET state = 'published' WHERE profile_id = ? AND revision = 2",
+            [profile.id],
+          );
+        }
+      }
     }
     return 'imported';
   });

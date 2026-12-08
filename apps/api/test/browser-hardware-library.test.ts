@@ -194,8 +194,8 @@ it.skipIf(!packagePath)(
       expect(
         Object.fromEntries(distribution.map(({ qualification, total }) => [qualification, total])),
       ).toEqual({
-        inventoried: 67,
-        experimental: 61,
+        inventoried: 66,
+        experimental: 62,
         validated: 1,
         unsupported: 1,
       });
@@ -255,7 +255,7 @@ it.skipIf(!packagePath)(
       expect(
         (
           await get(
-            `${base}/profiles?family=ibm%2F5170&qualification=validated&state=draft&sort=recent`,
+            `${base}/profiles?family=ibm%2F5170&qualification=validated&state=published&sort=recent`,
           )
         ).json(),
       ).toMatchObject({ items: [{ id: B2_PROFILE }], nextOffset: null });
@@ -283,11 +283,11 @@ it.skipIf(!packagePath)(
       });
       const dto = async () => (await get(profile)).json();
       expect(await dto()).toMatchObject({
-        state: 'draft',
+        state: 'published',
         tuples: [
           {
             qualification: 'validated',
-            availability: { available: false, reason: 'no_published_revision' },
+            availability: { available: true },
           },
         ],
       });
@@ -306,6 +306,13 @@ it.skipIf(!packagePath)(
           })
         ).statusCode,
       ).toBe(403);
+      expect(
+        (await app.inject({ method: 'POST', url: `${profile}/revisions/2/retire`, headers: admin }))
+          .statusCode,
+      ).toBe(204);
+      expect(await dto()).toMatchObject({
+        tuples: [{ availability: { available: false, reason: 'no_published_revision' } }],
+      });
       expect((await publish(1)).statusCode).toBe(204);
       await expect(
         pool.execute(
@@ -330,10 +337,11 @@ it.skipIf(!packagePath)(
           payload: { title: 'Curated AT', tupleIds, defaultTupleId: B2_TUPLE },
         });
       expect((await draft([B2_TUPLE, verified.tuples[0]!.id])).statusCode).toBe(422);
-      expect((await draft([B2_TUPLE])).json()).toEqual({ revision: 2 });
+      expect((await draft([B2_TUPLE])).json()).toEqual({ revision: 3 });
       expect(await dto()).toMatchObject({
         revisions: [
-          { revision: 2, title: 'Curated AT', state: 'draft' },
+          { revision: 3, title: 'Curated AT', state: 'draft' },
+          { revision: 2, state: 'retired' },
           { revision: 1, state: 'published' },
         ],
       });
@@ -345,10 +353,10 @@ it.skipIf(!packagePath)(
           payload: { title: 'Reviewed AT', tupleIds, defaultTupleId: B2_TUPLE },
         });
       expect((await editAt(1, [B2_TUPLE])).statusCode).toBe(409);
-      expect((await editAt(2, [verified.tuples[0]!.id])).statusCode).toBe(422);
-      expect((await get(`${profile}/revisions/2`)).json()).toMatchObject({ title: 'Curated AT' });
-      expect((await editAt(2, [B2_TUPLE])).statusCode).toBe(204);
-      expect((await get(`${profile}/revisions/2`)).json()).toMatchObject({ title: 'Reviewed AT' });
+      expect((await editAt(3, [verified.tuples[0]!.id])).statusCode).toBe(422);
+      expect((await get(`${profile}/revisions/3`)).json()).toMatchObject({ title: 'Curated AT' });
+      expect((await editAt(3, [B2_TUPLE])).statusCode).toBe(204);
+      expect((await get(`${profile}/revisions/3`)).json()).toMatchObject({ title: 'Reviewed AT' });
       const group = verified.profiles.find((entry) => entry.members.length > 1)!;
       const alternateTuple = group.members.find((id) => id !== group.default)!;
       const groupDraft = `${base}/profiles/${group.id}/revisions/1`;
@@ -377,7 +385,7 @@ it.skipIf(!packagePath)(
       });
       expect(retire.statusCode).toBe(204);
       expect((await publish(1)).statusCode).toBe(409);
-      expect((await publish(2)).statusCode).toBe(204);
+      expect((await publish(3)).statusCode).toBe(204);
       expect((await get(`${base}/disk-templates/at-type-2`)).json()).toMatchObject({
         chs: [615, 4, 17, 512],
         logicalBytes: 21_411_840,

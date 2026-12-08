@@ -19,4 +19,11 @@ qualification evidence and the current v1 package requirements are not changed b
 3. For implementation: the [authoritative roadmap](architecture/12-implementation-roadmap.md), [B1 handoff](b1-implementation-handoff.md), [Workbench D1–D11 and addendum](workbench-design/README.md), and [authoritative qualification register](qualification/outstanding-qualification-register.md).
 4. For audit: [decision register](architecture/13-architecture-decisions.md), [requirements traceability](architecture/15-requirements-traceability.md), [source map](architecture/17-source-reference-map.md) and [historical source baseline](architecture/source-baseline.json).
 
+## B4 guides
+
+- **Users:** [Create a private browser VM](b4/vm-creation.md) and [troubleshoot a launch](b4/troubleshooting.md).
+- **Administrators:** [Manage profiles, firmware and reviews](b4/profile-administration.md) using the [compatibility matrix](b4/compatibility-matrix.md).
+- **Developers and coding agents:** [Hardware model](b4/hardware-model.md) and [dynamic runtime architecture](b4/runtime-configuration.md).
+- **Release and operations:** [qualification evidence](b4-completion-report.md) and [MARS deployment and acceptance](b4-mars-deployment-and-acceptance-runbook.md).
+
 Accepted ADRs: [0067 dual execution](../decisions/0067-dual-vm-execution-model.md), [0068 private first](../decisions/0068-private-first-browser-execution.md), [0069 explicit persistence](../decisions/0069-explicit-browser-media-persistence.md). **S** inspected source/artifact; **R** prior report/test (not rerun); **O** owner-verified; **P** approved design direction or proposed implementation detail, not an implemented result; **A** assumption; **U** unverified or missing. Historical paths are provenance, not runtime dependencies.

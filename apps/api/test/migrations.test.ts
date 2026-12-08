@@ -268,6 +268,8 @@ describe('migration runner', () => {
           '0024_browser_reference_optional_declaration',
           '0025_browser_hardware_library',
           '0026_browser_software_library',
+          '0027_browser_vm_hardware_binding',
+          '0028_browser_hardware_qualification_reviews',
         ]);
         expect(await vmSnapshot()).toEqual(before);
         expect((await db.query('SELECT * FROM browser_reference_bindings'))[0]).toEqual([]);
@@ -305,6 +307,8 @@ describe('migration runner', () => {
           '0024_browser_reference_optional_declaration',
           '0025_browser_hardware_library',
           '0026_browser_software_library',
+          '0027_browser_vm_hardware_binding',
+          '0028_browser_hardware_qualification_reviews',
         ]);
         expect(await snapshot()).toEqual(before);
         await db.execute('DELETE FROM browser_reference_bindings WHERE vm_name = ?', [

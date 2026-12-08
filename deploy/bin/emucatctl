@@ -289,7 +289,7 @@ compose_for() {
 }
 
 prepare_browser_runtime() {
-  local source=$1 dir=$2 digest runtime_host
+  local source=$1 dir=$2 digest runtime_host protocol
   local pin=$source/deploy/browser-runtime-pin.json
   [[ -f $pin ]] || return 0
   local B2_PUBLIC_ORIGIN='' B2_BROWSER_RUNTIME_ORIGIN=''
@@ -305,6 +305,9 @@ prepare_browser_runtime() {
   digest=$(node "$TOOLING/bin/browser-runtime.mjs" acquire "$pin" "$EMUCAT_RUNTIME_CACHE") ||
     fail runtime_acquisition_failed "Cannot verify the pinned browser runtime; the active release is unchanged"
   [[ $digest =~ ^[a-f0-9]{64}$ ]] || fail runtime_acquisition_failed "Runtime verifier did not return a digest"
+  protocol=$(node -e 'process.stdout.write(String(require(process.argv[1]).bridgeProtocol))' "$pin") ||
+    fail runtime_acquisition_failed "Cannot read runtime protocol from verified pin"
+  [[ $protocol =~ ^[12]$ ]] || fail runtime_acquisition_failed "Unsupported verified runtime protocol"
   mkdir -p -- "$dir"
   cp -- "$source/deploy/browser-runtime.compose.yaml" "$dir/browser-runtime.compose.yaml"
   sed -e "s|@APP_ORIGIN@|$B2_PUBLIC_ORIGIN|g" -e "s|@RUNTIME_HOST@|$runtime_host|g" \
@@ -312,7 +315,7 @@ prepare_browser_runtime() {
   printf 'add_header Content-Security-Policy "frame-src %s" always;\n' "$B2_BROWSER_RUNTIME_ORIGIN" \
     >"$dir/browser-frame.conf"
   chmod 644 -- "$dir/browser-runtime.conf" "$dir/browser-frame.conf"
-  printf 'BROWSER_RUNTIME_URL=%s/%s/runtime.html\n' "$B2_BROWSER_RUNTIME_ORIGIN" "$digest" \
+  printf 'BROWSER_RUNTIME_URL=%s/%s/runtime.html\nBROWSER_RUNTIME_PROTOCOL=%s\n' "$B2_BROWSER_RUNTIME_ORIGIN" "$digest" "$protocol" \
     >"$dir/browser-runtime.env"
   printf '%s\n' "$runtime_host" >"$dir/browser-runtime.host"
   printf '%s\n' "$digest" >"$dir/browser-runtime.digest"

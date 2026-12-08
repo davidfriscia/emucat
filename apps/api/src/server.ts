@@ -42,7 +42,11 @@ async function main(): Promise<void> {
     browserLibraryMediaRoot: config.browserMediaPath,
     browserWorkbench:
       config.environment === MARS_REFERENCE_ENV && config.browserRuntimeUrl
-        ? { runtimeUrl: config.browserRuntimeUrl, mediaRoot: config.browserMediaPath }
+        ? {
+            runtimeUrl: config.browserRuntimeUrl,
+            mediaRoot: config.browserMediaPath,
+            protocol: config.browserRuntimeProtocol,
+          }
         : undefined,
     pool,
     storage: fileMediaStorage(config.storagePath),

@@ -8,6 +8,14 @@ export const hardwareQualificationSchema = z.enum([
   'validated',
   'unsupported',
 ]);
+export const browserHardwareQualificationReviewSchema = z.strictObject({
+  qualification: hardwareQualificationSchema,
+  evidenceKind: z.enum(['automated', 'owner_reported']),
+  evidence: z.string().trim().min(1).max(2000),
+});
+export type BrowserHardwareQualificationReview = z.infer<
+  typeof browserHardwareQualificationReviewSchema
+>;
 const integer = z.number().int().nonnegative();
 const key = z.string().min(1).max(80);
 const evidence = z.record(z.string(), z.unknown());
@@ -39,6 +47,7 @@ const hardwareTuple = z.object({
   extendedBytes: integer.nullable(),
   runtimeVersions: z.string().array(),
   availability: z.object({ available: z.boolean(), reason: z.string().nullable().optional() }),
+  qualificationReview: browserHardwareQualificationReviewSchema.nullable().optional(),
   firmware: z.object({ firmwareId: key, ordinal: integer }).array(),
   disks: z.object({ templateId: key, controllerIndex: integer, driveIndex: integer }).array(),
   evidence,

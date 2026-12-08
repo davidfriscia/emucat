@@ -1,6 +1,10 @@
 import {
   BROWSER_SCREENSHOT_MAX_BYTES,
-  browserLaunchSchema,
+  browserWorkbenchLaunchSchema,
+  browserCreatorConfigurationsSchema,
+  browserVmIdentitySchema,
+  type CreateBrowserVm,
+  type DynamicBrowserAsset,
   mediaUploadResponseSchema,
   type BrowserAsset,
   type BrowserLaunch,
@@ -35,6 +39,7 @@ import {
   browserFirmwareAssetDetailSchema,
   browserFirmwareAssetsSchema,
   browserHardwareDraftAcceptedSchema,
+  type BrowserHardwareQualificationReview,
   browserHardwareProfileDetailSchema,
   browserHardwareProfilesSchema,
   type BrowserHardwareConfiguration,
@@ -436,7 +441,32 @@ export function fetchBrowserVm(
 }
 
 export function fetchBrowserLaunch(vm: BrowserVmIdentity, signal?: AbortSignal) {
-  return requestJson(`${relative(browserVmApiPath(vm))}/launch`, browserLaunchSchema, { signal });
+  return requestJson(`${relative(browserVmApiPath(vm))}/launch`, browserWorkbenchLaunchSchema, {
+    signal,
+  });
+}
+
+export function fetchCreatorConfigurations(q: string, offset: number, signal: AbortSignal) {
+  return requestJson(
+    `/browser/configurations${queryString({ q, offset })}`,
+    browserCreatorConfigurationsSchema,
+    { signal },
+  );
+}
+
+export function createBrowserVm(input: CreateBrowserVm) {
+  return requestJson('/browser/vms', browserVmIdentitySchema, { method: 'POST', body: input });
+}
+
+export async function changeBrowserVmMetadata(
+  vm: BrowserVmIdentity,
+  body: { displayName: string | null; description: string | null },
+) {
+  await send(relative(browserVmApiPath(vm)), { method: 'PATCH', body });
+}
+
+export async function removeBrowserVm(vm: BrowserVmIdentity) {
+  await send(relative(browserVmApiPath(vm)), { method: 'DELETE' });
 }
 
 async function browserDigest(bytes: ArrayBuffer): Promise<string> {
@@ -447,7 +477,7 @@ async function browserDigest(bytes: ArrayBuffer): Promise<string> {
 
 async function fetchVerifiedBrowserBytes(
   path: string,
-  expected: BrowserLaunch['assets'][BrowserAsset],
+  expected: { size: number; sha256: string },
   signal: AbortSignal,
 ): Promise<ArrayBuffer> {
   const response = await send(path, { signal });
@@ -494,6 +524,19 @@ export function fetchBrowserAsset(
 ): Promise<ArrayBuffer> {
   return fetchVerifiedBrowserBytes(
     `${relative(browserVmApiPath(vm))}/assets/${role}`,
+    expected,
+    signal,
+  );
+}
+
+export function fetchDynamicBrowserAsset(
+  vm: BrowserVmIdentity,
+  role: DynamicBrowserAsset,
+  expected: { size: number; sha256: string },
+  signal: AbortSignal,
+) {
+  return fetchVerifiedBrowserBytes(
+    `${relative(browserVmApiPath(vm))}/runtime-assets/${role}`,
     expected,
     signal,
   );
@@ -587,6 +630,17 @@ export function browserHardwareProfile(id: string, signal?: AbortSignal) {
     `${hardwarePath}/profiles/${encodeURIComponent(id)}`,
     browserHardwareProfileDetailSchema,
     { signal },
+  );
+}
+
+export async function reviewBrowserHardwareQualification(
+  profileId: string,
+  tupleId: string,
+  body: BrowserHardwareQualificationReview,
+) {
+  await send(
+    `/admin/browser-library/hardware/profiles/${encodeURIComponent(profileId)}/tuples/${encodeURIComponent(tupleId)}/qualification`,
+    { method: 'POST', body },
   );
 }
 export function browserFirmwareAssets(filters: HardwareQuery, signal?: AbortSignal) {

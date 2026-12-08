@@ -1,5 +1,9 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
-import type { BrowserVmCard, BrowserVmDetail } from '@emucat/contracts';
+import type {
+  BrowserCreatorConfiguration,
+  BrowserVmCard,
+  BrowserVmDetail,
+} from '@emucat/contracts';
 import { describe, expect, it } from 'vitest';
 import { adminSession, apiError, emptyPage, mockApi, renderAt, signedInAsAdmin } from './mock-api';
 
@@ -37,6 +41,82 @@ const owner = {
 };
 
 describe('private browser catalog and detail', () => {
+  it('blocks unavailable Creator tuples and submits only an exact selected revision', async () => {
+    const configuration = {
+      family: 'ibm/5150',
+      profileId: 'profile-d5e49982692087f370bf',
+      revision: 2,
+      tupleId: 'config-9fbbe8a61850c1a18cd8',
+      title: 'IBM PC 5150',
+      profileTitle: 'PC 5150',
+      cpu: 8088,
+      cpuHz: 4_772_727,
+      conventionalBytes: 262_144,
+      extendedBytes: 0,
+      video: 'CGA',
+      qualification: 'experimental',
+      reasons: [],
+      floppyBays: [{ id: 'A', capacityKiB: 360, mediaKiB: [360] }],
+      firmware: [{ role: 'bios', label: 'IBM PC BIOS' }],
+      diskSlots: [],
+    } satisfies BrowserCreatorConfiguration;
+    const closed = {
+      ...configuration,
+      tupleId: 'config-00000000000000000000',
+      title: 'Unmapped PC',
+      reasons: ['machine_not_representable'],
+    } satisfies BrowserCreatorConfiguration;
+    const vmName = 'New PC';
+    const created = {
+      ...detail,
+      vmName,
+      hardware: { configuration, disk: null },
+      actions: { execution: 'workbench' },
+    } satisfies BrowserVmDetail;
+    const api = mockApi({
+      ...owner,
+      'GET /browser/configurations': { items: [closed, configuration], nextOffset: null },
+      'POST /browser/vms': { emulatorType: 'pcjs', vmName },
+      [`GET /browser/vms/pcjs/${vmName}`]: created,
+    });
+    renderAt('/browser-vms/new');
+    fireEvent.change(await screen.findByLabelText('VM name'), { target: { value: vmName } });
+    fireEvent.change(await screen.findByLabelText('Hardware family'), {
+      target: { value: configuration.family },
+    });
+    fireEvent.change(screen.getByLabelText('Hardware profile and revision'), {
+      target: { value: `${configuration.profileId}/2` },
+    });
+    const variants = screen.getByLabelText('Configuration');
+    const choose = (name: RegExp) => {
+      const option = within(variants).getByRole<HTMLOptionElement>('option', { name });
+      fireEvent.change(variants, { target: { value: option.value } });
+    };
+    const submit = screen.getByRole<HTMLButtonElement>('button', { name: 'Create private VM' });
+    choose(/Unmapped PC/);
+    expect(submit.disabled).toBe(true);
+    choose(/IBM PC 5150/);
+    expect(submit.disabled).toBe(false);
+    fireEvent.click(submit);
+    expect(await screen.findByRole('heading', { name: vmName, level: 1 })).toBeTruthy();
+    expect(api.callsTo('POST', '/browser/vms')).toEqual([
+      expect.objectContaining({
+        body: {
+          emulatorType: 'pcjs',
+          vmName,
+          hardware: {
+            profileId: configuration.profileId,
+            revision: 2,
+            tupleId: configuration.tupleId,
+          },
+          diskTemplateId: null,
+          displayName: null,
+          description: null,
+        },
+      }),
+    ]);
+  });
+
   it('shows a private PCjs card beside the native catalog, supports filtering and opens the shared detail route', async () => {
     const api = mockApi({
       ...owner,

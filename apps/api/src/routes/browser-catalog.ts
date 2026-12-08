@@ -1,14 +1,29 @@
 import {
   browserCatalogQuerySchema,
   browserVmIdentitySchema,
+  createBrowserVmSchema,
   mediaVariantSchema,
+  updateVmMetadataRequestSchema,
   type BrowserCatalogQuery,
   type BrowserCatalogResponse,
   type BrowserVmDetail,
   type BrowserVmIdentity,
+  type CreateBrowserVm,
+  type UpdateVmMetadataRequest,
 } from '@emucat/contracts';
-import type { FastifyInstance } from 'fastify';
-import { noStore, requireSession, sessionOf } from '../auth/guards.js';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { noStore, requireSameOrigin, requireSession, sessionOf } from '../auth/guards.js';
+import {
+  findOwnedVmBinding,
+  listCreatorConfigurations,
+  resolveSelection,
+  selectedDisk,
+} from '../browser-workbench/hardware-resolution.js';
+import {
+  createBrowserVm,
+  deleteCreatedBrowserVm,
+  updateBrowserVm,
+} from '../browser-workbench/vm-creator.js';
 import { browserMediaKey, getOwnedBrowserVm, listOwnedBrowserVms } from '../catalog/repository.js';
 import { ApiError } from '../errors.js';
 import type { UploadGate } from '../media/uploads.js';
@@ -18,6 +33,11 @@ import { sendMediaFile } from './media-file.js';
 import { registerBrowserWorkbenchRoutes } from './browser-workbench.js';
 
 const mediaParams = z.strictObject({ mediaId: z.uuid(), variant: mediaVariantSchema });
+const configurationQuery = z.strictObject({
+  q: z.string().trim().max(100).optional(),
+  offset: z.coerce.number().int().min(0).max(10_000).default(0),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+});
 
 export function registerBrowserCatalogRoutes(
   api: FastifyInstance,
@@ -26,6 +46,12 @@ export function registerBrowserCatalogRoutes(
 ): void {
   const { pool, session, cookie, storage, browserWorkbench } = dependencies;
   const onRequest = [noStore, requireSession({ pool, session, cookie })];
+  const resolution = (request: FastifyRequest) => ({
+    mediaRoot: browserWorkbench?.mediaRoot ?? dependencies.browserLibraryMediaRoot ?? '',
+    dynamicRuntime: browserWorkbench?.protocol === 2,
+    onFirmwareError: (err: unknown, firmwareId: string) =>
+      request.log.error({ err, firmwareId }, 'Browser hardware firmware is missing or corrupt'),
+  });
   api.get<{ Querystring: BrowserCatalogQuery }>(
     '/browser/vms',
     { onRequest, schema: { querystring: browserCatalogQuerySchema } },
@@ -43,6 +69,23 @@ export function registerBrowserCatalogRoutes(
         Boolean(browserWorkbench),
       );
       if (!vm) throw new ApiError(404, 'vm_not_found', 'Virtual machine not found');
+      const binding = await findOwnedVmBinding(pool, sessionOf(request).user.id, request.params);
+      if (binding) {
+        const { configuration, machine } = await resolveSelection(
+          pool,
+          binding,
+          resolution(request),
+          false,
+        );
+        const disk = selectedDisk(configuration, binding.diskTemplateId);
+        if (binding.diskTemplateId && !disk)
+          configuration.reasons.push('disk_template_unavailable');
+        vm.hardware = {
+          configuration,
+          disk: disk ?? (binding.diskTemplateId ? (machine?.disk ?? null) : null),
+        };
+        vm.actions.execution = configuration.reasons.length === 0 ? 'workbench' : 'unavailable';
+      }
       return vm;
     },
   );
@@ -55,6 +98,46 @@ export function registerBrowserCatalogRoutes(
       return sendMediaFile(request, reply, storage, key, 'no-store');
     },
   );
-  if (browserWorkbench)
+  if (browserWorkbench) {
+    const mutation = [...onRequest, requireSameOrigin(dependencies.publicOrigin)];
+    api.get<{ Querystring: z.infer<typeof configurationQuery> }>(
+      '/browser/configurations',
+      { onRequest, schema: { querystring: configurationQuery } },
+      (request) => listCreatorConfigurations(pool, request.query, resolution(request)),
+    );
+    api.post<{ Body: CreateBrowserVm }>(
+      '/browser/vms',
+      { onRequest: mutation, schema: { body: createBrowserVmSchema } },
+      async (request, reply) => {
+        const result = await createBrowserVm(
+          pool,
+          sessionOf(request).user.id,
+          request.body,
+          resolution(request),
+        );
+        reply.status(result.created ? 201 : 200);
+        return result.vm;
+      },
+    );
+    api.patch<{ Params: BrowserVmIdentity; Body: UpdateVmMetadataRequest }>(
+      '/browser/vms/:emulatorType/:vmName',
+      {
+        onRequest: mutation,
+        schema: { params: browserVmIdentitySchema, body: updateVmMetadataRequestSchema },
+      },
+      async (request, reply) => {
+        await updateBrowserVm(pool, sessionOf(request).user.id, request.params, request.body);
+        return reply.status(204).send();
+      },
+    );
+    api.delete<{ Params: BrowserVmIdentity }>(
+      '/browser/vms/:emulatorType/:vmName',
+      { onRequest: mutation, schema: { params: browserVmIdentitySchema } },
+      async (request, reply) => {
+        await deleteCreatedBrowserVm(pool, sessionOf(request).user.id, request.params, storage);
+        return reply.status(204).send();
+      },
+    );
     registerBrowserWorkbenchRoutes(api, dependencies, browserWorkbench, uploadGate);
+  }
 }

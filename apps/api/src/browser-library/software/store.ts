@@ -592,6 +592,7 @@ export async function listMounts(
   pool: Pool,
   root: string,
   query: Query,
+  requireReference = true,
 ): Promise<BrowserSoftwareWorkbenchPage> {
   const { limit, offset } = pageOptions(query);
   const filters: string[] = [];
@@ -646,7 +647,7 @@ export async function listMounts(
     ]);
     return [collection, standalone, reference] as const;
   });
-  if (!reference)
+  if (!reference && requireReference)
     throw new ApiError(
       503,
       'software_reference_unavailable',
@@ -655,7 +656,7 @@ export async function listMounts(
   const [items, standaloneImages, referenceItem] = await Promise.all([
     Promise.all(rows.slice(0, limit).map((row) => mountItem(root, row))),
     Promise.all(standalone.slice(0, limit).map((row) => mountImage(root, row))),
-    mountItem(root, reference),
+    reference ? mountItem(root, reference) : null,
   ]);
   return {
     items,

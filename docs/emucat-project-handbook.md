@@ -26,6 +26,10 @@ and the [repository coding instructions](../.github/copilot-instructions.md).
 The [B3 report](browser-emulation/b3-completion-report.md) tracks hardware, firmware and software
 library qualification. See the [private population procedure](browser-emulation/b3-pcjs-library-import.md)
 for the package format, provenance and paired recovery.
+The [B4 hardware and Creator guides](browser-emulation/README.md) cover exact tuple eligibility,
+private VM creation, and runtime configuration. The Creator resolver lives in
+`apps/api/src/browser-workbench/hardware-resolution.ts`; migration
+`0027_browser_vm_hardware_binding` adds immutable bindings for new browser VMs.
 
 The authorized [B2 Workbench](browser-emulation/b2-completion-report.md) adds owner-only execution of the
 existing IBM AT reference VM (`apps/web/src/workbench`, `apps/api/src/routes/browser-workbench.ts`),

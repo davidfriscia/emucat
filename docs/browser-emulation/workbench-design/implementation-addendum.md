@@ -2,6 +2,10 @@
 
 Precedence: this addendum, normative v1.0.0 specifications and approved decisions, v1.0.0 tokens and contracts, prototype, then illustrative mockups. The original package is unchanged.
 
+For the B4 implementation, the [exact selected tuple](../b4/runtime-configuration.md)
+supplies the machine and compatible bay capacities in place of the original IBM AT-only
+profile. The existing window interactions and explicit volatile-session boundary still apply.
+
 - **ADD-01 — External Software Catalog.** EmuCat owns manual catalog administration: products, releases, ordered media sets/images, metadata and disk uploads from user-supplied sources (e.g. WinWorld Library). No automatic PCjs catalog import. The Workbench provides search, filtering, selection, simulated mounting and multidisk navigation on demonstration fixtures. Personal floppy management remains inside the Workbench. Production catalog administration is out of scope.
 - **ADD-02 — Official branding.** Copy EmuCat's unchanged `apps/web/src/assets/brand/favicon.svg` and `logo-light.svg` from revision `4a3e81ca26007e26cf95299eee73949fc8ba8c2f`. Use the icon in shell chrome and the light-surface wordmark in About. `logo-dark.svg` is an existing alternative; it is not needed on the chosen surface.
 - **ADD-03 — Window decorations.** Keep the left system menu and centered title with distinct active/inactive surfaces. Remove all right-side title bar controls. Lifecycle commands remain in applicable system menus; closing a window does not close the session.

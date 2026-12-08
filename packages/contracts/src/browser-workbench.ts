@@ -2,6 +2,11 @@ import { z } from 'zod';
 import { sha256HexSchema } from './version.js';
 import type { BrowserVmIdentity } from './catalog.js';
 import { API_PREFIX } from './api.js';
+import {
+  browserCreatorDiskSchema,
+  pcx86FirmwareRoleSchema,
+  pcx86MachineSchema,
+} from './browser-vm-creator.js';
 
 export const PCJS_REFERENCE_PROFILE = 'ibm-at-5170-rev3-cga';
 export const PCJS_REFERENCE_NAME = 'IBM AT - Reference Machine';
@@ -45,6 +50,52 @@ export const browserLaunchSchema = z.strictObject({
   }),
 });
 export type BrowserLaunch = z.infer<typeof browserLaunchSchema>;
+
+export const dynamicBrowserAssetSchema = z.union([pcx86FirmwareRoleSchema, z.literal('disk')]);
+export type DynamicBrowserAsset = z.infer<typeof dynamicBrowserAssetSchema>;
+const runtimeAsset = z.strictObject({
+  size: z
+    .number()
+    .int()
+    .positive()
+    .max(50 * 1024 * 1024),
+  sha256: sha256HexSchema,
+});
+export const dynamicBrowserLaunchSchema = z.strictObject({
+  machine: pcx86MachineSchema,
+  engineVersion: z.literal('2.30'),
+  runtime: z.strictObject({
+    url: browserRuntimeUrlSchema,
+    protocol: z.literal(2),
+    adapter: z.literal(2),
+  }),
+  assets: z.strictObject({
+    bios: runtimeAsset,
+    font: runtimeAsset,
+    basic: runtimeAsset.optional(),
+    hdc: runtimeAsset.optional(),
+    disk: runtimeAsset.optional(),
+  }),
+  referenceInstall: asset('install').optional(),
+  title: z.string(),
+  qualification: z.enum(['experimental', 'validated']),
+  cpu: z.number().int().positive(),
+  cpuHz: z.number().int().positive(),
+  conventionalBytes: z.number().int().nonnegative(),
+  extendedBytes: z.number().int().nonnegative(),
+  video: z.literal('CGA'),
+  floppyBays: z.tuple([
+    z.array(z.literal([360, 1200])).max(2),
+    z.array(z.literal([360, 1200])).max(2),
+  ]),
+  disk: browserCreatorDiskSchema.nullable(),
+});
+export type DynamicBrowserLaunch = z.infer<typeof dynamicBrowserLaunchSchema>;
+export const browserWorkbenchLaunchSchema = z.union([
+  browserLaunchSchema,
+  dynamicBrowserLaunchSchema,
+]);
+export type BrowserWorkbenchLaunch = z.infer<typeof browserWorkbenchLaunchSchema>;
 
 export function browserWorkbenchRoute(vm: BrowserVmIdentity): string {
   return `/vms/${vm.emulatorType}/${encodeURIComponent(vm.vmName)}/workbench`;

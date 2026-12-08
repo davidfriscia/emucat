@@ -31,6 +31,7 @@ export function MediaBrowser({
   onDrive,
   insert,
   canInsert,
+  compatible = ({ disk }) => disk.capacity !== null,
   message,
 }: {
   members: readonly CollectionMember[];
@@ -41,6 +42,7 @@ export function MediaBrowser({
   onDrive: (drive: 0 | 1) => void;
   insert: (disk: CollectionMember) => void;
   canInsert: (disk: CollectionMember) => boolean;
+  compatible?: (disk: CollectionMember) => boolean;
   message: string;
 }) {
   const [view, setView] = useState(preferredView);
@@ -64,8 +66,9 @@ export function MediaBrowser({
       ? state.data
       : null
     : { members, nextOffset };
-  const matches = (page?.members ?? []).filter(({ disk, collection }) => {
-    if (compatibleOnly && disk.capacity === null) return false;
+  const matches = (page?.members ?? []).filter((member) => {
+    const { disk, collection } = member;
+    if (compatibleOnly && !compatible(member)) return false;
     if (serverPage) return true;
     return [
       disk.label,
@@ -284,7 +287,7 @@ export function MediaBrowser({
                 <dt>Compatibility</dt>
                 <dd>
                   {selected.disk.capacity
-                    ? `Drive A or B · ${selected.disk.capacity} KiB`
+                    ? `${compatible(selected) ? 'Compatible' : 'Incompatible'} with drive ${drive === 0 ? 'A' : 'B'} · ${selected.disk.capacity} KiB`
                     : selected.disk.availability}
                 </dd>
                 <dt>Access</dt>

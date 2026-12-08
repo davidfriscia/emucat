@@ -43,10 +43,11 @@ export async function startBrowserApp(
   overrides: Partial<BrowserDependencies> = {},
   appOverrides: Partial<AppDependencies> = {},
   hubOptions: Partial<AgentHubOptions> = {},
+  migrationsDirectory?: string,
 ): Promise<BrowserTestContext> {
   const database = await createTestDatabase();
   // Nobody can close a context that was never returned, so a failure here cleans up after itself.
-  await migrate(database.options).catch(async (error: unknown) => {
+  await migrate(database.options, migrationsDirectory).catch(async (error: unknown) => {
     await database.drop().catch(() => undefined);
     throw error;
   });

@@ -14,9 +14,15 @@ import {
   type BrowserVmDetail,
   type VmIdentity,
 } from '@emucat/contracts';
-import { useCallback, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { Link, Navigate } from 'react-router';
-import { ApiRequestError, fetchBrowserVm, fetchPublicVm } from '../api';
+import { useCallback, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { Link, Navigate, useNavigate } from 'react-router';
+import {
+  ApiRequestError,
+  changeBrowserVmMetadata,
+  fetchBrowserVm,
+  fetchPublicVm,
+  removeBrowserVm,
+} from '../api';
 import { useAuth } from '../auth';
 import { EmulatorBadge, VisibilityBadge } from '../components/Catalog';
 import { VmLaunchDialog } from '../components/Execution';
@@ -28,11 +34,13 @@ import {
   useImageViewer,
   type GalleryItem,
 } from '../components/Gallery';
-import { EmptyState, ErrorState, LoadingState } from '../components/States';
+import { EmptyState, ErrorState, FormError, LoadingState } from '../components/States';
+import { ConfirmByName } from '../components/Dialogs';
 import { TagList } from '../components/TagList';
 import { VmVersionHistory } from '../components/Versions';
 import { useBrowserVmRouteIdentity, useVmRouteIdentity } from '../navigation';
 import { useAsync } from '../useAsync';
+import { BrowserHardwareSummary } from './BrowserVmCreatorPage';
 
 function MissingVm({ browser = false }: { browser?: boolean }) {
   return (
@@ -384,10 +392,35 @@ function BrowserVmDetail({ identity }: { identity: BrowserVmIdentity }) {
       />
     );
   }
-  return <BrowserVmContent vm={state.data} />;
+  return <BrowserVmContent vm={state.data} reload={reload} />;
 }
 
-function BrowserVmContent({ vm }: { vm: BrowserVmDetail }) {
+function BrowserVmContent({ vm, reload }: { vm: BrowserVmDetail; reload: () => void }) {
+  const navigate = useNavigate();
+  const [edit, setEdit] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const deletionButton = useRef<HTMLButtonElement>(null);
+  const [displayName, setDisplayName] = useState(vm.displayName ?? '');
+  const [description, setDescription] = useState(vm.description ?? '');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    setError(null);
+    setSaving(true);
+    try {
+      await changeBrowserVmMetadata(vm, {
+        displayName: displayName.trim() || null,
+        description: description || null,
+      });
+      setEdit(false);
+      reload();
+    } catch (failure) {
+      setError(failure);
+    } finally {
+      setSaving(false);
+    }
+  }
   const title = vmTitle(vm);
   const items = useMemo(
     () => galleryItems(title, vm.gallery, vm.mainImage, browserGalleryPath),
@@ -435,6 +468,96 @@ function BrowserVmContent({ vm }: { vm: BrowserVmDetail }) {
           </div>
         </div>
       </section>
+      {vm.hardware && (
+        <section className="card card-body mb-3">
+          <h2 className="h5">Hardware and storage</h2>
+          <p>
+            {vm.hardware.configuration.family} · {vm.hardware.configuration.title} · revision{' '}
+            {vm.hardware.configuration.revision}
+          </p>
+          <BrowserHardwareSummary configuration={vm.hardware.configuration} />
+          <p>
+            {vm.hardware.disk
+              ? `${vm.hardware.disk.controller} type ${vm.hardware.disk.driveType} · ${vm.hardware.disk.chs.join(' × ')} · ${vm.hardware.disk.logicalBytes.toLocaleString()} bytes`
+              : 'No hard disk installed'}
+          </p>
+          <p>Hardware is fixed. Create another VM to try a different configuration.</p>
+          {edit ? (
+            <form onSubmit={(event) => void save(event)}>
+              <label htmlFor="browser-vm-display" className="form-label">
+                Display name
+              </label>
+              <input
+                id="browser-vm-display"
+                className="form-control mb-2"
+                value={displayName}
+                maxLength={255}
+                onChange={(event) => setDisplayName(event.target.value)}
+              />
+              <label htmlFor="browser-vm-description" className="form-label">
+                Description
+              </label>
+              <textarea
+                id="browser-vm-description"
+                className="form-control mb-2"
+                value={description}
+                maxLength={10000}
+                onChange={(event) => setDescription(event.target.value)}
+              />
+              <FormError error={error} />
+              <button className="btn btn-primary me-2" disabled={saving}>
+                Save metadata
+              </button>
+              <button
+                className="btn btn-outline-secondary"
+                type="button"
+                onClick={() => setEdit(false)}
+              >
+                Cancel
+              </button>
+            </form>
+          ) : (
+            <div className="d-flex gap-2">
+              <button
+                type="button"
+                className="btn btn-outline-secondary"
+                onClick={() => {
+                  setDisplayName(vm.displayName ?? '');
+                  setDescription(vm.description ?? '');
+                  setError(null);
+                  setEdit(true);
+                }}
+              >
+                Edit metadata
+              </button>
+              <button
+                ref={deletionButton}
+                type="button"
+                className="btn btn-outline-danger"
+                onClick={() => setDeleting(true)}
+              >
+                Delete browser VM
+              </button>
+            </div>
+          )}
+        </section>
+      )}
+      {deleting && (
+        <ConfirmByName
+          title="Delete browser VM"
+          vmName={vm.vmName}
+          explanation="This permanently removes this VM and its screenshots. Shared hardware, firmware and software remain available."
+          action="Delete browser VM"
+          onClose={() => {
+            setDeleting(false);
+            deletionButton.current?.focus();
+          }}
+          onConfirm={async () => {
+            await removeBrowserVm(vm);
+            void navigate('/');
+          }}
+        />
+      )}
       {vm.actions.execution === 'workbench' ? (
         <Link className="btn btn-primary mb-3" to={browserWorkbenchRoute(vm)}>
           Open Workbench

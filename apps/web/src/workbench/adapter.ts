@@ -1,3 +1,5 @@
+import type { Pcx86FirmwareRole, Pcx86Machine } from '@emucat/contracts';
+
 export interface WorkbenchStatus {
   state: string;
   running: boolean;
@@ -23,12 +25,20 @@ export interface Floppy {
   readOnly: true;
 }
 
-export interface MachineInput {
-  bios: ArrayBuffer;
-  cga: ArrayBuffer;
-  image: ArrayBuffer;
+export type MachineInput = (
+  | {
+      bios: ArrayBuffer;
+      cga: ArrayBuffer;
+      image: ArrayBuffer;
+    }
+  | {
+      machine: Pcx86Machine;
+      firmware: Partial<Record<Pcx86FirmwareRole, ArrayBuffer>>;
+      disk?: ArrayBuffer;
+    }
+) & {
   bays: [Floppy | null, Floppy | null];
-}
+};
 
 export interface WorkbenchAdapter {
   initialize(input: MachineInput): Promise<WorkbenchStatus>;
@@ -41,6 +51,6 @@ export interface WorkbenchAdapter {
   releaseAll(): Promise<void>;
   screenshot(): Promise<Blob>;
   exchange(bay: 0 | 1, floppy: Floppy | null): Promise<WorkbenchStatus>;
-  captureStable(): Promise<{ busy: true } | { busy: false; image: ArrayBuffer }>;
+  captureStable(): Promise<{ busy: true } | { busy: false; image?: ArrayBuffer }>;
   dispose(): void;
 }

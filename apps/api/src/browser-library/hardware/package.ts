@@ -10,6 +10,8 @@ export const MAX_PACKAGE_BYTES = 24 * 1024 * 1024;
 export const MAX_ORIGINAL_BYTES = 512 * 1024;
 export const B2_PROFILE = 'profile-4d5f82a107deaefa1a1a';
 export const B2_TUPLE = 'config-f8611ecfdd546471bc08';
+export const PC_5150_TUPLE = 'config-9fbbe8a61850c1a18cd8';
+export const XT_5160_TUPLE = 'config-82fd7b5061557fcf79ef';
 export const B2_FIRMWARE = {
   bios: {
     path: 'machines/pcx86/ibm/5170/rom/bios/1985-11-15/ATBIOS-REV3.json5',

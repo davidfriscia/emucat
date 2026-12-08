@@ -1,5 +1,6 @@
 import {
   browserHardwareConfigurationSchema,
+  browserHardwareQualificationReviewSchema,
   type BrowserHardwareProfileDetail,
 } from '@emucat/contracts';
 import { useCallback, useState, type FormEvent } from 'react';
@@ -14,6 +15,7 @@ import {
   changeBrowserHardwareRevision,
   createBrowserHardwareDraft,
   createBrowserHardwareConfiguration,
+  reviewBrowserHardwareQualification,
   updateBrowserHardwareDraft,
 } from '../../api';
 import { EmptyState, ErrorState, FormError, LoadingState } from '../../components/States';
@@ -305,6 +307,72 @@ function ProfileEditor({
                     </>
                   )}
                 </dl>
+                <h4 className="h6">Qualification evidence</h4>
+                {tuple.qualificationReview && (
+                  <p className="text-break">
+                    {tuple.qualificationReview.evidenceKind === 'automated'
+                      ? 'Automated'
+                      : 'Owner reported'}
+                    : {tuple.qualificationReview.evidence}
+                  </p>
+                )}
+                <form
+                  className="mb-3"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    const data = new FormData(event.currentTarget);
+                    void mutate(() =>
+                      reviewBrowserHardwareQualification(
+                        profile.id,
+                        tuple.id,
+                        browserHardwareQualificationReviewSchema.parse({
+                          qualification: data.get('qualification'),
+                          evidenceKind: data.get('evidenceKind'),
+                          evidence: data.get('evidence'),
+                        }),
+                      ),
+                    );
+                  }}
+                >
+                  <fieldset disabled={actionPending} className="d-grid gap-2">
+                    <label>
+                      Qualification status
+                      <select
+                        name="qualification"
+                        className="form-select"
+                        defaultValue={tuple.qualification}
+                      >
+                        {(tuple.qualification === 'validated'
+                          ? ['validated']
+                          : ['inventoried', 'experimental', 'unsupported']
+                        ).map((status) => (
+                          <option key={status}>{status}</option>
+                        ))}
+                      </select>
+                    </label>
+                    <label>
+                      Evidence source
+                      <select name="evidenceKind" className="form-select">
+                        <option value="automated">Automated qualification</option>
+                        <option value="owner_reported">Project owner report</option>
+                      </select>
+                    </label>
+                    <label>
+                      Evidence and limitations
+                      <textarea
+                        name="evidence"
+                        className="form-control"
+                        maxLength={2000}
+                        required
+                      />
+                    </label>
+                    <div>
+                      <button className="btn btn-outline-secondary btn-sm">
+                        Record qualification review
+                      </button>
+                    </div>
+                  </fieldset>
+                </form>
                 <h4 className="h6">Firmware bindings</h4>
                 <ul>
                   {tuple.firmware.map(({ firmwareId, ordinal }) => (

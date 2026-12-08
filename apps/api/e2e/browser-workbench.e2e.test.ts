@@ -18,6 +18,7 @@ import { expect, it, vi } from 'vitest';
 import { bindReference } from '../src/browser-workbench/reference-store.js';
 import { verifyHardwarePackage } from '../src/browser-library/hardware/package.js';
 import { importHardwareLibrary } from '../src/browser-library/hardware/store.js';
+import { populateAndUpgradeB3, startB3App } from '../test/browser-b4-fixture.js';
 import {
   insertVm,
   startBrowserApp,
@@ -32,7 +33,8 @@ const webDirectory = fileURLToPath(new URL('../../web/', import.meta.url));
 const verifier = new URL('../../../deploy/bin/browser-runtime.mjs', import.meta.url);
 const fixturePath = `/vms/pcjs/${encodeURIComponent(BROWSER_FIXTURE_NAME)}`;
 const apiPath = `/browser${fixturePath}`;
-const localDos = process.env.EMUCAT_B2_LOCAL_DOS_E2E === '1';
+const b4 = process.env.EMUCAT_B4_LOCAL_DOS_E2E === '1';
+const localDos = b4 || process.env.EMUCAT_B2_LOCAL_DOS_E2E === '1';
 const controllerBusy = !localDos && process.env.EMUCAT_B3_BUSY_E2E === '1';
 
 function stageRuntime(archive: string, pin: string, cache: string): string {
@@ -45,7 +47,7 @@ function stageRuntime(archive: string, pin: string, cache: string): string {
        const [module, pinFile, archive, cache] = process.argv.slice(1);
        const { acquire, validatePin } = await import(module);
        const pin = validatePin(JSON.parse(await readFile(pinFile, 'utf8')));
-       if ((await stat(archive)).size !== pin.archiveSize) throw new Error('Unexpected B2 test archive size');
+       if ((await stat(archive)).size !== pin.archiveSize) throw new Error('Unexpected runtime test archive size');
        await acquire(pin, cache, false, () => readFile(archive));
        console.log(pin.archiveSha256);`,
       verifier.href,
@@ -125,11 +127,13 @@ async function seedSoftware(admin: TestClient) {
 }
 
 it.skipIf(!localDos && !process.env.EMUCAT_B2_RUNTIME_ARCHIVE)(
-  localDos
-    ? 'installs PC-DOS on the blank disk and cold-boots the installed guest through EmuCat'
-    : controllerBusy
-      ? 'refuses eject while a guest leaves the pinned floppy controller busy'
-      : 'runs the real PCx86 package in EmuCat and keeps launch, assets, and gallery owner-only',
+  b4
+    ? 'creates PC, XT and AT machines in EmuCat and boots PC-DOS on each with the bridge 2 runtime'
+    : localDos
+      ? 'installs PC-DOS on the blank disk and cold-boots the installed guest through EmuCat'
+      : controllerBusy
+        ? 'refuses eject while a guest leaves the pinned floppy controller busy'
+        : 'runs the real PCx86 package in EmuCat and keeps launch, assets, and gallery owner-only',
   async () => {
     const archive = process.env.EMUCAT_B2_RUNTIME_ARCHIVE;
     const pin = process.env.EMUCAT_B2_RUNTIME_PIN;
@@ -185,9 +189,9 @@ it.skipIf(!localDos && !process.env.EMUCAT_B2_RUNTIME_ARCHIVE)(
         { timeout: 20_000 },
       );
       runtime = await startRuntimeOrigin(join(cache, digest, 'static'), appOrigin, digest);
-      context = await startBrowserApp({
+      context = await (b4 ? startB3App : startBrowserApp)({
         browserEmulationEnabled: true,
-        browserWorkbench: { runtimeUrl: runtime.url, mediaRoot },
+        browserWorkbench: { runtimeUrl: runtime.url, mediaRoot, protocol: b4 ? 2 : 1 },
       });
       await context.app.ready();
       routedApp = context.app;
@@ -225,7 +229,8 @@ it.skipIf(!localDos && !process.env.EMUCAT_B2_RUNTIME_ARCHIVE)(
         },
       );
       const population = process.env.EMUCAT_HARDWARE_TEST_PACKAGE;
-      if (dosReference && population) {
+      if (b4) await populateAndUpgradeB3(context, mediaRoot);
+      else if (dosReference && population) {
         await importHardwareLibrary(
           pool,
           mediaRoot,
@@ -249,6 +254,7 @@ it.skipIf(!localDos && !process.env.EMUCAT_B2_RUNTIME_ARCHIVE)(
 
       browser = await launchChromium();
       const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+      if (b4) page.setDefaultTimeout(25_000);
       await page.addInitScript(() => {
         const post = MessagePort.prototype.postMessage;
         const signatures: string[] = [];
@@ -339,6 +345,79 @@ it.skipIf(!localDos && !process.env.EMUCAT_B2_RUNTIME_ARCHIVE)(
       expect((await frameRequest.allHeaders()).cookie).toBeUndefined();
       if (dosReference) {
         await installAndBootReferenceDos(page, dosReference.assets.cga);
+        if (b4) {
+          const fixtureLibrary = (await owner.client.get(`${apiPath}/library`)).json();
+          const label = fixtureLibrary.reference.item.label ?? fixtureLibrary.reference.image.name;
+          for (const { family, name, diskTemplate, profile } of [
+            {
+              family: 'ibm/5150',
+              name: 'Creator PC 5150',
+              diskTemplate: null,
+              profile: 'profile-d5e49982692087f370bf',
+            },
+            {
+              family: 'ibm/5160',
+              name: 'Creator XT 5160',
+              diskTemplate: 'xt-type-3',
+              profile: 'profile-211262136c2282682169',
+            },
+            {
+              family: 'ibm/5170',
+              name: 'Creator AT 5170',
+              diskTemplate: 'at-type-2',
+              profile: 'profile-4d5f82a107deaefa1a1a',
+            },
+          ]) {
+            await page.goto(`${appOrigin}/`);
+            await page.getByRole('link', { name: 'Create browser VM' }).click();
+            await page.getByLabel('VM name', { exact: true }).fill(name);
+            await page.getByLabel('Search families, profiles and configurations').fill(family);
+            await page.getByLabel('Hardware family', { exact: true }).selectOption(family);
+            await page.getByLabel('Hardware profile and revision').selectOption(`${profile}/2`);
+            await page.getByLabel('Configuration', { exact: true }).selectOption({ index: 1 });
+            if (diskTemplate) await page.getByLabel(/Hard disk slot C/).selectOption(diskTemplate);
+            await button('Create private VM').click();
+            await page.getByRole('link', { name: 'Open Workbench', exact: true }).click();
+            await button('Media Bay').click();
+            await button('Browse Media').click();
+            const media = page.getByRole('region', { name: 'Media Browser' });
+            await media.getByLabel('View').selectOption('images');
+            await media.getByRole('button', { name: label, exact: true }).click();
+            await media.getByRole('button', { name: 'Insert', exact: true }).click();
+            await page
+              .locator('.wb-taskbar')
+              .getByRole('button', { name: 'Machine Control', exact: true })
+              .click();
+            await control('Start').click();
+            await installAndBootReferenceDos(
+              page,
+              dosReference.assets.cga,
+              family === 'ibm/5150' ? 'pc' : family === 'ibm/5160' ? 'xt' : 'at',
+            );
+            await control('Capture Screenshot').click();
+            await control('Save to Gallery').click();
+            await vi.waitFor(async () => {
+              const detail = await owner.client.get(
+                `/browser/vms/pcjs/${encodeURIComponent(name)}`,
+              );
+              expect(browserVmDetailSchema.parse(detail.json()).gallery).toHaveLength(1);
+            });
+            await control('Stop').click();
+            await vi.waitFor(async () =>
+              expect(await page.getByLabel('Machine state').textContent()).toBe('Stopped'),
+            );
+            page.once('dialog', (dialog) => dialog.accept());
+            await button('Close Session').click();
+            await page.waitForURL(`**/vms/pcjs/${encodeURIComponent(name)}`);
+            await button('Delete browser VM').click();
+            await page.getByLabel(/Type .* to confirm/).fill(name);
+            await page
+              .getByRole('dialog')
+              .getByRole('button', { name: 'Delete browser VM' })
+              .click();
+            await page.waitForURL(`${appOrigin}/`);
+          }
+        }
         return;
       }
       if (controllerBusy) {
@@ -502,5 +581,5 @@ it.skipIf(!localDos && !process.env.EMUCAT_B2_RUNTIME_ARCHIVE)(
       }
     }
   },
-  localDos ? 360_000 : 90_000,
+  b4 ? 600_000 : localDos ? 360_000 : 90_000,
 );

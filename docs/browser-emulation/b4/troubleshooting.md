@@ -1,0 +1,30 @@
+# Troubleshoot browser VM creation and launch
+
+| Symptom                                 | Check and response                                                                                                                                                                                                                            |
+| --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| No Creator or Workbench                 | Confirm sign-in and browser feature availability. An administrator who does not own an existing browser VM cannot launch it or read its assets.                                                                                               |
+| Configuration cannot be selected        | Check its qualification, whether its revision is published and the exact runtime mapping. Use a published supported tuple rather than changing the inventory label.                                                                           |
+| Firmware missing, retired or mismatched | Inspect its library record and original/decoded digests. Restore the matching private original using the verified package procedure, or restore a deliberately retired record only if intended. Do not replace it with a similarly named ROM. |
+| Runtime unavailable or bridge mismatch  | Verify the deployed application's pin, manifest digest, bridge and adapter versions, and the isolated origin's CSP. Do not change the frame URL or permit a weaker CSP.                                                                       |
+| Desired hard disk is absent             | The IBM PC 5150 has no controller in the supported tuple. On XT/AT, check the exact controller/type and CHS binding and whether the template is retired. Equal byte length does not make a substitute compatible.                             |
+| XT displays `1701` and waits            | If no hard disk is attached, this is the expected Xebec POST behavior. Put a compatible boot floppy in A and press F1. With a disk attached, investigate its controller and geometry.                                                         |
+| Blank disk does not boot                | Boot compatible installation media from A. Use guest tools to partition and format an attached blank disk; a template is not a preinstalled image.                                                                                            |
+| Swap or Stop is refused as busy         | Let the guest finish its I/O, then retry. No forced capture or media replacement is attempted while controller state is uncertain.                                                                                                            |
+| Files disappear after reload            | Guest sectors and RAM are volatile by design. Only explicitly saved gallery screenshots survive the Workbench session.                                                                                                                        |
+
+Record the VM identity, exact tuple, chosen disk geometry, runtime digest, error code and
+guest-visible symptom when diagnosing an issue. Keep private media and credentials out of reports.
+
+If **Insert** is unavailable, inspect the target bay and the media item's format, size
+and availability in **Media Browser**. B4 accepts supported, verified read-only RAW
+floppies for that bay, not a compressed image, another disk format, or an equal-size
+unverified substitute. `browser_media_unavailable` points to a missing or failed
+integrity check; `browser_configuration_unavailable` lists the failed hardware gates.
+
+If initialization, display or POST fails with a verified pin, inspect **Machine Control**
+and the network/frame diagnostics. Compare the declared bridge version, resolved tuple,
+ROM roles, isolated runtime response and framebuffer status against the
+[compatibility matrix](compatibility-matrix.md). A correctly mounted floppy does not
+guarantee a particular guest can boot. When the failure is repeatable on an exact
+qualified tuple with verified assets, record the diagnostic details for an agent;
+do not change the ROM mapping, allow an untrusted iframe or disable integrity checks.

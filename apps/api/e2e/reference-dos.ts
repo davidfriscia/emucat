@@ -72,7 +72,11 @@ async function decodeTextScreen(png: Buffer, font: Buffer, columns: number): Pro
   return rows.join('\n').trimEnd();
 }
 
-export async function installAndBootReferenceDos(page: Page, font: Buffer) {
+export async function installAndBootReferenceDos(
+  page: Page,
+  font: Buffer,
+  machine: 'pc' | 'xt' | 'at' = 'at',
+) {
   const display = page.getByRole('application', { name: 'Guest display' });
   const screen = page.frameLocator('iframe').locator('#guest canvas');
   let columns = 80;
@@ -155,6 +159,7 @@ export async function installAndBootReferenceDos(page: Page, font: Buffer) {
   await expectTextMode(3, 1280);
   columns = 80;
   await waitForScreen('80-column DOS prompt', /A>\s*$/i);
+  if (machine === 'pc') return;
   await command('fdisk');
   await waitForScreen('FDISK options', /^[ \t]*FDISK Options\s*$[\s\S]*Enter choice/im);
   await press('Enter');
@@ -162,6 +167,7 @@ export async function installAndBootReferenceDos(page: Page, font: Buffer) {
     'Create DOS Partition',
     /^[ \t]*Create DOS Partition\s*$[\s\S]*Enter choice/im,
   );
+  if (machine === 'xt') await press('1');
   await press('Enter');
   await waitForScreen('active primary prompt', /make the DOS[\s\S]*partition active/i);
   await press('Enter');

@@ -1,6 +1,8 @@
 import {
   browserHardwareConfigurationSchema,
+  browserHardwareQualificationReviewSchema,
   type BrowserHardwareConfiguration,
+  type BrowserHardwareQualificationReview,
 } from '@emucat/contracts';
 import type { FastifyInstance } from 'fastify';
 import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise';
@@ -30,11 +32,16 @@ import {
   transitionRevision,
   updateDraft,
 } from '../browser-library/hardware/store.js';
+import { curatedMachine } from '../browser-workbench/curated-hardware.js';
+import { resolveSelection } from '../browser-workbench/hardware-resolution.js';
+import { withTransaction } from '../db/pool.js';
+import { ApiError } from '../errors.js';
 
 export interface BrowserHardwareLibraryDependencies extends SessionGuardOptions {
   publicOrigin?: string;
   mediaRoot: string;
   runtimeUrl?: string;
+  dynamicRuntime?: boolean;
 }
 
 const page = z.strictObject({
@@ -66,6 +73,7 @@ const assetPage = page.extend({
     .optional(),
 });
 const profileKey = z.strictObject({ id: profileIdSchema });
+const qualificationKey = profileKey.extend({ tupleId: tupleIdSchema });
 const firmwareKey = z.strictObject({ id: z.string().regex(/^firmware-[0-9a-f]{32}$/) });
 const templateKey = z.strictObject({ id: diskIdSchema });
 const importKey = z.strictObject({ id: digestSchema });
@@ -278,61 +286,115 @@ export function registerBrowserHardwareLibraryRoutes(
           return resultPage(rows.map(profileDto), query);
         },
       );
-      api.get<{ Params: Id }>('/profiles/:id', idRoute(profileKey), async ({ params }) => {
+      api.get<{ Params: Id }>('/profiles/:id', idRoute(profileKey), async ({ params, log }) => {
         const [rows] = await pool.execute<ProfileRow[]>(`${profileSelect} WHERE p.id = ?`, [
           params.id,
         ]);
         const row = rows[0];
         if (!row) throw hardwareNotFound();
-        const [[revisions], [tuples], [revisionTuples], [firmware], [disks], [selection]] =
-          await Promise.all([
-            pool.execute<RevisionRow[]>(
-              `SELECT revision, title, state, default_tuple_id AS defaultTupleId, created_at AS createdAt
+        const [
+          [revisions],
+          [tuples],
+          [revisionTuples],
+          [firmware],
+          [disks],
+          [selection],
+          [reviews],
+        ] = await Promise.all([
+          pool.execute<RevisionRow[]>(
+            `SELECT revision, title, state, default_tuple_id AS defaultTupleId, created_at AS createdAt
            FROM browser_hardware_revisions WHERE profile_id = ? ORDER BY revision DESC LIMIT 100`,
-              [params.id],
-            ),
-            pool.execute<TupleRow[]>(
-              `SELECT id, qualification, runtime_sha256 AS runtimeSha256, launch_config AS launchConfig, evidence
+            [params.id],
+          ),
+          pool.execute<TupleRow[]>(
+            `SELECT id, qualification, runtime_sha256 AS runtimeSha256, launch_config AS launchConfig, evidence
            FROM browser_hardware_tuples WHERE profile_id = ? ORDER BY id`,
-              [params.id],
-            ),
-            pool.execute<(RowDataPacket & { revision: number; tupleId: string })[]>(
-              `SELECT revision, tuple_id AS tupleId FROM browser_hardware_revision_tuples WHERE profile_id = ?
+            [params.id],
+          ),
+          pool.execute<(RowDataPacket & { revision: number; tupleId: string })[]>(
+            `SELECT revision, tuple_id AS tupleId FROM browser_hardware_revision_tuples WHERE profile_id = ?
            ORDER BY revision DESC, tuple_id LIMIT 13000`,
-              [params.id],
-            ),
-            pool.execute<
-              (RowDataPacket & { tupleId: string; firmwareId: string; ordinal: number })[]
-            >(
-              `SELECT f.tuple_id AS tupleId, f.firmware_id AS firmwareId, f.ordinal
+            [params.id],
+          ),
+          pool.execute<
+            (RowDataPacket & { tupleId: string; firmwareId: string; ordinal: number })[]
+          >(
+            `SELECT f.tuple_id AS tupleId, f.firmware_id AS firmwareId, f.ordinal
            FROM browser_hardware_tuple_firmware f JOIN browser_hardware_tuples t ON t.id = f.tuple_id
            WHERE t.profile_id = ? ORDER BY f.tuple_id, f.ordinal`,
-              [params.id],
-            ),
-            pool.execute<
-              (RowDataPacket & {
-                tupleId: string;
-                templateId: string;
-                controllerIndex: number;
-                driveIndex: number;
-              })[]
-            >(
-              `SELECT d.tuple_id AS tupleId, d.disk_id AS templateId, d.controller_index AS controllerIndex,
+            [params.id],
+          ),
+          pool.execute<
+            (RowDataPacket & {
+              tupleId: string;
+              templateId: string;
+              controllerIndex: number;
+              driveIndex: number;
+            })[]
+          >(
+            `SELECT d.tuple_id AS tupleId, d.disk_id AS templateId, d.controller_index AS controllerIndex,
                   d.drive_index AS driveIndex
            FROM browser_hardware_tuple_disks d JOIN browser_hardware_tuples t ON t.id = d.tuple_id
            WHERE t.profile_id = ? ORDER BY d.tuple_id, d.controller_index, d.drive_index`,
-              [params.id],
-            ),
-            pool.execute<RowDataPacket[]>(
-              `SELECT 1 FROM browser_hardware_revision_tuples m JOIN browser_hardware_revisions r
+            [params.id],
+          ),
+          pool.execute<RowDataPacket[]>(
+            `SELECT 1 FROM browser_hardware_revision_tuples m JOIN browser_hardware_revisions r
            ON r.profile_id = m.profile_id AND r.revision = m.revision
            WHERE m.profile_id = ? AND m.tuple_id = ? AND r.state = 'published' LIMIT 1`,
-              [params.id, B2_TUPLE],
-            ),
-          ]);
-        const reference = selection.length
-          ? await referenceAvailability(pool, mediaRoot, runtimeUrl)
-          : null;
+            [params.id, B2_TUPLE],
+          ),
+          pool.execute<
+            (RowDataPacket & BrowserHardwareQualificationReview & { tupleId: string })[]
+          >(
+            `SELECT q.tuple_id AS tupleId, q.qualification, q.evidence_kind AS evidenceKind, q.evidence
+               FROM browser_hardware_tuples t
+               JOIN browser_hardware_qualification_reviews q ON q.id = (
+                 SELECT MAX(h.id) FROM browser_hardware_qualification_reviews h WHERE h.tuple_id = t.id
+               ) WHERE t.profile_id = ?`,
+            [params.id],
+          ),
+        ]);
+        const reference =
+          !dependencies.dynamicRuntime && selection.length
+            ? await referenceAvailability(pool, mediaRoot, runtimeUrl)
+            : null;
+        const dynamicAvailability = new Map<
+          string,
+          { available: boolean; reason: string | null }
+        >();
+        if (dependencies.dynamicRuntime) {
+          const published = new Set(
+            revisions.filter(({ state }) => state === 'published').map(({ revision }) => revision),
+          );
+          for (const tuple of tuples) {
+            const revision = revisionTuples.find(
+              (member) => member.tupleId === tuple.id && published.has(member.revision),
+            )?.revision;
+            if (!curatedMachine(tuple.id) || revision === undefined) {
+              dynamicAvailability.set(tuple.id, {
+                available: false,
+                reason: curatedMachine(tuple.id)
+                  ? 'revision_not_published'
+                  : 'machine_not_representable',
+              });
+              continue;
+            }
+            const { configuration } = await resolveSelection(
+              pool,
+              { profileId: params.id, revision, tupleId: tuple.id },
+              {
+                mediaRoot,
+                dynamicRuntime: true,
+                onFirmwareError: (err, firmwareId) =>
+                  log.warn({ err, firmwareId }, 'Browser firmware verification failed'),
+              },
+              true,
+            );
+            const reason = configuration.reasons[0] ?? null;
+            dynamicAvailability.set(tuple.id, { available: reason === null, reason });
+          }
+        }
         return {
           ...profileDto(row),
           evidence: json(row.evidence),
@@ -344,9 +406,17 @@ export function registerBrowserHardwareLibraryRoutes(
           })),
           tuples: tuples.map((tuple) => {
             const evidence = json(tuple.evidence);
+            const review = reviews.find(({ tupleId }) => tupleId === tuple.id);
             return {
               id: tuple.id,
               qualification: tuple.qualification,
+              qualificationReview: review
+                ? {
+                    qualification: review.qualification,
+                    evidenceKind: review.evidenceKind,
+                    evidence: review.evidence,
+                  }
+                : null,
               runtimeSha256: tuple.runtimeSha256,
               title: evidence.display_name as string,
               manufacturer: evidence.manufacturer as string | null,
@@ -370,17 +440,61 @@ export function registerBrowserHardwareLibraryRoutes(
                   driveIndex,
                 })),
               availability:
-                tuple.id === B2_TUPLE && reference
+                dynamicAvailability.get(tuple.id) ??
+                (tuple.id === B2_TUPLE && reference
                   ? reference
                   : {
                       available: false,
                       reason:
                         tuple.id === B2_TUPLE ? 'no_published_revision' : 'tuple_not_validated',
-                    },
+                    }),
             };
           }),
         };
       });
+      api.post<{
+        Params: z.infer<typeof qualificationKey>;
+        Body: BrowserHardwareQualificationReview;
+      }>(
+        '/profiles/:id/tuples/:tupleId/qualification',
+        { schema: { params: qualificationKey, body: browserHardwareQualificationReviewSchema } },
+        async (request, reply) => {
+          const { id, tupleId } = request.params;
+          const { qualification, evidenceKind, evidence } = request.body;
+          await withTransaction(pool, async (db) => {
+            const [rows] = await db.execute<TupleRow[]>(
+              'SELECT qualification FROM browser_hardware_tuples WHERE profile_id = ? AND id = ? FOR UPDATE',
+              [id, tupleId],
+            );
+            const current = rows[0]?.qualification;
+            if (!current) throw hardwareNotFound();
+            if (
+              current !== qualification &&
+              (current === 'validated' ||
+                qualification === 'validated' ||
+                (qualification === 'experimental' && !curatedMachine(tupleId)))
+            ) {
+              throw new ApiError(
+                422,
+                'hardware_qualification_not_supported',
+                'Validated status requires a qualified release; experimental status requires a supported machine mapping',
+              );
+            }
+            if (current !== qualification)
+              await db.execute(
+                'UPDATE browser_hardware_tuples SET qualification = ? WHERE id = ?',
+                [qualification, tupleId],
+              );
+            await db.execute(
+              `INSERT INTO browser_hardware_qualification_reviews
+                 (tuple_id, previous_status, qualification, evidence_kind, evidence, reviewed_by)
+               VALUES (?, ?, ?, ?, ?, ?)`,
+              [tupleId, current, qualification, evidenceKind, evidence, sessionOf(request).user.id],
+            );
+          });
+          return reply.code(204).send();
+        },
+      );
       api.get<{ Params: z.infer<typeof revisionKey> }>(
         '/profiles/:id/revisions/:revision',
         { schema: { params: revisionKey } },

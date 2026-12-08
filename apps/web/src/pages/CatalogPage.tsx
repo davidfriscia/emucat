@@ -1,5 +1,6 @@
 import { browserVmRoute, publicMediaPath, publicVmRoute, vmTitle } from '@emucat/contracts';
 import { useCallback } from 'react';
+import { Link } from 'react-router';
 import { ApiRequestError, fetchBrowserCatalog, fetchPublicCatalog } from '../api';
 import { useAuth } from '../auth';
 import {
@@ -86,6 +87,9 @@ function OwnedCatalog({
       <h2 id="browser-catalog-heading" className="h4">
         My browser virtual machines
       </h2>
+      <Link to="/browser-vms/new" className="btn btn-outline-primary mb-3">
+        Create browser VM
+      </Link>
       {state.status === 'loading' ? (
         <LoadingState label="Loading browser virtual machines" />
       ) : null}

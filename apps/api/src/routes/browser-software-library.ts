@@ -35,6 +35,7 @@ import {
   saveSetItems,
 } from '../browser-library/software/store.js';
 import { findOwnedReference } from '../browser-workbench/reference-store.js';
+import { findOwnedVmBinding } from '../browser-workbench/hardware-resolution.js';
 import { ApiError } from '../errors.js';
 import { UploadGate } from '../media/uploads.js';
 import type { BrowserDependencies } from './browser.js';
@@ -62,9 +63,12 @@ export function registerBrowserSoftwareLibraryRoutes(
   };
 
   async function requireBinding(request: FastifyRequest<{ Params: BrowserVmIdentity }>) {
-    const binding = await findOwnedReference(pool, sessionOf(request).user.id, request.params);
+    const owner = sessionOf(request).user.id;
+    if (await findOwnedVmBinding(pool, owner, request.params)) return false;
+    const binding = await findOwnedReference(pool, owner, request.params);
     if (!binding) throw new ApiError(404, 'vm_not_found', 'Virtual machine not found');
     await reconcileReference(pool, binding.install_sha256);
+    return true;
   }
 
   void parent.register(
@@ -81,8 +85,8 @@ export function registerBrowserSoftwareLibraryRoutes(
           '/vms/:emulatorType/:vmName/library',
           { schema: { params: browserVmIdentitySchema, ...query } },
           async (request) => {
-            await requireBinding(request);
-            return listMounts(pool, mediaRoot, request.query);
+            const reference = await requireBinding(request);
+            return listMounts(pool, mediaRoot, request.query, reference);
           },
         );
         api.get<{ Params: BrowserVmIdentity & { imageId: string } }>(

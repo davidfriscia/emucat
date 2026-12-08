@@ -251,7 +251,7 @@ export const browserSoftwareWorkbenchPageSchema = z.strictObject({
   items: browserSoftwareMountItemSchema.array(),
   nextOffset: z.number().int().nonnegative().nullable(),
   referenceImageId: id,
-  reference: browserSoftwareMountItemSchema,
+  reference: browserSoftwareMountItemSchema.nullable(),
   standaloneImages: browserSoftwareMountImageSchema.array(),
   standaloneNextOffset: z.number().int().nonnegative().nullable(),
 });

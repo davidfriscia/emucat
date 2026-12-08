@@ -16,9 +16,36 @@
 
 These items are production gating conditions, not a request to resume standalone implementation. Owner-supplied media and previous tests must remain unchanged.
 
-## B3 evidence (local)
+## B3 closeout
+
+**B3 accepted by the project owner based on automated qualification and sampled MARS acceptance.**
+The samples covered hardware population, hardware configuration inspection, firmware inspection,
+hard disk template inspection and presence of the existing PC-DOS 3.30 entry. No other manual B3
+checks are recorded as passed. The remainder of the B3 checklist does not gate B4.
+
+## B4 local qualification and remaining gates
+
+See the [B4 evidence report](../b4-completion-report.md) for exact evidence and the
+[compatibility matrix](../b4/compatibility-matrix.md) for the three curated representations.
+The exact final runtime passed locally through EmuCat on Windows for the three curated
+tuples and the existing AT reference. MARS acceptance is not implied. COMPAQ, other
+unrepresented configurations, additional guest distributions, and optical remain gated
+individually. No successful boot changes a tuple's qualification automatically.
+
+| Exact B3 fixture binding                                                         | Hardware and required ROMs                                                                                     | Local execution result with PC-DOS 3.30                                                                                                                                                          | Recorded status                 |
+| -------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------- |
+| IBM PC 5150, `profile-d5e49982692087f370bf` rev 2, `config-9fbbe8a61850c1a18cd8` | 8088 at 4.77 MHz, 256 KiB, CGA; BIOS Rev 1, BASIC 1.00, character ROM; 360 KiB FDC, no HDC                     | Floppy POST/boot, keyboard, text 40/80, swap and no-HDD capture; integrated Creator, gallery and delete. No hard disk tests apply.                                                               | Experimental                    |
+| IBM XT 5160, `profile-211262136c2282682169` rev 2, `config-82fd7b5061557fcf79ef` | 8088 at 4.77 MHz, 640 KiB, CGA; BIOS Rev 1, BASIC 1.10, Xebec option ROM and character ROM; XT3 `306/4/17/512` | Floppy boot, partition/format, stable XT DMA capture, cold boot with marker, gallery and delete; empty slot `1701` then F1 verified in the fork.                                                 | Experimental                    |
+| IBM AT 5170, `profile-4d5f82a107deaefa1a1a` rev 2, `config-f8611ecfdd546471bc08` | 286 at 8 MHz, 640 + 384 KiB, CGA; BIOS Rev 3 and character ROM; AT2 `615/4/17/512`                             | Existing reference and Creator path: floppy boot, partition/format, stable capture and cold boot with marker. Empty slot and graphics 4/5/6 verified in the fork; modes 4 and 5 share a palette. | Validated (historical B2 tuple) |
+
+The runtime for these observations is `pcx86-emucat-b4`, bridge/adapter 2, SHA-256
+`39b1be28e305199178adb2235ac1fb57685e37687153ebddc53d31ffc895c535`.
+Revision numbers above are from the unmodified B3 fixture, not requirements for owner
+installations with later administrative revisions. POST observations do not qualify
+other guests, ROM revisions, display adapters or storage controllers.
 
 See the [B3 qualification report](../b3-completion-report.md) for the exact pin, full hardware
 package results and acceptance scope. The PCjs inventory does not close Q8. Local
 PC-DOS 3.30 install and cold boot after population preserve the B2 reference qualification only.
-They do not close Q4, demonstrate guest formatting on other hardware, or constitute MARS acceptance.
+They do not close Q4, demonstrate guest formatting on other hardware, or replace the owner's
+sampled MARS observations.

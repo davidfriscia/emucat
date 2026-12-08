@@ -369,9 +369,12 @@ export async function storeUpload(
           const [allowed] = await connection.execute<RowDataPacket[]>(
             `SELECT 1 FROM virtual_machines AS vm
              JOIN browser_vms AS browser USING (emulator_type, vm_name, execution_model)
-             JOIN browser_reference_bindings AS binding USING (emulator_type, vm_name)
              WHERE vm.visibility = 'private' AND browser.owner_user_id = ?
-               AND vm.emulator_type = ? AND vm.vm_name = ? FOR UPDATE`,
+               AND vm.emulator_type = ? AND vm.vm_name = ?
+               AND (EXISTS (SELECT 1 FROM browser_reference_bindings r
+                 WHERE r.emulator_type = vm.emulator_type AND r.vm_name = vm.vm_name)
+                 OR EXISTS (SELECT 1 FROM browser_vm_hardware h
+                 WHERE h.emulator_type = vm.emulator_type AND h.vm_name = vm.vm_name)) FOR UPDATE`,
             [request.userId, vm.emulatorType, vm.vmName],
           );
           if (allowed.length === 0)

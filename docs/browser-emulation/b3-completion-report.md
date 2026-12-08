@@ -1,6 +1,12 @@
 # B3 libraries — completion report
 
-**Locally qualified; MARS acceptance pending.** The pinned initial population was verified and
+**B3 accepted by the project owner based on automated qualification and sampled MARS acceptance.**
+The owner reported successful hardware library population, hardware configuration inspection,
+firmware library inspection, hard disk template inspection and presence of the existing PC-DOS
+3.30 software entry. The owner elected to proceed with B4 rather than finish the manual checklist.
+Unreported manual checks remain unverified and are not prerequisites for B4.
+
+The historical local evidence follows. The pinned initial population was verified and
 imported into real local MariaDB. The pinned B2 runtime installed and cold-booted the reference
 guest after import. Use the exact release commit given in the publication handoff with the
 [MARS runbook](b3-mars-deployment-and-acceptance-runbook.md). No server was accessed, no package

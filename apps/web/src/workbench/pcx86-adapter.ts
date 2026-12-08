@@ -2,7 +2,7 @@ import {
   BROWSER_SCREENSHOT_MAX_BYTES,
   PCJS_REFERENCE_BYTES,
   PCJS_REFERENCE_PROFILE,
-  type BrowserLaunch,
+  type BrowserWorkbenchLaunch,
 } from '@emucat/contracts';
 import { z } from 'zod';
 import type { Floppy, MachineInput, WorkbenchAdapter, WorkbenchStatus } from './adapter';
@@ -34,6 +34,10 @@ const ready = z.strictObject({
   session: z.string(),
   profile: z.literal(PCJS_REFERENCE_PROFILE),
 });
+const dynamicReady = ready.omit({ profile: true }).extend({
+  protocol: z.literal(2),
+  adapter: z.literal(2),
+});
 const response = z.discriminatedUnion('ok', [
   z.strictObject({
     id: z.number().int().positive(),
@@ -49,10 +53,7 @@ const response = z.discriminatedUnion('ok', [
   }),
 ]);
 const capture = status.extend({
-  image: z
-    .instanceof(ArrayBuffer)
-    .refine((buffer) => buffer.byteLength === PCJS_REFERENCE_BYTES.disk)
-    .optional(),
+  image: z.instanceof(ArrayBuffer).optional(),
   exports: z.tuple([]).optional(),
 });
 const exchanged = status.extend({ exports: z.tuple([]) });
@@ -78,10 +79,11 @@ export class PCx86Adapter implements WorkbenchAdapter {
   private rejectPending: ((error: Error) => void) | undefined;
   private receive: ((value: unknown) => void) | undefined;
   private readonly connected: Promise<void>;
+  private diskSize = 0;
 
   constructor(
     container: HTMLElement,
-    runtime: BrowserLaunch['runtime'],
+    runtime: BrowserWorkbenchLaunch['runtime'],
     onFault: (error: Error) => void,
   ) {
     const url = new URL(runtime.url);
@@ -100,7 +102,7 @@ export class PCx86Adapter implements WorkbenchAdapter {
         reject(error);
       };
       this.receive = (message) => {
-        const parsed = ready.safeParse(message);
+        const parsed = (runtime.protocol === 2 ? dynamicReady : ready).safeParse(message);
         if (!parsed.success || parsed.data.session !== this.session) {
           fail('The isolated runtime handshake was incompatible');
           return;
@@ -227,17 +229,38 @@ export class PCx86Adapter implements WorkbenchAdapter {
   }
 
   initialize(input: MachineInput): Promise<WorkbenchStatus> {
+    const bays = input.bays.map((floppy) => floppy && { ...floppy, bytes: floppy.bytes.slice(0) });
+    const floppyTransfers = bays.flatMap((floppy) => (floppy ? [floppy.bytes] : []));
+    if ('machine' in input) {
+      this.diskSize = input.disk?.byteLength ?? 0;
+      const firmware = Object.fromEntries(
+        Object.entries(input.firmware).map(([role, bytes]) => [role, bytes.slice(0)]),
+      );
+      const disk = input.disk?.slice(0);
+      return this.request(
+        'initialize',
+        {
+          machine: input.machine,
+          firmware,
+          bays,
+          ...(disk ? { disk } : {}),
+        },
+        status,
+        [...Object.values(firmware), ...(disk ? [disk] : []), ...floppyTransfers],
+      );
+    }
+    this.diskSize = PCJS_REFERENCE_BYTES.disk;
     const payload = {
       bios: input.bios.slice(0),
       cga: input.cga.slice(0),
       image: input.image.slice(0),
-      bays: input.bays.map((floppy) => floppy && { ...floppy, bytes: floppy.bytes.slice(0) }),
+      bays,
     };
     return this.request('initialize', payload, status, [
       payload.bios,
       payload.cga,
       payload.image,
-      ...payload.bays.flatMap((floppy) => (floppy ? [floppy.bytes] : [])),
+      ...floppyTransfers,
     ]);
   }
   start() {
@@ -279,9 +302,15 @@ export class PCx86Adapter implements WorkbenchAdapter {
     const result = await this.request('capture', null, capture);
     if (!result.aborted && result.busy && !result.image && !result.exports)
       return { busy: true } as const;
-    if (result.aborted || result.busy || result.running || !result.image || !result.exports) {
+    if (
+      result.aborted ||
+      result.busy ||
+      result.running ||
+      !result.exports ||
+      (this.diskSize === 0 ? Boolean(result.image) : result.image?.byteLength !== this.diskSize)
+    ) {
       throw new Error('The runtime did not return a complete stopped disk image');
     }
-    return { busy: false, image: result.image } as const;
+    return { busy: false, ...(result.image ? { image: result.image } : {}) } as const;
   }
 }

@@ -62,7 +62,7 @@ import { registerBrowserSoftwareLibraryRoutes } from './browser-software-library
 export interface BrowserDependencies {
   pool: Pool;
   browserEmulationEnabled?: boolean;
-  browserWorkbench?: { runtimeUrl: string; mediaRoot: string } | undefined;
+  browserWorkbench?: { runtimeUrl: string; mediaRoot: string; protocol?: 1 | 2 } | undefined;
   browserLibraryMediaRoot?: string | undefined;
   storage: MediaStorage;
   /** Per-VM Markdown notes (decision 0053). Without it, the notes routes answer 503 notes_unavailable. */
@@ -146,7 +146,10 @@ export async function registerBrowserRoutes(
         mediaRoot,
         ...(dependencies.publicOrigin ? { publicOrigin: dependencies.publicOrigin } : {}),
         ...(dependencies.browserWorkbench
-          ? { runtimeUrl: dependencies.browserWorkbench.runtimeUrl }
+          ? {
+              runtimeUrl: dependencies.browserWorkbench.runtimeUrl,
+              dynamicRuntime: dependencies.browserWorkbench.protocol === 2,
+            }
           : {}),
       });
       registerBrowserSoftwareLibraryRoutes(api, dependencies, {

@@ -75,11 +75,11 @@ function tar(entries) {
   ]);
 }
 
-function bundle(metadata = manifest, entries = Object.entries(files)) {
+function bundle(metadata = manifest, entries = Object.entries(files), compatibility = pinBase) {
   const archive = tar([...entries, ['manifest.json', Buffer.from(JSON.stringify(metadata))]]);
   return {
     archive,
-    pin: { ...pinBase, archiveSize: archive.length, archiveSha256: digest(archive) },
+    pin: { ...compatibility, archiveSize: archive.length, archiveSha256: digest(archive) },
   };
 }
 
@@ -94,6 +94,28 @@ test('validates the outer pin, manifest compatibility, and every artifact', () =
     Object.entries({ ...files, 'runtime.html': Buffer.from('changed') }),
   );
   assert.throws(() => verifyBundle(wrongArtifact.archive, wrongArtifact.pin), /artifact failed/);
+});
+
+test('requires the complete bridge 2 profile set and matching adapter pin', () => {
+  const { profile: at, ...legacy } = manifest;
+  const pinV2 = { ...pinBase, bridgeProtocol: 2, adapterCompatibility: 2 };
+  const profiles = ['ibm-pc-5150-cga', 'ibm-xt-5160-cga', at];
+  const v2 = { ...legacy, schemaVersion: 2, bridgeProtocol: 2, adapterCompatibility: 2, profiles };
+  const good = bundle(v2, undefined, pinV2);
+  assert.equal(verifyBundle(good.archive, good.pin).size, 7);
+  for (const metadata of [
+    { ...v2, profiles: [at] },
+    { ...v2, profiles: [at, at, profiles[0]] },
+    { ...v2, profiles: [...profiles, 'unapproved'] },
+    { ...v2, profile: at },
+  ]) {
+    const invalid = bundle(metadata, undefined, pinV2);
+    assert.throws(() => verifyBundle(invalid.archive, invalid.pin), /incompatible|manifest/i);
+  }
+  assert.throws(
+    () => verifyBundle(good.archive, { ...good.pin, bridgeProtocol: 1, adapterCompatibility: 1 }),
+    /incompatible|manifest/i,
+  );
 });
 
 test('rejects unsafe entries and trailing payloads even with a matching outer pin', () => {

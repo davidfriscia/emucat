@@ -5,6 +5,11 @@ import { emulatorTypeSchema, type EmulatorType } from './emulator.js';
 import { tagSchema } from './tags.js';
 import { sha256HexSchema, timestampSchema } from './version.js';
 import { vmNameSchema, type VmIdentity } from './vm-name.js';
+import {
+  browserCreatorDiskSchema,
+  browserVmHardwareSchema,
+  hardwareSelectionSchema,
+} from './browser-vm-creator.js';
 
 export const VM_VISIBILITIES = ['private', 'public'] as const;
 export const vmVisibilitySchema = z.enum(VM_VISIBILITIES);
@@ -185,6 +190,13 @@ export const browserVmIdentitySchema = vmPathParamsSchema.extend({
   emulatorType: browserEmulatorTypeSchema,
 });
 export type BrowserVmIdentity = z.infer<typeof browserVmIdentitySchema>;
+export const createBrowserVmSchema = browserVmIdentitySchema.extend({
+  hardware: hardwareSelectionSchema,
+  diskTemplateId: browserCreatorDiskSchema.shape.id.nullable(),
+  displayName: vmDisplayNameSchema.nullable(),
+  description: vmDescriptionSchema.nullable(),
+});
+export type CreateBrowserVm = z.infer<typeof createBrowserVmSchema>;
 export const catalogVmIdentitySchema = vmPathParamsSchema.extend({
   emulatorType: catalogEmulatorTypeSchema,
 });
@@ -215,6 +227,7 @@ export type BrowserVmCard = z.infer<typeof browserVmCardSchema>;
 export const browserVmDetailSchema = publicVmDetailSchema.extend({
   ...browserCatalogFields,
   actions: z.strictObject({ execution: z.enum(['unavailable', 'workbench']) }),
+  hardware: browserVmHardwareSchema.optional(),
 });
 export type BrowserVmDetail = z.infer<typeof browserVmDetailSchema>;
 

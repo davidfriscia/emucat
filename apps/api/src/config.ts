@@ -34,6 +34,7 @@ const envSchema = z.object({
   LOG_PRETTY: booleanFlag.default(false),
   BROWSER_EMULATION_ENABLED: emptyAsUndefined(booleanFlag.default(false)),
   BROWSER_RUNTIME_URL: emptyAsUndefined(browserRuntimeUrlSchema.optional()),
+  BROWSER_RUNTIME_PROTOCOL: z.enum(['1', '2']).default('1'),
   BROWSER_MEDIA_PATH: z.string().min(1).default('var/browser-media'),
   DB_HOST: z.string().min(1).default('127.0.0.1'),
   DB_PORT: z.coerce.number().int().min(1).max(65535).default(3307),
@@ -195,6 +196,7 @@ export interface Config {
   logPretty: boolean;
   browserEmulationEnabled: boolean;
   browserRuntimeUrl: string | undefined;
+  browserRuntimeProtocol: 1 | 2;
   browserMediaPath: string;
   database: {
     host: string;
@@ -279,6 +281,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     logPretty: values.LOG_PRETTY,
     browserEmulationEnabled: values.BROWSER_EMULATION_ENABLED,
     browserRuntimeUrl: values.BROWSER_RUNTIME_URL,
+    browserRuntimeProtocol: values.BROWSER_RUNTIME_PROTOCOL === '2' ? 2 : 1,
     browserMediaPath: absolute(values.BROWSER_MEDIA_PATH),
     database: {
       host: values.DB_HOST,
