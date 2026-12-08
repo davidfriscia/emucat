@@ -4,6 +4,10 @@ A repository-grounded technical and functional guide to EmuCat, for human develo
 Copilot, Claude Code, Codex and others). It is the entry point: it summarizes, links and maps the repository, and
 leaves the detail to the guides, decision records and source it points to.
 
+The native implementation assessment below remains distinct from the [approved B0.5 browser architecture](browser-emulation/README.md).
+The browser closeout was checked against `develop` at `4a3e81ca26007e26cf95299eee73949fc8ba8c2f`;
+it did not re-assess all implemented subsystems or authorize B1.
+
 ## 1. Document metadata
 
 | Field                | Value                                                                                                               |
@@ -56,7 +60,7 @@ Status words used in this handbook:
 **What EmuCat is.** A self-hosted web catalog of emulated virtual machines (86Box, QEMU and VirtualBox), with a native
 Windows agent that discovers, archives, restores and runs those VMs on the owner's own PCs. The server keeps the
 catalog, history, screenshots and notes; immutable archives of each VM version live in an SSH/SFTP repository; the
-agent does everything that touches a VM's files or an emulator.
+agent owns native emulator execution. Approved browser execution is future work in the same application, not a second catalog.
 
 **The problem.** Collections of retro and test VMs live as loose directories on several PCs, with no history, no
 safe way to keep snapshots, no shared record of what each VM is, and no way to browse what is inside an archived disk.
@@ -84,10 +88,10 @@ host's MariaDB. There is no cloud service, registry, telemetry or external ident
 (agents, registrations, repositories, version history, local copies, notes, Archive Explorer, updates) is behind an
 administrator session, enforced by the API on every request ([0039](decisions/0039-version-history-is-administrative.md)).
 
-**Why emulators run on client machines.** Emulators are interactive desktop programs that need the user's display,
-input, and fast local disks holding gigabytes of images. The server never executes anything and never needs a VM's
-files: it is a control plane. The agent connects out (no listener, works behind NAT), builds every emulator command
-line itself, and has the final say on anything that touches a VM ([0028](decisions/0028-launcher-architecture.md),
+**Why native emulators run on agent PCs.** Native emulators need the user's display, input and fast local disks.
+The server never launches an emulator or chooses native executable paths or arguments. The agent connects out
+(no listener, works behind NAT), builds every native emulator command line itself, and has the final say on native
+execution ([0028](decisions/0028-launcher-architecture.md),
 [architecture](architecture.md#principles)). "Remote" execution modes mean _a version fetched from the repository_, not
 a streamed display ([launcher](launcher.md#remote-modes)).
 
@@ -134,10 +138,13 @@ MARS or MOON.
 | Nested archive formats | 7z, RAR, BZIP2, XZ, Zstandard, CAB, ARJ, LHA and non-stored/deflate ZIP methods are named and not opened ([0058 §3](decisions/0058-browser-local-nested-archives.md))                                                                                      |
 | Repositories           | One active SSH repository; no HTTPS provider, replication or migration                                                                                                                                                                                     |
 | Users                  | Single role, no user management, no password recovery other than the database ([authentication](authentication.md))                                                                                                                                        |
-| Media                  | No browser uploads; screenshots come only from agents                                                                                                                                                                                                      |
+| Media                  | Implemented baseline: agent screenshots only; browser framebuffer uploads are future Workbench work                                                                                                                                                        |
 | Scale-out              | One API process (presence, discovery, rate limits and caches are in memory, [0010](decisions/0010-agent-connections-and-discovery.md))                                                                                                                     |
 
 ## 4. Domain model and terminology
+
+The terminology and constraints below describe the implemented native model. The approved
+[unified VM model](browser-emulation/architecture/03-unified-vm-domain-model.md) extends the catalog, not the native contracts.
 
 Definitions use the source's own names. The full rules are in [domain-model.md](domain-model.md); the schema is
 [`apps/api/migrations`](../apps/api/migrations).
@@ -238,6 +245,24 @@ classDiagram
 - **Notes belong to the identity**: no version operation touches them; a clone starts with none.
 
 ## 5. System architecture
+
+### Approved future browser path
+
+The same catalog, immutable `(emulator_type, vm_name)` identity, user sessions and screenshot gallery serve both
+models; a browser-specific subtype adds explicit ownership and pinned configuration without widening native contracts.
+86Box, QEMU and VirtualBox remain native. PCjs (and later v86) runs in a dedicated browser runtime origin hosted by
+the EmuCat Workbench, with no Windows Agent, server-side emulator or native archive/relay access. The Workbench
+operates a session; EmuCat administers hardware, firmware, disk templates and immutable software/media libraries.
+The first release is owner-only; public catalog and screenshots grant no private byte or execution rights.
+
+The browser cold-boots a volatile session; Safe Stop captures working copies into RAM only. Explicit stopped Save
+Local uses OPFS; Save Server uses authorized HTTP and a separate app-owned filesystem repository under `/opt/emucat`,
+indexed by MariaDB. Save Both has independent destination results. For each machine disk and personal medium,
+keep only the current server master, with checked revisions, CAS, receipts and historical recovery via matched backups.
+The planned runtime vhost and storage volume fit existing Compose/proxy tooling. See [0067](decisions/0067-dual-vm-execution-model.md),
+[0068](decisions/0068-private-first-browser-execution.md), [0069](decisions/0069-explicit-browser-media-persistence.md),
+the [roadmap](browser-emulation/architecture/12-implementation-roadmap.md) and [qualification register](browser-emulation/qualification/outstanding-qualification-register.md).
+B1 awaits separate authorization. The component and storage tables below describe the implemented system.
 
 | Component               | Responsibility                                                                                                             | Where                                                                                                                          |
 | ----------------------- | -------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
@@ -580,6 +605,8 @@ from `agent\target\release`: build release artifacts with a separate `CARGO_TARG
 
 ## 11. Emulator integrations
 
+This table covers native integrations. Browser engines are planned separately; do not add them to the native Agent or protocol.
+
 | Aspect          | 86Box                                                                                      | QEMU                                                                                                                                                                         | VirtualBox                                                                                                                       |
 | --------------- | ------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
 | Discovery       | Directory under `[emulators.86box] base_path` with a root `86box.cfg`                      | Directory under the QEMU base path with `run.bat`, `run.cmd`, `run-win.bat`, `run-win.cmd`, `run-mac.sh` or `run-linux.sh` ([0011](decisions/0011-qemu-launcher-markers.md)) | `VBoxManage list vms` + `showvminfo` per UUID, bounded; read-only ([0044](decisions/0044-virtualbox-discovery.md))               |
@@ -600,6 +627,9 @@ registration state machine, the launcher's `SpawnRequest`/process identity, and 
 [`apps/api/src/virtualbox`](../apps/api/src/virtualbox) (server).
 
 ## 12. Persistence and storage architecture
+
+The table describes implemented storage. The future [Browser Media Repository](browser-emulation/architecture/07-browser-storage-and-persistence.md)
+keeps current masters separately from native archive/version storage.
 
 | Data                                     | Owner                                   | Location                                                                                                                 |
 | ---------------------------------------- | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
@@ -658,6 +688,8 @@ need host backups ([deployment §12](deployment.md#12-backups-and-recovery)). Re
 back up; the database refers to them by key and hash.
 
 ## 13. Repository access and transfer architecture
+
+This section describes native archives only. Browser media must never use these repositories, credentials or relays.
 
 **Configuration.** Repository metadata lives in `repositories` (Repositories page). Each agent's access is in its
 `agent.toml` section `[repositories."<uuid>"]`: host, port, username, remote root, private key path, host key
@@ -887,7 +919,8 @@ file name or offset. Secrets never reach the database, the browser, logs, images
 
 ## 17. Architectural decisions
 
-The full list is [`docs/decisions`](decisions). Status lines were read at the analyzed commit.
+The full list is [`docs/decisions`](decisions). The table below describes the historical analysis; the subsequent
+[B0.5 decisions](browser-emulation/architecture/13-architecture-decisions.md) are approved future architecture.
 
 | ADR                                                                                                            | Title (short)                 | Decision                                                                     | Why                                          | Affects              | Constraint for future changes                               |
 | -------------------------------------------------------------------------------------------------------------- | ----------------------------- | ---------------------------------------------------------------------------- | -------------------------------------------- | -------------------- | ----------------------------------------------------------- |
@@ -1091,14 +1124,16 @@ host (owner only). Coding agents must not access or change MARS or MOON.
 
 ### Hard invariants (must not be broken without a superseding ADR)
 
-1. **Emulators run only on agent PCs.** The server and the browser never execute anything or supply a command, path
-   or argument; the agent builds and checks every command line without a shell.
-2. **Control plane and data plane stay separate.** WebSocket messages carry identities and states (≤ 64 KiB), never
+1. **Native emulators run only on agent PCs.** Neither server nor browser executes them or supplies a native
+   command, path or argument; the agent builds and checks each command line without a shell. [0067](decisions/0067-dual-vm-execution-model.md)
+   allows browser engines only in the Workbench's isolated browser runtime. The server never launches either kind.
+2. **Native control plane and data plane stay separate.** WebSocket messages carry identities and states (≤ 64 KiB), never
    archive bytes. Archive bytes go agent ⇄ repository, or through the relay only when unreachable.
-3. **VM identity `(emulator_type, vm_name)` is immutable** and validated by the shared rules on both sides.
-4. **Versions and archives are immutable.** Publish never overwrites; only title, description and tags change;
+3. **VM identity `(emulator_type, vm_name)` is immutable** and validated by shared rules. Catalog identity may include
+   browser engines; native API, Agent and Rust contracts remain native-only.
+4. **Native versions and archives are immutable.** Publish never overwrites; only title, description and tags change;
    remaster transitions follow 0048.
-5. **Masters and snapshots keep their integrity.** One master per VM; parents in the same VM; hashes recorded and
+5. **Native masters and snapshots keep their integrity.** One master per VM; parents in the same VM; hashes recorded and
    re-checked on every download and restore.
 6. **Repository ownership.** Each component writes only its own staging keys and the keys of its own operations;
    repository secrets never leave the machine that holds them.
@@ -1112,6 +1147,12 @@ host (owner only). Coding agents must not access or change MARS or MOON.
     Git, DB, logs, images or browser.
 12. **Migrations are forward-only** and applied files never change.
 13. **Deployment safety.** Nothing deploys automatically; MOON only from `main`; coding agents never touch MARS/MOON.
+14. **Browser execution is private first.** Enforce owner authorization, asset rights and runtime isolation;
+    public catalog and screenshots do not grant execution or access to bytes ([0068](decisions/0068-private-first-browser-execution.md)).
+15. **Browser storage is separate and explicit.** No native Agent/SFTP or autosaves, no CPU/RAM state or automatic
+    snapshots. Save selected writable copies only while Stopped. Immutable library assets stay unchanged.
+    Server keeps one current master per disk/personal medium, verifies revisions and recovers history only from backups
+    ([0069](decisions/0069-explicit-browser-media-persistence.md)).
 
 ### Conventions (follow unless there is a reason, and say why)
 

@@ -1,0 +1,62 @@
+{
+  "theme": "emucat-compact-motif",
+  "version": "1.0.0",
+  "colors": {
+    "desktop": "#557777",
+    "surface": "#BCB9AD",
+    "highlight": "#F2EFE3",
+    "shadow": "#68665D",
+    "activeTitleBar": "#49678D",
+    "inactiveTitleBar": "#96958A",
+    "text": "#222222",
+    "titleText": "#FFFFFF",
+    "inset": "#E4E1D6",
+    "properties": "#D5D2C6",
+    "industrial": "#494B49",
+    "industrialControl": "#777A76",
+    "industrialText": "#EEEEEE",
+    "readout": "#242B26",
+    "readoutText": "#9AD485",
+    "ledOn": "#72B35D",
+    "ledBusy": "#D4AE55",
+    "video": "#080808"
+  },
+  "typography": {
+    "fontFamily": "Liberation Sans, Arial, sans-serif",
+    "basePx": 12,
+    "titlePx": 11,
+    "statusPx": 10,
+    "readoutFamily": "monospace"
+  },
+  "window": {
+    "borderWidthPx": 2,
+    "titleBarHeightPx": 20,
+    "borderRadiusPx": 0,
+    "closeButton": false,
+    "systemMenu": true,
+    "shadow": "3px 3px #0005"
+  },
+  "shell": {
+    "globalBarHeightPx": 30,
+    "taskbarHeightPx": 30,
+    "background": "fine-stipple",
+    "stippleTilePx": 2
+  },
+  "iconography": {
+    "style": "raster",
+    "colorMode": "color",
+    "sizesPx": {
+      "menu": 16,
+      "list": 24,
+      "drive": 32
+    },
+    "formats": ["3.5-inch", "5.25-inch", "hard disk"]
+  },
+  "spacingPx": {
+    "tight": 3,
+    "controlGap": 4,
+    "contentInset": 5,
+    "panelInset": 8
+  },
+  "surfaces": ["desktop", "raised", "recessed", "industrial"]
+}

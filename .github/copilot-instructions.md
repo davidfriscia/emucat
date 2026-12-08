@@ -21,10 +21,19 @@ and links to the detailed guides and decision records.
 ## Hard rules
 
 Keep the [architectural guardrails](../docs/emucat-project-handbook.md#22-architectural-guardrails). In short:
-emulators run only on agent PCs and the server never sends commands or paths; archives and versions are immutable;
+native emulators run only on agent PCs and the server never supplies native commands or paths; native archives and versions are immutable;
 protocol changes are additive with capabilities; every agent keeps restoring every archive; Archive and Disk Explorer
 stay read-only and diskless; every reader, cache and worker is bounded; applied migrations never change; no secrets
 in Git, the database, logs or the browser.
+
+For browser work, start with the [approved architecture index](../docs/browser-emulation/README.md),
+[Workbench design and addendum](../docs/browser-emulation/workbench-design/README.md),
+[ADRs 0067–0069](../docs/decisions/README.md), the [roadmap](../docs/browser-emulation/architecture/12-implementation-roadmap.md)
+and [qualification register](../docs/browser-emulation/qualification/outstanding-qualification-register.md).
+Do not route browser VMs through the Windows Agent, native contracts or SFTP. Keep library assets immutable and
+browser sessions volatile; saves are explicit while stopped. The server keeps only the current master per medium,
+with backup-based historical recovery. Do not add autosaves or permanent master history. B0.5 is closed;
+implement B1 or later milestones only when separately authorized.
 
 Follow the existing patterns: Zod schemas in `packages/contracts`, routes and `ApiError` codes in `apps/api`,
 [`apps/web/src/api.ts`](../apps/web/src/api.ts) as the only API client, and

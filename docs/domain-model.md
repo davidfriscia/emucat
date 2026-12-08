@@ -1,5 +1,8 @@
 # Domain model
 
+This is the implemented model. The [approved browser extension](browser-emulation/architecture/03-unified-vm-domain-model.md)
+keeps the same native identities and adds a browser-only configuration record without changing native session or version semantics.
+
 The rules here are implemented in [`packages/contracts`](../packages/contracts) and
 [`agent/src`](../agent/src), and enforced by the
 [database schema](../apps/api/migrations/0001_initial_schema.sql) where possible.

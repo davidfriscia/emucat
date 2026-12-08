@@ -1,5 +1,9 @@
 # Architecture
 
+This guide describes the implemented native architecture. The separately approved
+[browser design](browser-emulation/README.md) is future work; [ADR 0067](decisions/0067-dual-vm-execution-model.md)
+preserves the native Agent boundary and adds a browser-only execution path without changing the native workflows below.
+
 EmuCat keeps a catalog of emulated virtual machines on a server and runs them on users' own
 computers through a local agent.
 
@@ -206,7 +210,7 @@ forward. On a narrow screen the VM's name is shown once, as the page heading.
   behind NAT and exposes nothing on the user's machine.
 - **The archive is authoritative.** A VM's ZIP archive defines its contents. The database has no
   hardware configuration, disk inventory or emulator settings.
-- **Explicit entry to the catalog.** A VM appears only through agent discovery followed by user
+- **Explicit native entry to the catalog.** A native VM appears only through agent discovery followed by user
   registration, an OVA import, or an administrator's clone of an existing version. Nothing is registered
   automatically. A clone keeps only informational provenance of its source ([decision 0052](decisions/0052-vm-clones.md)).
 - **Don't trust a cached copy.** A local VM can change while its agent is offline, so a verification
@@ -317,7 +321,7 @@ Browser ─► API ─► MariaDB          vm_sessions, vm_verifications: names,
                    tracked by PID + creation time + image; QMP over stdio for QEMU
 ```
 
-The API never executes anything, and the browser never supplies a command or a path. Conflicts are checked by the API, so it can explain, and again by the agent, whose check counts. See [the launcher guide](launcher.md) and decisions [0028](decisions/0028-launcher-architecture.md) to [0033](decisions/0033-remote-execution-modes.md).
+The API never runs an emulator, and the browser never supplies a native command or path. Native execution conflicts are checked by the API, so it can explain, and again by the agent, whose check counts. See [the launcher guide](launcher.md) and decisions [0028](decisions/0028-launcher-architecture.md) to [0033](decisions/0033-remote-execution-modes.md).
 
 ### Remote sessions
 

@@ -1,0 +1,125 @@
+{
+  "version": "1.0.0",
+  "scope": "one instance per tool per VM",
+  "chrome": {
+    "titleBar": true,
+    "systemMenu": true,
+    "closeFromSystemMenuOnly": true,
+    "internalMenu": true,
+    "statusBar": true,
+    "minimize": true
+  },
+  "windowManager": {
+    "focus": "click-to-focus-and-raise",
+    "lower": true,
+    "overlap": "free",
+    "movement": ["Live", "Outline"],
+    "resize": ["Live", "Outline"],
+    "defaults": {
+      "movement": "Live",
+      "resize": "Live"
+    },
+    "resizeHandles": ["n", "ne", "e", "se", "s", "sw", "w", "nw"],
+    "snap": false,
+    "tiling": false,
+    "geometryIndicator": false,
+    "maximizeOnTitleDoubleClick": "compatible windows only",
+    "persist": ["bounds", "restore bounds", "mode", "stack order"],
+    "storage": "localStorage",
+    "scope": "per VM"
+  },
+  "windows": {
+    "display": {
+      "title": "IBM AT — Display",
+      "geometry": "discrete",
+      "resizable": false,
+      "maximizable": false,
+      "scroll": "video viewport only",
+      "scale": [1, 2, 4],
+      "aspect": ["Native", "Corrected 4:3"],
+      "fullscreen": ["Preserve scale", "Maximum integer scale"],
+      "preferencesScope": "per VM"
+    },
+    "control": {
+      "title": "Machine Control",
+      "geometry": "fixed content height",
+      "resizable": false,
+      "maximizable": false,
+      "scroll": "none",
+      "style": "Industrial Operator Panel"
+    },
+    "bay": {
+      "title": "Removable Media",
+      "geometry": "fixed content height",
+      "resizable": false,
+      "maximizable": false,
+      "scroll": "none",
+      "style": "Industrial Drive Bay"
+    },
+    "keyboard": {
+      "title": "Virtual Keyboard",
+      "geometry": "discrete content size",
+      "resizable": false,
+      "maximizable": false,
+      "scroll": "none at supported size when space allows",
+      "style": "Industrial Workstation",
+      "layout": "IBM Enhanced 101-key US ANSI",
+      "sizes": ["Compact", "Standard", "Large"],
+      "defaultSize": "Standard",
+      "modifierModes": ["Momentary", "Sticky one-shot", "Locked"],
+      "defaultModifiers": "Sticky one-shot",
+      "alwaysOnTop": false,
+      "preferencesScope": "global"
+    },
+    "browser": {
+      "title": "Media Browser",
+      "geometry": "resizable",
+      "resizable": true,
+      "maximizable": true,
+      "minimumPx": {
+        "width": 500,
+        "height": 320
+      },
+      "scroll": "media lists only",
+      "style": "Workstation Media Library",
+      "defaultView": "Details"
+    },
+    "library": {
+      "title": "Personal Floppy Library",
+      "geometry": "resizable",
+      "resizable": true,
+      "maximizable": true,
+      "minimumPx": {
+        "width": 500,
+        "height": 320
+      },
+      "scroll": "collection list only",
+      "style": "Workstation Floppy Library",
+      "defaultView": "Details"
+    },
+    "pool": {
+      "title": "Session Media Pool",
+      "geometry": "resizable",
+      "resizable": true,
+      "maximizable": true,
+      "minimumPx": {
+        "width": 500,
+        "height": 320
+      },
+      "scroll": "working copy list only",
+      "style": "Industrial Media Rack"
+    },
+    "storage": {
+      "title": "Storage Manager",
+      "geometry": "resizable",
+      "resizable": true,
+      "maximizable": true,
+      "minimumPx": {
+        "width": 620,
+        "height": 320
+      },
+      "scroll": "media list only",
+      "style": "Hybrid Storage Workstation"
+    }
+  }
+}

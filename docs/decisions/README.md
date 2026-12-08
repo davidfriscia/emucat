@@ -71,3 +71,6 @@ file for a new decision. To change one, add a new record that supersedes it.
 | [0064](0064-disk-overview-and-production-hardening.md)  | Disk images open on a Disk overview; candidates hinted; the disk path hardened |
 | [0065](0065-seekable-archive-packaging.md)              | Agents write large Deflate entries seekable; the server reads them directly    |
 | [0066](0066-vmdk-disk-image-support.md)                 | VMDK disk images are read in place, for three hosted sparse profiles only      |
+| [0067](0067-dual-vm-execution-model.md)                 | One catalog with separate native and browser execution paths                   |
+| [0068](0068-private-first-browser-execution.md)         | Browser execution is owner-only; public catalog and screenshots are unchanged  |
+| [0069](0069-explicit-browser-media-persistence.md)      | Explicit browser media saves and one current server master per medium          |

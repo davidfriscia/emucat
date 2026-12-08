@@ -1,0 +1,92 @@
+{
+  "version": "1.0.0",
+  "layout": "L2",
+  "name": "Standard",
+  "units": "CSS px",
+  "referenceViewport": {
+    "width": 1440,
+    "height": 900
+  },
+  "bars": {
+    "global": 30,
+    "taskbar": 30
+  },
+  "workspace": {
+    "width": 1440,
+    "height": 840,
+    "origin": "top-left below global menu bar"
+  },
+  "defaults": {
+    "machine": "Ready",
+    "activeSession": false,
+    "focus": "display",
+    "desktopIcons": false
+  },
+  "notes": "Fixed content heights are reference reservations. Derive actual height from content. The open default tool order front to back is display, bay, control.",
+  "windows": [
+    {
+      "tool": "display",
+      "x": 16,
+      "y": 16,
+      "width": 820,
+      "height": 510,
+      "mode": "open"
+    },
+    {
+      "tool": "control",
+      "x": 856,
+      "y": 16,
+      "width": 540,
+      "height": 248,
+      "mode": "open"
+    },
+    {
+      "tool": "bay",
+      "x": 856,
+      "y": 320,
+      "width": 540,
+      "height": 342,
+      "mode": "open"
+    },
+    {
+      "tool": "keyboard",
+      "x": 16,
+      "y": 543,
+      "width": 1050,
+      "height": 250,
+      "mode": "closed"
+    },
+    {
+      "tool": "browser",
+      "x": 70,
+      "y": 60,
+      "width": 740,
+      "height": 470,
+      "mode": "closed"
+    },
+    {
+      "tool": "library",
+      "x": 85,
+      "y": 80,
+      "width": 690,
+      "height": 430,
+      "mode": "closed"
+    },
+    {
+      "tool": "pool",
+      "x": 140,
+      "y": 110,
+      "width": 620,
+      "height": 370,
+      "mode": "closed"
+    },
+    {
+      "tool": "storage",
+      "x": 35,
+      "y": 65,
+      "width": 850,
+      "height": 490,
+      "mode": "closed"
+    }
+  ]
+}

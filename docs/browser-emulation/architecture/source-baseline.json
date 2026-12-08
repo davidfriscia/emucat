@@ -1,0 +1,855 @@
+{
+  "schemaVersion": 1,
+  "milestone": "B0.5",
+  "assessmentStartedUtc": "2026-12-08T06:35:20.7122050Z",
+  "integrityCheckedUtc": "2026-12-08T06:42:56.923211+00:00",
+  "repositories": {
+    "emucat": {
+      "path": "C:\\Users\\david\\src\\emucat",
+      "branch": "develop",
+      "head": "4a3e81ca26007e26cf95299eee73949fc8ba8c2f",
+      "initialAndFinalStatus": "clean",
+      "refs": {
+        "refs/heads/claude/epic-gates-2fabbe": "f1c93f13a8ba622cf3beb1b120bfd1e31697ba83",
+        "refs/heads/davidfriscia-legendary-enigma": "0dc5c48345865b6475b193b90fffa38e11ba8f9a",
+        "refs/heads/davidfriscia-miniature-barnacle": "8ce71c08a82e45c83ed3af35a45acf5a4994871b",
+        "refs/heads/davidfriscia-ubiquitous-parakeet": "8ce71c08a82e45c83ed3af35a45acf5a4994871b",
+        "refs/heads/develop": "4a3e81ca26007e26cf95299eee73949fc8ba8c2f",
+        "refs/heads/feature/m6-master-snapshot-lifecycle": "69b30633ee23233edef93930f7b332ce033ebdf7",
+        "refs/heads/feature/media-ordering-tagging": "6e2409c65efa84ee5a1f2c447d143b37b654051e",
+        "refs/heads/feature/virtualbox-vb1-discovery": "1ed50919d9e4054a030a505a6d82ad4bd556e132",
+        "refs/heads/main": "4a3e81ca26007e26cf95299eee73949fc8ba8c2f",
+        "refs/remotes/origin/HEAD": "4a3e81ca26007e26cf95299eee73949fc8ba8c2f",
+        "refs/remotes/origin/claude/compassionate-hopper-hyrd5w": "24e9d1bad21eec8ef5ebec974bde4e0aa5f9d47c",
+        "refs/remotes/origin/claude/eloquent-clarke-qrk3zh": "f21c782e7220fa954b4a526fc8451c5b5302a762",
+        "refs/remotes/origin/claude/epic-bohr-4lmf3m": "fe61d657290bb531a4da4f040ee9b704f28190d0",
+        "refs/remotes/origin/claude/kind-feynman-5kmwo8": "44bb1ceacc50e5b9a42e212ba1eab59a569057f1",
+        "refs/remotes/origin/claude/optimistic-newton-xvcq90": "44ad60c3c0a77f13b8899c763cd6d44f4b703e74",
+        "refs/remotes/origin/claude/practical-ramanujan-ase5sw": "7e16a6421b60c3ef843da708a3403ac3a2731f14",
+        "refs/remotes/origin/develop": "4a3e81ca26007e26cf95299eee73949fc8ba8c2f",
+        "refs/remotes/origin/feature/media-ordering-tagging": "6e2409c65efa84ee5a1f2c447d143b37b654051e",
+        "refs/remotes/origin/main": "4a3e81ca26007e26cf95299eee73949fc8ba8c2f"
+      },
+      "liveDevelop": "4a3e81ca26007e26cf95299eee73949fc8ba8c2f",
+      "baselineIsLiveDevelopAtAssessment": true
+    },
+    "pcjs": {
+      "path": "C:\\Users\\david\\src\\pcjs",
+      "branch": "master",
+      "head": "34b65f9abfff12ee6916f689bdafe6f1c33c3b9c",
+      "initialAndFinalStatus": "clean",
+      "refs": {
+        "refs/heads/develop": "77410adf2885719b938f63b6e64fe5fd6340ac0c",
+        "refs/heads/master": "34b65f9abfff12ee6916f689bdafe6f1c33c3b9c",
+        "refs/remotes/origin/HEAD": "34b65f9abfff12ee6916f689bdafe6f1c33c3b9c",
+        "refs/remotes/origin/develop": "77410adf2885719b938f63b6e64fe5fd6340ac0c",
+        "refs/remotes/origin/master": "34b65f9abfff12ee6916f689bdafe6f1c33c3b9c"
+      }
+    }
+  },
+  "prototypeVersions": {
+    "standalone": {
+      "milestone": "B0.2",
+      "packageVersion": null,
+      "runtime": {
+        "manifest": {
+          "path": "poc/runtime/dist/manifest.json",
+          "bytes": 10435,
+          "sha256": "8b470b83d5c604585028aebc05efc2caef6832a02170fd8dc998f705cdc8f7a1"
+        },
+        "bundle": {
+          "path": "poc/runtime/dist/pcx86.js",
+          "bytes": 520234,
+          "sha256": "e898d719973fac79328e97b22aaa5ad6d1cc36fa674a0c49d99829fd23b5adc5"
+        },
+        "sourceCommit": "34b65f9abfff12ee6916f689bdafe6f1c33c3b9c",
+        "version": "2.30",
+        "node": "v22.22.3",
+        "gulp": "5.0.1",
+        "closure": "20260128.0.0",
+        "buildLockSha256": "53afa6df9db9b4b24980da8e46020733eef56ee7541b4f755d868ea32c4cabea",
+        "integration": {
+          "path": "machines/pcx86/modules/v2/emucat-b02.js",
+          "sha256": "4356486a3450786c6576c0b3c41a641f515f7d659ce1af6e5ffaa78cd4e8d93e",
+          "manifestSha256": "f270ed312ab431726eef068cd45ad645acf54d1d98b9cfd0aaa4898ec91504f9"
+        }
+      }
+    },
+    "workbench": {
+      "packageVersion": "0.4.1",
+      "contentsBaseline": "B0.4.4-era plus available source",
+      "bridgeProtocol": 4,
+      "runtime": {
+        "manifest": {
+          "path": "workbench-poc/public/pcx86/manifest.json",
+          "bytes": 10435,
+          "sha256": "806a90b0273a7375fe78f48fda94be74873bee4f2b6e42c4cdd3875f4e97fd0b"
+        },
+        "bundle": {
+          "path": "workbench-poc/public/pcx86/pcx86.js",
+          "bytes": 523330,
+          "sha256": "fcc1a3eaa7ba7d453d9aa16a1c923cf5409096a402bd751dd69b724e84ed043b"
+        },
+        "sourceCommit": "34b65f9abfff12ee6916f689bdafe6f1c33c3b9c",
+        "version": "2.30",
+        "node": "v22.22.3",
+        "gulp": "5.0.1",
+        "closure": "20260128.0.0",
+        "buildLockSha256": "53afa6df9db9b4b24980da8e46020733eef56ee7541b4f755d868ea32c4cabea",
+        "integration": {
+          "path": "machines/pcx86/modules/v2/emucat-b02.js",
+          "sha256": "7ed78fdf437901bc82a9b54f200c686c52117c1c32fd7e04eaf9bc3e9e773020",
+          "manifestSha256": "f270ed312ab431726eef068cd45ad645acf54d1d98b9cfd0aaa4898ec91504f9"
+        }
+      },
+      "builtBundleMatchesPublicBundle": true
+    },
+    "inventoryOnlyPcx86Version": "3.01"
+  },
+  "reviewedRepositoryDocuments": [
+    ".github/copilot-instructions.md",
+    "docs/emucat-project-handbook.md",
+    "docs/ui-conventions.md",
+    "docs/testing.md",
+    "docs/deployment.md",
+    "docs/runbook-0066-mars.md",
+    "docs/decisions/README.md",
+    "docs/decisions/0004-schema-invariants.md",
+    "docs/decisions/0036-vm-level-publication.md",
+    "docs/decisions/0051-screenshots-are-not-vm-state.md",
+    "docs/decisions/0054-navigation.md"
+  ],
+  "assessmentReferences": [
+    {
+      "path": "design/implementation-addendum.md",
+      "reviewScope": "Source/cross-reference inspection; see source map"
+    },
+    {
+      "path": "design/v1.0.0/README.md",
+      "reviewScope": "Source/cross-reference inspection; see source map"
+    },
+    {
+      "path": "design/v1.0.0/workbench-acceptance-criteria.md",
+      "reviewScope": "Source/cross-reference inspection; see source map"
+    },
+    {
+      "path": "design/v1.0.0/workbench-design-decisions.md",
+      "reviewScope": "Source/cross-reference inspection; see source map"
+    },
+    {
+      "path": "design/v1.0.0/workbench-design-specification.md",
+      "reviewScope": "Source/cross-reference inspection; see source map"
+    },
+    {
+      "path": "design/v1.0.0/workbench-interaction-specification.md",
+      "reviewScope": "Source/cross-reference inspection; see source map"
+    },
+    {
+      "path": "evidence/b0-2/b0-2-source-baseline.md",
+      "reviewScope": "Source/cross-reference inspection; see source map"
+    },
+    {
+      "path": "evidence/b0-2/performance.json",
+      "reviewScope": "Source/cross-reference inspection; see source map"
+    },
+    {
+      "path": "evidence/b0-4-1/acceptance-matrix.md",
+      "reviewScope": "Source/cross-reference inspection; see source map"
+    },
+    {
+      "path": "evidence/b0-4-2/acceptance-matrix.md",
+      "reviewScope": "Source/cross-reference inspection; see source map"
+    },
+    {
+      "path": "evidence/b0-4-3-r1/final-verification.txt",
+      "reviewScope": "Source/cross-reference inspection; see source map"
+    },
+    {
+      "path": "evidence/b0-4-3/media-manifest.json",
+      "reviewScope": "Source/cross-reference inspection; see source map"
+    },
+    {
+      "path": "evidence/b0-4-4/verification.md",
+      "reviewScope": "Source/cross-reference inspection; see source map"
+    },
+    {
+      "path": "inventory/README.md",
+      "reviewScope": "Source/cross-reference inspection; see source map"
+    },
+    {
+      "path": "inventory/b0-2-compatibility-matrix.csv",
+      "reviewScope": "Source/cross-reference inspection; see source map"
+    },
+    {
+      "path": "inventory/firmware-assets.csv",
+      "reviewScope": "Source/cross-reference inspection; see source map"
+    },
+    {
+      "path": "inventory/firmware-assets.json",
+      "reviewScope": "Source/cross-reference inspection; see source map"
+    },
+    {
+      "path": "inventory/firmware-dependencies.csv",
+      "reviewScope": "Source/cross-reference inspection; see source map"
+    },
+    {
+      "path": "inventory/firmware-storage-summary.json",
+      "reviewScope": "Source/cross-reference inspection; see source map"
+    },
+    {
+      "path": "inventory/hard-disk-geometries.csv",
+      "reviewScope": "Source/cross-reference inspection; see source map"
+    },
+    {
+      "path": "inventory/hard-disk-geometries.json",
+      "reviewScope": "Source/cross-reference inspection; see source map"
+    },
+    {
+      "path": "inventory/hardware-configurations.csv",
+      "reviewScope": "Source/cross-reference inspection; see source map"
+    },
+    {
+      "path": "inventory/hardware-disk-compatibility.csv",
+      "reviewScope": "Source/cross-reference inspection; see source map"
+    },
+    {
+      "path": "inventory/inventory-summary.json",
+      "reviewScope": "Source/cross-reference inspection; see source map"
+    },
+    {
+      "path": "inventory/normalized-hardware-profiles.json",
+      "reviewScope": "Source/cross-reference inspection; see source map"
+    },
+    {
+      "path": "inventory/pcjs-emucat-template-recommendations.md",
+      "reviewScope": "Source/cross-reference inspection; see source map"
+    },
+    {
+      "path": "inventory/pcjs-firmware-inventory-report.md",
+      "reviewScope": "Source/cross-reference inspection; see source map"
+    },
+    {
+      "path": "inventory/pcjs-hard-disk-template-assessment.md",
+      "reviewScope": "Source/cross-reference inspection; see source map"
+    },
+    {
+      "path": "inventory/pcjs-hardware-inventory-report.md",
+      "reviewScope": "Source/cross-reference inspection; see source map"
+    },
+    {
+      "path": "poc/README.md",
+      "reviewScope": "Source/cross-reference inspection; see source map"
+    },
+    {
+      "path": "poc/runtime/adapter.js",
+      "reviewScope": "Source/cross-reference inspection; see source map"
+    },
+    {
+      "path": "poc/runtime/dist/manifest.json",
+      "reviewScope": "Source/cross-reference inspection; see source map"
+    },
+    {
+      "path": "poc/scripts/build-runtime.mjs",
+      "reviewScope": "Source/cross-reference inspection; see source map"
+    },
+    {
+      "path": "report/emucat-pcjs-b0-2-completion-report.md",
+      "reviewScope": "Source/cross-reference inspection; see source map"
+    },
+    {
+      "path": "report/emucat-pcjs-technical-feasibility-report.md",
+      "reviewScope": "Source/cross-reference inspection; see source map"
+    },
+    {
+      "path": "report/emucat-workbench-b0-4-1-completion-report.md",
+      "reviewScope": "Source/cross-reference inspection; see source map"
+    },
+    {
+      "path": "report/emucat-workbench-b0-4-2-completion-report.md",
+      "reviewScope": "Source/cross-reference inspection; see source map"
+    },
+    {
+      "path": "report/emucat-workbench-b0-4-3-completion-report.md",
+      "reviewScope": "Source/cross-reference inspection; see source map"
+    },
+    {
+      "path": "report/emucat-workbench-b0-4-3-floppy-assessment.md",
+      "reviewScope": "Source/cross-reference inspection; see source map"
+    },
+    {
+      "path": "report/emucat-workbench-b0-4-3-r1-review.md",
+      "reviewScope": "Source/cross-reference inspection; see source map"
+    },
+    {
+      "path": "report/emucat-workbench-b0-4-4-completion-report.md",
+      "reviewScope": "Source/cross-reference inspection; see source map"
+    },
+    {
+      "path": "report/emucat-workbench-b0-4-4-persistence-assessment.md",
+      "reviewScope": "Source/cross-reference inspection; see source map"
+    },
+    {
+      "path": "report/pcjs-source-reference-map.md",
+      "reviewScope": "Source/cross-reference inspection; see source map"
+    },
+    {
+      "path": "workbench-poc/README.md",
+      "reviewScope": "Source/cross-reference inspection; see source map"
+    },
+    {
+      "path": "workbench-poc/e2e/persistence.spec.ts",
+      "reviewScope": "Source/cross-reference inspection; see source map"
+    },
+    {
+      "path": "workbench-poc/e2e/real-guest.spec.ts",
+      "reviewScope": "Source/cross-reference inspection; see source map"
+    },
+    {
+      "path": "workbench-poc/package.json",
+      "reviewScope": "Source/cross-reference inspection; see source map"
+    },
+    {
+      "path": "workbench-poc/persistence-server.ts",
+      "reviewScope": "Source/cross-reference inspection; see source map"
+    },
+    {
+      "path": "workbench-poc/public/pcx86/manifest.json",
+      "reviewScope": "Source/cross-reference inspection; see source map"
+    },
+    {
+      "path": "workbench-poc/scripts/build-pcx86.mjs",
+      "reviewScope": "Source/cross-reference inspection; see source map"
+    },
+    {
+      "path": "workbench-poc/scripts/pcx86-extension.txt",
+      "reviewScope": "Source/cross-reference inspection; see source map"
+    },
+    {
+      "path": "workbench-poc/src/App.tsx",
+      "reviewScope": "Source/cross-reference inspection; see source map"
+    },
+    {
+      "path": "workbench-poc/src/RealMedia.tsx",
+      "reviewScope": "Source/cross-reference inspection; see source map"
+    },
+    {
+      "path": "workbench-poc/src/RealPersistence.tsx",
+      "reviewScope": "Source/cross-reference inspection; see source map"
+    },
+    {
+      "path": "workbench-poc/src/persistence/coordinator.ts",
+      "reviewScope": "Source/cross-reference inspection; see source map"
+    },
+    {
+      "path": "workbench-poc/src/persistence/local.ts",
+      "reviewScope": "Source/cross-reference inspection; see source map"
+    },
+    {
+      "path": "workbench-poc/src/persistence/remote.ts",
+      "reviewScope": "Source/cross-reference inspection; see source map"
+    },
+    {
+      "path": "workbench-poc/src/runtime/adapter.ts",
+      "reviewScope": "Source/cross-reference inspection; see source map"
+    },
+    {
+      "path": "workbench-poc/src/runtime/frame.ts",
+      "reviewScope": "Source/cross-reference inspection; see source map"
+    },
+    {
+      "path": "workbench-poc/src/runtime/input.ts",
+      "reviewScope": "Source/cross-reference inspection; see source map"
+    },
+    {
+      "path": "workbench-poc/src/runtime/localMedia.ts",
+      "reviewScope": "Source/cross-reference inspection; see source map"
+    },
+    {
+      "path": "workbench-poc/src/runtime/protocol.ts",
+      "reviewScope": "Source/cross-reference inspection; see source map"
+    },
+    {
+      "path": "workbench-poc/src/runtime/useRealSession.ts",
+      "reviewScope": "Source/cross-reference inspection; see source map"
+    },
+    {
+      "path": "workbench-poc/test/floppy-safety.test.ts",
+      "reviewScope": "Source/cross-reference inspection; see source map"
+    },
+    {
+      "path": "workbench-poc/test/persistence-lifecycle.test.tsx",
+      "reviewScope": "Source/cross-reference inspection; see source map"
+    },
+    {
+      "path": "workbench-poc/test/persistence-restart.test.ts",
+      "reviewScope": "Source/cross-reference inspection; see source map"
+    }
+  ],
+  "pinnedArtifacts": [
+    {
+      "path": "design/implementation-addendum.md",
+      "bytes": 8864,
+      "sha256": "386dd926e9f19b377656bbf449d16f154150892e9d9cce70391aadccc9b0a818"
+    },
+    {
+      "path": "design/v1.0.0/README.md",
+      "bytes": 2410,
+      "sha256": "251769e81525365c22c27f08ea277e7bb3d58a8696a70534abf45452b7d6dd2d"
+    },
+    {
+      "path": "design/v1.0.0/mockups/README.md",
+      "bytes": 475,
+      "sha256": "07fa1c5d09fc8b6017ed5aee3eeb8d6b55638fe357576caa01ff55d626e9ab1e"
+    },
+    {
+      "path": "design/v1.0.0/workbench-acceptance-criteria.md",
+      "bytes": 8441,
+      "sha256": "ca2b85864948add02d46d544614ab82b2381bb7fca66fa7007c5459fad46ccf3"
+    },
+    {
+      "path": "design/v1.0.0/workbench-default-layout.json",
+      "bytes": 1676,
+      "sha256": "b581e762258a8737cf03c0f3156e9f1afe6ef85fc7219d24cb2c625f29840206"
+    },
+    {
+      "path": "design/v1.0.0/workbench-design-decisions.md",
+      "bytes": 6146,
+      "sha256": "e211ff0004f102730c8fa9fd4e104ed58a1981af6bb402c2baf6f74057123fb5"
+    },
+    {
+      "path": "design/v1.0.0/workbench-design-specification.md",
+      "bytes": 6613,
+      "sha256": "9ea0dc2b9fe1e5f12de897126648ea9f6c1f164b4f345734d74c62ddd7f250a9"
+    },
+    {
+      "path": "design/v1.0.0/workbench-design-tokens.json",
+      "bytes": 1474,
+      "sha256": "4ba466b45e2e2f3690fb9bc8b169be04193bb6fd0d2f081ea5a617f21eff4293"
+    },
+    {
+      "path": "design/v1.0.0/workbench-interaction-specification.md",
+      "bytes": 7387,
+      "sha256": "bf593e55cfc9d120361d5cb48d27f9601be8181bd3fd686739db932e6d0a1afa"
+    },
+    {
+      "path": "design/v1.0.0/workbench-window-contracts.json",
+      "bytes": 3704,
+      "sha256": "889029c16d4570a5753051829b4622d238dd9d74901b61a91337a16790b24371"
+    },
+    {
+      "path": "evidence/b0-2/b0-2-source-baseline.md",
+      "bytes": 3428,
+      "sha256": "3d442a7f80a02b1bc725970413ceb47270ceebb21968d811491c088a6b37f60e"
+    },
+    {
+      "path": "evidence/b0-2/performance.json",
+      "bytes": 8874,
+      "sha256": "216be3e951605cc22332c9e9b0c5e21bf8f097de960034d0869401968f639faf"
+    },
+    {
+      "path": "evidence/b0-4-1/acceptance-matrix.md",
+      "bytes": 10793,
+      "sha256": "6a837669a2f54ac8a5a6056e9dd7cdc153eb3f37be11eceae6f11dba7ff41771"
+    },
+    {
+      "path": "evidence/b0-4-1/keyboard-review/01-approved-target.png",
+      "bytes": 30292,
+      "sha256": "f0e84604b002fd0c653f16a2519895e4db7d0bf3f9e9918e5fd30b971fdc2779"
+    },
+    {
+      "path": "evidence/b0-4-1/keyboard-review/01-approved-target.webp",
+      "bytes": 12272,
+      "sha256": "4a0da83cbebc2797bfde1ee6c550ea128efd16a2fbea3ca4313d2f943bb9d414"
+    },
+    {
+      "path": "evidence/b0-4-2/acceptance-matrix.md",
+      "bytes": 4754,
+      "sha256": "82d264f471e0614d22b3a90f0bf125f2abb4edab07b457df9e46e0735b41b988"
+    },
+    {
+      "path": "evidence/b0-4-3-r1/final-verification.txt",
+      "bytes": 1602,
+      "sha256": "191f0bc16a53ee58e46a25e5fd6d2fc90319b9324635de3222ab05ce80b5e0b5"
+    },
+    {
+      "path": "evidence/b0-4-3/media-manifest.json",
+      "bytes": 20514,
+      "sha256": "d3a88bbf5ca6cbfee9c859cbd888205da630db717d7b4cae6d7dbd2f5459f9f6"
+    },
+    {
+      "path": "evidence/b0-4-4/verification.md",
+      "bytes": 5982,
+      "sha256": "a5ee94e4f7955ca1a98434ed2f74664f990bbb3f7f97e07d358225eb8b24c20c"
+    },
+    {
+      "path": "inventory/README.md",
+      "bytes": 2135,
+      "sha256": "210f226e57b5259226bad68dca4a5a56d9f00a967f4fa58af6a74ed75df87a7f"
+    },
+    {
+      "path": "inventory/b0-2-compatibility-matrix.csv",
+      "bytes": 50006,
+      "sha256": "6163da9d9ad1b2aecce1ffc882458c499335c6c58c76a291f3cc6cd511ffc6d9"
+    },
+    {
+      "path": "inventory/discovery-log.json",
+      "bytes": 1021868,
+      "sha256": "dd5e3f6b8fff24377e78654f789444844e0642c30c702a593b5aea22a9f73042"
+    },
+    {
+      "path": "inventory/firmware-assets.csv",
+      "bytes": 189426,
+      "sha256": "751995b8bb11bf0ca48d779a622c575ff02cf06d3f3ce4d8fc73e7611cf94648"
+    },
+    {
+      "path": "inventory/firmware-assets.json",
+      "bytes": 265968,
+      "sha256": "35ba64302a679abd94db5e832fe6fe7cde7b173322650cd314ce3806f1e1706f"
+    },
+    {
+      "path": "inventory/firmware-dependencies.csv",
+      "bytes": 85424,
+      "sha256": "273c7d81a555991f906b4a3a55c568deb6506a0eeb4c78070903b2d014771ff5"
+    },
+    {
+      "path": "inventory/firmware-storage-summary.json",
+      "bytes": 62456,
+      "sha256": "8bebaf81bd73ce7ce046adfa628bcd9aa7bd8b389bffb9b4007802f1e7413a98"
+    },
+    {
+      "path": "inventory/hard-disk-geometries.csv",
+      "bytes": 57191,
+      "sha256": "125165673290e0becbcdd05a58845cbb3457d578d9d91446866ba71958e27128"
+    },
+    {
+      "path": "inventory/hard-disk-geometries.json",
+      "bytes": 101864,
+      "sha256": "96f076eec2d3daebfc0648f79940bd484630b6c604986dbce4378813fd773afd"
+    },
+    {
+      "path": "inventory/hardware-configurations.csv",
+      "bytes": 1330123,
+      "sha256": "799c8856e6a537a9b24a0ef007d91c7240f7675e9331a0d29ca87ee668b9803d"
+    },
+    {
+      "path": "inventory/hardware-configurations.json",
+      "bytes": 1896232,
+      "sha256": "082c66283618d04824cd57dc91c92b8ad76ddcbd9fcb5a072ca574282e1df146"
+    },
+    {
+      "path": "inventory/hardware-disk-compatibility.csv",
+      "bytes": 169483,
+      "sha256": "57daef7b0cc1a07903a2829bb6d7a225cbed3710ec51ba41908a918851ba95cc"
+    },
+    {
+      "path": "inventory/inventory-summary.json",
+      "bytes": 1546,
+      "sha256": "0d4fbe066fa0e6f79fcaf4992fe205da07cb931952275c1253c658585904eb92"
+    },
+    {
+      "path": "inventory/normalized-hardware-profiles.json",
+      "bytes": 366429,
+      "sha256": "dcf4e1f921db04918ddf6f1a80e546405fd158a012036deac477ef3f2503f677"
+    },
+    {
+      "path": "inventory/pcjs-emucat-template-recommendations.md",
+      "bytes": 4314,
+      "sha256": "93e9bace6c9b957ab051b94bdc98a97e5951e33404533f4846a127d7f54fecbb"
+    },
+    {
+      "path": "inventory/pcjs-firmware-inventory-report.md",
+      "bytes": 4218,
+      "sha256": "935af4d68967ca01cbd7468989e7b792ba184824aaa38d1beecf9eb7da017d89"
+    },
+    {
+      "path": "inventory/pcjs-hard-disk-template-assessment.md",
+      "bytes": 8608,
+      "sha256": "fb67e9e8dc001464ecd12bfeb6103693aaaee3b2e6b111e257361d23fad894ce"
+    },
+    {
+      "path": "inventory/pcjs-hardware-inventory-report.md",
+      "bytes": 6561,
+      "sha256": "6d29e3dd5bd835704c7d74facb3670a0be73d9a84e81b4b0b8c5ab905c986523"
+    },
+    {
+      "path": "inventory/sha256-inventory.txt",
+      "bytes": 2142,
+      "sha256": "180b6c882bd6d73178f2d4337b9eebf10e4684167dbd8a52174a17d50876ed74"
+    },
+    {
+      "path": "inventory/source-evidence.json",
+      "bytes": 7841,
+      "sha256": "d0bc28a26d0d31c939c4554a353ab7a1fc78b12041cc8ba50402dfd55a48a923"
+    },
+    {
+      "path": "inventory/source-toolchain-manifest.json",
+      "bytes": 1587,
+      "sha256": "351da82775c518da61c6f19a37a08f0a1d5369fc732ef11abf9c4cb2efda714a"
+    },
+    {
+      "path": "inventory/unresolved-references.json",
+      "bytes": 90002,
+      "sha256": "40cb8462965033597ecd592133d618e1847c18cea7b6eff296e47c4628713377"
+    },
+    {
+      "path": "poc/README.md",
+      "bytes": 10320,
+      "sha256": "fc89f306cadba8a71f32cecd720961e6c6201c039cb540c906571488cd4b8839"
+    },
+    {
+      "path": "poc/package-lock.json",
+      "bytes": 148336,
+      "sha256": "53afa6df9db9b4b24980da8e46020733eef56ee7541b4f755d868ea32c4cabea"
+    },
+    {
+      "path": "poc/package.json",
+      "bytes": 775,
+      "sha256": "a974e80beefad8ed629256da329f8c92ee7d207ec61a7a78e31ec0693d1e33cf"
+    },
+    {
+      "path": "poc/runtime/adapter.js",
+      "bytes": 10496,
+      "sha256": "4356486a3450786c6576c0b3c41a641f515f7d659ce1af6e5ffaa78cd4e8d93e"
+    },
+    {
+      "path": "poc/runtime/dist/manifest.json",
+      "bytes": 10435,
+      "sha256": "8b470b83d5c604585028aebc05efc2caef6832a02170fd8dc998f705cdc8f7a1"
+    },
+    {
+      "path": "poc/runtime/dist/pcx86.js",
+      "bytes": 520234,
+      "sha256": "e898d719973fac79328e97b22aaa5ad6d1cc36fa674a0c49d99829fd23b5adc5"
+    },
+    {
+      "path": "poc/scripts/build-runtime.mjs",
+      "bytes": 3917,
+      "sha256": "4699e3dceba546bc3654dd396c32163236a597badd6854e39ea4e3d6ec0af334"
+    },
+    {
+      "path": "report/emucat-pcjs-b0-2-completion-report.md",
+      "bytes": 33496,
+      "sha256": "9f5850a47689e4bec4f9ec430272919e0f9f84e576206060672c213146da361b"
+    },
+    {
+      "path": "report/emucat-pcjs-technical-feasibility-report.md",
+      "bytes": 45702,
+      "sha256": "4e333ffabf73a85360513eada8acbe25c159da8aea0bd08b9557b57bd2adc2b9"
+    },
+    {
+      "path": "report/emucat-workbench-b0-4-1-completion-report.md",
+      "bytes": 11773,
+      "sha256": "404591aa2f84b07f67937bbac4305ea68cc42fc02241b55a30abd2b1fa9608e7"
+    },
+    {
+      "path": "report/emucat-workbench-b0-4-2-completion-report.md",
+      "bytes": 10210,
+      "sha256": "b49b2e71279d7886904f20bbefeaef0e25f40228fa5326f0373b14d9181b5597"
+    },
+    {
+      "path": "report/emucat-workbench-b0-4-3-completion-report.md",
+      "bytes": 17595,
+      "sha256": "f6fec858dd5f0f58d2617be828c0a374070b691ed7904683193233d41be27507"
+    },
+    {
+      "path": "report/emucat-workbench-b0-4-3-floppy-assessment.md",
+      "bytes": 2761,
+      "sha256": "111e90ffb15f0371fe1d1657cc3d1057d3fa98ffee0d2a29e1e6ff4013a9a3b9"
+    },
+    {
+      "path": "report/emucat-workbench-b0-4-3-r1-review.md",
+      "bytes": 11698,
+      "sha256": "610518ae70ac078b703f276f3b034367353300faa428264a8198dc7d274d45f4"
+    },
+    {
+      "path": "report/emucat-workbench-b0-4-4-completion-report.md",
+      "bytes": 15708,
+      "sha256": "324a8eb6f464ba2a5b413eac14ce23925eae56033fd9c839d4baa42764774adf"
+    },
+    {
+      "path": "report/emucat-workbench-b0-4-4-persistence-assessment.md",
+      "bytes": 2763,
+      "sha256": "5162fd48e8828a28fe6e2cda94bcf6742b7deef8e635ffffff7d39c4cce24187"
+    },
+    {
+      "path": "report/pcjs-source-reference-map.md",
+      "bytes": 11410,
+      "sha256": "fd100c6adf603d5a249748aeacb60a94227bef2da06bf334b429409939f7e199"
+    },
+    {
+      "path": "workbench-poc/README.md",
+      "bytes": 17015,
+      "sha256": "21ad7a1cf8dde758f0842683bb8134df9692c3a53a9789fb117d2a155ee69771"
+    },
+    {
+      "path": "workbench-poc/dist/pcx86/manifest.json",
+      "bytes": 10435,
+      "sha256": "806a90b0273a7375fe78f48fda94be74873bee4f2b6e42c4cdd3875f4e97fd0b"
+    },
+    {
+      "path": "workbench-poc/dist/pcx86/pcx86.js",
+      "bytes": 523330,
+      "sha256": "fcc1a3eaa7ba7d453d9aa16a1c923cf5409096a402bd751dd69b724e84ed043b"
+    },
+    {
+      "path": "workbench-poc/e2e/persistence.spec.ts",
+      "bytes": 14441,
+      "sha256": "e3388d7fe8e2c4d2f939ca24b3a3298a418aaab611a1f8fd84c4349fe4b74e15"
+    },
+    {
+      "path": "workbench-poc/e2e/real-guest.spec.ts",
+      "bytes": 69620,
+      "sha256": "8b312bbf213f50413c9e26f235f33546642cdf46edc473834f987ab492c426df"
+    },
+    {
+      "path": "workbench-poc/package.json",
+      "bytes": 1138,
+      "sha256": "966a62b51bed1949aef99a8d6a50b45b4aa45a4f17e7ea12680206163c447bfc"
+    },
+    {
+      "path": "workbench-poc/persistence-server.ts",
+      "bytes": 11268,
+      "sha256": "bd7f872f6b4b3849d47c10463afe59a7bd6a0dc51e5077ad856f4202968ae56c"
+    },
+    {
+      "path": "workbench-poc/pnpm-lock.yaml",
+      "bytes": 85937,
+      "sha256": "3b8a58833ff881b0acdd1a0038bfb7ed4e0e8808a4cf61ee1f5adff616df1b9a"
+    },
+    {
+      "path": "workbench-poc/public/pcx86/manifest.json",
+      "bytes": 10435,
+      "sha256": "806a90b0273a7375fe78f48fda94be74873bee4f2b6e42c4cdd3875f4e97fd0b"
+    },
+    {
+      "path": "workbench-poc/public/pcx86/pcx86.js",
+      "bytes": 523330,
+      "sha256": "fcc1a3eaa7ba7d453d9aa16a1c923cf5409096a402bd751dd69b724e84ed043b"
+    },
+    {
+      "path": "workbench-poc/scripts/build-pcx86.mjs",
+      "bytes": 2378,
+      "sha256": "b5921195fb42aac18198b9363744e4ae8b9cff89de83dade49b967f80e47174d"
+    },
+    {
+      "path": "workbench-poc/scripts/pcx86-extension.txt",
+      "bytes": 7287,
+      "sha256": "3b680b43b4781aa994ee43194f9493e8566667b586a1818a85dc5e134e5b8a2f"
+    },
+    {
+      "path": "workbench-poc/src/App.tsx",
+      "bytes": 34668,
+      "sha256": "f55339072e502183b49d4798c75efcf7a01af81564442914b2ff96f123c6a120"
+    },
+    {
+      "path": "workbench-poc/src/RealMedia.tsx",
+      "bytes": 28827,
+      "sha256": "bae346dccc0b8127153580c57c1b73792f761951c4876201f16cb7ad92705859"
+    },
+    {
+      "path": "workbench-poc/src/RealPersistence.tsx",
+      "bytes": 9624,
+      "sha256": "e248cb97f6d37bc43163f545201e42c53b92d4bae4ca455bb3216cfba7f87fc2"
+    },
+    {
+      "path": "workbench-poc/src/persistence/coordinator.ts",
+      "bytes": 4647,
+      "sha256": "8e7fcb83af8ca0eb09fcc1be675377c3dcc8f4da0a69c6bbdb58f3b3536ee335"
+    },
+    {
+      "path": "workbench-poc/src/persistence/local.ts",
+      "bytes": 6621,
+      "sha256": "b07727e88d9527b2a56c46c700d9c5096a39c6d110138a93f4d36e0fbc6ca964"
+    },
+    {
+      "path": "workbench-poc/src/persistence/remote.ts",
+      "bytes": 4170,
+      "sha256": "ce4caed072b756d071d78018ff011f91f3f23435b52fc2beea3f295d12834c52"
+    },
+    {
+      "path": "workbench-poc/src/runtime/adapter.ts",
+      "bytes": 3929,
+      "sha256": "26229b663cf5d13739ea912928d2a0ce84d91798c97c531a28cc55a8060cecb2"
+    },
+    {
+      "path": "workbench-poc/src/runtime/frame.ts",
+      "bytes": 7546,
+      "sha256": "a6db303a765f3af2e20bc5d0490070f51d65984949140dd65044c399321bb6b4"
+    },
+    {
+      "path": "workbench-poc/src/runtime/input.ts",
+      "bytes": 1542,
+      "sha256": "008bf6873f0af29221086183b7d1f783360d0d4a7d64441ca8d8c9e805225e36"
+    },
+    {
+      "path": "workbench-poc/src/runtime/localMedia.ts",
+      "bytes": 1910,
+      "sha256": "c8b739bc331e88c1395f6536278d00548a64285ea111080cc0e7c8b0172bbb54"
+    },
+    {
+      "path": "workbench-poc/src/runtime/protocol.ts",
+      "bytes": 4652,
+      "sha256": "31668170117336bd83c980aff379586497d4ae0b68cdd806a84aaf89ae373614"
+    },
+    {
+      "path": "workbench-poc/src/runtime/useRealSession.ts",
+      "bytes": 24637,
+      "sha256": "ddd18150fc650f05f573d03d1934d24ba5f323bea9f0ac0272f5df877e7d2976"
+    },
+    {
+      "path": "workbench-poc/test/floppy-safety.test.ts",
+      "bytes": 4598,
+      "sha256": "0c94ea4ea154e93cd0184e0828d5ba0b1652043fa302dc4a3c4cd5ad85512c9a"
+    },
+    {
+      "path": "workbench-poc/test/persistence-lifecycle.test.tsx",
+      "bytes": 3413,
+      "sha256": "cb84906d98ff8f22d39ad3150aeb4169e0da2337fbe062f5645630898c39b4d4"
+    },
+    {
+      "path": "workbench-poc/test/persistence-restart.test.ts",
+      "bytes": 4458,
+      "sha256": "b827bd580e4e8b6155a5e0d382f5a9a1a1d8a3fe3371159e61f350bc94e7ade1"
+    }
+  ],
+  "protectedInputIntegrity": {
+    "method": "Read-only SHA-256 and size, same files before and after authorship",
+    "filesChecked": 664,
+    "excludedSubtrees": [
+      ".pcx86-build",
+      "browser-profiles",
+      "node_modules",
+      "production-design",
+      "test-results"
+    ],
+    "note": "Excluded profiles, installed tooling, test output and transient build cache were not operated on. No persistent media was opened by a guest or mutated."
+  },
+  "missingInputs": [
+    {
+      "input": "Independent B0.4.4-R1 report/release/source diff and no-fallback acceptance evidence",
+      "status": "Not located in supplied workspace; current inspected generic boot can bypass saved picker."
+    },
+    {
+      "input": "Original full D1-D11 conversation, first attachment and final D11 approval record",
+      "status": "Consolidated sources available; original decision log notes missing or truncated material and D11 README marks package-level approval pending."
+    },
+    {
+      "input": "B0.4.4-R2 evidence",
+      "status": "Intentionally not executed, per owner."
+    },
+    {
+      "input": "Complete personal-floppy/360 KiB writable cloning and exact MS-DOS 6.22 Upgrade-on-blank qualification",
+      "status": "Not established; track in qualification register."
+    },
+    {
+      "input": "Production rights determination and isolated runtime/production durability evidence",
+      "status": "Future gated work, not assumed or measured."
+    }
+  ],
+  "validation": {
+    "scope": "Design artifacts only; inventory verifier ran read-only; application and guest suites were not run",
+    "markdownFiles": 19,
+    "markdownLinksChecked": 105,
+    "mermaidBlocks": 19
+  }
+}
