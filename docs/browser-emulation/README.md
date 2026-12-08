@@ -7,6 +7,9 @@ and [MARS deployment and acceptance runbook](b2-mars-deployment-and-acceptance-r
 Local implementation or synthetic evidence does not imply a published runtime or a completed MARS deployment.
 The [development and runtime delivery workflow](development-and-runtime-delivery-workflow.md) records the
 approved environment split and independent fork releases ([ADR 0070](../decisions/0070-browser-runtime-release-delivery.md)).
+Read the B0.5 design and legacy B2 import procedure in light of
+[ADR 0071](../decisions/0071-separate-technical-development-and-licensing.md); the original
+qualification evidence and the current v1 package requirements are not changed by that record.
 
 1. Start with the [executive summary](architecture/00-executive-summary.md), [approved decisions and engineering gates](architecture/14-open-decisions-and-risks.md), and [closeout report](b0-5-closeout-report.md).
 2. For design: [existing architecture](architecture/01-existing-architecture-assessment.md), [target](architecture/02-target-architecture.md), [unified VM](architecture/03-unified-vm-domain-model.md), [runtime](architecture/04-runtime-and-adapter-architecture.md), [hardware/firmware/templates](architecture/05-hardware-firmware-and-disk-templates.md), [software/media](architecture/06-software-and-media-catalog.md), [storage](architecture/07-browser-storage-and-persistence.md), [API/security](architecture/08-api-identity-and-security.md), [frontend](architecture/09-frontend-and-workbench-integration.md), [operations](architecture/10-deployment-and-operations.md), [data model](architecture/11-data-model-and-migration-strategy.md).

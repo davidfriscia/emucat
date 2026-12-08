@@ -2,6 +2,10 @@
 
 **Status:** Accepted (B0.5 closeout, OD-2 / AD-08). This policy is not a release or blanket asset distribution clearance.
 
+[0071](0071-separate-technical-development-and-licensing.md) partially supersedes the rights-check
+language below for ordinary private technical use. Owner-only execution and the public access
+boundary are unchanged.
+
 ## Context
 
 A catalog card or screenshot can be public without exposing a disk, ROM or installation medium. A browser can extract any bytes delivered to it.

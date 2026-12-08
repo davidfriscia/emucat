@@ -2,6 +2,8 @@
 
 [ADR 0070](../decisions/0070-browser-runtime-release-delivery.md) records the approved operating model.
 Workflow stages below are **B2 design inputs**, not deployed functionality or permission to start B2.
+For current interpretation of the historical media-approval language below, see
+[ADR 0071](../decisions/0071-separate-technical-development-and-licensing.md).
 
 ## Environments and repository ownership
 

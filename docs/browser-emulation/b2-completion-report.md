@@ -1,5 +1,14 @@
 # B2 completion report — Isolated PCjs Workbench
 
+**Owner acceptance update (2026-12-08):** the project owner reports that the integrated B2 test on
+MARS passed. The exact deployed revision and individual acceptance results were not independently
+inspected or reported here. The earlier evidence below is preserved as a pre-acceptance snapshot.
+The separate recorded owner declaration for the three reference assets remains a statement of scope
+for the B2 operation, not a license granted or verified by the project. Current governance is
+[ADR 0071](../decisions/0071-separate-technical-development-and-licensing.md).
+
+## Pre-acceptance record
+
 **MARS acceptance remains blocked on a private-serving rights record.** The code-only PCjs runtime
 has been published and verified; no MARS deployment is asserted. The owner reports deploying B1 on MARS, passing native regression and
 8/8 enabled browser feature checks, and creating the private reference VM using the B1-R1 procedure.

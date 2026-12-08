@@ -20,6 +20,9 @@ and links to the detailed guides and decision records.
 
 ## Hard rules
 
+Follow [ADR 0071: Separate technical development and licensing responsibilities](../docs/decisions/0071-separate-technical-development-and-licensing.md)
+for policy and interpretation of older browser media procedures.
+
 Keep the [architectural guardrails](../docs/emucat-project-handbook.md#22-architectural-guardrails). In short:
 native emulators run only on agent PCs and the server never supplies native commands or paths; native archives and versions are immutable;
 protocol changes are additive with capabilities; every agent keeps restoring every archive; Archive and Disk Explorer

@@ -1,16 +1,19 @@
 # B2 — MARS deployment and acceptance
 
-**Requires a private-serving rights record before execution.** This runbook does not authorize use
-of the reference assets. Use the qualified EmuCat commit from the implementation handoff and the
-published runtime in the [B2 completion report](b2-completion-report.md). Confirm that the rights
-record covers private serving on MARS before deploying the reference. Do not run this on MOON.
+**B2 package v1 compatibility:** the released importer requires the recorded reference, approver
+and date as manifest fields. Reuse the original package or the existing recorded values for
+this same fixture; do not solicit a new declaration or treat these fields as a license check.
+See [ADR 0071](../decisions/0071-separate-technical-development-and-licensing.md) for current
+governance and the proposed follow-up. Use the qualified EmuCat commit from the implementation
+handoff and the published runtime in the [B2 completion report](b2-completion-report.md).
+Do not run this on MOON.
 
 ## 1. Preconditions and runtime HTTPS origin
 
 Use the existing MARS SSH entry, `test` / `develop`, `/opt/emucat`, the existing private IBM AT VM,
 and its existing owner. Check `emucatctl status` rather than assuming the workstation revision is
-deployed. The approval for use and private browser serving must cover the exact three B1-R1 assets;
-keep the approval reference with the deployment record. Do not recreate the VM or repeat B1 acceptance.
+deployed. The B2 path accepts only the exact three reference assets and keeps their bytes private.
+Do not recreate the VM or repeat B1 acceptance.
 
 Choose a dedicated, owner-controlled runtime DNS name, distinct from `emucat-test.dfri.info`.
 Point it at the existing TLS reverse proxy. Provision a certificate for that exact name using the
@@ -50,8 +53,10 @@ BROWSER_EMULATION_ENABLED=true
 
 ## 2. Prepare and transfer the package from Windows
 
-Use the qualified `develop` checkout with Node 22 and its locked pnpm dependencies. No local API, web
-server or database is needed. Run from the EmuCat root in PowerShell, with pnpm available:
+If the verified original package is available, set `$Package` to its local path and skip to
+transfer. To rebuild, use the qualified `develop` checkout with Node 22 and its locked pnpm
+dependencies. No local API, web server or database is needed. Run from the EmuCat root in
+PowerShell, with pnpm available:
 
 ```powershell
 $Pcjs = 'C:\Users\david\src\pcjs'
@@ -59,9 +64,9 @@ $Assessment = 'C:\Users\david\emucat-assessments\browser-emulation\pcjs'
 $Bios = Join-Path $Pcjs 'machines\pcx86\ibm\5170\rom\bios\1985-11-15\ATBIOS-REV3.json5'
 $Cga = Join-Path $Pcjs 'machines\pcx86\ibm\video\cga\IBM-CGA.json5'
 $Floppy = Join-Path $Assessment 'test-media\IBM PC-DOS\3.30\Ibm330_1.img'
-$Approver = Read-Host 'Approver identified in the rights record'
-$ApprovalDate = Read-Host 'Exact approval date (YYYY-MM-DD)'
-$Rights = Read-Host 'Reference to the exact approved private use'
+$Approver = Read-Host 'Approver as recorded for the existing B2 v1 package'
+$ApprovalDate = Read-Host 'Date as recorded for the existing B2 v1 package (YYYY-MM-DD)'
+$Rights = Read-Host 'Existing B2 v1 declaration reference'
 $Package = Join-Path ([IO.Path]::GetTempPath()) ("emucat-b2-reference-" + [Guid]::NewGuid().ToString('N') + '.json')
 pnpm.cmd install --frozen-lockfile
 if ($LASTEXITCODE -ne 0) { throw 'Cannot install the qualified checkout dependencies' }
@@ -69,7 +74,17 @@ pnpm.cmd build:contracts
 if ($LASTEXITCODE -ne 0) { throw 'Cannot build EmuCat contracts' }
 pnpm.cmd --filter @emucat/api exec tsx src/browser-workbench/reference-cli.ts prepare $Bios $Cga $Floppy $Approver $ApprovalDate $Rights $Package
 if ($LASTEXITCODE -ne 0) { throw 'Reference media preparation failed' }
+```
 
+The package verifies the three allowlisted source lengths and hashes and the approved data formats.
+It contains no reference XML, prebuilt hard disk, or runtime JavaScript. The v1 manifest participates
+in the package digest: if rebuilding, keep its recorded values exact and verify the resulting digest
+against the original before a retry. Keep the package and any separate historical declaration private;
+the package includes the firmware and installation floppy and is not a Git or GitHub release artifact.
+
+Transfer the verified package:
+
+```powershell
 $Mars = Read-Host 'Existing MARS SSH host entry'
 $RemotePackage = ssh $Mars 'umask 077; mktemp "$HOME/emucat-b2-reference.XXXXXXXX.json"'
 if ($LASTEXITCODE -ne 0 -or -not $RemotePackage) { throw 'Cannot create temporary package path on MARS' }
@@ -77,10 +92,6 @@ scp $Package "${Mars}:$RemotePackage"
 if ($LASTEXITCODE -ne 0) { throw 'Reference media transfer failed' }
 $RemotePackage
 ```
-
-The package verifies the three allowlisted source lengths and hashes and the approved data formats.
-It contains no reference XML, prebuilt hard disk, or runtime JavaScript. Keep both files private; the
-package includes the firmware and installation floppy and is not a Git or GitHub release artifact.
 
 ## 3. Update tooling, deploy, and import on MARS
 

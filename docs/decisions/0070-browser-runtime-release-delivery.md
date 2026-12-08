@@ -3,6 +3,9 @@
 **Status:** Accepted by the project owner in B1-R1. Delivery implementation is deferred to separately
 authorized B2 work.
 
+The private-import and readiness language below is partially superseded by
+[0071](0071-separate-technical-development-and-licensing.md). The runtime delivery decision is unchanged.
+
 ## Context
 
 EmuCat and the PCjs fork evolve independently. An application Git revision must not implicitly select

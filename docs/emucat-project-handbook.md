@@ -18,7 +18,10 @@ Windows remains the source/build/automated-test environment; no second local man
 is required. Only the [approved one-record fixture](browser-emulation/b1-r1-mars-fixture-runbook.md) may be
 seeded on MARS for B1, never MOON. [ADR 0070](decisions/0070-browser-runtime-release-delivery.md) and the
 [delivery workflow](browser-emulation/development-and-runtime-delivery-workflow.md) govern future pinned
-runtime releases from the independent PCjs fork and separate rights-cleared media import.
+runtime releases from the independent PCjs fork and separate managed media import.
+Apply [ADR 0071](decisions/0071-separate-technical-development-and-licensing.md) to the licensing
+language in earlier decisions and procedures. Agent entry points are [AGENTS.md](../AGENTS.md)
+and the [repository coding instructions](../.github/copilot-instructions.md).
 
 The authorized [B2 Workbench](browser-emulation/b2-completion-report.md) adds owner-only execution of the
 existing IBM AT reference VM (`apps/web/src/workbench`, `apps/api/src/routes/browser-workbench.ts`),
