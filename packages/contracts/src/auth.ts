@@ -90,6 +90,7 @@ export type AuthenticatedSession = z.infer<typeof authenticatedSessionSchema>;
 /** The anonymous-friendly form the web app reads on page load. */
 export const sessionStateResponseSchema = z.object({
   session: authenticatedSessionSchema.nullable(),
+  browserEmulationEnabled: z.literal(true).optional(),
 });
 export type SessionStateResponse = z.infer<typeof sessionStateResponseSchema>;
 

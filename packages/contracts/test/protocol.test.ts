@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  PROTOCOL_VERSION,
   RESTORE_ERROR_CODES,
   agentMessageSchema,
   agentVmStateSchema,
@@ -41,6 +42,14 @@ describe('protocol messages', () => {
 describe('agent VM state', () => {
   it('accepts the shared example', () => {
     expect(agentVmStateSchema.safeParse(wire.agentVmState).success).toBe(true);
+  });
+
+  it('preserves the version 1 native payload and rejects a browser emulator on the wire', () => {
+    expect(PROTOCOL_VERSION).toBe(1);
+    expect(agentVmStateSchema.parse(wire.agentVmState)).toEqual(wire.agentVmState);
+    expect(
+      agentVmStateSchema.safeParse({ ...wire.agentVmState, emulatorType: 'pcjs' }).success,
+    ).toBe(false);
   });
 
   it('rejects an unknown execution state', () => {

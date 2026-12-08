@@ -3,6 +3,7 @@ import {
   normalizedTagKey,
   VERSION_DELETED_TEXT,
   type Tag,
+  type CatalogVmIdentity,
   type VmIdentity,
 } from '@emucat/contracts';
 import { randomUUID } from 'node:crypto';
@@ -46,9 +47,9 @@ export async function listTags(pool: Pool, q: string | undefined, limit: number)
   if (text === '') {
     const [rows] = await pool.query<RowDataPacket[]>(
       `SELECT tag.id, tag.name,
-              (SELECT COUNT(*) FROM vm_tags WHERE tag_id = tag.id)
+              (SELECT COUNT(*) FROM vm_tags WHERE tag_id = tag.id AND emulator_type <> 'pcjs')
               + (SELECT COUNT(*) FROM vm_version_tags WHERE tag_id = tag.id)
-              + (SELECT COUNT(*) FROM vm_media_tags WHERE tag_id = tag.id) AS uses
+              + (SELECT COUNT(*) FROM vm_media_tags WHERE tag_id = tag.id AND emulator_type <> 'pcjs') AS uses
        FROM tags AS tag
        ORDER BY uses DESC, tag.normalized_name, tag.id
        LIMIT ${safeLimit}`,
@@ -114,14 +115,14 @@ function grouped(rows: RowDataPacket[], key: (row: RowDataPacket) => string): Ma
 }
 
 /** A VM's key in the maps below. `vm_name` is case-insensitive, so the key is too. */
-export function vmKey(vm: VmIdentity): string {
+export function vmKey(vm: CatalogVmIdentity): string {
   return `${vm.emulatorType}/${vm.vmName.toLowerCase()}`;
 }
 
 /** The tags of many VMs in one query. */
 export async function tagsOfVms(
   executor: Executor,
-  vms: readonly VmIdentity[],
+  vms: readonly CatalogVmIdentity[],
 ): Promise<Map<string, Tag[]>> {
   if (vms.length === 0) return new Map();
   const conditions = vms.map(() => '(vt.emulator_type = ? AND vt.vm_name = ?)').join(' OR ');
@@ -235,7 +236,7 @@ const vmNotFound = () => new ApiError(404, 'vm_not_found', 'Virtual machine not 
 /** The VM row lock that every change to a VM's media already takes, in the same order. */
 async function lockVm(connection: PoolConnection, vm: VmIdentity): Promise<void> {
   const [rows] = await connection.execute<RowDataPacket[]>(
-    'SELECT 1 FROM virtual_machines WHERE emulator_type = ? AND vm_name = ? FOR UPDATE',
+    "SELECT 1 FROM virtual_machines WHERE execution_model = 'native' AND emulator_type = ? AND vm_name = ? FOR UPDATE",
     [vm.emulatorType, vm.vmName],
   );
   if (rows.length === 0) throw vmNotFound();
@@ -248,7 +249,7 @@ function vmAssociation(vm: VmIdentity): Association {
 export async function getVmTags(pool: Pool, vm: VmIdentity): Promise<Tag[]> {
   return withTransaction(pool, async (connection) => {
     const [rows] = await connection.execute<RowDataPacket[]>(
-      'SELECT 1 FROM virtual_machines WHERE emulator_type = ? AND vm_name = ?',
+      "SELECT 1 FROM virtual_machines WHERE execution_model = 'native' AND emulator_type = ? AND vm_name = ?",
       [vm.emulatorType, vm.vmName],
     );
     if (rows.length === 0) throw vmNotFound();

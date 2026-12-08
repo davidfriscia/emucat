@@ -37,6 +37,7 @@ async function main(): Promise<void> {
   const pool = createPool(config.database);
   const migrations = await loadMigrations();
   const browser: BrowserDependencies = {
+    browserEmulationEnabled: config.browserEmulationEnabled,
     pool,
     storage: fileMediaStorage(config.storagePath),
     notes: new NotesStorage(config.notesPath),

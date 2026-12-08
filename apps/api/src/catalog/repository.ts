@@ -7,6 +7,10 @@ import {
   type AdminSummaryResponse,
   type AdminVmCard,
   type AdminVmDetail,
+  type BrowserCatalogQuery,
+  type BrowserCatalogResponse,
+  type BrowserVmDetail,
+  type BrowserVmIdentity,
   type VmCloneProvenance,
   type EmulatorType,
   type MediaVariant,
@@ -78,11 +82,12 @@ function tagMatch(scope: CatalogScope, operator: '=' | 'LIKE'): { clause: string
       WHERE xt.emulator_type = vm.emulator_type AND xt.vm_name = vm.vm_name
         AND tag.normalized_name ${operator} ?
         AND NOT EXISTS (SELECT 1 FROM vm_version_deletions AS d WHERE d.version_id = xt.version_id))`;
-  const parts = scope === 'admin' ? [own, media, versions] : [own, media];
+  const parts =
+    scope === 'admin' ? [own, media, versions] : scope === 'browser' ? [own] : [own, media];
   return { clause: parts.join(' OR '), count: parts.length };
 }
 
-type CatalogScope = 'public' | 'admin';
+type CatalogScope = 'public' | 'admin' | 'browser';
 
 function catalogFilter(
   query: {
@@ -90,10 +95,17 @@ function catalogFilter(
     emulatorType?: EmulatorType | undefined;
     visibility?: VmVisibility | undefined;
   },
-  scope: CatalogScope,
+  access: 'public' | 'admin' | { ownerId: string },
 ): Filter {
-  const conditions: string[] = [];
+  const scope = typeof access === 'string' ? access : 'browser';
+  const conditions = [
+    scope === 'browser' ? "vm.execution_model = 'browser'" : "vm.execution_model = 'native'",
+  ];
   const values: string[] = [];
+  if (typeof access !== 'string') {
+    conditions.push('browser.owner_user_id = ?');
+    values.push(access.ownerId);
+  }
   if (query.visibility) {
     conditions.push('vm.visibility = ?');
     values.push(query.visibility);
@@ -127,7 +139,7 @@ function catalogFilter(
       }
     }
   }
-  return { clause: conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '', values };
+  return { clause: `WHERE ${conditions.join(' AND ')}`, values };
 }
 
 function paginate(page: number, pageSize: number, total: number): Pagination {
@@ -202,7 +214,8 @@ export async function getPublicVm(pool: Pool, vm: VmIdentity): Promise<PublicVmD
      FROM virtual_machines AS vm
      LEFT JOIN public_catalog_card_media AS card
        ON card.emulator_type = vm.emulator_type AND card.vm_name = vm.vm_name
-     WHERE vm.visibility = 'public' AND vm.emulator_type = ? AND vm.vm_name = ?`,
+     WHERE vm.execution_model = 'native' AND vm.visibility = 'public'
+       AND vm.emulator_type = ? AND vm.vm_name = ?`,
     [vm.emulatorType, vm.vmName],
   );
   const row = rows[0];
@@ -213,7 +226,8 @@ export async function getPublicVm(pool: Pool, vm: VmIdentity): Promise<PublicVmD
      FROM vm_media AS media
      JOIN virtual_machines AS vm
        ON vm.emulator_type = media.emulator_type AND vm.vm_name = media.vm_name
-     WHERE vm.visibility = 'public' AND media.emulator_type = ? AND media.vm_name = ?
+     WHERE vm.execution_model = 'native' AND vm.visibility = 'public'
+       AND media.emulator_type = ? AND media.vm_name = ?
      ORDER BY ${MEDIA_ORDER}`,
     [vm.emulatorType, vm.vmName],
   );
@@ -233,6 +247,82 @@ export async function getPublicVm(pool: Pool, vm: VmIdentity): Promise<PublicVmD
       heightPx: item.height_px as number,
       tags: mediaTags.get(item.id as string) ?? [],
     })),
+  };
+}
+
+interface BrowserVmRow extends RowDataPacket {
+  emulator_type: BrowserVmIdentity['emulatorType'];
+  vm_name: string;
+  display_name: string | null;
+  description: string | null;
+  summary: string | null;
+}
+
+const BROWSER_CATALOG_FROM = `FROM browser_vms AS browser
+  JOIN virtual_machines AS vm ON vm.emulator_type = browser.emulator_type
+    AND vm.vm_name = browser.vm_name AND vm.execution_model = browser.execution_model`;
+
+function browserCatalogFields(row: BrowserVmRow) {
+  return {
+    emulatorType: row.emulator_type,
+    vmName: row.vm_name,
+    displayName: row.display_name,
+    executionModel: 'browser' as const,
+    visibility: 'private' as const,
+    mainImage: null,
+  };
+}
+
+export async function listOwnedBrowserVms(
+  pool: Pool,
+  ownerId: string,
+  query: BrowserCatalogQuery,
+): Promise<BrowserCatalogResponse> {
+  const { clause, values } = catalogFilter({ ...query, visibility: 'private' }, { ownerId });
+  const [counts] = await pool.execute<RowDataPacket[]>(
+    `SELECT COUNT(*) AS total ${BROWSER_CATALOG_FROM} ${clause}`,
+    values,
+  );
+  const [rows] = await pool.execute<BrowserVmRow[]>(
+    `SELECT vm.emulator_type, vm.vm_name, vm.display_name,
+       LEFT(vm.description, ${CATALOG_SUMMARY_LENGTH}) AS summary
+     ${BROWSER_CATALOG_FROM} ${clause}
+     ORDER BY ${TITLE_ORDER}
+     ${limitClause(query.page, query.pageSize)}`,
+    values,
+  );
+  const tags = await tagsOfVms(pool, rows.map(browserCatalogFields));
+  return {
+    items: rows.map((row) => {
+      const card = browserCatalogFields(row);
+      return { ...card, summary: row.summary, tags: tags.get(vmKey(card)) ?? [] };
+    }),
+    pagination: paginate(query.page, query.pageSize, Number(counts[0]?.total)),
+  };
+}
+
+export async function getOwnedBrowserVm(
+  pool: Pool,
+  ownerId: string,
+  vm: BrowserVmIdentity,
+): Promise<BrowserVmDetail | null> {
+  const [rows] = await pool.execute<BrowserVmRow[]>(
+    `SELECT vm.emulator_type, vm.vm_name, vm.display_name, vm.description
+     ${BROWSER_CATALOG_FROM}
+     WHERE browser.owner_user_id = ? AND vm.visibility = 'private'
+       AND vm.emulator_type = ? AND vm.vm_name = ?`,
+    [ownerId, vm.emulatorType, vm.vmName],
+  );
+  const row = rows[0];
+  if (!row) return null;
+  const fields = browserCatalogFields(row);
+  const tags = await tagsOfVms(pool, [fields]);
+  return {
+    ...fields,
+    description: row.description,
+    tags: tags.get(vmKey(fields)) ?? [],
+    gallery: [],
+    actions: { execution: 'unavailable' },
   };
 }
 
@@ -256,7 +346,7 @@ export async function publicMediaKey(
      FROM vm_media AS media
      JOIN virtual_machines AS vm
        ON vm.emulator_type = media.emulator_type AND vm.vm_name = media.vm_name
-     WHERE media.id = ? AND vm.visibility = 'public'`,
+     WHERE media.id = ? AND vm.execution_model = 'native' AND vm.visibility = 'public'`,
     [mediaId],
   );
   return (rows[0]?.storage_key as string | undefined) ?? null;
@@ -420,7 +510,7 @@ export async function getAdminVm(pool: Pool, vm: VmIdentity): Promise<AdminVmDet
          AS version_count
      FROM virtual_machines AS vm
      ${ADMIN_VM_JOIN}
-     WHERE vm.emulator_type = ? AND vm.vm_name = ?`,
+     WHERE vm.execution_model = 'native' AND vm.emulator_type = ? AND vm.vm_name = ?`,
     [vm.emulatorType, vm.vmName],
   );
   const row = rows[0];
@@ -497,7 +587,7 @@ export async function updateVmMetadata(
   }
   const [result] = await pool.execute<ResultSetHeader>(
     `UPDATE virtual_machines SET ${assignments.join(', ')}
-     WHERE emulator_type = ? AND vm_name = ?`,
+     WHERE execution_model = 'native' AND emulator_type = ? AND vm_name = ?`,
     [...values, vm.emulatorType, vm.vmName],
   );
   return result.affectedRows > 0;
@@ -509,7 +599,7 @@ export async function setVmVisibility(
   visibility: VmVisibility,
 ): Promise<boolean> {
   const [result] = await pool.execute<ResultSetHeader>(
-    'UPDATE virtual_machines SET visibility = ? WHERE emulator_type = ? AND vm_name = ?',
+    "UPDATE virtual_machines SET visibility = ? WHERE execution_model = 'native' AND emulator_type = ? AND vm_name = ?",
     [visibility, vm.emulatorType, vm.vmName],
   );
   return result.affectedRows > 0;
@@ -529,7 +619,7 @@ interface AdminMediaRow extends RowDataPacket {
 
 export async function vmExists(executor: Pool | PoolConnection, vm: VmIdentity): Promise<boolean> {
   const [rows] = await executor.execute<RowDataPacket[]>(
-    'SELECT 1 FROM virtual_machines WHERE emulator_type = ? AND vm_name = ?',
+    "SELECT 1 FROM virtual_machines WHERE execution_model = 'native' AND emulator_type = ? AND vm_name = ?",
     [vm.emulatorType, vm.vmName],
   );
   return rows.length > 0;
@@ -567,7 +657,7 @@ export async function listAdminMedia(pool: Pool, vm: VmIdentity): Promise<AdminM
  */
 async function lockVm(connection: PoolConnection, vm: VmIdentity): Promise<void> {
   const [rows] = await connection.execute<RowDataPacket[]>(
-    'SELECT 1 FROM virtual_machines WHERE emulator_type = ? AND vm_name = ? FOR UPDATE',
+    "SELECT 1 FROM virtual_machines WHERE execution_model = 'native' AND emulator_type = ? AND vm_name = ? FOR UPDATE",
     [vm.emulatorType, vm.vmName],
   );
   if (rows.length === 0) throw new CatalogNotFoundError('vm');
@@ -715,13 +805,15 @@ export async function reorderMedia(
 export async function adminSummary(pool: Pool): Promise<AdminSummaryResponse> {
   const [vms] = await pool.query<RowDataPacket[]>(
     `SELECT COUNT(*) AS total, COALESCE(SUM(visibility = 'public'), 0) AS public_count
-     FROM virtual_machines`,
+     FROM virtual_machines
+     WHERE execution_model = 'native'`,
   );
   const [media] = await pool.query<RowDataPacket[]>(
     `SELECT COUNT(*) AS total, COALESCE(SUM(vm.visibility = 'public'), 0) AS public_count
      FROM vm_media AS media
      JOIN virtual_machines AS vm
-       ON vm.emulator_type = media.emulator_type AND vm.vm_name = media.vm_name`,
+       ON vm.emulator_type = media.emulator_type AND vm.vm_name = media.vm_name
+     WHERE vm.execution_model = 'native'`,
   );
   const vmTotal = Number(vms[0]?.total);
   const vmPublic = Number(vms[0]?.public_count);

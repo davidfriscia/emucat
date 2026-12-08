@@ -54,10 +54,12 @@ import { OvaImportCoordinator } from '../registration/ova-imports.js';
 import { registerAgentPairingRoutes, type PairingRateLimits } from './agent-pairing.js';
 import { registerAuthRoutes, type AuthRateLimits } from './auth.js';
 import { registerPublicCatalogRoutes } from './public-catalog.js';
+import { registerBrowserCatalogRoutes } from './browser-catalog.js';
 
 /** Everything the routes used by the web application need. */
 export interface BrowserDependencies {
   pool: Pool;
+  browserEmulationEnabled?: boolean;
   storage: MediaStorage;
   /** Per-VM Markdown notes (decision 0053). Without it, the notes routes answer 503 notes_unavailable. */
   notes?: NotesStorage | undefined;
@@ -127,6 +129,7 @@ export async function registerBrowserRoutes(
   });
   registerAuthRoutes(api, dependencies);
   registerPublicCatalogRoutes(api, dependencies);
+  if (dependencies.browserEmulationEnabled) registerBrowserCatalogRoutes(api, dependencies);
   registerAdminCatalogRoutes(api, dependencies, hub);
   registerAdminTagRoutes(api, dependencies);
   registerAgentMediaRoutes(api, dependencies, authenticateAgent);

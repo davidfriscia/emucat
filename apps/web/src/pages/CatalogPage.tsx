@@ -1,8 +1,14 @@
-import { publicMediaPath, publicVmRoute, vmTitle } from '@emucat/contracts';
+import { browserVmRoute, publicMediaPath, publicVmRoute, vmTitle } from '@emucat/contracts';
 import { useCallback } from 'react';
-import { fetchPublicCatalog } from '../api';
+import { ApiRequestError, fetchBrowserCatalog, fetchPublicCatalog } from '../api';
 import { useAuth } from '../auth';
-import { CatalogControls, Pagination, useCatalogFilters, VmCard } from '../components/Catalog';
+import {
+  CatalogControls,
+  Pagination,
+  useCatalogFilters,
+  VisibilityBadge,
+  VmCard,
+} from '../components/Catalog';
 import { EmptyState, ErrorState, LoadingState } from '../components/States';
 import { useAsync } from '../useAsync';
 import { AdminCatalog } from './admin/AdminCatalog';
@@ -12,16 +18,130 @@ import { AdminCatalog } from './admin/AdminCatalog';
  * catalog; an administrator sees every registered VM, public or private, and opens one to manage it.
  */
 export function CatalogPage() {
-  const { state } = useAuth();
+  const { state, browserEmulationEnabled } = useAuth();
   if (state.status === 'loading') return <LoadingState label="Loading the catalog" />;
-  if (state.status === 'authenticated' && state.session.user.role === 'admin') {
-    return <AdminCatalog />;
+  const user = state.status === 'authenticated' ? state.session.user : null;
+  return (
+    <CatalogView
+      key={user?.id ?? 'public'}
+      admin={user?.role === 'admin'}
+      showBrowser={!!user && browserEmulationEnabled}
+    />
+  );
+}
+
+function CatalogView({ admin, showBrowser }: { admin: boolean; showBrowser: boolean }) {
+  const filters = useCatalogFilters();
+  const { browserOnly, q, emulatorType, visibility, browserPage, update } = filters;
+  return (
+    <>
+      {showBrowser && browserOnly ? (
+        <>
+          <title>Catalog · EmuCat</title>
+          <h1 className="h3 mb-3">Catalog</h1>
+          <CatalogControls filters={filters} showBrowser showVisibility={admin} />
+          {admin && visibility === 'public' ? (
+            <EmptyState title="Nothing matches">Browser virtual machines are private.</EmptyState>
+          ) : null}
+        </>
+      ) : admin ? (
+        <AdminCatalog showBrowser={showBrowser} />
+      ) : (
+        <PublicCatalog showBrowser={showBrowser} />
+      )}
+      {showBrowser && !emulatorType && !(admin && visibility === 'public') ? (
+        <OwnedCatalog
+          q={q}
+          page={browserPage}
+          onPage={(page) => update({ browserPage: page === 1 ? undefined : String(page) })}
+        />
+      ) : null}
+    </>
+  );
+}
+
+function OwnedCatalog({
+  q,
+  page,
+  onPage,
+}: {
+  q: string;
+  page: number;
+  onPage: (page: number) => void;
+}) {
+  const load = useCallback(
+    (signal: AbortSignal) => fetchBrowserCatalog({ q, page }, signal),
+    [q, page],
+  );
+  const { state, reload } = useAsync(load);
+  if (
+    state.status === 'error' &&
+    state.error instanceof ApiRequestError &&
+    state.error.status === 404
+  ) {
+    return null;
   }
-  return <PublicCatalog />;
+  return (
+    <section className="mt-4" aria-labelledby="browser-catalog-heading">
+      <h2 id="browser-catalog-heading" className="h4">
+        My browser virtual machines
+      </h2>
+      {state.status === 'loading' ? (
+        <LoadingState label="Loading browser virtual machines" />
+      ) : null}
+      {state.status === 'error' ? (
+        <ErrorState
+          title="Browser virtual machines could not be loaded"
+          error={state.error}
+          onRetry={reload}
+        />
+      ) : null}
+      {state.status === 'success' ? (
+        <>
+          {state.data.items.length === 0 ? (
+            <EmptyState
+              title={
+                q ? 'No browser virtual machines match' : 'No browser virtual machines on this page'
+              }
+            >
+              {state.data.pagination.total === 0 ? (
+                'No private browser virtual machines are available for this view.'
+              ) : (
+                <button type="button" className="btn btn-outline-primary" onClick={() => onPage(1)}>
+                  Back to the first page
+                </button>
+              )}
+            </EmptyState>
+          ) : (
+            <div className="vm-grid">
+              {state.data.items.map((vm) => (
+                <VmCard
+                  key={vm.vmName}
+                  to={browserVmRoute(vm)}
+                  title={vmTitle(vm)}
+                  emulatorType={vm.emulatorType}
+                  summary={vm.summary}
+                  tags={vm.tags}
+                  imageSrc={null}
+                  badges={
+                    <>
+                      <span className="badge text-bg-info">Browser</span>
+                      <VisibilityBadge visibility={vm.visibility} />
+                    </>
+                  }
+                />
+              ))}
+            </div>
+          )}
+          <Pagination pagination={state.data.pagination} onPage={onPage} />
+        </>
+      ) : null}
+    </section>
+  );
 }
 
 /** The public catalog. It works without signing in, and only ever shows public VMs. */
-function PublicCatalog() {
+function PublicCatalog({ showBrowser }: { showBrowser: boolean }) {
   const filters = useCatalogFilters();
   const { q, emulatorType, page, filtered, update } = filters;
   const load = useCallback(
@@ -41,7 +161,9 @@ function PublicCatalog() {
     <>
       <title>Catalog · EmuCat</title>
       <h1 className="h3 mb-3">Catalog</h1>
-      {nothingAtAll ? null : <CatalogControls filters={filters} />}
+      {nothingAtAll && !showBrowser ? null : (
+        <CatalogControls filters={filters} showBrowser={showBrowser} />
+      )}
       {state.status === 'loading' ? <LoadingState label="Loading the catalog" /> : null}
       {state.status === 'error' ? (
         <ErrorState title="The catalog could not be loaded" error={state.error} onRetry={reload} />

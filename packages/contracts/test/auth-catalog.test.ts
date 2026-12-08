@@ -3,20 +3,74 @@ import {
   adminCatalogQuerySchema,
   adminMediaPath,
   adminMediaSchema,
+  browserVmIdentitySchema,
+  catalogVmCardSchema,
+  catalogVmDetailSchema,
+  catalogVmIdentitySchema,
   PUBLIC_COVER_STATUSES,
   isValidUsername,
   loginRequestSchema,
   newPasswordSchema,
   publicCatalogQuerySchema,
   publicMediaSchema,
+  publicVmCardSchema,
   publicVmRoute,
   setupRequestSchema,
   updateVmMetadataRequestSchema,
   vmDescriptionSchema,
   vmDisplayNameSchema,
   vmPathParamsSchema,
+  vmIdentitySchema,
   vmTitle,
 } from '../src/index.js';
+
+describe('catalog and native identity separation', () => {
+  const native = { emulatorType: 'qemu', vmName: 'Reference' };
+  const browser = { ...native, emulatorType: 'pcjs' };
+  const card = { displayName: null, summary: null, mainImage: null, tags: [] };
+
+  it('accepts PCjs only as a browser or catalog identity', () => {
+    expect(catalogVmIdentitySchema.parse(browser)).toEqual(browser);
+    expect(browserVmIdentitySchema.parse(browser)).toEqual(browser);
+    expect(vmIdentitySchema.parse(native)).toEqual(native);
+    expect(catalogVmIdentitySchema.parse(native)).toEqual(native);
+    expect(vmIdentitySchema.safeParse(browser).success).toBe(false);
+    expect(vmPathParamsSchema.safeParse(browser).success).toBe(false);
+    expect(browserVmIdentitySchema.safeParse(native).success).toBe(false);
+    expect(catalogVmIdentitySchema.safeParse({ ...browser, emulatorType: 'v86' }).success).toBe(
+      false,
+    );
+  });
+
+  it('pairs the engine with its model without changing the native DTO', () => {
+    const legacy = { ...native, ...card };
+    const owned = { ...browser, ...card, visibility: 'private', executionModel: 'browser' };
+    expect(publicVmCardSchema.parse(legacy)).toEqual(legacy);
+    expect(catalogVmCardSchema.parse({ ...legacy, executionModel: 'native' })).toEqual({
+      ...legacy,
+      executionModel: 'native',
+    });
+    expect(catalogVmCardSchema.parse(owned)).toEqual(owned);
+    expect(catalogVmCardSchema.safeParse({ ...owned, executionModel: 'native' }).success).toBe(
+      false,
+    );
+    expect(catalogVmCardSchema.safeParse({ ...owned, emulatorType: 'qemu' }).success).toBe(false);
+    expect(catalogVmCardSchema.safeParse({ ...owned, visibility: 'public' }).success).toBe(false);
+    expect(
+      catalogVmDetailSchema.safeParse({
+        ...browser,
+        displayName: null,
+        description: null,
+        mainImage: null,
+        tags: [],
+        gallery: [],
+        executionModel: 'browser',
+        visibility: 'private',
+        actions: { execution: 'administrator' },
+      }).success,
+    ).toBe(false);
+  });
+});
 
 describe('usernames', () => {
   it.each(['admin', 'a.b-c_d', 'A1B', 'x'.repeat(64)])('accepts %s', (name) => {

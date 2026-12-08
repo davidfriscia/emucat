@@ -24,6 +24,7 @@ export type AuthState =
 
 interface AuthContextValue {
   state: AuthState;
+  browserEmulationEnabled: boolean;
   /** Adopts the session returned by signing in or by setup. */
   signedIn: (session: AuthenticatedSession) => void;
   signOut: () => Promise<void>;
@@ -34,6 +35,7 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<AuthState>({ status: 'loading' });
+  const [browserEmulationEnabled, setBrowserEmulationEnabled] = useState(false);
   const [attempt, setAttempt] = useState(0);
 
   const applyAnonymous = useCallback(() => {
@@ -54,8 +56,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const controller = new AbortController();
     fetchSessionState(controller.signal).then(
-      ({ session }) => {
+      ({ session, browserEmulationEnabled }) => {
         if (controller.signal.aborted) return;
+        setBrowserEmulationEnabled(browserEmulationEnabled === true);
         if (session) signedIn(session);
         else applyAnonymous();
       },
@@ -69,6 +72,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const value = useMemo<AuthContextValue>(
     () => ({
       state,
+      browserEmulationEnabled,
       signedIn,
       signOut: async () => {
         // Whatever the server says, this browser should end up signed out.
@@ -80,7 +84,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setAttempt((current) => current + 1);
       },
     }),
-    [state, signedIn, applyAnonymous],
+    [state, browserEmulationEnabled, signedIn, applyAnonymous],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

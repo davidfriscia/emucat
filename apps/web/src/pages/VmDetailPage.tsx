@@ -8,13 +8,14 @@ import {
   type PublicGalleryMedia,
   type PublicMedia,
   type PublicVmDetail,
+  type BrowserVmIdentity,
   type VmIdentity,
 } from '@emucat/contracts';
 import { useCallback, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { Link, Navigate } from 'react-router';
-import { ApiRequestError, fetchPublicVm } from '../api';
+import { ApiRequestError, fetchBrowserVm, fetchPublicVm } from '../api';
 import { useAuth } from '../auth';
-import { EmulatorBadge } from '../components/Catalog';
+import { EmulatorBadge, VisibilityBadge, VmImage } from '../components/Catalog';
 import { VmLaunchDialog } from '../components/Execution';
 import {
   CardSizeControl,
@@ -27,10 +28,10 @@ import {
 import { EmptyState, ErrorState, LoadingState } from '../components/States';
 import { TagList } from '../components/TagList';
 import { VmVersionHistory } from '../components/Versions';
-import { useVmRouteIdentity } from '../navigation';
+import { useBrowserVmRouteIdentity, useVmRouteIdentity } from '../navigation';
 import { useAsync } from '../useAsync';
 
-function MissingVm() {
+function MissingVm({ browser = false }: { browser?: boolean }) {
   return (
     <>
       <title>Not available · EmuCat</title>
@@ -42,7 +43,9 @@ function MissingVm() {
           </Link>
         }
       >
-        It does not exist, or it is not public.
+        {browser
+          ? 'It does not exist, or you do not have access.'
+          : 'It does not exist, or it is not public.'}
       </EmptyState>
     </>
   );
@@ -361,8 +364,95 @@ function VmDetail({ identity }: { identity: VmIdentity }) {
   return <VmDetailContent vm={state.data} isAdmin={isAdmin} />;
 }
 
+function BrowserVmDetail({ identity }: { identity: BrowserVmIdentity }) {
+  const load = useCallback((signal: AbortSignal) => fetchBrowserVm(identity, signal), [identity]);
+  const { state, reload } = useAsync(load);
+  if (state.status === 'loading') return <LoadingState label="Loading the virtual machine" />;
+  if (state.status === 'error') {
+    if (state.error instanceof ApiRequestError && [401, 404].includes(state.error.status)) {
+      return <MissingVm browser />;
+    }
+    return (
+      <ErrorState
+        title="The virtual machine could not be loaded"
+        error={state.error}
+        onRetry={reload}
+      />
+    );
+  }
+  const vm = state.data;
+  const title = vmTitle(vm);
+  return (
+    <>
+      <title>{title} · EmuCat</title>
+      <Link to="/">Back to the catalog</Link>
+      <h1 className="h3 mt-2">{title}</h1>
+      <div className="d-flex gap-1 mb-3">
+        <EmulatorBadge emulatorType={vm.emulatorType} />
+        <VisibilityBadge visibility={vm.visibility} />
+      </div>
+      <section className="card vm-info mb-4" aria-labelledby="browser-vm-info">
+        <div className="card-body">
+          <h2 id="browser-vm-info" className="h5 card-title">
+            General information
+          </h2>
+          <div className="vm-info-layout">
+            <div className="vm-info-cover">
+              <VmImage src={null} alt="" />
+            </div>
+            <div className="vm-info-text">
+              <dl className="vm-facts">
+                <div>
+                  <dt>VM name</dt>
+                  <dd className="vm-identity">{vm.vmName}</dd>
+                </div>
+                <div>
+                  <dt>Execution model</dt>
+                  <dd>Browser</dd>
+                </div>
+                <div>
+                  <dt>Screenshots</dt>
+                  <dd>None yet</dd>
+                </div>
+              </dl>
+              <h3 className="h6 mt-3">Description</h3>
+              <p>{vm.description ?? 'No description yet.'}</p>
+              <TagList tags={vm.tags} label={`Tags of ${title}`} />
+            </div>
+          </div>
+        </div>
+      </section>
+      <button
+        type="button"
+        className="btn btn-primary"
+        disabled
+        aria-describedby="workbench-unavailable"
+      >
+        Open Workbench
+      </button>
+      <p id="workbench-unavailable" className="form-text">
+        Browser runtime integration is not yet available.
+      </p>
+    </>
+  );
+}
+
+function OwnedBrowserVm({ identity }: { identity: BrowserVmIdentity }) {
+  const { state, browserEmulationEnabled, retry } = useAuth();
+  if (state.status === 'loading') return <LoadingState label="Loading the virtual machine" />;
+  if (state.status === 'unavailable') {
+    return <ErrorState title="The session could not be checked" error={null} onRetry={retry} />;
+  }
+  if (!browserEmulationEnabled || state.status !== 'authenticated') return <MissingVm browser />;
+  return (
+    <BrowserVmDetail key={`${state.session.user.id}/${identity.vmName}`} identity={identity} />
+  );
+}
+
 export function VmDetailPage() {
   const identity = useVmRouteIdentity();
+  const browserIdentity = useBrowserVmRouteIdentity();
+  if (browserIdentity) return <OwnedBrowserVm identity={browserIdentity} />;
   if (!identity) return <MissingVm />;
   // Remounted for another VM, so that nothing from the previous one lingers.
   return <VmDetail key={`${identity.emulatorType}/${identity.vmName}`} identity={identity} />;

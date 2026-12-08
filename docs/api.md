@@ -80,6 +80,24 @@ must be revalidated (`Cache-Control: no-cache`), so making something private tak
 `null`, in which case the title is the VM name (`vmTitle` in the contracts). `summary` is the first 240
 characters of the description.
 
+## Private browser catalog (B1)
+
+Routes below are relative to `/api/v1`. With `BROWSER_EMULATION_ENABLED=true`, `GET /auth/session` additionally
+reports `browserEmulationEnabled: true`; with the default off it omits the field. The UI uses this to gate discovery.
+
+| Endpoint                                              | Response and boundary                                                                                                                                                                                                                     |
+| ----------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /catalog/vms?view=unified`                       | Public catalog with `executionModel: "native"` on each item. Existing filters and page metadata apply. `emulatorType=pcjs` returns an empty page, including its total.                                                                    |
+| `GET /catalog/vms/:emulatorType/:vmName?view=unified` | Public detail additionally has `executionModel: "native"` and `actions.execution: "administrator"`; this describes the native role requirement, not current launch eligibility. Private or missing objects are 404.                       |
+| `GET /browser/vms`                                    | Signed-in owner's PCjs cards, with `q` (including own VM tags), `page`, `pageSize` (24 default, 100 maximum) and owner-only totals.                                                                                                       |
+| `GET /browser/vms/pcjs/:vmName`                       | Signed-in owner's detail, including common description and tags, `visibility: "private"`, `executionModel: "browser"` and `actions.execution: "unavailable"`. B1 has no browser media delivery; `mainImage` is `null`, `gallery` is `[]`. |
+
+Without `view=unified`, public native routes return their existing schemas. Both public projections remain public
+even for a signed-in owner. The opt-in view and the private routes return 404 when the flag is off. The private
+routes are `Cache-Control: no-store`, return 401 for a missing or invalid session and mask a missing or unowned
+object with the same 404, including for an administrator. Native and browser-only route parameters reject identities
+from the other model. No mutation, launch, upload or byte endpoint exists.
+
 ## Administration
 
 Requires a session with the `admin` role. Responses are `Cache-Control: no-store`.

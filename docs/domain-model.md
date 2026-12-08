@@ -9,9 +9,19 @@ The rules here are implemented in [`packages/contracts`](../packages/contracts) 
 
 ## Virtual machine identity
 
+B1 keeps the composite identity and adds `virtual_machines.execution_model`: `native` (default) for `86box`, `qemu`
+and `virtualbox`, or `browser` for private `pcjs`. Existing PK, name collation, metadata, tags and gallery associations
+are unchanged. See [ADR 0067](decisions/0067-dual-vm-execution-model.md).
+
+`browser_vms` specializes that same identity one-to-one and references its owner in `users`. Its discriminator FK
+rejects native parents. B1 has no production writer: the disposable test fixture inserts both rows atomically,
+and readiness rejects orphan browser parents. Only the owner can read the private browser projection; administrator
+role does not bypass ownership. Versions, Agent inventory and native sessions cannot attach to a browser VM.
+
 A VM is identified by `(emulator_type, vm_name)`.
 
-- `emulator_type` is `86box`, `qemu` or `virtualbox`.
+- `emulator_type` is `86box`, `qemu`, `virtualbox`, or `pcjs`. PCjs uses the same validated ASCII handle;
+  it does not identify a native directory or an Agent-managed machine.
 - For `86box` and `qemu`, `vm_name` equals the local directory name. The directory is `BASE_PATH/VM_NAME`,
   with one base path per emulator on each agent.
 - For `virtualbox`, `vm_name` is a catalog slug chosen at registration, and the machine is VirtualBox's,
@@ -27,7 +37,7 @@ A VM is identified by `(emulator_type, vm_name)`.
 - Identity never changes. Renaming a directory makes it a different VM.
 - `display_name` is the catalog title, and can be changed freely. Without one, the title is `vm_name`.
 
-A VM enters the catalog through agent discovery followed by user registration, an OVA import from an agent's command
+A native VM enters the catalog through agent discovery followed by user registration, an OVA import from an agent's command
 line ([0049](decisions/0049-ova-repository-import.md)), or a clone of a version of another VM
 ([0052](decisions/0052-vm-clones.md), [below](#clones)). A directory is a
 candidate when its root contains, as a regular file:

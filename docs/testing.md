@@ -62,6 +62,12 @@ docker ps --filter name=emucat-mariadb --format '{{.Names}} {{.Status}}'
 
 MariaDB must report `healthy` and listen on `127.0.0.1:3307`.
 
+For B1, use a **disposable MariaDB 11.8** instance and the instructions in the
+[completion report](browser-emulation/b1-completion-report.md#22-local-windows-verification).
+The targeted suites `test/migrations.test.ts` and `test/browser-catalog.test.ts` cover a fresh and a populated
+schema upgrade, subtype integrity, native isolation and real session ownership. The web suite
+`test/browser-catalog.test.tsx` uses the existing mocked API harness, not an actual emulator.
+
 ## API test workers
 
 Each API test creates a database of its own and applies every migration to it: the isolation every test relies on.

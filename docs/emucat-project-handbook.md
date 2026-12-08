@@ -8,6 +8,11 @@ The native implementation assessment below remains distinct from the [approved B
 The browser closeout was checked against `develop` at `4a3e81ca26007e26cf95299eee73949fc8ba8c2f`;
 it did not re-assess all implemented subsystems or authorize B1.
 
+The separately authorized [B1 production foundation](browser-emulation/b1-completion-report.md) adds migration
+`0022_browser_vm_foundation`, owner-only PCjs metadata at `/api/v1/browser/vms`, and a detail shell at the shared VM
+URL. The server flag is off by default. The contracts, catalog queries and readiness check are mapped in the report;
+native identities, Agent wire messages and archives are unchanged. Browser execution remains unimplemented.
+
 ## 1. Document metadata
 
 | Field                | Value                                                                                                               |
@@ -246,11 +251,11 @@ classDiagram
 
 ## 5. System architecture
 
-### Approved future browser path
+### Browser foundation and approved future execution
 
 The same catalog, immutable `(emulator_type, vm_name)` identity, user sessions and screenshot gallery serve both
-models; a browser-specific subtype adds explicit ownership and pinned configuration without widening native contracts.
-86Box, QEMU and VirtualBox remain native. PCjs (and later v86) runs in a dedicated browser runtime origin hosted by
+models; B1 adds explicit browser ownership without widening native contracts. Pinned runtime configuration is later.
+86Box, QEMU and VirtualBox remain native. The future PCjs runtime will run in a dedicated browser origin hosted by
 the EmuCat Workbench, with no Windows Agent, server-side emulator or native archive/relay access. The Workbench
 operates a session; EmuCat administers hardware, firmware, disk templates and immutable software/media libraries.
 The first release is owner-only; public catalog and screenshots grant no private byte or execution rights.
@@ -353,7 +358,7 @@ Archives, disk images and guest filesystems are untrusted input everywhere.
 │   ├── src/<domain>/             coordinators and services (registration, restore, execution, workspaces, …)
 │   ├── src/archives/             archive inspection, Archive Explorer, ZIP/TAR readers, previews
 │   ├── src/disk/                 Disk Image Explorer: formats/, fs/, deflate/, partitions, sessions
-│   ├── migrations/               forward-only SQL (0001–0021)
+│   ├── migrations/               forward-only SQL (0001–0022)
 │   ├── ntfs-wasm/, deflate-wasm/ Rust crates compiled to the committed wasm/*.wasm
 │   ├── scripts/                  reproducible WebAssembly builds, disk fixture generator
 │   ├── test/                     Vitest unit and integration tests (MariaDB-backed)

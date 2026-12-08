@@ -244,6 +244,12 @@ the earlier layout (`EMUCAT_APP_ENV_FILE`, `EMUCAT_DEPLOYER_TOKEN_FILE`, `EMUCAT
 **`app.env`**: the API container's environment. Start from
 [`deploy/config/app.env.example`](../deploy/config/app.env.example):
 
+`BROWSER_EMULATION_ENABLED` defaults to `false`. Set `true` only for an explicitly authorized B1 metadata check;
+this does not enable execution. The API reads it on startup, and the frontend learns the effective setting from
+the same-origin session response. Locally restart the API; in a deployed installation the API **container must be
+recreated** to load updated `app.env` (a container restart alone is insufficient). There is no frontend rebuild for
+flag changes. See the [B1 runbook and rollback constraints](browser-emulation/b1-completion-report.md#23-mars-integration).
+
 ```ini
 DB_HOST=host.docker.internal
 DB_PORT=3306

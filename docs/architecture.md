@@ -1,8 +1,9 @@
 # Architecture
 
-This guide describes the implemented native architecture. The separately approved
-[browser design](browser-emulation/README.md) is future work; [ADR 0067](decisions/0067-dual-vm-execution-model.md)
-preserves the native Agent boundary and adds a browser-only execution path without changing the native workflows below.
+This guide describes the implemented native architecture. The
+[B1 browser foundation](browser-emulation/b1-completion-report.md) adds an opt-in, owner-only PCjs catalog and detail
+projection in the same application, not a browser execution path. [ADR 0067](decisions/0067-dual-vm-execution-model.md)
+preserves the native Agent boundary. No runtime, guest media or browser saves are shipped in B1.
 
 EmuCat keeps a catalog of emulated virtual machines on a server and runs them on users' own
 computers through a local agent.

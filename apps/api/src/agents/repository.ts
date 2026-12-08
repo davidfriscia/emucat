@@ -119,7 +119,8 @@ export async function registeredVmKeys(
   if (vms.length === 0) return new Set();
   const tuples = vms.map(() => '(?, ?)').join(', ');
   const [rows] = await pool.query<RowDataPacket[]>(
-    `SELECT emulator_type, vm_name FROM virtual_machines WHERE (emulator_type, vm_name) IN (${tuples})`,
+    `SELECT emulator_type, vm_name FROM virtual_machines
+     WHERE execution_model = 'native' AND (emulator_type, vm_name) IN (${tuples})`,
     vms.flatMap((vm) => [vm.emulatorType, vm.vmName]),
   );
   return new Set(

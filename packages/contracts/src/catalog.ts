@@ -174,6 +174,76 @@ export const publicVmDetailSchema = z.strictObject({
 });
 export type PublicVmDetail = z.infer<typeof publicVmDetailSchema>;
 
+export const browserEmulatorTypeSchema = z.literal('pcjs');
+export type BrowserEmulatorType = z.infer<typeof browserEmulatorTypeSchema>;
+export const catalogEmulatorTypeSchema = z.union([emulatorTypeSchema, browserEmulatorTypeSchema]);
+export type CatalogEmulatorType = z.infer<typeof catalogEmulatorTypeSchema>;
+export const catalogExecutionModelSchema = z.enum(['native', 'browser']);
+export type CatalogExecutionModel = z.infer<typeof catalogExecutionModelSchema>;
+
+export const browserVmIdentitySchema = vmPathParamsSchema.extend({
+  emulatorType: browserEmulatorTypeSchema,
+});
+export type BrowserVmIdentity = z.infer<typeof browserVmIdentitySchema>;
+export const catalogVmIdentitySchema = vmPathParamsSchema.extend({
+  emulatorType: catalogEmulatorTypeSchema,
+});
+export type CatalogVmIdentity = z.infer<typeof catalogVmIdentitySchema>;
+
+export const publicCatalogViewQuerySchema = z.union([
+  publicCatalogQuerySchema.extend({ view: z.literal('unified').optional() }),
+  publicCatalogQuerySchema.extend({
+    view: z.literal('unified'),
+    emulatorType: browserEmulatorTypeSchema,
+  }),
+]);
+export type PublicCatalogViewQuery = z.infer<typeof publicCatalogViewQuerySchema>;
+export const browserCatalogQuerySchema = publicCatalogQuerySchema.omit({ emulatorType: true });
+export type BrowserCatalogQuery = z.infer<typeof browserCatalogQuerySchema>;
+
+const browserCatalogFields = {
+  ...browserVmIdentitySchema.shape,
+  executionModel: z.literal('browser'),
+  visibility: z.literal('private'),
+};
+export const browserVmCardSchema = publicVmCardSchema.extend({
+  ...browserCatalogFields,
+  mainImage: z.null(),
+});
+export type BrowserVmCard = z.infer<typeof browserVmCardSchema>;
+
+export const browserVmDetailSchema = publicVmDetailSchema.extend({
+  ...browserCatalogFields,
+  mainImage: z.null(),
+  gallery: z.tuple([]),
+  actions: z.strictObject({ execution: z.literal('unavailable') }),
+});
+export type BrowserVmDetail = z.infer<typeof browserVmDetailSchema>;
+
+const nativeVmCardSchema = publicVmCardSchema.extend({ executionModel: z.literal('native') });
+const nativeVmDetailSchema = publicVmDetailSchema.extend({
+  executionModel: z.literal('native'),
+  actions: z.strictObject({ execution: z.literal('administrator') }),
+});
+export const catalogVmCardSchema = z.discriminatedUnion('executionModel', [
+  nativeVmCardSchema,
+  browserVmCardSchema,
+]);
+export type CatalogVmCard = z.infer<typeof catalogVmCardSchema>;
+export const catalogVmDetailSchema = z.discriminatedUnion('executionModel', [
+  nativeVmDetailSchema,
+  browserVmDetailSchema,
+]);
+export type CatalogVmDetail = z.infer<typeof catalogVmDetailSchema>;
+export const unifiedCatalogResponseSchema = publicCatalogResponseSchema.extend({
+  items: z.array(catalogVmCardSchema),
+});
+export type UnifiedCatalogResponse = z.infer<typeof unifiedCatalogResponseSchema>;
+export const browserCatalogResponseSchema = publicCatalogResponseSchema.extend({
+  items: z.array(browserVmCardSchema),
+});
+export type BrowserCatalogResponse = z.infer<typeof browserCatalogResponseSchema>;
+
 /**
  * What the public catalog shows as this VM's cover, and why. Publication is decided by the VM alone, so
  * a public VM with a main image always shows it.
@@ -274,7 +344,7 @@ export function vmTitle(vm: { displayName: string | null; vmName: string }): str
   return vm.displayName ?? vm.vmName;
 }
 
-function vmSegments({ emulatorType, vmName }: VmIdentity): string {
+function vmSegments({ emulatorType, vmName }: CatalogVmIdentity): string {
   return `${emulatorType}/${encodeURIComponent(vmName)}`;
 }
 
@@ -301,6 +371,14 @@ export function adminVmApiPath(vm: VmIdentity): string {
 /** Web application routes. */
 export function publicVmRoute(vm: VmIdentity): string {
   return `/vms/${vmSegments(vm)}`;
+}
+
+export function browserVmRoute(vm: BrowserVmIdentity): string {
+  return `/vms/${vmSegments(vm)}`;
+}
+
+export function browserVmApiPath(vm: BrowserVmIdentity): string {
+  return `${API_PREFIX}/browser/vms/${vmSegments(vm)}`;
 }
 
 export function adminVmRoute(vm: VmIdentity): string {

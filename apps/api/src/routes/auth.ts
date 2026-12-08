@@ -175,7 +175,10 @@ function registerAnonymousRoutes(api: FastifyInstance, dependencies: BrowserDepe
     const token = readSessionCookie(request, cookie);
     const resolved = token ? await resolveSession(pool, token, session) : null;
     if (token && !resolved) clearSessionCookie(reply, cookie);
-    return { session: resolved ? describeSession(resolved) : null };
+    return {
+      session: resolved ? describeSession(resolved) : null,
+      ...(dependencies.browserEmulationEnabled ? { browserEmulationEnabled: true } : {}),
+    };
   });
 }
 

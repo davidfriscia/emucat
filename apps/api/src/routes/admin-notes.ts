@@ -31,7 +31,7 @@ export function registerAdminNotesRoutes(
   /** The VM as the catalog spells it. Lookup ignores case, as everywhere. */
   const canonical = async (vm: VmIdentity): Promise<VmIdentity> => {
     const [rows] = await pool.execute<RowDataPacket[]>(
-      'SELECT emulator_type, vm_name FROM virtual_machines WHERE emulator_type = ? AND vm_name = ?',
+      "SELECT emulator_type, vm_name FROM virtual_machines WHERE execution_model = 'native' AND emulator_type = ? AND vm_name = ?",
       [vm.emulatorType, vm.vmName],
     );
     const row = rows[0];

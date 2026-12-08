@@ -47,7 +47,7 @@ function CatalogSummary() {
  * whose Manage this VM action leads to its management; a private one has no public page, so it opens there directly.
  * Deliberately offers no way to create a VM.
  */
-export function AdminCatalog() {
+export function AdminCatalog({ showBrowser = false }: { showBrowser?: boolean }) {
   const filters = useCatalogFilters();
   const { q, emulatorType, visibility, page, filtered, update } = filters;
   const load = useCallback(
@@ -62,7 +62,7 @@ export function AdminCatalog() {
       <h1 className="h3 mb-3">Catalog</h1>
       <CatalogSummary />
       <RegistrationNote />
-      <CatalogControls filters={filters} showVisibility />
+      <CatalogControls filters={filters} showVisibility showBrowser={showBrowser} />
       {state.status === 'loading' ? <LoadingState label="Loading the catalog" /> : null}
       {state.status === 'error' ? (
         <ErrorState title="The catalog could not be loaded" error={state.error} onRetry={reload} />

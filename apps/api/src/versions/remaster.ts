@@ -798,7 +798,7 @@ export class RemasterCoordinator implements RemasterCommitter {
 
   private async lockVm(connection: PoolConnection, vm: VmIdentity): Promise<void> {
     const [vms] = await connection.execute<RowDataPacket[]>(
-      'SELECT vm_name FROM virtual_machines WHERE emulator_type = ? AND vm_name = ? FOR UPDATE',
+      "SELECT vm_name FROM virtual_machines WHERE execution_model = 'native' AND emulator_type = ? AND vm_name = ? FOR UPDATE",
       [vm.emulatorType, vm.vmName],
     );
     if (vms.length === 0) throw new ApiError(404, 'vm_not_found', 'Virtual machine not found');

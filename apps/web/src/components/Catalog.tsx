@@ -2,7 +2,7 @@ import {
   EMULATOR_LABELS,
   EMULATOR_TYPES,
   isEmulatorType,
-  type EmulatorType,
+  type CatalogEmulatorType,
   type Pagination as PaginationInfo,
   type Tag,
   type VmVisibility,
@@ -12,9 +12,11 @@ import { Link, useSearchParams } from 'react-router';
 import { BrandMark } from './Brand';
 import { TagList } from './TagList';
 
-export function EmulatorBadge({ emulatorType }: { emulatorType: EmulatorType }) {
+export function EmulatorBadge({ emulatorType }: { emulatorType: CatalogEmulatorType }) {
   return (
-    <span className="badge text-bg-secondary emulator-badge">{EMULATOR_LABELS[emulatorType]}</span>
+    <span className="badge text-bg-secondary emulator-badge">
+      {emulatorType === 'pcjs' ? 'PCjs' : EMULATOR_LABELS[emulatorType]}
+    </span>
   );
 }
 
@@ -68,7 +70,7 @@ export function VmCard({
 }: {
   to: string;
   title: string;
-  emulatorType: EmulatorType;
+  emulatorType: CatalogEmulatorType;
   summary: string | null;
   imageSrc: string | null;
   badges?: ReactNode;
@@ -116,7 +118,10 @@ export function useCatalogFilters() {
     (changes: Record<string, string | undefined>) => {
       setParams((previous) => {
         const next = new URLSearchParams(previous);
-        if (!('page' in changes)) next.delete('page');
+        if (!('page' in changes) && !('browserPage' in changes)) {
+          next.delete('page');
+          next.delete('browserPage');
+        }
         for (const [key, value] of Object.entries(changes)) {
           if (value) next.set(key, value);
           else next.delete(key);
@@ -130,8 +135,10 @@ export function useCatalogFilters() {
   return {
     q,
     emulatorType,
+    browserOnly: emulatorParameter === 'pcjs',
     visibility,
     page,
+    browserPage: positiveInteger(params.get('browserPage')),
     update,
     filtered: Boolean(q || emulatorType || visibility),
   };
@@ -166,14 +173,18 @@ function SearchBox({ initial, onSearch }: { initial: string; onSearch: (text: st
 export function CatalogControls({
   filters,
   showVisibility = false,
+  showBrowser = false,
 }: {
   filters: CatalogFiltersState;
   showVisibility?: boolean;
+  showBrowser?: boolean;
 }) {
-  const options: { value: EmulatorType | undefined; label: string }[] = [
+  const options: { value: CatalogEmulatorType | undefined; label: string }[] = [
     { value: undefined, label: 'All' },
     ...EMULATOR_TYPES.map((value) => ({ value, label: EMULATOR_LABELS[value] })),
   ];
+  if (showBrowser) options.push({ value: 'pcjs', label: 'PCjs' });
+  const selected = showBrowser && filters.browserOnly ? 'pcjs' : filters.emulatorType;
   return (
     <div className="row g-2 align-items-center mb-3">
       <div className="col-12 col-md">
@@ -190,8 +201,8 @@ export function CatalogControls({
             <button
               key={label}
               type="button"
-              className={`nav-link py-1 px-3${filters.emulatorType === value ? ' active' : ''}`}
-              aria-pressed={filters.emulatorType === value}
+              className={`nav-link py-1 px-3${selected === value ? ' active' : ''}`}
+              aria-pressed={selected === value}
               onClick={() => filters.update({ emulator: value })}
             >
               {label}

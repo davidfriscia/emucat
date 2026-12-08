@@ -1,5 +1,5 @@
 import type { ReadyResponse } from '@emucat/contracts';
-import type { Pool } from 'mysql2/promise';
+import type { Pool, RowDataPacket } from 'mysql2/promise';
 import { pendingMigrations, type Migration } from './db/migrate.js';
 
 export type ReadinessCheck = () => Promise<ReadyResponse['checks']>;
@@ -20,6 +20,9 @@ export function databaseReadiness(
   migrations: Migration[],
   onError: (error: unknown) => void,
 ): ReadinessCheck {
+  const hasBrowserSubtype = migrations.some(
+    (migration) => migration.version === '0022_browser_vm_foundation',
+  );
   return async () => {
     try {
       await withTimeout(pool.query('SELECT 1'));
@@ -29,7 +32,20 @@ export function databaseReadiness(
     }
     try {
       const pending = await withTimeout(pendingMigrations((sql) => pool.query(sql), migrations));
-      return { database: 'ok', migrations: pending.length === 0 ? 'ok' : 'failed' };
+      if (pending.length > 0) return { database: 'ok', migrations: 'failed' };
+      if (hasBrowserSubtype) {
+        const [orphans] = await withTimeout(
+          pool.query<RowDataPacket[]>(
+            `SELECT 1 FROM virtual_machines AS vm
+           WHERE vm.execution_model = 'browser' AND NOT EXISTS (
+             SELECT 1 FROM browser_vms AS browser
+             WHERE browser.emulator_type = vm.emulator_type AND browser.vm_name = vm.vm_name
+           ) LIMIT 1`,
+          ),
+        );
+        if (orphans.length > 0) throw new Error('Browser VM without its ownership subtype');
+      }
+      return { database: 'ok', migrations: 'ok' };
     } catch (error) {
       onError(error);
       return { database: 'ok', migrations: 'failed' };

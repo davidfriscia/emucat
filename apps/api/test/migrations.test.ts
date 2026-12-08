@@ -7,6 +7,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { databaseAgentAuthenticator, hashToken } from '../src/auth/agent-auth.js';
 import { loadMigrations, migrate, migrationLockName, MigrationError } from '../src/db/migrate.js';
 import { databaseReadiness } from '../src/readiness.js';
+import { BROWSER_FIXTURE_NAME, seedBrowserVm } from './browser-vm-fixture.js';
 import { createTestDatabase, type TestDatabase } from './test-database.js';
 
 const REQUIRED_TABLES = [
@@ -14,6 +15,7 @@ const REQUIRED_TABLES = [
   'user_sessions',
   'agents',
   'virtual_machines',
+  'browser_vms',
   'vm_versions',
   'agent_vm_state',
   'vm_sessions',
@@ -99,6 +101,139 @@ describe('migration runner', () => {
       await migrate(scratch.options, directory);
       await writeFile(file, 'CREATE TABLE b (id INT);');
       await expect(migrate(scratch.options, directory)).rejects.toThrow(/changed after/);
+    });
+
+    it('upgrades populated 0021 data without changing native keys, rows or relationships', async () => {
+      const migrations = await loadMigrations();
+      for (const migration of migrations.filter(({ version }) => version < '0022')) {
+        await writeFile(join(directory, `${migration.version}.sql`), migration.sql);
+      }
+      expect((await migrate(scratch.options, directory)).applied.at(-1)).toBe(
+        '0021_server_repository_access',
+      );
+      const db = scratch.createPool();
+      try {
+        await db.query(
+          "INSERT INTO users (id, username, display_name, password_hash, role) VALUES (UUID(), 'b1-owner', 'B1 Owner', 'not-a-credential', 'user')",
+        );
+        await db.query(
+          "INSERT INTO agents (id, owner_user_id, name) SELECT UUID(), id, 'Fixture agent' FROM users",
+        );
+        await db.query(
+          "INSERT INTO repositories (id, name, kind) VALUES (UUID(), 'Fixture repository', 'sftp')",
+        );
+        await db.query(`INSERT INTO virtual_machines
+          (emulator_type, vm_name, display_name, description, visibility, registered_by_user_id, discovered_by_agent_id)
+          SELECT 'qemu', 'Win98', 'Windows 98', 'Native fixture', 'public', users.id, agents.id FROM users CROSS JOIN agents`);
+        await db.query(
+          "INSERT INTO virtual_machines (emulator_type, vm_name) VALUES ('86box', 'Win98'), ('virtualbox', 'Win98')",
+        );
+        await db.query(`INSERT INTO vm_versions
+          (id, emulator_type, vm_name, kind, repository_id, archive_key, archive_sha256, archive_size_bytes, created_by_agent_id)
+          SELECT UUID(), 'qemu', 'Win98', 'master', repositories.id, 'fixture.zip', REPEAT('a', 64), 42, agents.id
+          FROM repositories CROSS JOIN agents`);
+        await db.query(`INSERT INTO agent_vm_state (agent_id, emulator_type, vm_name, local_source_version_id)
+          SELECT agents.id, vm_versions.emulator_type, vm_versions.vm_name, vm_versions.id FROM agents CROSS JOIN vm_versions`);
+        await db.query(`INSERT INTO vm_media
+          (id, emulator_type, vm_name, is_main, original_filename, original_sha256, original_size_bytes, jpeg_key, thumbnail_key,
+           width_px, height_px, sort_order, uploaded_by_agent_id)
+          SELECT UUID(), 'qemu', 'Win98', TRUE, 'fixture.png', REPEAT('b', 64), 5, 'full', 'thumb', 640, 480, 3, agents.id FROM agents`);
+        const nativeColumns =
+          'emulator_type, vm_name, display_name, description, visibility, registered_by_user_id, discovered_by_agent_id, created_at, updated_at';
+        const populateSnapshot = async () => {
+          const tables = [
+            `SELECT ${nativeColumns} FROM virtual_machines ORDER BY emulator_type, vm_name`,
+            'SELECT * FROM vm_versions',
+            'SELECT * FROM vm_media',
+            'SELECT * FROM agents',
+            'SELECT * FROM repositories',
+            'SELECT * FROM agent_vm_state',
+            'SELECT * FROM public_catalog_card_media',
+            `SELECT TABLE_NAME, CONSTRAINT_NAME, COLUMN_NAME, REFERENCED_TABLE_NAME, REFERENCED_COLUMN_NAME
+             FROM information_schema.KEY_COLUMN_USAGE WHERE TABLE_SCHEMA = DATABASE() AND REFERENCED_TABLE_NAME IS NOT NULL
+               AND TABLE_NAME <> 'browser_vms' ORDER BY TABLE_NAME, CONSTRAINT_NAME, ORDINAL_POSITION`,
+          ];
+          return Promise.all(tables.map(async (sql) => (await db.query(sql))[0]));
+        };
+        const before = await populateSnapshot();
+        expect((await migrate(scratch.options)).applied).toEqual(['0022_browser_vm_foundation']);
+        expect(await populateSnapshot()).toEqual(before);
+        expect(
+          (await db.query('SELECT DISTINCT execution_model FROM virtual_machines'))[0],
+        ).toEqual([{ execution_model: 'native' }]);
+        await expect(
+          db.query(
+            "INSERT INTO virtual_machines (emulator_type, vm_name) VALUES ('qemu', 'wiN98')",
+          ),
+        ).rejects.toThrow(/Duplicate/);
+        await expect(
+          db.query(
+            "INSERT INTO virtual_machines (emulator_type, vm_name) VALUES ('pcjs', 'Invalid')",
+          ),
+        ).rejects.toThrow(/engine_model/);
+        await expect(
+          db.query(
+            "INSERT INTO virtual_machines (emulator_type, vm_name, execution_model) VALUES ('qemu', 'Invalid', 'browser')",
+          ),
+        ).rejects.toThrow(/engine_model/);
+        await expect(
+          db.query(
+            "INSERT INTO virtual_machines (emulator_type, vm_name, execution_model, visibility) VALUES ('pcjs', 'Invalid', 'browser', 'public')",
+          ),
+        ).rejects.toThrow(/engine_model/);
+        const [[owner]] = await db.query<RowDataPacket[]>('SELECT id FROM users');
+        const ownerId = String(owner?.id);
+        await expect(
+          db.query("INSERT INTO browser_vms VALUES ('qemu', 'Win98', 'browser', ?)", [ownerId]),
+        ).rejects.toThrow(/fk_browser_vms_identity/);
+        await expect(
+          db.query("INSERT INTO browser_vms VALUES ('qemu', 'Win98', 'native', ?)", [ownerId]),
+        ).rejects.toThrow(/ck_browser_vms_model/);
+        await expect(seedBrowserVm(db, randomUUID())).rejects.toThrow(/fk_browser_vms_owner/);
+        await seedBrowserVm(db, ownerId);
+        await expect(db.query('DELETE FROM users WHERE id = ?', [ownerId])).rejects.toThrow(
+          /fk_browser_vms_owner/,
+        );
+        await expect(
+          db.query(
+            "INSERT INTO browser_vms (emulator_type, vm_name, owner_user_id) VALUES ('pcjs', LOWER(?), ?)",
+            [BROWSER_FIXTURE_NAME, ownerId],
+          ),
+        ).rejects.toThrow(/Duplicate/);
+        await expect(
+          db.query(
+            `INSERT INTO vm_versions
+          (id, emulator_type, vm_name, kind, repository_id, archive_key, archive_sha256, archive_size_bytes)
+          SELECT UUID(), 'pcjs', ?, 'master', id, 'invalid.zip', REPEAT('a', 64), 1 FROM repositories`,
+            [BROWSER_FIXTURE_NAME],
+          ),
+        ).rejects.toThrow(/ck_vm_versions_native/);
+        await expect(
+          db.query(
+            "INSERT INTO agent_vm_state (agent_id, emulator_type, vm_name) SELECT id, 'pcjs', ? FROM agents",
+            [BROWSER_FIXTURE_NAME],
+          ),
+        ).rejects.toThrow(/ck_agent_vm_state_native/);
+        await expect(
+          db.query(
+            "INSERT INTO vm_sessions (id, emulator_type, vm_name) VALUES (UUID(), 'pcjs', ?)",
+            [BROWSER_FIXTURE_NAME],
+          ),
+        ).rejects.toThrow(/ck_vm_sessions_native/);
+        const readinessErrors: unknown[] = [];
+        const readiness = databaseReadiness(db, migrations, (error) => readinessErrors.push(error));
+        expect(await readiness()).toEqual({ database: 'ok', migrations: 'ok' });
+        await db.query(
+          "INSERT INTO virtual_machines (emulator_type, vm_name, execution_model) VALUES ('pcjs', 'Orphan', 'browser')",
+        );
+        expect(await readiness()).toEqual({ database: 'ok', migrations: 'failed' });
+        expect(readinessErrors).toEqual([
+          expect.objectContaining({ message: 'Browser VM without its ownership subtype' }),
+        ]);
+        expect((await migrate(scratch.options)).applied).toEqual([]);
+      } finally {
+        await db.end();
+      }
     });
 
     it('treats line endings as the same content', async () => {

@@ -164,6 +164,12 @@ import {
   type RemasterPreview,
   type UpdateVersionDetailsRequest,
   type VersionDetails,
+  browserCatalogResponseSchema,
+  browserVmApiPath,
+  browserVmDetailSchema,
+  type BrowserCatalogResponse,
+  type BrowserVmDetail,
+  type BrowserVmIdentity,
 } from '@emucat/contracts';
 
 /**
@@ -378,6 +384,22 @@ export function fetchPublicCatalog(
 
 export function fetchPublicVm(vm: VmIdentity, signal?: AbortSignal): Promise<PublicVmDetail> {
   return requestJson(relative(publicVmApiPath(vm)), publicVmDetailSchema, { signal });
+}
+
+export function fetchBrowserCatalog(
+  filters: Pick<CatalogFilters, 'q' | 'page'>,
+  signal?: AbortSignal,
+): Promise<BrowserCatalogResponse> {
+  return requestJson(`/browser/vms${queryString({ ...filters })}`, browserCatalogResponseSchema, {
+    signal,
+  });
+}
+
+export function fetchBrowserVm(
+  vm: BrowserVmIdentity,
+  signal?: AbortSignal,
+): Promise<BrowserVmDetail> {
+  return requestJson(relative(browserVmApiPath(vm)), browserVmDetailSchema, { signal });
 }
 
 // Administration

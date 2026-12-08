@@ -95,7 +95,7 @@ export async function requireAgentVm(pool: Pool, agentId: string, vm: VmIdentity
   const [rows] = await pool.execute<RowDataPacket[]>(
     `SELECT ${AGENT_MAY_UPLOAD} AS allowed
      FROM virtual_machines AS vm
-     WHERE vm.emulator_type = ? AND vm.vm_name = ?`,
+     WHERE vm.execution_model = 'native' AND vm.emulator_type = ? AND vm.vm_name = ?`,
     [...mayUploadValues(agentId, vm), vm.emulatorType, vm.vmName],
   );
   const row = rows[0];
@@ -339,7 +339,7 @@ export async function storeUpload(
       const winner = await withTransaction(pool, async (connection) => {
         // The same lock, in the same order, as every other change to this VM's media.
         await connection.execute(
-          'SELECT 1 FROM virtual_machines WHERE emulator_type = ? AND vm_name = ? FOR UPDATE',
+          "SELECT 1 FROM virtual_machines WHERE execution_model = 'native' AND emulator_type = ? AND vm_name = ? FOR UPDATE",
           [vm.emulatorType, vm.vmName],
         );
         const [allowed] = await connection.execute<RowDataPacket[]>(

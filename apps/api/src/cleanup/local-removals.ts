@@ -172,7 +172,7 @@ export class LocalCopyRemovalCoordinator {
       if (!agent || !agent.paired_at) throw new ApiError(404, 'agent_not_found', 'Agent not found');
       if (agent.revoked_at) throw refuse('agent_revoked');
       const [vms] = await connection.execute<RowDataPacket[]>(
-        'SELECT vm_name FROM virtual_machines WHERE emulator_type = ? AND vm_name = ?',
+        "SELECT vm_name FROM virtual_machines WHERE execution_model = 'native' AND emulator_type = ? AND vm_name = ?",
         [emulatorType, vmName],
       );
       if (!vms[0]) throw new ApiError(404, 'vm_not_found', 'Virtual machine not found');

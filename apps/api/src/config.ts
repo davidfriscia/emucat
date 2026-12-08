@@ -31,6 +31,7 @@ const envSchema = z.object({
   API_PORT: z.coerce.number().int().min(0).max(65535).default(4000),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   LOG_PRETTY: booleanFlag.default(false),
+  BROWSER_EMULATION_ENABLED: emptyAsUndefined(booleanFlag.default(false)),
   DB_HOST: z.string().min(1).default('127.0.0.1'),
   DB_PORT: z.coerce.number().int().min(1).max(65535).default(3307),
   DB_NAME: z.string().min(1).default('emucat'),
@@ -189,6 +190,7 @@ export interface Config {
   port: number;
   logLevel: string;
   logPretty: boolean;
+  browserEmulationEnabled: boolean;
   database: {
     host: string;
     port: number;
@@ -261,6 +263,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     port: values.API_PORT,
     logLevel: values.LOG_LEVEL,
     logPretty: values.LOG_PRETTY,
+    browserEmulationEnabled: values.BROWSER_EMULATION_ENABLED,
     database: {
       host: values.DB_HOST,
       port: values.DB_PORT,

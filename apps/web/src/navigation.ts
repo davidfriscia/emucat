@@ -1,4 +1,10 @@
-import { adminVmRoute, vmPathParamsSchema, type VmIdentity } from '@emucat/contracts';
+import {
+  adminVmRoute,
+  browserVmIdentitySchema,
+  vmPathParamsSchema,
+  type BrowserVmIdentity,
+  type VmIdentity,
+} from '@emucat/contracts';
 import { HardDrive, History, Images, NotebookPen, Settings, type LucideIcon } from 'lucide-react';
 import { matchPath, useParams } from 'react-router';
 
@@ -82,5 +88,11 @@ export function vmManageNavItems(vm: VmIdentity): NavItem[] {
 export function useVmRouteIdentity(): VmIdentity | null {
   const { emulatorType, vmName } = useParams();
   const parsed = vmPathParamsSchema.safeParse({ emulatorType, vmName });
+  return parsed.success ? parsed.data : null;
+}
+
+export function useBrowserVmRouteIdentity(): BrowserVmIdentity | null {
+  const { emulatorType, vmName } = useParams();
+  const parsed = browserVmIdentitySchema.safeParse({ emulatorType, vmName });
   return parsed.success ? parsed.data : null;
 }

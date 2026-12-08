@@ -570,7 +570,7 @@ export class RegistrationCoordinator {
         );
       }
       const [existing] = await connection.execute<RowDataPacket[]>(
-        'SELECT 1 FROM virtual_machines WHERE emulator_type = ? AND vm_name = ?',
+        "SELECT 1 FROM virtual_machines WHERE execution_model = 'native' AND emulator_type = ? AND vm_name = ?",
         [emulatorType, vmName],
       );
       if (existing[0]) {

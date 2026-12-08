@@ -162,7 +162,7 @@ export class CloneCoordinator {
       // operation creating one. The unique active-VM key on the operation makes the second guarantee hold for
       // concurrent requests too, and the commit's insert makes a late collision fail rather than overwrite.
       const [existing] = await connection.execute<RowDataPacket[]>(
-        'SELECT vm_name FROM virtual_machines WHERE emulator_type = ? AND vm_name = ?',
+        "SELECT vm_name FROM virtual_machines WHERE execution_model = 'native' AND emulator_type = ? AND vm_name = ?",
         [vm.emulatorType, target],
       );
       if (existing[0]) {

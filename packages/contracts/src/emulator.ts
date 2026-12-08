@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 /**
- * Every catalog type. A `virtualbox` machine is registered and run through VBoxManage, by its UUID, and has no VM
+ * Every native emulator type. A `virtualbox` machine is registered and run through VBoxManage, by its UUID, and has no VM
  * directory. See decision 0045.
  */
 export const EMULATOR_TYPES = ['86box', 'qemu', 'virtualbox'] as const;
