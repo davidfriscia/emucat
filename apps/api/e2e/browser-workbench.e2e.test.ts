@@ -6,6 +6,7 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import type { Dialog } from 'playwright-core';
 import {
   authenticatedSessionSchema,
   browserSoftwareRecordSchema,
@@ -518,7 +519,14 @@ it.skipIf(!localDos && !process.env.EMUCAT_B2_RUNTIME_ARCHIVE)(
       await vi.waitFor(async () =>
         expect(await page.getByLabel('Machine state').textContent()).toBe('Stopped'),
       );
-      await page.reload();
+      const confirmReload = (dialog: Dialog) =>
+        dialog.type() === 'beforeunload' ? dialog.accept() : dialog.dismiss();
+      page.on('dialog', confirmReload);
+      try {
+        expect((await page.reload())?.ok()).toBe(true);
+      } finally {
+        page.off('dialog', confirmReload);
+      }
       await control('Start').click();
       await vi.waitFor(
         async () => {
