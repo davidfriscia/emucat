@@ -77,5 +77,6 @@ file for a new decision. To change one, add a new record that supersedes it.
 | [0070](0070-browser-runtime-release-delivery.md)        | Pinned runtime releases and MARS-first manual acceptance                       |
 | [0071][tech-licensing]                                  | Separate technical development and licensing responsibilities                  |
 | [0072](0072-browser-hardware-launch-eligibility.md)     | Separate browser hardware qualification from launch eligibility                |
+| [0073](0073-pcx86-machine-construction-definitions.md)  | Separate PCx86 construction from hardware catalog identity                     |
 
 [tech-licensing]: 0071-separate-technical-development-and-licensing.md

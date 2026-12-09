@@ -1,0 +1,315 @@
+{
+  "schema": "emucat.pcx86.machine-construction",
+  "version": 1,
+  "engine": {
+    "id": "pcx86",
+    "version": "2.30",
+    "revision": "3f4b8fb08c8552256623b9ab93916beda1fa375c"
+  },
+  "source": {
+    "repository": "davidfriscia/pcjs",
+    "revision": "7461b71afee6af4ff997d65602ef33b9d9ad28f4",
+    "root": "machines/pcx86/ibm/5160/cga/640kb/machine.xml",
+    "compiler": "1.0.0",
+    "closure": [
+      {
+        "path": "machines/pcx86/ibm/5160/cga/640kb/machine.xml",
+        "sha256": "5f8c3adfffe7d89f93bf64eda6ef73145d1081438644c32b0a6574cdd14889f8"
+      },
+      {
+        "path": "machines/pcx86/ibm/fdc/library.xml",
+        "sha256": "5296bea88ed8504b16657dc74065a88dc649c67c29f030bd22c2391667dd0a7e"
+      },
+      {
+        "path": "machines/pcx86/ibm/hdc/10mb/pcdos200-empty-xt3.xml",
+        "sha256": "26a5d28c0b95af144b3ea51b2f97df75e87a62fdd9bc0638a26653be63156a15"
+      },
+      {
+        "path": "machines/pcx86/ibm/keyboard/us83-softkeys.xml",
+        "sha256": "115ddc7607bf4d28030a13bb4be62fcd215990d3be5a818bdea71339bb27ab12"
+      },
+      {
+        "path": "machines/pcx86/ibm/video/cga/ibm-cga-keygrid.xml",
+        "sha256": "b6df1ad73a1fb9cfaf5f329230acb92a8567b9d821d72469ec97f91f842347f1"
+      }
+    ]
+  },
+  "components": [
+    {
+      "id": "xt-cga-640k",
+      "sourcePath": "machines/pcx86/ibm/5160/cga/640kb/machine.xml",
+      "type": "bus",
+      "addressBits": 20
+    },
+    {
+      "id": "ramLow",
+      "sourcePath": "machines/pcx86/ibm/5160/cga/640kb/machine.xml",
+      "type": "ram",
+      "role": "conventional",
+      "address": 0,
+      "length": 655360,
+      "allocation": "fixed",
+      "biosTest": false
+    },
+    {
+      "id": "romHDC",
+      "sourcePath": "machines/pcx86/ibm/5160/cga/640kb/machine.xml",
+      "type": "rom",
+      "role": "disk-option",
+      "address": 819200,
+      "length": 8192,
+      "aliases": [],
+      "firmware": "fw-romHDC"
+    },
+    {
+      "id": "romBASIC",
+      "sourcePath": "machines/pcx86/ibm/5160/cga/640kb/machine.xml",
+      "type": "rom",
+      "role": "basic",
+      "address": 1007616,
+      "length": 32768,
+      "aliases": [],
+      "firmware": "fw-romBASIC"
+    },
+    {
+      "id": "romBIOS",
+      "sourcePath": "machines/pcx86/ibm/5160/cga/640kb/machine.xml",
+      "type": "rom",
+      "role": "bios",
+      "address": 1040384,
+      "length": 8192,
+      "aliases": [],
+      "firmware": "fw-romBIOS"
+    },
+    {
+      "id": "videoCGA",
+      "sourcePath": "machines/pcx86/ibm/video/cga/ibm-cga-keygrid.xml",
+      "type": "video",
+      "model": "cga",
+      "memoryBytes": 16384,
+      "screenWidth": 1280,
+      "screenHeight": 800,
+      "font": {
+        "kind": "asset",
+        "layout": "ibm-cga-mda-8k",
+        "firmware": "fw-videoCGA"
+      }
+    },
+    {
+      "id": "fdcNEC",
+      "sourcePath": "machines/pcx86/ibm/fdc/library.xml",
+      "type": "fdc",
+      "model": "pcx86-fdc",
+      "slots": [
+        {
+          "id": "A",
+          "capacityKiB": 360,
+          "empty": "no-medium"
+        },
+        {
+          "id": "B",
+          "capacityKiB": 360,
+          "empty": "no-medium"
+        }
+      ]
+    },
+    {
+      "id": "hdcXT",
+      "sourcePath": "machines/pcx86/ibm/hdc/10mb/pcdos200-empty-xt3.xml",
+      "type": "hdc",
+      "model": "XT",
+      "table": "XT",
+      "interface": "xt-dma",
+      "slots": [
+        {
+          "index": 0,
+          "empty": "no-medium",
+          "selection": "vm-specific",
+          "constraint": {
+            "type": 3,
+            "chs": [306, 4, 17, 512]
+          }
+        },
+        {
+          "index": 1,
+          "empty": "no-medium",
+          "selection": "vm-specific",
+          "constraint": null
+        }
+      ]
+    },
+    {
+      "id": "cpu8088",
+      "sourcePath": "machines/pcx86/ibm/5160/cga/640kb/machine.xml",
+      "type": "cpu",
+      "model": 8088,
+      "hz": 4772727
+    },
+    {
+      "id": "keyboard",
+      "sourcePath": "machines/pcx86/ibm/keyboard/us83-softkeys.xml",
+      "type": "keyboard",
+      "model": "us83"
+    },
+    {
+      "id": "chipset",
+      "sourcePath": "machines/pcx86/ibm/5160/cga/640kb/machine.xml",
+      "type": "chipset",
+      "model": "5160",
+      "sw1": "01001001",
+      "monitor": "color",
+      "speaker": true
+    },
+    {
+      "id": "com1",
+      "sourcePath": "machines/pcx86/ibm/5160/cga/640kb/machine.xml",
+      "type": "serial",
+      "adapter": 1
+    }
+  ],
+  "firmware": [
+    {
+      "id": "fw-romHDC",
+      "consumer": "romHDC",
+      "role": "disk-option",
+      "format": "json5",
+      "sourcePath": "machines/pcx86/ibm/5160/rom/hdc/IBM-XEBEC-1982.json5",
+      "required": true
+    },
+    {
+      "id": "fw-romBASIC",
+      "consumer": "romBASIC",
+      "role": "basic",
+      "format": "json5",
+      "sourcePath": "machines/pcx86/ibm/5160/rom/basic/BASIC110.json5",
+      "required": true
+    },
+    {
+      "id": "fw-romBIOS",
+      "consumer": "romBIOS",
+      "role": "bios",
+      "format": "json5",
+      "sourcePath": "machines/pcx86/ibm/5160/rom/bios/1982-11-08/XTBIOS-REV1.json5",
+      "required": true
+    },
+    {
+      "id": "fw-videoCGA",
+      "consumer": "videoCGA",
+      "role": "video-font",
+      "format": "json5",
+      "sourcePath": "machines/pcx86/ibm/video/cga/IBM-CGA.json5",
+      "required": true
+    }
+  ],
+  "capabilities": [
+    "bus.20",
+    "chipset.5160",
+    "chipset.speaker",
+    "cpu.8088",
+    "disk-table.XT",
+    "fdc.pcx86",
+    "hdc.xt-dma",
+    "keyboard.us83",
+    "pcx86.v2",
+    "peripheral.serial",
+    "ram.conventional",
+    "rom.mapped",
+    "video.cga",
+    "video.font.ibm-cga-mda-8k"
+  ],
+  "defaults": [
+    {
+      "component": "chipset",
+      "field": "monitor",
+      "kind": "engine-derived"
+    },
+    {
+      "component": "chipset",
+      "field": "speaker",
+      "kind": "engine-default"
+    },
+    {
+      "component": "xt-cga-640k",
+      "field": "addressBits",
+      "kind": "engine-default"
+    },
+    {
+      "component": "videoCGA",
+      "field": "model",
+      "kind": "engine-derived"
+    },
+    {
+      "component": "videoCGA",
+      "field": "memoryBytes",
+      "kind": "engine-default"
+    },
+    {
+      "component": "videoCGA",
+      "field": "font",
+      "kind": "engine-derived"
+    },
+    {
+      "component": "fdcNEC",
+      "field": "slots",
+      "kind": "engine-derived"
+    },
+    {
+      "component": "hdcXT",
+      "field": "table",
+      "kind": "engine-derived"
+    },
+    {
+      "component": "cpu8088",
+      "field": "hz",
+      "kind": "engine-default"
+    }
+  ],
+  "overrides": [],
+  "excluded": [
+    {
+      "path": "machines/pcx86/ibm/5160/cga/640kb/machine.xml",
+      "directive": "site-style"
+    },
+    {
+      "path": "machines/pcx86/ibm/5160/cga/640kb/machine.xml",
+      "directive": "presentation"
+    },
+    {
+      "path": "machines/pcx86/ibm/5160/cga/640kb/machine.xml",
+      "directive": "debugger"
+    },
+    {
+      "path": "machines/pcx86/ibm/5160/cga/640kb/machine.xml",
+      "directive": "site-polyfill"
+    },
+    {
+      "path": "machines/pcx86/ibm/video/cga/ibm-cga-keygrid.xml",
+      "directive": "presentation"
+    },
+    {
+      "path": "machines/pcx86/ibm/fdc/library.xml",
+      "directive": "presentation"
+    },
+    {
+      "path": "machines/pcx86/ibm/fdc/library.xml",
+      "directive": "demo-mount"
+    },
+    {
+      "path": "machines/pcx86/ibm/fdc/library.xml",
+      "directive": "external-library"
+    },
+    {
+      "path": "machines/pcx86/ibm/hdc/10mb/pcdos200-empty-xt3.xml",
+      "directive": "presentation"
+    },
+    {
+      "path": "machines/pcx86/ibm/hdc/10mb/pcdos200-empty-xt3.xml",
+      "directive": "demo-mount"
+    },
+    {
+      "path": "machines/pcx86/ibm/keyboard/us83-softkeys.xml",
+      "directive": "presentation"
+    }
+  ],
+  "digest": "9235a7a417241c93fa207316be5096fb0e5a4e4edf28e638764b96743101fa60"
+}

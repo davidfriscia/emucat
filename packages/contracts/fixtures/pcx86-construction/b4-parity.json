@@ -1,0 +1,102 @@
+{
+  "runtimeRevision": "3f4b8fb08c8552256623b9ab93916beda1fa375c",
+  "runtime": "pcx86-emucat-b4",
+  "bridge": 2,
+  "adapter": 2,
+  "cases": [
+    {
+      "vector": "ibm-pc-5150",
+      "selector": "ibm-pc-5150-cga",
+      "membership": {
+        "profileId": "profile-d5e49982692087f370bf",
+        "revision": 2,
+        "tupleId": "config-9fbbe8a61850c1a18cd8"
+      },
+      "cpu": [8088, 4772727, 20],
+      "chipset": { "model": "5150", "sw1": "01001001", "sw2": "10011000" },
+      "ram": [[0, 262144, "chipset-switches"]],
+      "roms": [
+        ["basic", 1007616, 32768, []],
+        ["bios", 1040384, 8192, []]
+      ],
+      "video": ["cga", 16384, 1280, 800, "ibm-cga-mda-8k"],
+      "nativeKeyboard": "us83",
+      "b4Keyboard": "us83",
+      "floppy": [360, 360],
+      "b4FloppyMediaKiB": [360],
+      "disk": null,
+      "nativePeripherals": [
+        ["parallel", 2],
+        ["serial", 1]
+      ]
+    },
+    {
+      "vector": "ibm-xt-5160",
+      "selector": "ibm-xt-5160-cga",
+      "membership": {
+        "profileId": "profile-211262136c2282682169",
+        "revision": 2,
+        "tupleId": "config-82fd7b5061557fcf79ef"
+      },
+      "cpu": [8088, 4772727, 20],
+      "chipset": { "model": "5160", "sw1": "01001001" },
+      "ram": [[0, 655360, "fixed"]],
+      "roms": [
+        ["disk-option", 819200, 8192, []],
+        ["basic", 1007616, 32768, []],
+        ["bios", 1040384, 8192, []]
+      ],
+      "video": ["cga", 16384, 1280, 800, "ibm-cga-mda-8k"],
+      "nativeKeyboard": "us83",
+      "b4Keyboard": "us83",
+      "floppy": [360, 360],
+      "b4FloppyMediaKiB": [360],
+      "disk": {
+        "model": "XT",
+        "interface": "xt-dma",
+        "table": "XT",
+        "type": 3,
+        "chs": [306, 4, 17, 512]
+      },
+      "nativePeripherals": [["serial", 1]]
+    },
+    {
+      "vector": "ibm-at-5170",
+      "selector": "ibm-at-5170-rev3-cga",
+      "membership": {
+        "profileId": "profile-4d5f82a107deaefa1a1a",
+        "revision": 2,
+        "tupleId": "config-f8611ecfdd546471bc08"
+      },
+      "cpu": [80286, 8000000, 24],
+      "chipset": { "model": "5170", "monitor": "color" },
+      "ram": [
+        [0, 655360, "fixed"],
+        [1048576, 393216, "fixed"]
+      ],
+      "roms": [["bios", 983040, 65536, [16711680]]],
+      "video": ["cga", 16384, 1280, 800, "ibm-cga-mda-8k"],
+      "nativeKeyboard": "us84",
+      "b4Keyboard": "us101",
+      "floppy": [1200, 1200],
+      "b4FloppyMediaKiB": [360, 1200],
+      "disk": {
+        "model": "AT",
+        "interface": "at-pio",
+        "table": "AT",
+        "type": 2,
+        "chs": [615, 4, 17, 512]
+      },
+      "nativePeripherals": [
+        ["mouse", "com1"],
+        ["serial", 1]
+      ]
+    }
+  ],
+  "shared": {
+    "nativeSpeaker": true,
+    "b4Speaker": false,
+    "b4Peripherals": [],
+    "fontOffsets": [6144, 0]
+  }
+}

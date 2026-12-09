@@ -1,0 +1,20 @@
+{
+  "root": "machines/pcx86/ibm/5160/ega/256kb/mono/machine.xml",
+  "status": "ambiguous-semantics",
+  "parsing": "passed",
+  "referenceResolution": "failed",
+  "structuralProjection": "not-run",
+  "semanticValidation": "not-run",
+  "runtimeCapabilities": "not-evaluated",
+  "runtimeInitialization": "not-run",
+  "executionQualification": "not-run",
+  "issues": [
+    {
+      "category": "source",
+      "code": "ambiguous_reference",
+      "sourcePath": "machines/pcx86/ibm/5160/ega/256kb/mono/machine.xml",
+      "message": "Reference target or overrides are ambiguous in the embedded resolver."
+    }
+  ],
+  "componentTypes": []
+}
