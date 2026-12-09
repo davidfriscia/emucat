@@ -49,6 +49,18 @@ The fork can port the rules below and use the JSON files directly without instal
 | `hdc`                         | Absent means no controller. One primary XT DMA or AT PIO, exactly positions 0 and 1. AT PIO with `deskpro386` uses COMPAQ table, not COMPAQ ports. Slots admit exact `{type, chs}`, or `null` when that position has no reviewed disk selection. An allowed selection remains optional and no medium means no bytes. CHS is `[cylinders, heads, sectorsPerTrack, bytesPerSector]`; type and all dimensions must match the reviewed `driveinfo.js` table, even for equal capacities. |
 | `serial`, `parallel`, `mouse` | Admit unique adapter positions, and one mouse referencing an existing serial ID. No terminal, network or external binding.                                                                                                                                                                                                                                                                                                                                                          |
 
+Admitted hard-disk type numbers are XT `0–3`, AT `1,2,4,5,10`, and COMPAQ `1,2,4,5,10,25,35`.
+For these types use `DRIVE_TYPES` in pinned `driveinfo.js`, filling an omitted sectors value with 17
+and bytes per sector with 512. In particular AT type 4 is `940/8/17/512`, COMPAQ type 4 is
+`1023/8/17/512`, and COMPAQ type 35 is `966/8/34/512`. AT/COMPAQ type 0 is optical, not a disk.
+Use at most eight RAM regions, twelve ROMs, two serial adapters (1–2), three parallel adapters (1–3)
+and one mouse. IDs are unique within the component namespace, matched case-sensitively; firmware use
+IDs have their own unique namespace. MDA admits 4 KiB VRAM, CGA 16 KiB, EGA 64/128/256 KiB,
+VGA 256 KiB and VDU 4 or 16 KiB. EGA switch text is legal only on EGA; explicit IRQ or explicit
+disabling is legal only on EGA/VGA. An 8 KiB character layout is usable by MDA/CGA/VDU; the 2 KiB
+layout is CGA only. Option-ROM routes must be reciprocal, fit complete font payloads in the mapped
+ROM, and preserve offset order (EGA `[3160,2230]`, VGA `[378D,3F8D,4EBA]`, hex).
+
 RAM and ROM spans are half-open, in bytes and at least 1 KiB aligned. Different mapping types cannot
 share a 4 KiB paging block. Aliased ROM spans must be 4 KiB aligned, map the same bytes and may not
 overlap another initial span or each other; no arbitrary overlap exception. Explicit memory cannot intersect
