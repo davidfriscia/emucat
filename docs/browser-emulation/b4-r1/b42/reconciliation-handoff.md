@@ -1,32 +1,21 @@
 # B4-R1-B4.2 handoff to B5 (not authorization to execute)
 
-**Stop before production reconciliation.** This milestone does not integrate ABI 3 into the
-application launch path. Do not deploy this partial delivery, enable additional configurations,
-or use the preview pin in a normal deployment. The original B3 package, populated production
-inventory, private firmware/media, and qualified Windows build environment were not available
-for this verification. Fixtures do not reconcile the real inventory.
+**Stop before production reconciliation.** B4.2 integrates the ABI 3 application path and tests
+it with the pinned Linux preview and synthetic assets. The original B3 package, populated
+production inventory, private firmware/media, and qualified Windows build environment were
+not available. Fixtures do not reconcile the real inventory or qualify it for production.
 
-## Finish B4.2 before operational acceptance
+## Qualification evidence still required
 
-1. Feed the exact revision attachment and independently authenticated profile into
-   `apps/api/src/browser-workbench/hardware-resolution.ts`. Keep unsupported, unresolved, invalid,
-   missing-asset, retired, and qualification states distinct from operational eligibility. Preserve
-   the ABI 1 and ABI 2 resolver paths and allow verified artifact coexistence without downgrades.
-2. Use the explicit ABI 3 member in `packages/contracts/src/browser-workbench.ts`, bind it atomically
-   in the existing Creator transaction, and issue exact launch descriptors and owner-only,
-   same-origin, no-store private asset responses from `routes/browser-workbench.ts`. Verify original
-   and decoded firmware identity, precise ROM mapping, exact media geometry, and aggregate budgets.
-3. Connect the separate ABI 3 transport in `apps/web/src/workbench/pcx86-abi3-transport.ts` to an
-   application adapter and dynamic topology in the existing Creator and Workbench. The transport
-   serializes commands and retires unexpected frames. Use the shared initialization validator
-   to reject mismatched topology, distinguish CPU stop from
-   terminal capture, and retain only completely verified volatile media. Preserve the approved
-   Workbench and screenshot-gallery path.
-4. Run a new authenticated application E2E from Creator to Workbench against the verified preview,
-   including private assets, a non-B4 configuration, dual displays, allowed media operations and
-   rollback/error paths. Repeat the legacy ABI 1 and ABI 2 application scenarios. Run the applicable
-   qualification gates separately; synthetic evidence is never ROM, guest-media, or production
-   qualification.
+- An independently qualified production artifact with its own exact source and manifest pin
+  is required for the [optional production activation](implementation.md#optional-production-activation).
+  Never put the preview in the deployment configuration.
+- Run the applicable private firmware POST, guest boot, disk-write, and product qualification
+  scenarios for each exact configuration and artifact. Include the existing ABI 2 private-guest
+  regression where private population is available. The synthetic preview verifies the app
+  path, not hardware behavior under a real guest or production qualification.
+- Review each exact definition/runtime scope independently. Do not convert previous
+  qualification from ABI 1 or ABI 2 or reinterpret historical candidate declarations as evidence.
 
 ## Once separately authorized for B5
 

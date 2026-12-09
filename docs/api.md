@@ -129,8 +129,10 @@ Media mutations return the VM's updated media list, in the saved order. Each ite
 
 The existing admin Browser Hardware Library profile detail includes a review fingerprint for each
 configuration and optional immutable construction attachment metadata (digest, schema, compiler,
-source, required capabilities and firmware-use bindings). The attachment is not a launch descriptor.
-See the [partial ABI 3 foundation guide](browser-emulation/b4-r1/b42/implementation.md).
+source, required capabilities and firmware-use bindings). When ABI 3 is configured, it also
+reports the active review scope and latest review. The attachment is not a launch descriptor.
+See the [ABI 3 integration guide](browser-emulation/b4-r1/b42/implementation.md) for the
+scoped review API, operational eligibility, and private Workbench routes.
 
 **Deleting a screenshot** removes it from the catalog, with its tags and the files no other row uses, and remembers its
 bytes for that VM so that the agent cannot bring it back ([decision 0050](decisions/0050-media-order-deletion-and-tags.md)).

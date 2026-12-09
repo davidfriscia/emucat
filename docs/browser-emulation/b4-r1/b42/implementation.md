@@ -1,13 +1,11 @@
-# B4-R1-B4.2: ABI 3 construction foundation
+# B4-R1-B4.2: ABI 3 application integration
 
-**Partial implementation.** EmuCat can reproduce and verify the historical inventory, import immutable
-definitions, display reviewed attachments, and verify the isolated ABI 3 preview. The shared
-launch and wire contracts support an explicit ABI 3 descriptor. The separate frontend transport
-is exercised against the verified preview in Chromium. EmuCat does not issue ABI 3 launch descriptors or
-create ABI 3 VMs. The Creator defaults to available configurations and lets users inspect other
-configurations without enabling them. The production runtime pin and Workbench execution remain
-unchanged. The [completion report](completion-report.md) records what was verified; the
-[reconciliation handoff](reconciliation-handoff.md) describes the remaining gates.
+EmuCat uses its existing Hardware Library, Creator, private Browser VM catalog, and Workbench
+for both legacy and generic runtime sessions. ABI 3 is optional and requires an independently
+verified production artifact, a reviewed exact revision attachment, and qualification for that
+artifact and definition. The [verification report](completion-report.md) records the synthetic
+preview evidence. The [reconciliation handoff](reconciliation-handoff.md) applies only after
+separate authorization; neither the preview nor the inventory automatically enables hardware.
 
 ## Storage and trust boundaries
 
@@ -32,12 +30,15 @@ erDiagram
     FIRMWARE_ASSET ||--o{ FIRMWARE_USE : supplies
     CONSTRUCTION_ATTACHMENT ||--o{ VM_CONSTRUCTION_BINDING : pins
     BROWSER_VM_HARDWARE ||--o| VM_CONSTRUCTION_BINDING : optionally_has
+    CONSTRUCTION_ATTACHMENT ||--o{ CONSTRUCTION_QUALIFICATION_REVIEW : scopes
 ```
 
-The optional VM-binding table is not written by this increment. If an owner has an ABI 3 binding,
-the legacy launch endpoint refuses it rather than selecting ABI 1 or ABI 2. The creators of existing browser
-and native VMs, their ownership and visibility, shared asset references, and qualification records
-are not modified by the migration or import.
+The Creator writes the optional ABI 3 binding and exact disk template in the same transaction
+as the private catalog identity. An ABI 3 binding never launches through ABI 1 or 2, even when
+ABI 3 is disabled or a review is withdrawn. Existing bindings, native VMs, ownership,
+visibility, shared assets and legacy qualification records are not migrated or rewritten.
+Migration `0030_browser_construction_qualification` adds append-only reviews keyed by exact
+membership, definition SHA-256, runtime archive SHA-256 and capability profile SHA-256.
 
 ```mermaid
 sequenceDiagram
@@ -87,7 +88,7 @@ do not contact the deployed database. The package is
 the report, definitions, provenance, and proposed review evidence. Packages contain metadata,
 not firmware or media payloads.
 
-After an authorized application update that has completed migration 0029 and installed the
+After an authorized application update that has completed migrations 0029 and 0030 and installed the
 matching `emucatctl` with `emucatctl install`, the import command is:
 
 ```sh
@@ -120,11 +121,74 @@ The artifact has its own distinct build revision; see the report for both identi
 
 The [coverage data](coverage.json) distinguishes source projection, independent static admission,
 compiled-runtime synthetic construction, and operational eligibility. The 109 roots are not
-the 130 B3 catalog tuples. The 88 admitted definitions were not qualified for production; none
-were granted Creator eligibility. An attached definition appears to an administrator as
-runtime unavailable (or retired). For a configuration outside the legacy supported set, Creator
-inspection reads and verifies the exact attachment and shows its data-driven CPU, memory, video,
-bus, chipset, keyboard, firmware roles, peripherals and slot topology, without making it
-selectable for creation. The displayed catalog status is not an ABI 3 qualification.
-Existing ABI 1 and ABI 2 selections and VMs continue to use
-their existing routes. Do not change `deploy/browser-runtime-pin.json` to the preview.
+the 130 B3 tuples. The 88 admitted definitions were not qualified for production.
+
+In **Administration → Hardware Library**, open a tuple's construction attachment. The page
+identifies the exact scope of the active runtime and the latest review for it. Only enter
+**Experimental** or **Validated** after applicable qualification evidence has been approved;
+**Inventoried** and **Unsupported** withhold eligibility. A later review for the same scope
+supersedes the earlier decision without mutating it. A review for a different archive, profile
+or revision does not transfer. Retired revisions, retired definitions and globally unsupported
+tuples stay unavailable. The Creator and launch resolver also check the pinned capabilities,
+firmware bytes, exact geometry and budgets. A positive review alone is not an availability
+guarantee. To prepare a review before the runtime is configured, an administrator with an
+authenticated, same-origin session may post the following to
+`/api/v1/admin/browser-library/hardware/profiles/{id}/revisions/{revision}/tuples/{tupleId}/construction-qualification`:
+
+```json
+{
+  "definitionDigest": "<definition SHA-256>",
+  "archiveSha256": "<production runtime archive SHA-256>",
+  "profileSha256": "<capability profile SHA-256>",
+  "qualification": "inventoried",
+  "evidenceKind": "automated",
+  "evidence": "Reference to the exact evidence and its limitations"
+}
+```
+
+The Creator shows available configurations by default and can inspect unavailable ones without
+enabling them. If a legacy tuple has an ABI 3 attachment, the exact ABI 3 choice is labeled
+separately and does not replace or silently reroute the legacy choice. The Workbench presents
+only the verified topology: one iframe, native display
+selection, physical floppy slots using exact compatible geometries, and an optional primary HDD.
+A physical second HDD is not selectable. Select floppy media explicitly from the Workbench's
+existing software library; floppy selections are read-only and session-local, not part of a
+new VM's persistent binding. Stop first stops the CPU, then captures stable volatile media.
+An unsuccessful capture does not replace a verified working copy. A subsequent Start uses a
+new frame and the retained media, not saved RAM or CPU state. Closing discards volatile changes.
+
+## Optional production activation
+
+These are instructions for a separately authorized rollout, not a deployment performed by B4.2.
+Leave `deploy/browser-runtime-pin.json` and the existing runtime origin unchanged. Without
+the following configuration, newly introduced ABI 3 definitions cannot be launched.
+
+1. Take a matched database and browser-media backup and install the reviewed release's tooling
+   with `emucatctl install`, following [deployment.md](../../../deployment.md). Verify the qualified
+   **production** pin from a trusted source. Save it as
+   `$EMUCAT_ROOT/config/browser-construction-runtime-pin.json`, readable by the deployment account.
+   Never use the Linux preview pin, or relabel its manifest.
+2. Set `BROWSER_CONSTRUCTION_RUNTIME_ORIGIN=https://<dedicated-abi3-host>` in `app.env` alongside
+   `BROWSER_EMULATION_ENABLED=true`. It must differ from `PUBLIC_ORIGIN` and
+   `BROWSER_RUNTIME_ORIGIN`. In `deploy.env`, optionally set
+   `EMUCAT_BROWSER_CONSTRUCTION_RUNTIME_PORT` (default `8082`); it must differ from app and
+   legacy runtime ports. Route only the ABI 3 hostname through the TLS proxy to this ingress,
+   preserving the Host header; do not route the application API or send application authentication
+   cookies there.
+3. Run the approved `emucatctl update --expect "$APPROVED_COMMIT"` for a new target release. The
+   update verifies and caches the pin, mounts its manifest identity and archive input read-only in
+   the API, mounts only the allowlisted static artifact files in the isolated Nginx service,
+   generates the two exact `frame-src` origins, and checks each runtime's immutable HTML against the
+   verified cache. The API independently verifies the archive and requires the HTTPS digest URL.
+   An invalid pin, missing cache, origin collision, or failed readiness is a refusal.
+4. Record only independently approved reviews, then check the intended tuple in the Creator.
+   Verify an owned Workbench and confirm that the ABI 2 runtime origin and existing bindings
+   still work. Agents require no update.
+
+For immediate eligibility withdrawal, record **Unsupported** for the exact scope; this blocks
+new launches and asset reads, without claiming to revoke bytes already delivered to a running
+frame. To remove the optional runtime, remove the origin from `app.env` before the next approved
+release update; a healthy same-commit `update` is a no-op. `emucatctl rollback-app --to "$COMMIT"` verifies
+the target release's own cached artifacts and remains subject to the normal forward-only schema
+guard. If a pre-migration recovery is necessary, follow the matched backup recovery procedure
+rather than altering schema or remapping an ABI 3 VM.

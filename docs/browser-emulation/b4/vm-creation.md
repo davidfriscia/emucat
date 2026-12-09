@@ -2,7 +2,8 @@
 
 The Creator shows available configurations by default. Select **Show unavailable configurations**
 to inspect their hardware and the reason creation is blocked. An ABI 3 construction attachment
-is not a launch qualification and does not enable VM creation in this increment.
+alone does not enable VM creation. Where an [ABI 3 runtime is configured](../b4-r1/b42/implementation.md)
+and the exact scope is qualified, the Creator offers that choice alongside eligible legacy choices.
 
 Sign in as the account that will own the VM. In **Catalog**, select **Create browser VM**.
 Enter a unique VM name and optional display name or description. Search for the family,

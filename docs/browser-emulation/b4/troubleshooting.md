@@ -1,8 +1,9 @@
 # Troubleshoot browser VM creation and launch
 
-An ABI 3 attachment marked **Runtime unavailable** in the Hardware Library is expected in this
-increment. Do not replace the production pin with the preview or change qualification to work
-around it. See the [ABI 3 foundation scope](../b4-r1/b42/implementation.md).
+An ABI 3 attachment marked **Runtime unavailable** has no enabled verified ABI 3 artifact.
+**Qualification pending** means that the exact definition and runtime have no approved matching
+review. Do not substitute a legacy selector or change the production pin to a preview.
+See the [ABI 3 integration and activation guide](../b4-r1/b42/implementation.md).
 
 | Symptom                                 | Check and response                                                                                                                                                                                                                            |
 | --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

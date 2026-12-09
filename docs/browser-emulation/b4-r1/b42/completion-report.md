@@ -1,10 +1,9 @@
 # B4-R1-B4.2 Completion Report
 
-**Verified partial delivery. B4.2 is not complete.** This increment delivers immutable
-construction storage, reviewed import, Hardware Library and Creator inspection, independent
-artifact and capability verification, shared launch and wire contracts, and the isolated frontend
-transport. The application does not create or launch ABI 3 Browser VMs.
-This is not a deployment or qualification approval.
+**Application integration verified with the pinned Linux preview and synthetic assets.**
+The existing Hardware Library, Creator, private Browser VM binding, launch API and Workbench
+now support a generic ABI 3 path. No production runtime, hardware or private media has been
+qualified or activated. B5 reconciliation remains separate.
 
 ## Revisions and inputs
 
@@ -15,6 +14,7 @@ This is not a deployment or qualification approval.
 | Previous B4 application baseline         | `de2702fdcab576d79d9fb7656878eae610309f52` |
 | Verified implementation                  | `5c4e5d86e3494554b67012da64195d51ac3790c7` |
 | Verified application-contract follow-up  | `a9fe8701c93d428e94db95327c4e21bafb1a7547` |
+| Authenticated application integration    | `e1d286fdd83889e49aeb759f945c4e6891e4e82a` |
 | PCjs normative ABI 3 merge               | `2aecac98c856c9de56567b8a1e8ffee1f9bcf906` |
 | PCjs ABI 3 delivery                      | `660628bb906a76501f5f2c8600b75e2516441e55` |
 | PCjs preview **artifact build source**   | `6703681b0525efed2bf039c8e61561466174b100` |
@@ -26,19 +26,19 @@ the intervening changes were the assessment, compiler, construction contracts, f
 documentation, not a new B4 application runtime. The PCjs repository was read-only. The
 [final PCjs wire contract](https://github.com/davidfriscia/pcjs/blob/2aecac98c856c9de56567b8a1e8ffee1f9bcf906/tools/emucat-runtime/abi3/wire.md)
 and its schemas and fixtures governed the origin test; the earlier ABI 3 design proposal did not.
-No schema-versus-implementation divergence was observed on the scenarios tested; the complete
-application wire implementation has not been exercised.
+No schema-versus-implementation divergence was observed in the tested scenarios, including
+an actual mounted floppy ID, two ordered display identities, and terminal capture.
 
 ## Delivered and outstanding
 
-| Workstream              | Verified result and remaining boundary                                                                                                                                                                                                                                                                                                                                                      |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| B4.2.1 Storage          | Migration 0029 adds immutable definitions, import membership, exact revision attachments and firmware associations, separate lifecycle metadata, and an optional VM-binding relation. The application does not write the new VM binding yet.                                                                                                                                                |
-| B4.2.2 Inventory/import | The pinned v1 compiler reproduced 109 roots and 88 exact definition digests. Offline preparation, dry-run review, digest verification, managed transactional import and exact retry work. The historical package imported 88 definitions without attachments; a reviewed, synthetic, populated B4 fixture establishes the attachment path. The real B3 crosswalk was not run.               |
-| B4.2.3 Artifact         | Explicit ABI 1, 2 and 3 verification paths. The independently verified Linux preview is only accepted by the explicit preview test path. No production ABI 3 artifact was qualified or activated.                                                                                                                                                                                           |
-| B4.2.4 Resolver         | Independent static capability admission and Hardware Library inspection are implemented. The Creator verifies exact attached definition bytes for non-legacy configurations and shows the declared hardware when unavailable rows are requested. Existing VM bindings cannot fall back to legacy selectors. Operational, qualification-aware ABI 3 creation and launch are not implemented. |
-| B4.2.5–8 Application    | An explicit ABI 3 launch schema validates exact identity, asset use and topology. Shared wire and native initialization validators and the isolated, serial frontend transport are implemented. The API does not issue ABI 3 descriptors or serve ABI 3 assets, and the Workbench does not select the transport or apply dynamic topology and volatile capture.                             |
-| B4.2.9 Verification     | Real MariaDB, real Nginx/Chrome wire integration, and legacy regressions as listed below. No end-to-end ABI 3 application flow, L2/L3 qualification, real firmware POST, or private guest boot.                                                                                                                                                                                             |
+| Workstream              | Verified result and remaining boundary                                                                                                                                                                                                                                                                                                                                        |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| B4.2.1 Storage          | Migration 0029 adds immutable definitions, import membership, exact revision attachments and firmware associations, separate lifecycle metadata, and a VM binding written in the Creator transaction. Migration 0030 adds append-only exact qualification scopes.                                                                                                             |
+| B4.2.2 Inventory/import | The pinned v1 compiler reproduced 109 roots and 88 exact definition digests. Offline preparation, dry-run review, digest verification, managed transactional import and exact retry work. The historical package imported 88 definitions without attachments; a reviewed, synthetic, populated B4 fixture establishes the attachment path. The real B3 crosswalk was not run. |
+| B4.2.3 Artifact         | Explicit ABI 1, 2 and 3 verification paths. The Linux preview is accepted only by explicit test verification. The optional production overlay has its own origin, external pin and cache checks. No production ABI 3 artifact was qualified or activated.                                                                                                                     |
+| B4.2.4 Resolver         | Independent static capability admission is separate from exact qualification, source and firmware validation, storage identity and budgets. The Hardware Library exposes the applicable review scope. The Creator keeps legacy choices distinct from reviewed ABI 3 attachments. Existing ABI 3 bindings cannot fall back to legacy selectors.                                |
+| B4.2.5–8 Application    | The owner-only launch API issues exact descriptors and validated private asset bytes. The existing Workbench selects the separate ABI 3 adapter and one isolated frame, switches native displays, filters floppy images by exact geometry, retires the frame after terminal capture, and reuses verified volatile media on cold restart.                                      |
+| B4.2.9 Verification     | Real MariaDB 11.4/11.8, authenticated non-B4 Chromium/Nginx preview, isolated transport, and legacy regressions as listed below. No L2/L3 qualification, real firmware POST or private guest boot.                                                                                                                                                                            |
 
 No automatic Experimental or Validated promotion, ABI downgrade, existing VM conversion, manual
 SQL requirement, or second hardware catalog was introduced. Existing ABI 1/2 routing, VM identity,
@@ -113,11 +113,30 @@ passed eight tests, including the populated upgrade, no-store refusal for owned 
 and historical inventory retry. Two tests requiring the original B3 installation package were
 skipped.
 
-The isolated test uses the same `Abi3Transport` source as the frontend, compiled with Vite and
-served by a test-only parent page. It verifies transfer detachment, the PNG signature, terminal
-frame removal, a fresh nonce on a new frame, and disposal against the exact pinned preview.
-It does not exercise the authenticated application launch, private asset delivery or Workbench
-media state. Those application checks remain outstanding.
+### Application integration verification
+
+The authenticated browser test (`apps/api/e2e/browser-construction.e2e.test.ts`) uses actual
+historical dual-display IBM 5150 and COMPAQ Deskpro 386 definitions, synthetic ROMs, the reviewed
+importer, the Creator and private Workbench routes, and the same independently verified ABI 3
+preview served by Nginx. It verifies exact review gating and withdrawal, idempotent creation,
+private no-store firmware reads, wrong owner/origin denial, display switching in the same
+frame, screenshot upload to the existing gallery, compatible floppy exchange and equal-length
+wrong-geometry rejection, COMPAQ type 5 CHS and the nonselectable second HDD, pause/resume, Stop,
+terminal retirement, retained media on cold restart, and close. The COMPAQ blank disk scenario
+verifies capture and reuse, not writes performed by a real guest. The separate isolated test uses
+the same `Abi3Transport` and explicitly checks detachment, PNG bytes and correlated terminal replies.
+
+| Command                                                                                                                                                                                                                                                                                | Result                                                                                                                 |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `pnpm build:contracts`; `pnpm -r check`; `pnpm --filter ./apps/api --filter ./apps/web build`                                                                                                                                                                                          | Passed; the web build retains existing Vite warnings.                                                                  |
+| `pnpm --filter @emucat/contracts test`                                                                                                                                                                                                                                                 | 477 passed.                                                                                                            |
+| `pnpm --filter ./apps/web test test/pcx86-abi3-transport.test.ts test/workbench-media-session.test.tsx test/workbench-focus.test.tsx test/browser-catalog.test.tsx`                                                                                                                    | 12 passed, including nonterminal uncertain capture and idle disposal.                                                  |
+| MariaDB 11.4 and 11.8: `pnpm --filter ./apps/api test test/config.test.ts test/browser-construction-import.test.ts test/browser-hardware-library.test.ts test/browser-workbench.test.ts test/browser-vm-creator.test.ts test/migrations.test.ts test/pcx86-capability-profile.test.ts` | 78 passed per version; three original-B3-package-dependent tests skipped.                                              |
+| `EMUCAT_RUNTIME_ORIGIN_E2E=1 EMUCAT_ABI3_PREVIEW_ARCHIVE="$PREVIEW_ARCHIVE" EMUCAT_BROWSER_PATH=/usr/bin/google-chrome pnpm --filter ./apps/api test:e2e e2e/browser-construction.e2e.test.ts e2e/browser-runtime-origin.e2e.test.ts`                                                  | Three Chromium/Nginx tests passed with the verified preview, generated inventory and disposable database.              |
+| `pnpm --filter ./apps/api test:e2e e2e/browser-workbench.e2e.test.ts` with the public B2 archive and EmuCat's historical B2 pin                                                                                                                                                        | The ABI 1 application regression passed again after the shared Workbench changes.                                      |
+| `pnpm test:deploy` and the updated harness's `node --disable-warning=ExperimentalWarning --test --test-name-pattern='optional ABI 3 overlay' apps/deployer/integration/emucatctl.test.ts`                                                                                              | Existing deployment/install suite passed; the new synthetic ABI 3 overlay coexistence and cached rollback test passed. |
+| `docker build --quiet -f deploy/docker/api.Dockerfile --target verify .`; `docker build --quiet -f deploy/docker/api.Dockerfile --target runtime .`                                                                                                                                    | Both passed; no images were activated.                                                                                 |
+| `node scripts/check-pcx86-abi3-contracts.mjs "$PCJS_CHECKOUT"`; `EMUCAT_ABI3_PREVIEW_ARCHIVE="$PREVIEW_ARCHIVE" node --test deploy/test/browser-runtime.test.mjs`                                                                                                                      | All seven files matched and all six verifier cases passed.                                                             |
 
 The populated upgrade tests assert unchanged fixture rows for native and browser VMs, existing
 library data, firmware and qualification; they also assert readiness, FK integrity, no replay
@@ -128,8 +147,8 @@ the real B3 deployment inventory or asset store reconciles. Neither MARS nor MOO
 
 No agent update, production runtime change, deployment, or qualification action was taken.
 When an application update is separately authorized, use the existing matched backup and update
-procedure, apply forward-only migration 0029, and reinstall the corresponding tooling with
-`emucatctl install`. See the [implementation and import guide](implementation.md) for managed
-review/import and recovery. Do not activate the Linux preview in deployment. The
-[reconciliation handoff](reconciliation-handoff.md) describes the work still needed to finish
-B4.2 before a separate B5 authorization.
+procedure, apply forward-only migrations 0029/0030, and install the corresponding tooling with
+`emucatctl install`. See the [implementation, import and activation guide](implementation.md)
+for configuration, managed review/import and rollback. Do not activate the Linux preview in
+deployment. The [reconciliation handoff](reconciliation-handoff.md) records the production gates
+and work reserved for separate authorization.
