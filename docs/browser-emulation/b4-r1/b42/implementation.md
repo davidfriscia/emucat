@@ -119,7 +119,8 @@ The seven vendored PCjs ABI 3 schema/example files are checked by
 PCjs merge revision, under the [PCjs MIT license](../../../../deploy/bin/pcx86-abi3/LICENSE.txt).
 The artifact has its own distinct build revision; see the report for both identities.
 
-The [coverage data](coverage.json) distinguishes source projection, independent static admission,
+See the [runtime origin decision](runtime-origins.md) for the security and operational tradeoffs
+of keeping ABI 3 separate. The [coverage data](coverage.json) distinguishes source projection, independent static admission,
 compiled-runtime synthetic construction, and operational eligibility. The 109 roots are not
 the 130 B3 tuples. The 88 admitted definitions were not qualified for production.
 

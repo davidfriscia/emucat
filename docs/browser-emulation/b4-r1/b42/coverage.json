@@ -45,7 +45,7 @@
     "staticAdmission": 88,
     "nativeSyntheticConstruction": 88,
     "realInventoryReconciliation": "not-run",
-    "applicationE2E": "passed-two-synthetic-fixtures",
+    "applicationE2E": "passed-nine-synthetic-fixtures",
     "productionQualification": "not-assessed"
   },
   "rows": [
@@ -266,7 +266,7 @@
       "crosswalk": "crosswalk-unresolved",
       "admission": "admitted",
       "syntheticNativeConstruction": "passed",
-      "applicationBrowserTest": "not-run",
+      "applicationBrowserTest": "passed-synthetic-preview",
       "qualification": "not-assessed",
       "operationalEligibility": "not-established"
     },
@@ -459,7 +459,7 @@
       "crosswalk": "crosswalk-unresolved",
       "admission": "admitted",
       "syntheticNativeConstruction": "passed",
-      "applicationBrowserTest": "not-run",
+      "applicationBrowserTest": "passed-synthetic-preview",
       "qualification": "not-assessed",
       "operationalEligibility": "not-established"
     },
@@ -547,7 +547,7 @@
       "crosswalk": "crosswalk-unresolved",
       "admission": "admitted",
       "syntheticNativeConstruction": "passed",
-      "applicationBrowserTest": "not-run",
+      "applicationBrowserTest": "passed-synthetic-preview",
       "qualification": "not-assessed",
       "operationalEligibility": "not-established"
     },
@@ -681,7 +681,7 @@
       "crosswalk": "crosswalk-unresolved",
       "admission": "admitted",
       "syntheticNativeConstruction": "passed",
-      "applicationBrowserTest": "not-run",
+      "applicationBrowserTest": "passed-synthetic-preview",
       "qualification": "not-assessed",
       "operationalEligibility": "not-established"
     },
@@ -707,7 +707,7 @@
       "crosswalk": "crosswalk-unresolved",
       "admission": "admitted",
       "syntheticNativeConstruction": "passed",
-      "applicationBrowserTest": "not-run",
+      "applicationBrowserTest": "passed-synthetic-preview",
       "qualification": "not-assessed",
       "operationalEligibility": "not-established"
     },
@@ -864,7 +864,7 @@
       "crosswalk": "crosswalk-unresolved",
       "admission": "admitted",
       "syntheticNativeConstruction": "passed",
-      "applicationBrowserTest": "not-run",
+      "applicationBrowserTest": "passed-synthetic-preview",
       "qualification": "not-assessed",
       "operationalEligibility": "not-established"
     },
@@ -981,7 +981,7 @@
       "crosswalk": "crosswalk-unresolved",
       "admission": "admitted",
       "syntheticNativeConstruction": "passed",
-      "applicationBrowserTest": "not-run",
+      "applicationBrowserTest": "passed-synthetic-preview",
       "qualification": "not-assessed",
       "operationalEligibility": "not-established"
     },

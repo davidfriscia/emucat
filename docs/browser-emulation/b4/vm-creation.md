@@ -11,6 +11,12 @@ select a published profile revision, then choose an exact configuration. Inspect
 hardware and any availability reason before creating. The revision and hardware binding
 cannot be edited afterward; changing the hardware means creating another VM.
 
+For an approved ABI 3 configuration, choose its explicit ABI 3 entry rather than the legacy
+choice. For example, the synthetic preview exercised an XT EGA with one display and a 5150
+with a CGA/MDA display selector. Those [examples](../b4-r1/b42/acceptance-matrix.md#representative-application-evidence)
+demonstrate the interface, not production availability. The walkthroughs below describe
+the historical B4 (ABI 2) guest workflow.
+
 | Machine     | Search and select                                                         | Storage and first boot                                                                                                                                         |
 | ----------- | ------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | IBM PC 5150 | Search `ibm/5150`; select the 8088, 256 KiB CGA tuple with Rev 1 BIOS.    | No hard disk controller. Insert a bootable 360 KiB floppy into A and select **Start**.                                                                         |

@@ -113,9 +113,10 @@ passed eight tests, including the populated upgrade, no-store refusal for owned 
 and historical inventory retry. Two tests requiring the original B3 installation package were
 skipped.
 
-### Application integration verification
+### Initial application integration verification
 
-The authenticated browser test (`apps/api/e2e/browser-construction.e2e.test.ts`) uses actual
+At the original implementation commit, the authenticated browser test
+(`apps/api/e2e/browser-construction.e2e.test.ts`) used actual
 historical dual-display IBM 5150 and COMPAQ Deskpro 386 definitions, synthetic ROMs, the reviewed
 importer, the Creator and private Workbench routes, and the same independently verified ABI 3
 preview served by Nginx. It verifies exact review gating and withdrawal, idempotent creation,
@@ -142,6 +143,78 @@ The populated upgrade tests assert unchanged fixture rows for native and browser
 library data, firmware and qualification; they also assert readiness, FK integrity, no replay
 after an unfinished 0029, review refusals and transactional rollback. They do not establish that
 the real B3 deployment inventory or asset store reconciles. Neither MARS nor MOON was contacted.
+
+## Final acceptance verification
+
+- `develop` was checked again at `261d266311e8ff87f47b4641f5b14feabf287c48` (tree-identical to
+  B1 `300eec922d697211a11bba1c9d95b5ad1d08b948`). The review started at
+  `e92e901583730b6acc9d2f2841aacbaddd02ee8d` (documentation after implementation
+  `e1d286fdd83889e49aeb759f945c4e6891e4e82a`). The preview and Compose harness changes
+  are at `736f02b21af073ab6edcf87410a3f7877614eb68`; the final browser test snapshot is
+  `66dbc5e4067ad506dddae349ab17c4430f1c769e`. Subsequent changes are documentation/evidence only.
+  No application source, schema, protocol, deployment topology, or production pin changed
+  during final review. The original B4 baseline has identical base Compose, web Dockerfile,
+  and smoke script to the starting `develop`.
+- Rebuilt the exact Linux preview from PCjs `6703681b0525efed2bf039c8e61561466174b100`
+  using the [commands and toolchain above](#exact-preview-artifact). Its manifest digest,
+  profile digest, archive length and archive digest match those recorded above. The upstream
+  verifier and EmuCat verifier both accepted it; ordinary production verification still refuses
+  it. The historical package was independently regenerated from source revision
+  `7461b71afee6af4ff997d65602ef33b9d9ad28f4` using the
+  [offline preparation commands](implementation.md#reproduce-and-review-an-import).
+- The [acceptance matrix](acceptance-matrix.md) audits the original requirements and lists each
+  representative case. The [coverage data](coverage.json) records 109 roots, 88 complete
+  verified definitions, 88 static admissions and 88 upstream synthetic native constructions.
+  **Nine** definition roots now have application-level evidence, up from two. The other
+  79 admitted definitions are not application E2E results.
+
+Commands use `pnpm@12.10.1` via `npm exec` as above. Browser runs used
+`EMUCAT_BROWSER_PATH=/usr/bin/google-chrome` (158.0.8127.88), the task-owned MariaDB
+11.8.10 with `DB_PORT` and `MARIADB_ROOT_PASSWORD`, and the recorded artifacts.
+
+| Command / configuration                                                                                                                                                                                                                                                                                                            | Observed result                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `pnpm --filter ./apps/api test:e2e e2e/browser-construction.e2e.test.ts e2e/browser-runtime-origin.e2e.test.ts e2e/browser-workbench.e2e.test.ts`; set `EMUCAT_RUNTIME_ORIGIN_E2E=1`, `EMUCAT_ABI3_PREVIEW_ARCHIVE`, `EMUCAT_CONSTRUCTION_TEST_PACKAGE`, and `EMUCAT_B2_RUNTIME_ARCHIVE`/`EMUCAT_B2_RUNTIME_PIN` for public ABI 1. | Four Chrome/Nginx cases passed in 42.35 s: one authenticated ABI 3 case exercises nine real historical roots, two runtime-origin cases, and one public ABI 1 application case. Synthetic COMPAQ ATA PIO marker survives Stop/capture/restart but not Close. Active native mouse acknowledged real movement/buttons; inactive mouse is gated. No real firmware, OS or guest serial packet consumption.                                                                                                  |
+| `pnpm --filter ./apps/api test:e2e e2e/browser-workbench.e2e.test.ts` with the same public ABI 1 inputs.                                                                                                                                                                                                                           | Two independent reruns passed using public `pcx86-emucat-b2` and historical pin from `fd9d446` (`55b2b662433ea7493ebee490b235663c4a657c04eaa5129414b1dd809b3d1bac`). Intermediate attempts failed at a missing key-break observation, a short disk initialization wait and a reload that did not reach Start. The harness now waits for capture and key make, handles the existing before-unload dialog, checks the reload response and bounds reinitialization. No production input behavior changed. |
+| `node deploy/bin/browser-runtime.mjs acquire deploy/browser-runtime-pin.json "$B4_CACHE"` and `node deploy/bin/browser-runtime.mjs verify deploy/browser-runtime-pin.json "$B4_CACHE"`                                                                                                                                             | Public ABI 2 archive verified at 540,160 bytes, SHA-256 `39b1be28e305199178adb2235ac1fb57685e37687153ebddc53d31ffc895c535`; this is an artifact check, not an ABI 2 browser run.                                                                                                                                                                                                                                                                                                                       |
+| `pnpm --filter ./apps/api test test/config.test.ts test/browser-construction-import.test.ts test/browser-hardware-library.test.ts test/browser-workbench.test.ts test/browser-vm-creator.test.ts test/migrations.test.ts test/pcx86-capability-profile.test.ts`                                                                    | MariaDB 11.8.10: 78 passed, three skipped for missing original B3 inputs. The earlier 11.4.14 result was not rerun in this phase.                                                                                                                                                                                                                                                                                                                                                                      |
+| `pnpm --filter ./apps/api test test/agent-ws.test.ts test/archives.test.ts test/execution.test.ts test/vm-operations.test.ts`                                                                                                                                                                                                      | All 61 passed against MariaDB 11.8.10. No native workstation or hypervisor execution was claimed.                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `EMUCAT_ABI3_PREVIEW_ARCHIVE="$PREVIEW_ARCHIVE" node --test deploy/test/browser-runtime.test.mjs`; `pnpm --filter ./apps/api check`; targeted `pnpm exec eslint`, `pnpm exec prettier --check`, `bash -n deploy/test/compose-smoke.sh`, `git diff --check`                                                                         | Six artifact verifier tests passed, as did API type-check, scoped formatting/lint and shell syntax. The earlier production workspace builds and managed activation/rollback evidence still apply; no production source changed in this review.                                                                                                                                                                                                                                                         |
+
+The historical ABI 2 real-guest test ran on B4, not on this PR. The exact
+`EMUCAT_B4_LOCAL_DOS_E2E=1` command and inputs are in the
+[Windows handoff](reconciliation-handoff.md#post-functional-coverage-and-evidence).
+The original B3 package and authorized guest/firmware were unavailable. The public artifact
+check is not a substitute for that missing application regression.
+
+### Compose smoke diagnosis
+
+Ran `pnpm test:compose` with Docker Engine 29.1.3. The initial environment had no Compose
+plugin. A session-local, checksum-verified Compose v2.40.3 enabled the run; MariaDB bound to
+loopback then refused connections from the migration container's Docker gateway. Setting
+`SMOKE_DB_BIND` to the default bridge gateway (`172.17.0.1` in this job) bound only the
+disposable database to the address Compose was already using. The production API/web images
+built with the umask-027 context, all 30 migrations applied as UID/GID 1000:1000, retry was
+a no-op, and both containers were healthy. The rerun at `736f02b` passed all 15
+pre-ingress checks and exited 1 at the new bounded probe (10 seconds, no HTTP bytes).
+
+The original script hung at host HTTP; the acceptance script now checks for Compose v2 and
+uses bounded, proxy-free host curls. It fails explicitly before later checks if host ingress
+cannot serve the shell. `docker port` and `ss -ltn` showed the expected loopback listener,
+but `curl --noproxy '*' --max-time 3` to the published port returned no HTTP response.
+Nginx served its local shell and the API's local `/api/v1/ready` returned 200. Nginx's proxied
+API readiness timed out: Docker DNS returned the API's unshared database-network address;
+HTTP directly to its shared internal-network address returned 200.
+
+Controls used only disposable stock Nginx containers. A loopback publication on the default
+bridge and on an automatically assigned user bridge returned 200. With an explicit subnet
+(`172.31.247.0/24` or `172.29.247.0/24`), both standalone containers returned 200 internally
+but their host publications timed out. A stock dual-network client/backend control also resolved
+the backend alias to its unshared address and timed out. These isolate both symptoms below
+EmuCat's HTTP/application code in this cloud Docker environment; they do not establish
+production ingress readiness. No daemon, firewall, network policy or production topology
+was changed. Host routing, setup/sign-in, WebSocket and container replacement checks were
+not completed. Repeat the full smoke on a supported deployment-like Docker host before rollout.
 
 ## Operations and next step
 
