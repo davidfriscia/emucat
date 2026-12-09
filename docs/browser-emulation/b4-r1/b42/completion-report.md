@@ -1,8 +1,9 @@
 # B4-R1-B4.2 Completion Report
 
 **Verified partial delivery. B4.2 is not complete.** This increment delivers immutable
-construction storage, reviewed import, Hardware Library inspection, and independent artifact
-and capability verification. The application does not create or launch ABI 3 Browser VMs.
+construction storage, reviewed import, Hardware Library and Creator inspection, independent
+artifact and capability verification, shared launch and wire contracts, and the isolated frontend
+transport. The application does not create or launch ABI 3 Browser VMs.
 This is not a deployment or qualification approval.
 
 ## Revisions and inputs
@@ -13,6 +14,7 @@ This is not a deployment or qualification approval.
 | Normative B4-R1-B1 baseline              | `300eec922d697211a11bba1c9d95b5ad1d08b948` |
 | Previous B4 application baseline         | `de2702fdcab576d79d9fb7656878eae610309f52` |
 | Verified implementation                  | `5c4e5d86e3494554b67012da64195d51ac3790c7` |
+| Verified application-contract follow-up  | `a9fe8701c93d428e94db95327c4e21bafb1a7547` |
 | PCjs normative ABI 3 merge               | `2aecac98c856c9de56567b8a1e8ffee1f9bcf906` |
 | PCjs ABI 3 delivery                      | `660628bb906a76501f5f2c8600b75e2516441e55` |
 | PCjs preview **artifact build source**   | `6703681b0525efed2bf039c8e61561466174b100` |
@@ -29,18 +31,19 @@ application wire implementation has not been exercised.
 
 ## Delivered and outstanding
 
-| Workstream              | Verified result and remaining boundary                                                                                                                                                                                                                                                                                                                                        |
-| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| B4.2.1 Storage          | Migration 0029 adds immutable definitions, import membership, exact revision attachments and firmware associations, separate lifecycle metadata, and an optional VM-binding relation. The application does not write the new VM binding yet.                                                                                                                                  |
-| B4.2.2 Inventory/import | The pinned v1 compiler reproduced 109 roots and 88 exact definition digests. Offline preparation, dry-run review, digest verification, managed transactional import and exact retry work. The historical package imported 88 definitions without attachments; a reviewed, synthetic, populated B4 fixture establishes the attachment path. The real B3 crosswalk was not run. |
-| B4.2.3 Artifact         | Explicit ABI 1, 2 and 3 verification paths. The independently verified Linux preview is only accepted by the explicit preview test path. No production ABI 3 artifact was qualified or activated.                                                                                                                                                                             |
-| B4.2.4 Resolver         | Independent static capability admission and Hardware Library inspection are implemented. Operational, qualification-aware ABI 3 Creator/launch resolution is not implemented.                                                                                                                                                                                                 |
-| B4.2.5–8 Application    | No distinct ABI 3 launch descriptor, private asset authorization path, ABI 3 application adapter, dynamic Creator, or dynamic Workbench. The isolated wire test is not a substitute for any of them.                                                                                                                                                                          |
-| B4.2.9 Verification     | Real MariaDB, real Nginx/Chrome wire integration, and legacy regressions as listed below. No end-to-end ABI 3 application flow, L2/L3 qualification, real firmware POST, or private guest boot.                                                                                                                                                                               |
+| Workstream              | Verified result and remaining boundary                                                                                                                                                                                                                                                                                                                                                      |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| B4.2.1 Storage          | Migration 0029 adds immutable definitions, import membership, exact revision attachments and firmware associations, separate lifecycle metadata, and an optional VM-binding relation. The application does not write the new VM binding yet.                                                                                                                                                |
+| B4.2.2 Inventory/import | The pinned v1 compiler reproduced 109 roots and 88 exact definition digests. Offline preparation, dry-run review, digest verification, managed transactional import and exact retry work. The historical package imported 88 definitions without attachments; a reviewed, synthetic, populated B4 fixture establishes the attachment path. The real B3 crosswalk was not run.               |
+| B4.2.3 Artifact         | Explicit ABI 1, 2 and 3 verification paths. The independently verified Linux preview is only accepted by the explicit preview test path. No production ABI 3 artifact was qualified or activated.                                                                                                                                                                                           |
+| B4.2.4 Resolver         | Independent static capability admission and Hardware Library inspection are implemented. The Creator verifies exact attached definition bytes for non-legacy configurations and shows the declared hardware when unavailable rows are requested. Existing VM bindings cannot fall back to legacy selectors. Operational, qualification-aware ABI 3 creation and launch are not implemented. |
+| B4.2.5–8 Application    | An explicit ABI 3 launch schema validates exact identity, asset use and topology. Shared wire and native initialization validators and the isolated, serial frontend transport are implemented. The API does not issue ABI 3 descriptors or serve ABI 3 assets, and the Workbench does not select the transport or apply dynamic topology and volatile capture.                             |
+| B4.2.9 Verification     | Real MariaDB, real Nginx/Chrome wire integration, and legacy regressions as listed below. No end-to-end ABI 3 application flow, L2/L3 qualification, real firmware POST, or private guest boot.                                                                                                                                                                                             |
 
 No automatic Experimental or Validated promotion, ABI downgrade, existing VM conversion, manual
 SQL requirement, or second hardware catalog was introduced. Existing ABI 1/2 routing, VM identity,
-ownership, visibility, media and gallery behavior are unchanged. Decisions
+ownership, visibility, media and gallery behavior are unchanged. The Creator now hides unavailable
+configurations by default and can display their declared hardware and refusal reasons on request. Decisions
 [0070](../../../decisions/0070-browser-runtime-release-delivery.md),
 [0071](../../../decisions/0071-separate-technical-development-and-licensing.md),
 [0072](../../../decisions/0072-browser-hardware-launch-eligibility.md), and
@@ -70,7 +73,8 @@ node tools/emucat-runtime/abi3/verify.mjs "$PREVIEW_DIR" \
 ```
 
 The output matched the externally published preview pin. Both the upstream verifier and the
-independent EmuCat verifier passed. The isolated wire test recovered the exact IBM PC effective topology;
+independent EmuCat verifier passed. The isolated wire test used the bundled EmuCat frontend
+transport and recovered the exact IBM PC effective topology;
 the PCjs live sweep matched the 88 EmuCat-admitted definitions by XML root and canonical digest.
 See [machine-readable coverage](coverage.json). No archive was committed or published. The current
 `pcx86-emucat-b4` production pin and original B2 and B4 artifacts were not changed.
@@ -96,6 +100,24 @@ the locally reproduced inventory package, without committing either.
 | `pnpm test:deploy`                                                                                                                                                                                                           | 50 passed and 1 privilege-dependent check skipped in the unprivileged harness; 3 passed in the privileged install harness. Includes the managed import invocation.                                                                                                                                                   |
 | `pnpm test:compose`                                                                                                                                                                                                          | Images built, all 29 migrations ran against external MariaDB, migration retry was a no-op, and API and web containers were healthy. The host did not return HTTP through the published loopback port, though container loopback served the shell. The smoke run was stopped; host-ingress checks were not completed. |
 | Targeted `pnpm exec eslint`, `pnpm exec prettier --check`, `bash -n deploy/bin/emucatctl`, `git diff --check`                                                                                                                | Passed on the relevant changes.                                                                                                                                                                                                                                                                                      |
+
+The follow-up reran `pnpm build:contracts`, `pnpm -r check`, and
+`pnpm --filter ./apps/api --filter ./apps/web build`: all passed.
+`pnpm --filter @emucat/contracts test` passed 477 tests.
+`pnpm --filter ./apps/web test test/pcx86-abi3-transport.test.ts test/workbench-media-session.test.tsx test/workbench-focus.test.tsx test/browser-catalog.test.tsx`
+passed 11 tests, including the Creator's opt-in unavailable view and transport ordering and frame
+retirement. The contract sync check again matched all seven PCjs files.
+On MariaDB 11.8, with the reproduced inventory package,
+`pnpm --filter ./apps/api test test/browser-construction-import.test.ts test/browser-workbench.test.ts test/browser-vm-creator.test.ts`
+passed eight tests, including the populated upgrade, no-store refusal for owned ABI 3 bindings,
+and historical inventory retry. Two tests requiring the original B3 installation package were
+skipped.
+
+The isolated test uses the same `Abi3Transport` source as the frontend, compiled with Vite and
+served by a test-only parent page. It verifies transfer detachment, the PNG signature, terminal
+frame removal, a fresh nonce on a new frame, and disposal against the exact pinned preview.
+It does not exercise the authenticated application launch, private asset delivery or Workbench
+media state. Those application checks remain outstanding.
 
 The populated upgrade tests assert unchanged fixture rows for native and browser VMs, existing
 library data, firmware and qualification; they also assert readiness, FK integrity, no replay
