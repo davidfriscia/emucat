@@ -151,6 +151,22 @@ export class Abi3Transport {
     this.close(new Error('The ABI 3 runtime was closed'));
   };
 
+  async disposeIfIdle() {
+    if (this.closed || this.queued || this.receive) {
+      this.cancel();
+      return;
+    }
+    const timer = window.setTimeout(this.cancel, 500);
+    try {
+      await this.request('dispose', null, () => undefined);
+    } catch (error) {
+      if (!this.closed) this.fail(this.transportError(error));
+    } finally {
+      window.clearTimeout(timer);
+      this.cancel();
+    }
+  }
+
   request<T>(
     command: Pcx86Abi3Command,
     payload: unknown,

@@ -62,7 +62,22 @@ const hardwareTuple = z.object({
         sourceRoot: z.string(),
         capabilities: z.array(z.string()),
         firmware: z.array(z.strictObject({ use: key, assetId: key })),
-        availability: z.enum(['runtime_unavailable', 'configuration_retired']),
+        availability: z.enum([
+          'runtime_unavailable',
+          'configuration_retired',
+          'revision_not_published',
+          'unsupported',
+          'qualification_pending',
+          'eligibility_requires_asset_checks',
+        ]),
+        qualificationScope: z
+          .strictObject({
+            archiveSha256: sha256HexSchema,
+            profileSha256: sha256HexSchema,
+          })
+          .nullable()
+          .optional(),
+        qualificationReview: browserHardwareQualificationReviewSchema.nullable().optional(),
       }),
     )
     .optional(),

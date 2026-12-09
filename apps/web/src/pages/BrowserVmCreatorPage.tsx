@@ -18,10 +18,18 @@ const reasons: Record<BrowserCreatorConfiguration['reasons'][number], string> = 
   firmware_binding_mismatch: 'The firmware bindings do not match this machine.',
   firmware_unavailable: 'Required firmware is missing or retired.',
   firmware_integrity_failed: 'Required firmware failed integrity verification.',
+  firmware_verification_busy: 'Firmware verification is busy. Refresh and try again.',
   disk_template_unavailable: 'The selected disk template is unavailable.',
   construction_definition_invalid: 'The immutable construction definition failed verification.',
+  construction_definition_unavailable: 'No verified definition is attached to this revision.',
   construction_runtime_unavailable: 'No verified runtime is enabled for this construction.',
   construction_retired: 'This construction or hardware revision is retired.',
+  crosswalk_unresolved: 'This configuration has no reviewed construction attachment.',
+  missing_capability: 'The runtime lacks a required hardware capability.',
+  unsupported_parameter_combination: 'The runtime does not support this hardware combination.',
+  unsupported_media_geometry: 'The runtime does not support this media geometry.',
+  resource_budget_exceeded: 'This construction exceeds the runtime resource limits.',
+  qualification_pending: 'This definition and runtime have not been qualified together.',
 };
 
 export function BrowserHardwareSummary({
@@ -35,16 +43,17 @@ export function BrowserHardwareSummary({
     <>
       <p className="mb-2">
         <strong>
-          {construction && 'Catalog status: '}
+          {construction && configuration.reasons.length > 0 ? 'Catalog status: ' : ''}
           {qualification[0]?.toUpperCase()}
           {qualification.slice(1)}
         </strong>
         {' · '}
         {configuration.reasons.length ? 'Unavailable' : 'Technically available'}
       </p>
-      {qualification === 'experimental' && !construction && (
-        <p>Experimental hardware may not boot or work with every guest.</p>
-      )}
+      {qualification === 'experimental' &&
+        (!construction || configuration.reasons.length === 0) && (
+          <p>Experimental hardware may not boot or work with every guest.</p>
+        )}
       <dl className="vm-facts">
         <div>
           <dt>CPU</dt>
@@ -126,7 +135,7 @@ export function BrowserHardwareSummary({
 }
 
 const keyOf = (item: BrowserCreatorConfiguration) =>
-  `${item.profileId}/${item.revision}/${item.tupleId}`;
+  `${item.profileId}/${item.revision}/${item.tupleId}${item.bridgeProtocol === 3 ? '/abi3' : ''}`;
 
 export function BrowserVmCreatorPage() {
   const navigate = useNavigate();
@@ -182,6 +191,9 @@ export function BrowserVmCreatorPage() {
         tupleId: selected.tupleId,
       },
       diskTemplateId: disk || null,
+      ...(selected.construction
+        ? { constructionDigest: selected.construction.definitionDigest }
+        : {}),
     });
     if (!parsed.success) {
       setError(new Error(parsed.error.issues[0]?.message ?? 'Review your selections'));
@@ -374,7 +386,8 @@ export function BrowserVmCreatorPage() {
                 <option value="">Select an exact configuration</option>
                 {options.map((item) => (
                   <option key={keyOf(item)} value={keyOf(item)}>
-                    {item.title} · {item.qualification}
+                    {item.title}
+                    {item.bridgeProtocol === 3 ? ' (ABI 3)' : ''} · {item.qualification}
                     {item.reasons.length ? ' · unavailable' : ''}
                   </option>
                 ))}

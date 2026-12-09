@@ -30,3 +30,14 @@ export function scanBytes(code: string, down: boolean): number[] {
     ? []
     : [...(prefix === undefined ? [] : [0xe0]), byte | (down ? 0 : 0x80)];
 }
+
+export function constructionScanBytes(code: string, down: boolean, keyboard: string | undefined) {
+  const keys = scanBytes(code, down);
+  return keyboard === 'us101' ||
+    ((keyboard === 'us83' || keyboard === 'us84') &&
+      keys.length === 1 &&
+      code !== 'F11' &&
+      code !== 'F12')
+    ? keys
+    : [];
+}

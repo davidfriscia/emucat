@@ -115,9 +115,48 @@ it('retires the frame and rejects in-flight work on navigation or an invalid rep
         ok: true,
         result: { state: 'transport-ready' },
       });
+
     await rejected;
     expect(frame.isConnected).toBe(false);
     expect(fault).toHaveBeenCalledTimes(1);
     expect(validation).not.toHaveBeenCalled();
   }
+});
+
+it('keeps the frame after a nonterminal capture refusal and disposes an idle machine', async () => {
+  const { transport, fault, frame, message, port } = startFrame();
+  const first = once(port, 'message');
+  const validate = vi.fn();
+  const capture = transport.request('capture', null, validate);
+  const refused = expect(capture).rejects.toMatchObject({
+    refusal: { code: 'capture-unstable', terminal: false },
+  });
+  port.postMessage({ ...message, type: 'pcjs-ready' });
+  expect(await first).toEqual([
+    { id: 1, session: message.session, command: 'capture', payload: null },
+  ]);
+  port.postMessage({
+    id: 1,
+    session: message.session,
+    ok: false,
+    error: {
+      category: 'media',
+      code: 'capture-unstable',
+      message: 'Disk capture is uncertain.',
+      terminal: false,
+    },
+  });
+  await refused;
+  expect(frame.isConnected).toBe(true);
+  expect(validate).not.toHaveBeenCalled();
+
+  const next = once(port, 'message');
+  const closing = transport.disposeIfIdle();
+  expect(await next).toEqual([
+    { id: 2, session: message.session, command: 'dispose', payload: null },
+  ]);
+  port.postMessage({ id: 2, session: message.session, ok: true, result: { state: 'disposed' } });
+  await closing;
+  expect(frame.isConnected).toBe(false);
+  expect(fault).not.toHaveBeenCalled();
 });

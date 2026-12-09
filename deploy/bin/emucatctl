@@ -111,6 +111,7 @@ load_config() {
   : "${EMUCAT_GIT_SSH_KEY:=}"
   : "${EMUCAT_PUBLIC_URL:=}"
   : "${EMUCAT_BROWSER_RUNTIME_PORT:=8081}"
+  : "${EMUCAT_BROWSER_CONSTRUCTION_RUNTIME_PORT:=8082}"
 
   for name in EMUCAT_ROOT EMUCAT_SOCKET_DIR; do
     require_absolute "$name"
@@ -126,6 +127,9 @@ load_config() {
     ((10#$EMUCAT_BROWSER_RUNTIME_PORT > 0 && 10#$EMUCAT_BROWSER_RUNTIME_PORT <= 65535 &&
       10#$EMUCAT_BROWSER_RUNTIME_PORT != 10#$EMUCAT_HTTP_PORT)) ||
     abort "EMUCAT_BROWSER_RUNTIME_PORT must be a separate port"
+  [[ $EMUCAT_BROWSER_CONSTRUCTION_RUNTIME_PORT =~ ^[0-9]{1,5}$ ]] &&
+    ((10#$EMUCAT_BROWSER_CONSTRUCTION_RUNTIME_PORT > 0 && 10#$EMUCAT_BROWSER_CONSTRUCTION_RUNTIME_PORT <= 65535)) ||
+    abort "EMUCAT_BROWSER_CONSTRUCTION_RUNTIME_PORT is not a port"
   [[ $EMUCAT_BIND_ADDRESS =~ ^[0-9a-fA-F.:]+$ ]] || abort "EMUCAT_BIND_ADDRESS must be an IP address"
   [[ $EMUCAT_KEEP_RELEASES =~ ^[0-9]+$ && $EMUCAT_KEEP_RELEASES -ge 2 ]] ||
     abort "EMUCAT_KEEP_RELEASES must be 2 or more"
@@ -152,6 +156,7 @@ load_config() {
   [[ $host == *:* ]] && host="[$host]"
   readonly INGRESS="http://$host:$EMUCAT_HTTP_PORT"
   readonly RUNTIME_INGRESS="http://$host:$EMUCAT_BROWSER_RUNTIME_PORT"
+  readonly CONSTRUCTION_RUNTIME_INGRESS="http://$host:$EMUCAT_BROWSER_CONSTRUCTION_RUNTIME_PORT"
 
   # The server's own repository connection (decision 0055): passed to the API only for the files that exist, as
   # paths inside the container. A key without known_hosts is still passed, so that the API refuses it visibly
@@ -172,7 +177,7 @@ load_config() {
     EMUCAT_SOCKET_DIR EMUCAT_SOCKET_GID EMUCAT_APP_UID EMUCAT_APP_GID EMUCAT_BIND_ADDRESS EMUCAT_HTTP_PORT \
     EMUCAT_TRUSTED_PROXIES EMUCAT_DB_HOST_GATEWAY EMUCAT_EDGE_SUBNET EMUCAT_INTERNAL_SUBNET EMUCAT_DATABASE_SUBNET \
     EMUCAT_API_MEMORY_LIMIT EMUCAT_TRANSFERS_DIR EMUCAT_REPOSITORY_SSH_DIR EMUCAT_REPOSITORY_SSH_KEY \
-    EMUCAT_RUNTIME_CACHE EMUCAT_BROWSER_RUNTIME_PORT \
+    EMUCAT_RUNTIME_CACHE EMUCAT_BROWSER_RUNTIME_PORT EMUCAT_BROWSER_CONSTRUCTION_RUNTIME_PORT \
     EMUCAT_REPOSITORY_SSH_KNOWN_HOSTS EMUCAT_REPOSITORY_SSH_PASSPHRASE EMUCAT_REPOSITORY_SUBNET
 }
 
@@ -274,7 +279,7 @@ git_repo() {
 }
 
 compose_for() {
-  local release=$1 digest=''
+  local release=$1 digest='' construction_digest=''
   shift
   [[ $release =~ $COMMIT_RE ]] || abort "internal: invalid release $release"
   local dir=$RELEASES/$release options=()
@@ -284,7 +289,15 @@ compose_for() {
     [[ $digest =~ ^[a-f0-9]{64}$ ]] || return 1
     options=(--file "$dir/browser-runtime.compose.yaml")
   fi
-  EMUCAT_RELEASE=$release EMUCAT_RUNTIME_DIGEST=$digest docker compose --project-name "$EMUCAT_PROJECT" \
+  if [[ -f $dir/browser-construction-runtime-pin.json ]]; then
+    construction_runtime_port_available || return 1
+    [[ -f $dir/browser-construction-runtime.digest && -f $dir/browser-construction-runtime.compose.yaml ]] || return 1
+    construction_digest=$(<"$dir/browser-construction-runtime.digest")
+    [[ $construction_digest =~ ^[a-f0-9]{64}$ ]] || return 1
+    options+=(--file "$dir/browser-construction-runtime.compose.yaml")
+  fi
+  EMUCAT_RELEASE=$release EMUCAT_RUNTIME_DIGEST=$digest EMUCAT_CONSTRUCTION_RUNTIME_DIGEST=$construction_digest \
+    docker compose --project-name "$EMUCAT_PROJECT" \
     --project-directory "$dir" --file "$dir/compose.yaml" "${options[@]}" "$@"
 }
 
@@ -292,8 +305,8 @@ prepare_browser_runtime() {
   local source=$1 dir=$2 digest runtime_host protocol
   local pin=$source/deploy/browser-runtime-pin.json
   [[ -f $pin ]] || return 0
-  local B2_PUBLIC_ORIGIN='' B2_BROWSER_RUNTIME_ORIGIN=''
-  read_env_file "$EMUCAT_APP_ENV_FILE" '^(PUBLIC_ORIGIN|BROWSER_RUNTIME_ORIGIN)$' B2_
+  local B2_PUBLIC_ORIGIN='' B2_BROWSER_RUNTIME_ORIGIN='' B2_BROWSER_CONSTRUCTION_RUNTIME_ORIGIN=''
+  read_env_file "$EMUCAT_APP_ENV_FILE" '^(PUBLIC_ORIGIN|BROWSER_RUNTIME_ORIGIN|BROWSER_CONSTRUCTION_RUNTIME_ORIGIN)$' B2_
   local origin_re='^https://[a-z0-9]([a-z0-9.-]*[a-z0-9])?$'
   [[ $B2_PUBLIC_ORIGIN =~ $origin_re && $B2_BROWSER_RUNTIME_ORIGIN =~ $origin_re &&
     $B2_PUBLIC_ORIGIN != "$B2_BROWSER_RUNTIME_ORIGIN" ]] ||
@@ -321,25 +334,73 @@ prepare_browser_runtime() {
   printf '%s\n' "$runtime_host" >"$dir/browser-runtime.host"
   printf '%s\n' "$digest" >"$dir/browser-runtime.digest"
   cp -- "$pin" "$dir/browser-runtime-pin.json"
+  prepare_construction_runtime "$source" "$dir" "$origin_re" "$B2_PUBLIC_ORIGIN" \
+    "$B2_BROWSER_RUNTIME_ORIGIN" "$B2_BROWSER_CONSTRUCTION_RUNTIME_ORIGIN"
+}
+
+construction_runtime_port_available() {
+  ((10#$EMUCAT_BROWSER_CONSTRUCTION_RUNTIME_PORT != 10#$EMUCAT_HTTP_PORT &&
+    10#$EMUCAT_BROWSER_CONSTRUCTION_RUNTIME_PORT != 10#$EMUCAT_BROWSER_RUNTIME_PORT))
+}
+
+prepare_construction_runtime() {
+  local source=$1 dir=$2 origin_re=$3 app_origin=$4 legacy_origin=$5 origin=$6 digest host
+  local pin=$CONFIG_DIR/browser-construction-runtime-pin.json
+  if [[ -z $origin ]]; then
+    rm -f -- "$dir/browser-construction-runtime-pin.json"
+    return 0
+  fi
+  [[ $origin =~ $origin_re && $origin != "$app_origin" && $origin != "$legacy_origin" &&
+    -f $pin && ! -L $pin ]] && construction_runtime_port_available ||
+    fail configuration_invalid "ABI 3 requires a separate HTTPS origin, a separate port and a trusted production pin"
+  node -e 'const p = require(process.argv[1]); if (p.bridgeProtocol !== 3 || p.adapterCompatibility !== 3) process.exit(1)' "$pin" ||
+    fail configuration_invalid "ABI 3 requires an exact protocol 3 / adapter 3 pin"
+  say "Verifying the separately pinned ABI 3 browser runtime"
+  digest=$(node "$TOOLING/bin/browser-runtime.mjs" acquire "$pin" "$EMUCAT_RUNTIME_CACHE") ||
+    fail runtime_acquisition_failed "Cannot verify the ABI 3 browser runtime; the active release is unchanged"
+  [[ $digest =~ ^[a-f0-9]{64}$ ]] || fail runtime_acquisition_failed "Runtime verifier did not return a digest"
+  host=${origin#https://}
+  cp -- "$source/deploy/browser-construction-runtime.compose.yaml" "$dir/browser-construction-runtime.compose.yaml"
+  sed -e "s|@APP_ORIGIN@|$app_origin|g" -e "s|@RUNTIME_HOST@|$host|g" \
+    -e "s|@DIGEST@|$digest|g" -e 's|@LEGACY_RUNTIME_MODULE@||g' \
+    "$source/deploy/nginx/browser-runtime.conf.template" >"$dir/browser-construction-runtime.conf"
+  printf 'add_header Content-Security-Policy "frame-src %s %s" always;\n' "$legacy_origin" "$origin" \
+    >"$dir/browser-frame.conf"
+  chmod 644 -- "$dir/browser-construction-runtime.conf"
+  printf 'BROWSER_CONSTRUCTION_RUNTIME_URL=%s/%s/runtime.html\nBROWSER_CONSTRUCTION_PIN_PATH=/run/browser-construction/pin.json\nBROWSER_CONSTRUCTION_ARCHIVE_PATH=/run/browser-construction/artifact.tar\n' \
+    "$origin" "$digest" >"$dir/browser-construction-runtime.env"
+  printf '%s\n' "$host" >"$dir/browser-construction-runtime.host"
+  printf '%s\n' "$digest" >"$dir/browser-construction-runtime.digest"
+  install -m 0644 -- "$EMUCAT_RUNTIME_CACHE/$digest/artifact.tar" "$dir/browser-construction-runtime.tar"
+  install -m 0644 -- "$pin" "$dir/browser-construction-runtime-pin.json"
 }
 
 verify_cached_runtime() {
-  local dir=$RELEASES/$1 digest
-  [[ -f $dir/browser-runtime-pin.json ]] || return 0
-  digest=$(node "$TOOLING/bin/browser-runtime.mjs" verify "$dir/browser-runtime-pin.json" "$EMUCAT_RUNTIME_CACHE") ||
-    return 1
-  [[ -f $dir/browser-runtime.digest && $(<"$dir/browser-runtime.digest") == "$digest" ]]
+  local dir=$RELEASES/$1 digest name
+  for name in browser-runtime browser-construction-runtime; do
+    [[ -f $dir/$name-pin.json ]] || continue
+    digest=$(node "$TOOLING/bin/browser-runtime.mjs" verify "$dir/$name-pin.json" "$EMUCAT_RUNTIME_CACHE") ||
+      return 1
+    [[ -f $dir/$name.digest && $(<"$dir/$name.digest") == "$digest" ]] || return 1
+    if [[ $name == browser-construction-runtime ]]; then
+      cmp -s -- "$dir/$name.tar" "$EMUCAT_RUNTIME_CACHE/$digest/artifact.tar" || return 1
+    fi
+  done
 }
 
 runtime_ready() {
-  local dir=$RELEASES/$1 digest host
-  [[ -f $dir/browser-runtime-pin.json ]] || return 0
-  [[ -f $dir/browser-runtime.digest && -f $dir/browser-runtime.host ]] || return 1
-  digest=$(<"$dir/browser-runtime.digest")
-  host=$(<"$dir/browser-runtime.host")
-  [[ $digest =~ ^[a-f0-9]{64}$ ]] || return 1
-  curl --silent --fail --max-time 5 --header "Host: $host" "$RUNTIME_INGRESS/$digest/runtime.html" |
-    cmp -s -- - "$EMUCAT_RUNTIME_CACHE/$digest/static/runtime.html"
+  local dir=$RELEASES/$1 digest host ingress name
+  for name in browser-runtime browser-construction-runtime; do
+    [[ -f $dir/$name-pin.json ]] || continue
+    [[ -f $dir/$name.digest && -f $dir/$name.host ]] || return 1
+    digest=$(<"$dir/$name.digest")
+    host=$(<"$dir/$name.host")
+    [[ $digest =~ ^[a-f0-9]{64}$ ]] || return 1
+    ingress=$RUNTIME_INGRESS
+    [[ $name != browser-construction-runtime ]] || ingress=$CONSTRUCTION_RUNTIME_INGRESS
+    curl --silent --fail --max-time 5 --header "Host: $host" "$ingress/$digest/runtime.html" |
+      cmp -s -- - "$EMUCAT_RUNTIME_CACHE/$digest/static/runtime.html" || return 1
+  done
 }
 
 json_string_or_null() {
@@ -585,9 +646,12 @@ applied_migrations() {
 # --- Releases ------------------------------------------------------------------------------------------
 
 record_release() {
-  local commit=$1 previous=$2 at digest=''
+  local commit=$1 previous=$2 at digest='' construction_digest=''
   if [[ -f $RELEASES/$commit/browser-runtime-pin.json ]]; then
     digest=$(<"$RELEASES/$commit/browser-runtime.digest")
+  fi
+  if [[ -f $RELEASES/$commit/browser-construction-runtime-pin.json ]]; then
+    construction_digest=$(<"$RELEASES/$commit/browser-construction-runtime.digest")
   fi
   at=$(now_iso)
   write_atomic "$CURRENT_FILE" <<JSON
@@ -598,7 +662,8 @@ record_release() {
   "previous": "$previous",
   "branch": "$(json_escape "$EMUCAT_BRANCH")",
   "environment": "$EMUCAT_ENVIRONMENT",
-  "browserRuntimeSha256": $(json_string_or_null "$digest")
+  "browserRuntimeSha256": $(json_string_or_null "$digest"),
+  "browserConstructionRuntimeSha256": $(json_string_or_null "$construction_digest")
 }
 JSON
   printf '%s\t%s\t%s\t%s\n' "$at" "$commit" "$previous" "$OPERATION_ID" >>"$RELEASES/history.tsv"

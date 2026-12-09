@@ -21,7 +21,20 @@ const operations = [
   'capture',
   'dispose',
 ] as const satisfies readonly Pcx86Abi3Command[];
-type Authorization = Pick<ConstructionBrowserLaunch, 'definition' | 'media'>;
+type Media = ConstructionBrowserLaunch['media'];
+type Slot = Media['floppy']['slots'][number];
+type Authorization = {
+  definition: ConstructionBrowserLaunch['definition'];
+  media: {
+    hardDisk: Media['hardDisk'];
+    floppy: {
+      controller: string;
+      slots: (Omit<Slot, 'selected'> & {
+        selected: Omit<NonNullable<Slot['selected']>, 'sha256'> | null;
+      })[];
+    };
+  };
+};
 
 function same(value: unknown, expected: unknown) {
   return value !== undefined && canonicalPcx86Json(value) === canonicalPcx86Json(expected);

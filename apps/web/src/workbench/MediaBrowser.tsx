@@ -1,6 +1,7 @@
 import { useCallback, useState } from 'react';
 import { useAsync } from '../useAsync';
 import type { CollectionMember, WorkbenchLibrary } from './library-media';
+import { driveLabels, type DriveIndex } from './adapter';
 
 function group<T>(values: readonly T[], key: (value: T) => string) {
   const result = new Map<string, T[]>();
@@ -29,6 +30,7 @@ export function MediaBrowser({
   initial,
   drive,
   onDrive,
+  drives = [0, 1],
   insert,
   canInsert,
   compatible = ({ disk }) => disk.capacity !== null,
@@ -38,8 +40,9 @@ export function MediaBrowser({
   nextOffset?: number | null;
   readPage?: WorkbenchLibrary['readPage'];
   initial: string;
-  drive: 0 | 1;
-  onDrive: (drive: 0 | 1) => void;
+  drive: DriveIndex;
+  onDrive: (drive: DriveIndex) => void;
+  drives?: readonly DriveIndex[];
   insert: (disk: CollectionMember) => void;
   canInsert: (disk: CollectionMember) => boolean;
   compatible?: (disk: CollectionMember) => boolean;
@@ -287,7 +290,7 @@ export function MediaBrowser({
                 <dt>Compatibility</dt>
                 <dd>
                   {selected.disk.capacity
-                    ? `${compatible(selected) ? 'Compatible' : 'Incompatible'} with drive ${drive === 0 ? 'A' : 'B'} · ${selected.disk.capacity} KiB`
+                    ? `${compatible(selected) ? 'Compatible' : 'Incompatible'} with drive ${driveLabels[drive]} · ${selected.disk.capacity} KiB`
                     : selected.disk.availability}
                 </dd>
                 <dt>Access</dt>
@@ -305,9 +308,18 @@ export function MediaBrowser({
       <div className="wb-actions">
         <label>
           Target drive{' '}
-          <select value={drive} onChange={(event) => onDrive(event.target.value === '0' ? 0 : 1)}>
-            <option value={0}>Drive A</option>
-            <option value={1}>Drive B</option>
+          <select
+            value={drive}
+            onChange={(event) => {
+              const next = drives.find((index) => String(index) === event.target.value);
+              if (next !== undefined) onDrive(next);
+            }}
+          >
+            {drives.map((index) => (
+              <option key={index} value={index}>
+                Drive {driveLabels[index]}
+              </option>
+            ))}
           </select>
         </label>
         <button

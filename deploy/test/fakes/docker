@@ -109,6 +109,7 @@ case ${1:-} in
         if [[ $fail == up ]]; then echo "container unhealthy" >&2; exit 1; fi
         printf '%s' "${EMUCAT_RELEASE:?}" >"$fake/running"
         printf '%s' "${EMUCAT_RUNTIME_DIGEST:-}" >"$fake/running-runtime"
+        printf '%s' "${EMUCAT_CONSTRUCTION_RUNTIME_DIGEST:-}" >"$fake/running-construction-runtime"
         exit 0
         ;;
       ps) [[ -s $fake/running ]] && echo "container-${2:-}"; exit 0 ;;

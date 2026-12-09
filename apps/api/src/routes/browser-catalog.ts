@@ -44,11 +44,14 @@ export function registerBrowserCatalogRoutes(
   dependencies: BrowserDependencies,
   uploadGate: UploadGate,
 ): void {
-  const { pool, session, cookie, storage, browserWorkbench } = dependencies;
+  const { pool, session, cookie, storage, browserWorkbench, browserConstructionRuntime } =
+    dependencies;
+  const workbenchEnabled = Boolean(browserWorkbench || browserConstructionRuntime);
   const onRequest = [noStore, requireSession({ pool, session, cookie })];
   const resolution = (request: FastifyRequest) => ({
     mediaRoot: browserWorkbench?.mediaRoot ?? dependencies.browserLibraryMediaRoot ?? '',
     dynamicRuntime: browserWorkbench?.protocol === 2,
+    constructionRuntime: browserConstructionRuntime,
     onFirmwareError: (err: unknown, firmwareId: string) =>
       request.log.error({ err, firmwareId }, 'Browser hardware firmware is missing or corrupt'),
   });
@@ -66,7 +69,7 @@ export function registerBrowserCatalogRoutes(
         pool,
         sessionOf(request).user.id,
         request.params,
-        Boolean(browserWorkbench),
+        workbenchEnabled,
       );
       if (!vm) throw new ApiError(404, 'vm_not_found', 'Virtual machine not found');
       const binding = await findOwnedVmBinding(pool, sessionOf(request).user.id, request.params);
@@ -100,7 +103,7 @@ export function registerBrowserCatalogRoutes(
       return sendMediaFile(request, reply, storage, key, 'no-store');
     },
   );
-  if (browserWorkbench) {
+  if (workbenchEnabled) {
     const mutation = [...onRequest, requireSameOrigin(dependencies.publicOrigin)];
     api.get<{ Querystring: z.infer<typeof configurationQuery> }>(
       '/browser/configurations',
@@ -140,6 +143,6 @@ export function registerBrowserCatalogRoutes(
         return reply.status(204).send();
       },
     );
-    registerBrowserWorkbenchRoutes(api, dependencies, browserWorkbench, uploadGate);
+    registerBrowserWorkbenchRoutes(api, dependencies, uploadGate);
   }
 }

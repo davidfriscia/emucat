@@ -15,6 +15,7 @@ import {
   changeBrowserHardwareRevision,
   createBrowserHardwareDraft,
   createBrowserHardwareConfiguration,
+  reviewBrowserConstructionQualification,
   reviewBrowserHardwareQualification,
   updateBrowserHardwareDraft,
 } from '../../api';
@@ -339,7 +340,99 @@ function ProfileEditor({
                             .map(({ use, assetId }) => `${use}: ${assetId}`)
                             .join(', ') || 'None'}
                         </dd>
+                        {construction.qualificationScope && (
+                          <>
+                            <dt>Runtime archive SHA-256</dt>
+                            <dd className="text-break">
+                              {construction.qualificationScope.archiveSha256}
+                            </dd>
+                            <dt>Capability profile SHA-256</dt>
+                            <dd className="text-break">
+                              {construction.qualificationScope.profileSha256}
+                            </dd>
+                          </>
+                        )}
+                        {construction.qualificationReview && (
+                          <>
+                            <dt>Latest review for this runtime</dt>
+                            <dd className="text-break">
+                              {construction.qualificationReview.qualification}:{' '}
+                              {construction.qualificationReview.evidence}
+                            </dd>
+                          </>
+                        )}
                       </dl>
+                      {construction.qualificationScope && (
+                        <form
+                          className="mb-3"
+                          onSubmit={(event) => {
+                            event.preventDefault();
+                            const scope = construction.qualificationScope;
+                            if (!scope) return;
+                            const data = new FormData(event.currentTarget);
+                            void mutate(() =>
+                              reviewBrowserConstructionQualification(
+                                profile.id,
+                                construction.revision,
+                                tuple.id,
+                                {
+                                  ...browserHardwareQualificationReviewSchema.parse({
+                                    qualification: data.get('qualification'),
+                                    evidenceKind: data.get('evidenceKind'),
+                                    evidence: data.get('evidence'),
+                                  }),
+                                  definitionDigest: construction.digest,
+                                  ...scope,
+                                },
+                              ),
+                            );
+                          }}
+                        >
+                          <fieldset disabled={actionPending} className="d-grid gap-2">
+                            <legend className="h6">Review this ABI 3 runtime and definition</legend>
+                            <p>
+                              Record exact qualification evidence, not synthetic construction or
+                              capability admission alone. This does not change legacy qualification.
+                            </p>
+                            <label>
+                              ABI 3 qualification status
+                              <select
+                                name="qualification"
+                                className="form-select"
+                                defaultValue={
+                                  construction.qualificationReview?.qualification ?? 'inventoried'
+                                }
+                              >
+                                <option value="inventoried">Inventoried (pending)</option>
+                                <option value="experimental">Experimental</option>
+                                <option value="validated">Validated</option>
+                                <option value="unsupported">Unsupported</option>
+                              </select>
+                            </label>
+                            <label>
+                              ABI 3 evidence source
+                              <select name="evidenceKind" className="form-select">
+                                <option value="automated">Automated qualification</option>
+                                <option value="owner_reported">Project owner report</option>
+                              </select>
+                            </label>
+                            <label>
+                              ABI 3 evidence and limitations
+                              <textarea
+                                name="evidence"
+                                className="form-control"
+                                maxLength={2000}
+                                required
+                              />
+                            </label>
+                            <div>
+                              <button className="btn btn-outline-secondary btn-sm">
+                                Record scoped ABI 3 review
+                              </button>
+                            </div>
+                          </fieldset>
+                        </form>
+                      )}
                     </details>
                   ))
                 ) : (

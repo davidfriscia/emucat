@@ -547,17 +547,55 @@ const standaloneSelect = `SELECT image.id AS imageId, image.name AS imageName, i
   WHERE image.kind = 'image' AND image.status = 'published' AND NOT EXISTS
     (SELECT 1 FROM browser_software_set_items item WHERE item.image_id = image.id)`;
 
-function mountCapacity(row: Pick<MountImageRow, 'metadata' | 'size'>) {
-  const m = decode<Image['metadata']>(row.metadata);
-  return m.format === 'raw' && m.mediaKind === 'floppy' && validGeometry(m.geometry, row.size)
-    ? floppyCapacity(m.geometry)
+type DriveGeometries = readonly (readonly (readonly number[])[])[];
+const mountable = (row: Pick<MountImageRow, 'metadata' | 'size'>) => {
+  const { format, mediaKind, geometry } = decode<Image['metadata']>(row.metadata);
+  return format === 'raw' && mediaKind === 'floppy' && validGeometry(geometry, row.size)
+    ? geometry
     : null;
+};
+
+function mountCapacity(row: Pick<MountImageRow, 'metadata' | 'size'>) {
+  return floppyCapacity(mountable(row));
 }
 
-async function mountImage(root: string, row: MountImageRow): Promise<BrowserSoftwareMountImage> {
+function constructionDrives(
+  row: Pick<MountImageRow, 'metadata' | 'size'>,
+  drives: DriveGeometries,
+) {
+  const geometry = mountable(row);
+  if (!geometry) return [];
+  const chs = [
+    geometry.cylinders,
+    geometry.heads,
+    geometry.sectorsPerTrack,
+    geometry.bytesPerSector,
+  ];
+  return ([0, 1, 2, 3] as const).filter((index) =>
+    drives[index]?.some((shape) => shape.every((axis, position) => axis === chs[position])),
+  );
+}
+
+async function mountImage(
+  root: string,
+  row: MountImageRow,
+  drives?: DriveGeometries,
+): Promise<BrowserSoftwareMountImage> {
   const { format, geometry, originalFilename } = decode<Image['metadata']>(row.metadata);
   const { sha256, size } = row;
-  const capacity = mountCapacity(row);
+  const legacy = drives ? null : mountCapacity(row);
+  const compatibleDrives = drives
+    ? constructionDrives(row, drives)
+    : legacy
+      ? ([0, 1] as const)
+      : [];
+  const capacityKiB = size / 1024;
+  const capacity =
+    legacy ??
+    (compatibleDrives.length &&
+    (capacityKiB === 360 || capacityKiB === 1200 || capacityKiB === 1440)
+      ? capacityKiB
+      : null);
   const availability = capacity
     ? (await softwareAssetPresent(root, { sha256, size }))
       ? 'available'
@@ -571,20 +609,24 @@ async function mountImage(root: string, row: MountImageRow): Promise<BrowserSoft
     geometry,
     capacity,
     availability,
-    compatibleDrives: capacity ? [0, 1] : [],
+    compatibleDrives: [...compatibleDrives],
     sha256,
     size,
   };
 }
 
-async function mountItem(root: string, row: MountRow): Promise<BrowserSoftwareMountItem> {
+async function mountItem(
+  root: string,
+  row: MountRow,
+  drives?: DriveGeometries,
+): Promise<BrowserSoftwareMountItem> {
   return {
     title: { id: row.titleId, name: row.titleName },
     release: { id: row.releaseId, name: row.releaseName },
     distribution: { id: row.distributionId, name: row.distributionName, language: row.language },
     set: { id: row.setId, name: row.setName },
     item: { id: row.itemId, ordinal: row.ordinal, label: row.label },
-    image: await mountImage(root, row),
+    image: await mountImage(root, row, drives),
   };
 }
 
@@ -593,6 +635,7 @@ export async function listMounts(
   root: string,
   query: Query,
   requireReference = true,
+  drives?: DriveGeometries,
 ): Promise<BrowserSoftwareWorkbenchPage> {
   const { limit, offset } = pageOptions(query);
   const filters: string[] = [];
@@ -654,9 +697,9 @@ export async function listMounts(
       'The bound reference image is unavailable',
     );
   const [items, standaloneImages, referenceItem] = await Promise.all([
-    Promise.all(rows.slice(0, limit).map((row) => mountItem(root, row))),
-    Promise.all(standalone.slice(0, limit).map((row) => mountImage(root, row))),
-    reference ? mountItem(root, reference) : null,
+    Promise.all(rows.slice(0, limit).map((row) => mountItem(root, row, drives))),
+    Promise.all(standalone.slice(0, limit).map((row) => mountImage(root, row, drives))),
+    reference ? mountItem(root, reference, drives) : null,
   ]);
   return {
     items,
@@ -671,6 +714,7 @@ export async function listMounts(
 export async function getMountAsset(
   pool: Pool,
   imageId: string,
+  drives?: DriveGeometries,
 ): Promise<{ sha256: string; size: number }> {
   const row = await withTransaction(pool, async (db) => {
     const [[member]] = await db.execute<MountRow[]>(`${mountSelect} WHERE image.id = ? LIMIT 1`, [
@@ -684,7 +728,7 @@ export async function getMountAsset(
     return standalone;
   });
   if (!row) throw notFound();
-  if (!mountCapacity(row))
+  if (drives ? !constructionDrives(row, drives).length : !mountCapacity(row))
     throw new ApiError(
       422,
       'software_incompatible',

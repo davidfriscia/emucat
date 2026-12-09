@@ -6,7 +6,8 @@ export interface LibraryDisk {
   size: number;
   sha256: string;
   geometry: string | null;
-  capacity: 360 | 1200 | null;
+  chs?: FloppyGeometry;
+  capacity: 360 | 1200 | 1440 | null;
   availability: string;
 }
 
@@ -56,3 +57,4 @@ export function adjacentDisk(
     ) ?? null
   );
 }
+import type { FloppyGeometry } from './adapter';

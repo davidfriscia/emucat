@@ -66,6 +66,7 @@ describe('private browser catalog and detail', () => {
       title: 'Construction preview',
       reasons: ['construction_runtime_unavailable'],
       construction: {
+        definitionDigest: 'd'.repeat(64),
         busAddressBits: 32,
         chipset: 'deskpro386',
         keyboard: 'us101',

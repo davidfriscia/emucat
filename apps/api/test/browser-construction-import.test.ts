@@ -214,6 +214,7 @@ it('preserves populated B4 and enforces exact immutable construction references 
     expect(await readiness()).toEqual({ database: 'ok', migrations: 'failed' });
     expect((await migrate(database.options)).applied).toEqual([
       '0029_browser_machine_construction',
+      '0030_browser_construction_qualification',
     ]);
     expect(await snapshot()).toEqual(before);
     expect(await readiness()).toEqual({ database: 'ok', migrations: 'ok' });
@@ -360,6 +361,7 @@ it('preserves populated B4 and enforces exact immutable construction references 
           video: 'CGA',
           conventionalBytes: 262_144,
           construction: {
+            definitionDigest: ibm.digest,
             busAddressBits: 20,
             chipset: '5150',
             keyboard: 'us83',

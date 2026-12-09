@@ -57,12 +57,14 @@ import { registerPublicCatalogRoutes } from './public-catalog.js';
 import { registerBrowserCatalogRoutes } from './browser-catalog.js';
 import { registerBrowserHardwareLibraryRoutes } from './browser-hardware-library.js';
 import { registerBrowserSoftwareLibraryRoutes } from './browser-software-library.js';
+import type { ConstructionRuntime } from '../browser-workbench/construction-runtime.js';
 
 /** Everything the routes used by the web application need. */
 export interface BrowserDependencies {
   pool: Pool;
   browserEmulationEnabled?: boolean;
   browserWorkbench?: { runtimeUrl: string; mediaRoot: string; protocol?: 1 | 2 } | undefined;
+  browserConstructionRuntime?: ConstructionRuntime | undefined;
   browserLibraryMediaRoot?: string | undefined;
   storage: MediaStorage;
   /** Per-VM Markdown notes (decision 0053). Without it, the notes routes answer 503 notes_unavailable. */
@@ -144,6 +146,7 @@ export async function registerBrowserRoutes(
         session: dependencies.session,
         cookie: dependencies.cookie,
         mediaRoot,
+        constructionRuntime: dependencies.browserConstructionRuntime,
         ...(dependencies.publicOrigin ? { publicOrigin: dependencies.publicOrigin } : {}),
         ...(dependencies.browserWorkbench
           ? {
@@ -154,7 +157,9 @@ export async function registerBrowserRoutes(
       });
       registerBrowserSoftwareLibraryRoutes(api, dependencies, {
         mediaRoot,
-        workbenchEnabled: Boolean(dependencies.browserWorkbench),
+        workbenchEnabled: Boolean(
+          dependencies.browserWorkbench || dependencies.browserConstructionRuntime,
+        ),
       });
     }
   }

@@ -317,11 +317,11 @@ export const constructionBrowserLaunchSchema = z
           const expected = pcx86DiskGeometry(authorized.table, slot.selected.driveType);
           if (
             !slot.selectable ||
+            !slot.constraint ||
             !expected ||
             !same(slot.selected.chs, expected) ||
-            (slot.constraint &&
-              (slot.selected.driveType !== slot.constraint.type ||
-                !same(slot.selected.chs, slot.constraint.chs)))
+            slot.selected.driveType !== slot.constraint.type ||
+            !same(slot.selected.chs, slot.constraint.chs)
           )
             refuse('media', 'A hard disk selection does not match its table, type or exact CHS.');
           hardDiskBytes += chsBytes(slot.selected.chs);

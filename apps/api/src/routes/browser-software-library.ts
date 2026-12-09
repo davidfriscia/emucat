@@ -35,7 +35,7 @@ import {
   saveSetItems,
 } from '../browser-library/software/store.js';
 import { findOwnedReference } from '../browser-workbench/reference-store.js';
-import { findOwnedVmBinding } from '../browser-workbench/hardware-resolution.js';
+import { findOwnedVmBinding, resolveSelection } from '../browser-workbench/hardware-resolution.js';
 import { ApiError } from '../errors.js';
 import { UploadGate } from '../media/uploads.js';
 import type { BrowserDependencies } from './browser.js';
@@ -51,11 +51,15 @@ const batchBodyLimit = Math.ceil(BROWSER_SOFTWARE_MAX_BATCH_BYTES / 3) * 4 + 128
 
 export function registerBrowserSoftwareLibraryRoutes(
   parent: FastifyInstance,
-  dependencies: Pick<BrowserDependencies, 'pool' | 'session' | 'cookie' | 'publicOrigin'>,
+  dependencies: Pick<
+    BrowserDependencies,
+    'pool' | 'session' | 'cookie' | 'publicOrigin' | 'browserConstructionRuntime'
+  >,
   { mediaRoot, workbenchEnabled }: { mediaRoot: string; workbenchEnabled: boolean },
 ): void {
   const { pool, publicOrigin } = dependencies;
   const importGate = new UploadGate(2);
+  const privateRead = requireSameOrigin(publicOrigin, true);
   const readGate = new UploadGate(8);
   const reading = new WeakSet<FastifyRequest>();
   const releaseRead = async (request: FastifyRequest) => {
@@ -64,11 +68,43 @@ export function registerBrowserSoftwareLibraryRoutes(
 
   async function requireBinding(request: FastifyRequest<{ Params: BrowserVmIdentity }>) {
     const owner = sessionOf(request).user.id;
-    if (await findOwnedVmBinding(pool, owner, request.params)) return false;
+    const owned = await findOwnedVmBinding(pool, owner, request.params);
+    if (owned?.constructionDigest) {
+      await privateRead(request);
+      const { construction } = await resolveSelection(
+        pool,
+        owned,
+        {
+          mediaRoot,
+          dynamicRuntime: false,
+          constructionRuntime: dependencies.browserConstructionRuntime,
+          verifyFirmware: false,
+          onFirmwareError: (err, firmwareId) =>
+            request.log.error(
+              { err, firmwareId },
+              'Browser hardware firmware is missing or corrupt',
+            ),
+        },
+        false,
+        false,
+        owned.constructionDigest,
+      );
+      if (!construction)
+        throw new ApiError(
+          503,
+          'browser_configuration_unavailable',
+          'The bound construction is unavailable',
+        );
+      return {
+        reference: false,
+        drives: construction.media.floppy.slots.map((slot) => slot.supportedGeometries),
+      };
+    }
+    if (owned) return { reference: false };
     const binding = await findOwnedReference(pool, owner, request.params);
     if (!binding) throw new ApiError(404, 'vm_not_found', 'Virtual machine not found');
     await reconcileReference(pool, binding.install_sha256);
-    return true;
+    return { reference: true };
   }
 
   void parent.register(
@@ -85,8 +121,8 @@ export function registerBrowserSoftwareLibraryRoutes(
           '/vms/:emulatorType/:vmName/library',
           { schema: { params: browserVmIdentitySchema, ...query } },
           async (request) => {
-            const reference = await requireBinding(request);
-            return listMounts(pool, mediaRoot, request.query, reference);
+            const { reference, drives } = await requireBinding(request);
+            return listMounts(pool, mediaRoot, request.query, reference, drives);
           },
         );
         api.get<{ Params: BrowserVmIdentity & { imageId: string } }>(
@@ -97,8 +133,8 @@ export function registerBrowserSoftwareLibraryRoutes(
             onRequestAbort: releaseRead,
           },
           async (request, reply) => {
-            await requireBinding(request);
-            const asset = await getMountAsset(pool, request.params.imageId);
+            const { drives } = await requireBinding(request);
+            const asset = await getMountAsset(pool, request.params.imageId, drives);
             if (!readGate.tryEnter())
               throw new ApiError(
                 503,

@@ -25,6 +25,9 @@ case $url in
   */runtime.html)
     ((healthy)) || exit 22
     digest=$(cat "$fake/running-runtime" 2>/dev/null || true)
+    if [[ $url != */"$digest"/runtime.html ]]; then
+      digest=$(cat "$fake/running-construction-runtime" 2>/dev/null || true)
+    fi
     [[ $digest =~ ^[0-9a-f]{64}$ && $url == */"$digest"/runtime.html ]] || exit 22
     root=$(cd "$fake/../.." && pwd)
     cat "$root/state/browser-runtimes/$digest/static/runtime.html" || exit 22

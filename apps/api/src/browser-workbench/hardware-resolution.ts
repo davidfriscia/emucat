@@ -15,6 +15,8 @@ import { z } from 'zod';
 import { readDecodedFirmware } from '../browser-library/hardware/store.js';
 import { ApiError } from '../errors.js';
 import { curatedMachine } from './curated-hardware.js';
+import { resolveConstruction, type ResolvedConstruction } from './construction-resolution.js';
+import type { ConstructionRuntime } from './construction-runtime.js';
 
 type Database = Pool | PoolConnection;
 type ReadLog = (error: unknown, firmwareId: string) => void;
@@ -88,6 +90,8 @@ export interface HardwareResolutionOptions {
   mediaRoot: string;
   dynamicRuntime: boolean;
   onFirmwareError: ReadLog;
+  constructionRuntime?: ConstructionRuntime | undefined;
+  verifyFirmware?: boolean;
 }
 
 async function resolve(
@@ -97,17 +101,23 @@ async function resolve(
   forCreation: boolean,
   lock: boolean,
   boundConstructionDigest?: string,
-) {
+): Promise<{
+  configuration: BrowserCreatorConfiguration;
+  machine: ReturnType<typeof curatedMachine>;
+  firmware: Partial<Record<Pcx86FirmwareRole, Buffer>>;
+  construction?: ResolvedConstruction;
+}> {
   const curated = curatedMachine(row.tupleId);
   const construction =
     boundConstructionDigest !== undefined || (forCreation && !curated && !!row.definitionDigest);
   const machine = construction ? undefined : curated;
   const reasons: BrowserCreatorConfiguration['reasons'] = [];
   if (forCreation && row.state !== 'published') reasons.push('revision_not_published');
-  if (row.qualification === 'inventoried' || row.qualification === 'unsupported')
+  if (row.qualification === 'unsupported' || (!construction && row.qualification === 'inventoried'))
     reasons.push(row.qualification);
   if (!construction) {
     if (!machine) reasons.push('machine_not_representable');
+    if (!machine && !row.definitionDigest) reasons.push('crosswalk_unresolved');
     if (!options.dynamicRuntime) reasons.push('runtime_not_compatible');
   }
 
@@ -143,8 +153,13 @@ async function resolve(
   };
   const firmware: Partial<Record<Pcx86FirmwareRole, Buffer>> = {};
   if (construction) {
-    reasons.push('construction_runtime_unavailable');
+    configuration.bridgeProtocol = 3;
+    if (!options.constructionRuntime) reasons.push('construction_runtime_unavailable');
     if (row.state === 'retired' || row.retiredDefinition) reasons.push('construction_retired');
+    if (!row.definitionDigest) {
+      reasons.push('construction_definition_unavailable');
+      return { configuration, machine: undefined, firmware };
+    }
     let candidate: unknown;
     if (row.canonicalDefinition) {
       try {
@@ -175,6 +190,7 @@ async function resolve(
       const hdc = components.find((part) => part.type === 'hdc');
       if (bus && board && keyboard) {
         configuration.construction = {
+          definitionDigest: verified.definition.digest,
           busAddressBits: bus.addressBits,
           chipset: board.model,
           keyboard: keyboard.model,
@@ -203,6 +219,18 @@ async function resolve(
           .find((part) => part.type === 'fdc')
           ?.slots.map(({ id, capacityKiB }) => ({ id, capacityKiB, mediaKiB: [] })) ?? [];
       configuration.diskSlots = hdc ? [{ id: 'C', controller: hdc.table, templates: [] }] : [];
+      if (options.constructionRuntime && row.state !== 'retired' && !row.retiredDefinition) {
+        const resolved = await resolveConstruction(
+          db,
+          configuration,
+          verified.definition,
+          options.constructionRuntime,
+          options,
+          lock,
+        );
+        if (resolved)
+          return { configuration, machine: undefined, firmware, construction: resolved };
+      }
     }
     return { configuration, machine: undefined, firmware };
   }
@@ -300,6 +328,10 @@ export async function listCreatorConfigurations(
   const items = [];
   for (const row of rows.slice(0, limit)) {
     items.push((await resolve(pool, row, options, true, false)).configuration);
+    if (curatedMachine(row.tupleId) && row.definitionDigest)
+      items.push(
+        (await resolve(pool, row, options, true, false, row.definitionDigest)).configuration,
+      );
   }
   return { items, nextOffset: rows.length > limit ? offset + limit : null };
 }

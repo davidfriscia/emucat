@@ -1,25 +1,40 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import type {
-  LegacyBrowserWorkbenchLaunch,
+  BrowserWorkbenchLaunch,
   BrowserVmIdentity,
   Pcx86FirmwareRole,
 } from '@emucat/contracts';
-import { fetchBrowserAsset, fetchDynamicBrowserAsset, uploadBrowserScreenshot } from '../api';
-import type { Floppy, MachineInput, WorkbenchAdapter, WorkbenchStatus } from './adapter';
+import {
+  fetchBrowserAsset,
+  fetchConstructionBrowserAsset,
+  fetchDynamicBrowserAsset,
+  uploadBrowserScreenshot,
+} from '../api';
+import {
+  geometryBytes,
+  type DriveIndex,
+  type Floppy,
+  type MachineInput,
+  type WorkbenchAdapter,
+  type WorkbenchStatus,
+} from './adapter';
+import { canonicalPcx86Json } from '@emucat/contracts';
 import type { CollectionMember, WorkbenchLibrary } from './library-media';
 import { PCx86Adapter, WorkbenchRefusal } from './pcx86-adapter';
+import { PCx86Abi3Adapter } from './pcx86-abi3-adapter';
 
 type State =
   'Ready' | 'Starting' | 'Running' | 'Paused' | 'Stopping' | 'Stopped' | 'Faulted' | 'Closed';
 type Drive = { mounted: CollectionMember | null; last: CollectionMember | null };
-type Drives = [Drive, Drive];
+type Drives = [Drive, Drive, Drive, Drive];
 type Inputs =
   | Omit<Extract<MachineInput, { bios: ArrayBuffer }>, 'bays'>
-  | Omit<Extract<MachineInput, { machine: string }>, 'bays'>;
+  | Omit<Extract<MachineInput, { machine: string }>, 'bays'>
+  | Omit<Extract<MachineInput, { construction: object }>, 'bays'>;
 
 export function useWorkbenchSession(
   vm: BrowserVmIdentity,
-  launch: LegacyBrowserWorkbenchLaunch,
+  launch: BrowserWorkbenchLaunch,
   frame: RefObject<HTMLDivElement | null>,
   library: WorkbenchLibrary,
 ) {
@@ -28,9 +43,11 @@ export function useWorkbenchSession(
   const [drives, setDrives] = useState<Drives>(() => [
     { mounted: library.reference, last: library.reference },
     { mounted: null, last: null },
+    { mounted: null, last: null },
+    { mounted: null, last: null },
   ]);
   const driveState = useRef<Drives>(drives);
-  const mountedBytes = useRef<[Floppy | null, Floppy | null]>([null, null]);
+  const mountedBytes = useRef<(Floppy | null)[]>([]);
   const operation = useRef(false);
   const scope = useRef<AbortController | null>(null);
   const statusPending = useRef(false);
@@ -43,6 +60,7 @@ export function useWorkbenchSession(
   const [preview, setPreview] = useState<Blob | null>(null);
 
   const faulted = (error: unknown) => {
+    if (scope.current?.signal.aborted) return;
     setFault(error instanceof Error ? error.message : 'Runtime operation failed');
     adapter.current?.dispose();
     adapter.current = null;
@@ -54,7 +72,7 @@ export function useWorkbenchSession(
     scope.current = lifetime;
     const interval = window.setInterval(() => {
       const current = adapter.current;
-      if (!current || operation.current || statusPending.current) return;
+      if (lifetime.signal.aborted || !current || operation.current || statusPending.current) return;
       statusPending.current = true;
       void current
         .status()
@@ -84,11 +102,12 @@ export function useWorkbenchSession(
     }, 350);
     return () => {
       lifetime.abort();
+      scope.current = null;
       window.clearInterval(interval);
       adapter.current?.dispose();
       adapter.current = null;
       media.current = null;
-      mountedBytes.current = [null, null];
+      mountedBytes.current = [];
     };
   }, []);
 
@@ -125,7 +144,13 @@ export function useWorkbenchSession(
         { cause: error },
       );
     }
-    return { id: disk.id, bytes, capacity: disk.capacity, readOnly: true } satisfies Floppy;
+    return {
+      id: disk.id,
+      bytes,
+      capacity: disk.capacity,
+      readOnly: true,
+      ...(disk.chs ? { chs: disk.chs } : {}),
+    } satisfies Floppy;
   }
 
   function start() {
@@ -134,7 +159,37 @@ export function useWorkbenchSession(
       setState('Starting');
       if (!media.current) {
         const fetchSignal = AbortSignal.any([signal, AbortSignal.timeout(45_000)]);
-        if ('machine' in launch) {
+        if ('kind' in launch) {
+          const firmware = new Map<string, ArrayBuffer>();
+          const selectedDisk = launch.media.hardDisk?.slots[0]?.selected;
+          const disk = selectedDisk
+            ? await fetchConstructionBrowserAsset(
+                vm,
+                'disk',
+                {
+                  size: geometryBytes(selectedDisk.chs),
+                  sha256: selectedDisk.sha256,
+                },
+                fetchSignal,
+              )
+            : undefined;
+          for (const use of launch.firmware) {
+            firmware.set(
+              use.use,
+              await fetchConstructionBrowserAsset(
+                vm,
+                { firmwareUse: use.use },
+                {
+                  size: use.decoded.bytes,
+                  sha256: use.decoded.sha256,
+                },
+                fetchSignal,
+              ),
+            );
+          }
+          if (signal.aborted) return;
+          media.current = { construction: launch, firmware, ...(disk ? { disk } : {}) };
+        } else if ('machine' in launch) {
           const fetchRole = async (role: Pcx86FirmwareRole) => {
             const expected = launch.assets[role];
             return expected
@@ -164,18 +219,34 @@ export function useWorkbenchSession(
         }
       }
       const floppySignal = AbortSignal.any([signal, AbortSignal.timeout(15_000)]);
-      const [floppyA, floppyB] = await Promise.all([
-        mountedBytes.current[0] ?? loadFloppy(driveState.current[0].mounted, floppySignal),
-        mountedBytes.current[1] ?? loadFloppy(driveState.current[1].mounted, floppySignal),
-      ]);
+      const physicalSlots = 'kind' in launch ? launch.media.floppy.slots.length : 2;
+      const floppies = await Promise.all(
+        driveState.current
+          .slice(0, physicalSlots)
+          .map(
+            ({ mounted }, index) =>
+              mountedBytes.current[index] ?? loadFloppy(mounted, floppySignal),
+          ),
+      );
       if (signal.aborted) return;
-      mountedBytes.current = [floppyA, floppyB];
+      mountedBytes.current = floppies;
       if (!frame.current) throw new Error('The display is unavailable');
       const image = media.current;
-      const current = new PCx86Adapter(frame.current, launch.runtime, faulted);
-      adapter.current = current;
       try {
-        await current.initialize({ ...image, bays: [floppyA, floppyB] });
+        let current: WorkbenchAdapter;
+        if ('construction' in image) {
+          const constructed = new PCx86Abi3Adapter(frame.current, image.construction, faulted);
+          adapter.current = constructed;
+          await constructed.initialize({ ...image, bays: floppies });
+          current = constructed;
+        } else {
+          if ('kind' in launch)
+            throw new Error('The runtime working copy does not match its launch');
+          const legacy = new PCx86Adapter(frame.current, launch.runtime, faulted);
+          adapter.current = legacy;
+          await legacy.initialize({ ...image, bays: [floppies[0] ?? null, floppies[1] ?? null] });
+          current = legacy;
+        }
         const next = await current.start();
         if (!next.running || next.aborted) throw new Error('The emulator did not start');
         if (!signal.aborted) {
@@ -218,14 +289,17 @@ export function useWorkbenchSession(
       const result = await current.captureStable();
       if (signal.aborted) return;
       if (result.busy) {
-        setState(state);
+        if (result.paused) setStatus(result.paused);
+        setState(result.paused ? 'Paused' : state);
         setMessage(
-          'The disk controller is busy. Wait for guest activity to finish, then retry Stop.',
+          result.message ??
+            'The disk controller is busy. Wait for guest activity to finish, then retry Stop.',
         );
         return;
       }
       if (result.image) {
-        if ('machine' in media.current) media.current.disk = result.image;
+        if ('machine' in media.current || 'construction' in media.current)
+          media.current.disk = result.image;
         else media.current.image = result.image;
       }
       current.dispose();
@@ -236,16 +310,32 @@ export function useWorkbenchSession(
     }, state);
   }
 
-  function exchange(bay: 0 | 1, member: CollectionMember | null) {
+  function exchange(bay: DriveIndex, member: CollectionMember | null) {
     const live = state === 'Running' || state === 'Paused';
     if (!live && state !== 'Ready' && state !== 'Stopped') return;
     asynchronous(async (signal) => {
       if (
         member &&
-        'machine' in launch &&
-        (member.disk.capacity === null || !launch.floppyBays[bay].includes(member.disk.capacity))
+        (member.disk.capacity === null ||
+          ('kind' in launch
+            ? !member.disk.chs ||
+              !launch.media.floppy.slots[bay]?.supportedGeometries.some(
+                (geometry) => canonicalPcx86Json(geometry) === canonicalPcx86Json(member.disk.chs),
+              )
+            : (bay !== 0 && bay !== 1) ||
+              member.disk.capacity === 1440 ||
+              ('machine' in launch &&
+                !launch.floppyBays[bay].some((capacity) => capacity === member.disk.capacity))))
       )
         throw new WorkbenchRefusal('The floppy image is incompatible with this drive');
+      if (
+        'kind' in launch &&
+        member &&
+        driveState.current.some(
+          ({ mounted }, index) => index !== bay && mounted?.disk.id === member.disk.id,
+        )
+      )
+        throw new WorkbenchRefusal('This image is already mounted in another drive');
       const floppy = await loadFloppy(
         member,
         AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
@@ -270,6 +360,15 @@ export function useWorkbenchSession(
       mountedBytes.current[bay] = floppy;
       driveState.current = drives;
       setDrives(drives);
+    }, state);
+  }
+
+  function selectDisplay(id: string) {
+    if (state !== 'Running' && state !== 'Paused') return;
+    asynchronous(async (signal) => {
+      const next = await adapter.current?.selectDisplay?.(id);
+      if (!next) throw new WorkbenchRefusal('This display is unavailable');
+      if (!signal.aborted) setStatus(next);
     }, state);
   }
 
@@ -325,12 +424,23 @@ export function useWorkbenchSession(
   }
 
   function close() {
-    scope.current?.abort();
-    adapter.current?.dispose();
-    adapter.current = null;
+    const lifetime = scope.current;
+    lifetime?.abort();
+    const current = adapter.current;
+    const graceful = !operation.current && !statusPending.current && current?.disposeGracefully?.();
+    if (!graceful) {
+      current?.dispose();
+      adapter.current = null;
+    }
     media.current = null;
-    mountedBytes.current = [null, null];
+    mountedBytes.current = [];
     setState('Closed');
+    return graceful
+      ? graceful.then(() => {
+          if (adapter.current === current) adapter.current = null;
+          return scope.current === lifetime;
+        })
+      : undefined;
   }
 
   return {
@@ -345,10 +455,13 @@ export function useWorkbenchSession(
     run,
     stop,
     exchange,
+    selectDisplay,
     screenshot,
     saveScreenshot,
     close,
     key: (code: string, down: boolean) => input((guest) => guest.keyInput(code, down)),
     release: () => input((guest) => guest.releaseAll()),
+    mouse: (dx: number, dy: number, buttons: number) =>
+      input((guest) => guest.mouse?.(dx, dy, buttons) ?? Promise.resolve()),
   };
 }

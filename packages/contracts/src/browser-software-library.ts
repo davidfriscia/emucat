@@ -235,9 +235,9 @@ export const browserSoftwareMountImageSchema = summary.extend({
   originalFilename: z.string().max(255),
   format: browserSoftwareFormatSchema,
   geometry: browserSoftwareGeometrySchema.nullable(),
-  capacity: z.literal([360, 1200]).nullable(),
+  capacity: z.literal([360, 1200, 1440]).nullable(),
   availability: z.enum(['available', 'missing', 'incompatible']),
-  compatibleDrives: z.literal([0, 1]).array().max(2),
+  compatibleDrives: z.literal([0, 1, 2, 3]).array().max(4),
 });
 export const browserSoftwareMountItemSchema = z.strictObject({
   title: summary,

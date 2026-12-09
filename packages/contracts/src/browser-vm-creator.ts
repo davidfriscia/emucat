@@ -36,10 +36,18 @@ export const browserHardwareReasonSchema = z.enum([
   'firmware_binding_mismatch',
   'firmware_unavailable',
   'firmware_integrity_failed',
+  'firmware_verification_busy',
   'disk_template_unavailable',
   'construction_definition_invalid',
+  'construction_definition_unavailable',
   'construction_runtime_unavailable',
   'construction_retired',
+  'crosswalk_unresolved',
+  'missing_capability',
+  'unsupported_parameter_combination',
+  'unsupported_media_geometry',
+  'resource_budget_exceeded',
+  'qualification_pending',
 ]);
 export type BrowserHardwareReason = z.infer<typeof browserHardwareReasonSchema>;
 
@@ -69,8 +77,10 @@ export const browserCreatorConfigurationSchema = hardwareSelectionSchema.extend(
     }),
   ),
   firmware: z.array(z.strictObject({ role: pcx86FirmwareRoleSchema, label: z.string() })),
+  bridgeProtocol: z.literal(3).optional(),
   construction: z
     .strictObject({
+      definitionDigest: z.string().regex(/^[0-9a-f]{64}$/),
       busAddressBits: z.union([z.literal(20), z.literal(24), z.literal(32)]),
       chipset: z.string().min(1).max(16),
       keyboard: z.string().min(1).max(16),

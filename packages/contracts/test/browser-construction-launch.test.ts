@@ -118,12 +118,12 @@ it('rejects a replaced definition, a renamed firmware consumer, an unrepresented
     expect(constructionBrowserLaunchSchema.safeParse(descriptor).success).toBe(false);
 });
 
-it('rejects an AT geometry substituted for a COMPAQ drive even in an unconstrained slot', async () => {
+it('rejects an AT geometry substituted for a COMPAQ drive and selection in an unconstrained slot', async () => {
   const machine = pcx86ConstructionSchema.parse(deskpro);
   const hdc = machine.components.find((part) => part.type === 'hdc');
   const fdc = machine.components.find((part) => part.type === 'fdc');
   if (!hdc?.slots[0] || !fdc) throw new Error('Expected Deskpro disk controllers');
-  hdc.slots[0].constraint = null;
+  hdc.slots[0].constraint = { type: 4, chs: [1023, 8, 17, 512] };
   machine.digest = createHash('sha256').update(canonicalPcx86Construction(machine)).digest('hex');
   expect((await verifyPcx86Construction(machine)).ok).toBe(true);
   const input = fixture();
@@ -184,6 +184,10 @@ it('rejects an AT geometry substituted for a COMPAQ drive even in an unconstrain
   };
   expect(constructionBrowserLaunchSchema.safeParse(launch).success).toBe(true);
   launch.media.hardDisk.slots[0]!.selected!.chs = [940, 8, 17, 512];
+  expect(constructionBrowserLaunchSchema.safeParse(launch).success).toBe(false);
+  hdc.slots[0].constraint = null;
+  launch.media.hardDisk.slots[0]!.constraint = null;
+  launch.media.hardDisk.slots[0]!.selected!.chs = [1023, 8, 17, 512];
   expect(constructionBrowserLaunchSchema.safeParse(launch).success).toBe(false);
 });
 

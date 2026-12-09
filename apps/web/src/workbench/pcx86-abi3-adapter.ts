@@ -1,0 +1,442 @@
+import {
+  BROWSER_SCREENSHOT_MAX_BYTES,
+  canonicalPcx86Json,
+  pcx86GeometrySchema,
+  validatePcx86Abi3Initialization,
+  verifyPcx86Construction,
+  type ConstructionBrowserLaunch,
+} from '@emucat/contracts';
+import { z } from 'zod';
+import {
+  geometryBytes,
+  type ConstructionMachineInput,
+  type DriveIndex,
+  type Floppy,
+  type WorkbenchAdapter,
+  type WorkbenchStatus,
+} from './adapter';
+import { WorkbenchRefusal } from './pcx86-adapter';
+import { Abi3RuntimeRefusal, Abi3Transport } from './pcx86-abi3-transport';
+import { constructionScanBytes } from './pcx86-input';
+
+const same = (a: unknown, b: unknown) => canonicalPcx86Json(a) === canonicalPcx86Json(b);
+const displaySchema = z.object({
+  id: z.string(),
+  mode: z.number().nullable(),
+  width: z.number(),
+  height: z.number(),
+  presentationWidth: z.number(),
+  presentationHeight: z.number(),
+});
+const floppySelection = z.object({
+  id: z.string(),
+  chs: pcx86GeometrySchema,
+  readOnly: z.boolean(),
+});
+const activeStatus = z.object({
+  state: z.enum(['ready', 'running', 'paused']),
+  running: z.boolean(),
+  aborted: z.boolean(),
+  busy: z.boolean(),
+  leds: z.number().nullable(),
+  displays: z.array(displaySchema),
+  activeDisplay: z.string().nullable(),
+  mouseActive: z.boolean(),
+  floppies: z.array(
+    z.object({
+      slot: z.string(),
+      motor: z.boolean(),
+      changed: z.boolean(),
+      uncertain: z.boolean(),
+      selected: floppySelection.nullable(),
+    }),
+  ),
+});
+const captureExport = z.object({
+  controller: z.string(),
+  slot: z.literal(0),
+  id: z.string(),
+  chs: pcx86GeometrySchema,
+  bytes: z.instanceof(ArrayBuffer),
+});
+type State = z.infer<typeof activeStatus>['state'];
+type Launch = ConstructionBrowserLaunch;
+type Slots = Launch['media']['floppy']['slots'];
+const unexpected = (area: string) => new Error(`The ABI 3 runtime reported unexpected ${area}`);
+
+export class PCx86Abi3Adapter implements WorkbenchAdapter {
+  private readonly transport: Abi3Transport;
+  private readonly displays;
+  private readonly keyboard;
+  private readonly hasMouse;
+  private bays: (Floppy | null)[] = [];
+  private display: string | null = null;
+  private current: WorkbenchStatus | undefined;
+
+  constructor(
+    container: HTMLElement,
+    private readonly launch: Launch,
+    onFault: (error: Error) => void,
+  ) {
+    const { runtime, definition } = launch;
+    this.displays = definition.components.filter((part) => part.type === 'video');
+    this.keyboard = definition.components.find((part) => part.type === 'keyboard')?.model;
+    this.hasMouse = definition.components.some((part) => part.type === 'mouse');
+    this.transport = new Abi3Transport(
+      container,
+      { ...runtime, profileSha256: runtime.profile.sha256 },
+      onFault,
+    );
+  }
+
+  private medium(slot: Slots[number], floppy: Floppy | null) {
+    if (!floppy) return null;
+    if (
+      !floppy.chs ||
+      !slot.supportedGeometries.some((geometry) => same(geometry, floppy.chs)) ||
+      floppy.bytes.byteLength !== geometryBytes(floppy.chs) ||
+      floppy.capacity * 1024 !== floppy.bytes.byteLength
+    )
+      throw new WorkbenchRefusal('The floppy image does not match the exact drive geometry');
+    return {
+      id: floppy.id,
+      controller: this.launch.media.floppy.controller,
+      slot: slot.id,
+      capacityKiB: floppy.capacity,
+      chs: floppy.chs,
+      readOnly: true,
+      bytes: floppy.bytes.slice(0),
+    };
+  }
+
+  private verifyStatus(raw: unknown, bays = this.bays, expected?: State): WorkbenchStatus {
+    const state = activeStatus.parse(raw);
+    if ((expected && state.state !== expected) || (state.running && state.state !== 'running'))
+      throw unexpected('machine state');
+    if (
+      state.activeDisplay !== this.display ||
+      state.displays.length !== this.displays.length ||
+      state.displays.some((display, index) => {
+        const authorized = this.displays[index];
+        return (
+          display.id !== authorized?.id ||
+          display.presentationWidth !== authorized.screenWidth ||
+          display.presentationHeight !== authorized.screenHeight
+        );
+      })
+    )
+      throw unexpected('display topology');
+    if ((state.mouseActive && !this.hasMouse) || (this.keyboard === 'us83' && state.leds !== null))
+      throw unexpected('input devices');
+    const slots = this.launch.media.floppy.slots;
+    if (
+      state.floppies.length !== slots.length ||
+      state.floppies.some(({ slot, selected, changed }, index) => {
+        const medium = bays[index];
+        return (
+          slot !== slots[index]?.id ||
+          changed ||
+          !same(selected, medium ? { id: medium.id, chs: medium.chs, readOnly: true } : null)
+        );
+      })
+    )
+      throw unexpected('floppy topology');
+    const active = state.displays.find(({ id }) => id === state.activeDisplay);
+    return {
+      state: state.state,
+      running: state.running,
+      aborted: state.aborted,
+      busy: state.busy,
+      width: active?.width ?? 0,
+      height: active?.height ?? 0,
+      mode: active?.mode ?? null,
+      leds: state.leds,
+      activeDisplay: state.activeDisplay,
+      mouseActive: state.mouseActive,
+      drives: state.floppies.map(
+        ({ selected, changed, uncertain }) => selected && { id: selected.id, changed, uncertain },
+      ),
+      floppyStatus: state.floppies.map(({ motor, changed, uncertain }) => ({
+        motor,
+        changed,
+        uncertain,
+      })),
+    };
+  }
+
+  private async command(
+    command:
+      'status' | 'start' | 'pause' | 'resume' | 'stop' | 'reset' | 'scan' | 'releaseAll' | 'mouse',
+    payload: unknown = null,
+    expected?: State,
+  ) {
+    try {
+      return await this.transport.request(
+        command,
+        payload,
+        (raw) => (this.current = this.verifyStatus(raw, this.bays, expected)),
+      );
+    } catch (error) {
+      if (error instanceof Abi3RuntimeRefusal && !error.refusal.terminal)
+        throw new WorkbenchRefusal(error.message, { cause: error });
+      throw error;
+    }
+  }
+
+  async initialize(input: ConstructionMachineInput) {
+    const { definition, firmware, media } = this.launch;
+    if (input.construction !== this.launch || !(await verifyPcx86Construction(definition)).ok)
+      throw unexpected('immutable construction identity');
+    if (media.floppy.slots.some(({ selected }) => selected !== null))
+      throw unexpected('initial floppy selection; select media in the Workbench');
+    this.bays = [...input.bays];
+    const floppies = media.floppy.slots.map((slot, index) =>
+      this.medium(slot, this.bays[index] ?? null),
+    );
+    const selectedBytes = floppies.reduce(
+      (total, floppy) => total + (floppy?.bytes.byteLength ?? 0),
+      0,
+    );
+    if (!this.withinBudget(selectedBytes))
+      throw new WorkbenchRefusal('The selected media exceed the runtime budget');
+    const hardDisks =
+      media.hardDisk?.slots.map(({ index, selected }) => {
+        if (!selected) return null;
+        if (!input.disk || input.disk.byteLength !== geometryBytes(selected.chs) || !media.hardDisk)
+          throw unexpected('authorized hard disk geometry');
+        return {
+          id: selected.id,
+          controller: media.hardDisk.controller,
+          slot: index,
+          table: media.hardDisk.table,
+          driveType: selected.driveType,
+          chs: selected.chs,
+          bytes: input.disk.slice(0),
+        };
+      }) ?? [];
+    await this.transport.request(
+      'initialize',
+      {
+        definition,
+        firmware: firmware.map(({ originalBytes, ...use }) => {
+          const bytes = input.firmware.get(use.use);
+          if (originalBytes <= 0 || bytes?.byteLength !== use.decoded.bytes)
+            throw unexpected('authorized firmware');
+          return { ...use, buffer: bytes.slice(0) };
+        }),
+        media: { floppies, hardDisks },
+      },
+      (raw) =>
+        validatePcx86Abi3Initialization(raw, {
+          definition,
+          media: {
+            ...media,
+            floppy: {
+              ...media.floppy,
+              slots: media.floppy.slots.map((slot, index) => {
+                const floppy = floppies[index];
+                return {
+                  ...slot,
+                  selected: floppy
+                    ? {
+                        id: floppy.id,
+                        chs: floppy.chs,
+                        readOnly: true,
+                      }
+                    : null,
+                };
+              }),
+            },
+          },
+        }),
+    );
+    const first = this.displays[0];
+    if (!first) throw unexpected('display topology');
+    return this.selectDisplay(first.id);
+  }
+
+  private withinBudget(floppyBytes: number) {
+    const { budgets, media, firmware } = this.launch;
+    const disk = media.hardDisk?.slots[0]?.selected;
+    const mediaBytes = floppyBytes + (disk ? geometryBytes(disk.chs) : 0);
+    return (
+      floppyBytes <= budgets.floppyBytes &&
+      mediaBytes <= budgets.selectedMediaBytes &&
+      mediaBytes + firmware.reduce((total, use) => total + use.decoded.bytes, 0) <=
+        budgets.transferBytes
+    );
+  }
+
+  start() {
+    return this.command('start', null, 'running');
+  }
+  pause() {
+    return this.command('pause', null, 'paused');
+  }
+  resume() {
+    return this.command('resume', null, 'running');
+  }
+  reset() {
+    return this.command('reset');
+  }
+  status() {
+    return this.command('status');
+  }
+  async releaseAll() {
+    await this.command('releaseAll');
+  }
+
+  async keyInput(code: string, down: boolean) {
+    const keys = constructionScanBytes(code, down, this.keyboard);
+    if (keys.length) await this.command('scan', keys);
+  }
+
+  async mouse(dx: number, dy: number, buttons: number) {
+    if (!this.current?.mouseActive) return;
+    const clamp = (value: number) => Math.max(-127, Math.min(127, Math.trunc(value)));
+    await this.command('mouse', { dx: clamp(dx), dy: clamp(dy), buttons: buttons & 3 });
+  }
+
+  async selectDisplay(id: string) {
+    const authorized = this.displays.find((part) => part.id === id);
+    if (!authorized) throw new WorkbenchRefusal('This display is unavailable');
+    try {
+      await this.transport.request(
+        'display',
+        { display: this.displays.length === 1 ? null : id },
+        (raw) => {
+          const display = displaySchema.parse(raw);
+          if (
+            display.id !== id ||
+            display.presentationWidth !== authorized.screenWidth ||
+            display.presentationHeight !== authorized.screenHeight
+          )
+            throw unexpected('selected display');
+          this.display = id;
+        },
+      );
+      return this.status();
+    } catch (error) {
+      if (error instanceof Abi3RuntimeRefusal && !error.refusal.terminal)
+        throw new WorkbenchRefusal(error.message, { cause: error });
+      throw error;
+    }
+  }
+
+  async screenshot() {
+    const display = this.displays.find(({ id }) => id === this.display);
+    if (!display) throw new WorkbenchRefusal('No display is selected');
+    try {
+      return await this.transport
+        .request(
+          'screenshot',
+          { display: this.displays.length === 1 ? null : display.id },
+          async (raw) => {
+            const result = z.object({ display: z.string(), png: z.instanceof(Blob) }).parse(raw);
+            const header = await result.png.slice(0, 24).arrayBuffer();
+            const bytes = new DataView(header);
+            if (
+              result.display !== display.id ||
+              header.byteLength !== 24 ||
+              bytes.getUint32(0) !== 0x89504e47 ||
+              bytes.getUint32(4) !== 0x0d0a1a0a ||
+              bytes.getUint32(8) !== 13 ||
+              bytes.getUint32(12) !== 0x49484452 ||
+              bytes.getUint32(16) !== display.screenWidth ||
+              bytes.getUint32(20) !== display.screenHeight
+            )
+              throw unexpected('screenshot identity or PNG');
+            return result.png;
+          },
+        )
+        .then((png) => {
+          if (
+            png.size > Math.min(this.launch.budgets.screenshotBytes, BROWSER_SCREENSHOT_MAX_BYTES)
+          )
+            throw new WorkbenchRefusal('The screenshot is over the gallery size limit');
+          return png;
+        });
+    } catch (error) {
+      if (error instanceof Abi3RuntimeRefusal && !error.refusal.terminal)
+        throw new WorkbenchRefusal(error.message, { cause: error });
+      throw error;
+    }
+  }
+
+  async exchange(index: DriveIndex, floppy: Floppy | null) {
+    const { slots, controller } = this.launch.media.floppy;
+    const slot = slots[index];
+    if (!slot) throw new WorkbenchRefusal('This floppy drive is unavailable');
+    if (
+      floppy &&
+      this.bays.some((other, position) => position !== index && other?.id === floppy.id)
+    )
+      throw new WorkbenchRefusal('This image is already mounted in another drive');
+    const next = [...this.bays];
+    next[index] = floppy;
+    if (!this.withinBudget(next.reduce((sum, row) => sum + (row?.bytes.byteLength ?? 0), 0)))
+      throw new WorkbenchRefusal('The selected media exceed the runtime budget');
+    try {
+      return await this.transport.request(
+        'exchange',
+        { controller, slot: slot.id, medium: this.medium(slot, floppy) },
+        (raw) => {
+          const reply = z.object({ status: z.unknown(), exports: z.tuple([]) }).parse(raw);
+          const status = this.verifyStatus(reply.status, next);
+          if (status.floppyStatus?.[index]?.uncertain) throw unexpected('floppy exchange');
+          this.bays = next;
+          this.current = status;
+          return status;
+        },
+      );
+    } catch (error) {
+      if (error instanceof Abi3RuntimeRefusal && !error.refusal.terminal)
+        throw new WorkbenchRefusal(error.message, { cause: error });
+      throw error;
+    }
+  }
+
+  async captureStable() {
+    const paused = await this.command('stop', null, 'paused');
+    try {
+      return await this.transport.request('capture', null, (raw) => {
+        const { exports } = z.object({ exports: z.array(captureExport).max(1) }).parse(raw);
+        const disk = this.launch.media.hardDisk;
+        const selected = disk?.slots[0]?.selected;
+        const row = exports[0];
+        if (
+          selected
+            ? !row ||
+              row.controller !== disk?.controller ||
+              row.id !== selected.id ||
+              !same(row.chs, selected.chs) ||
+              row.bytes.byteLength !== geometryBytes(selected.chs) ||
+              row.bytes.byteLength > this.launch.budgets.captureBytes
+            : !!row
+        )
+          throw unexpected('complete captured media');
+        return { busy: false as const, ...(row ? { image: row.bytes } : {}) };
+      });
+    } catch (error) {
+      if (
+        error instanceof Abi3RuntimeRefusal &&
+        !error.refusal.terminal &&
+        ['media-busy', 'capture-unstable'].includes(error.refusal.code)
+      )
+        return {
+          busy: true as const,
+          paused,
+          message: `${error.message} No new changes were retained.`,
+        };
+      throw error;
+    }
+  }
+
+  dispose() {
+    this.transport.cancel();
+  }
+
+  disposeGracefully() {
+    return this.transport.disposeIfIdle();
+  }
+}
