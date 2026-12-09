@@ -13,6 +13,8 @@ export * from './media.js';
 export * from './notes.js';
 export * from './operations.js';
 export * from './ova-import.js';
+export * from './pcx86-construction.js';
+export * from './pcx86-construction-validation.js';
 export * from './protocol.js';
 export * from './registration.js';
 export * from './remaster.js';

@@ -1,0 +1,104 @@
+{
+  "root": "machines/pcx86/ibm/5160/cga/512kb/machine.xml",
+  "status": "unsupported-component",
+  "parsing": "passed",
+  "referenceResolution": "passed",
+  "structuralProjection": "partial",
+  "semanticValidation": "not-run",
+  "runtimeCapabilities": "not-evaluated",
+  "runtimeInitialization": "not-run",
+  "executionQualification": "not-run",
+  "issues": [
+    {
+      "category": "projection",
+      "code": "unsupported_component",
+      "message": "Source element is not an admitted hardware component.",
+      "component": "fpu8087",
+      "sourcePath": "machines/pcx86/ibm/5160/cga/512kb/machine.xml"
+    }
+  ],
+  "componentTypes": [
+    "bus",
+    "ram",
+    "rom",
+    "rom",
+    "rom",
+    "video",
+    "fdc",
+    "hdc",
+    "cpu",
+    "keyboard",
+    "chipset",
+    "serial",
+    "serial",
+    "mouse"
+  ],
+  "closure": [
+    {
+      "path": "machines/pcx86/ibm/5160/cga/512kb/machine.xml",
+      "sha256": "6dd77a46f51f6b51c082729c33fca5a5954743a9f09b85b1d1325900f7adf9c8"
+    },
+    {
+      "path": "machines/pcx86/ibm/fdc/library.xml",
+      "sha256": "5296bea88ed8504b16657dc74065a88dc649c67c29f030bd22c2391667dd0a7e"
+    },
+    {
+      "path": "machines/pcx86/ibm/hdc/10mb/pcdos200-empty2-xt3.xml",
+      "sha256": "cc661a13bdc503056c896f07143137c0e120fbc85c06ab41702bcc086dac6760"
+    },
+    {
+      "path": "machines/pcx86/ibm/keyboard/us83-softkeys.xml",
+      "sha256": "115ddc7607bf4d28030a13bb4be62fcd215990d3be5a818bdea71339bb27ab12"
+    },
+    {
+      "path": "machines/pcx86/ibm/video/cga/ibm-cga-lock.xml",
+      "sha256": "156f5c372eacef68074b0f23826a7034e8aa204bd7b2881b7b9076a8b9fe4d51"
+    }
+  ],
+  "excluded": [
+    {
+      "path": "machines/pcx86/ibm/5160/cga/512kb/machine.xml",
+      "directive": "site-style"
+    },
+    {
+      "path": "machines/pcx86/ibm/5160/cga/512kb/machine.xml",
+      "directive": "presentation"
+    },
+    {
+      "path": "machines/pcx86/ibm/5160/cga/512kb/machine.xml",
+      "directive": "debugger"
+    },
+    {
+      "path": "machines/pcx86/ibm/5160/cga/512kb/machine.xml",
+      "directive": "site-polyfill"
+    },
+    {
+      "path": "machines/pcx86/ibm/video/cga/ibm-cga-lock.xml",
+      "directive": "presentation"
+    },
+    {
+      "path": "machines/pcx86/ibm/fdc/library.xml",
+      "directive": "presentation"
+    },
+    {
+      "path": "machines/pcx86/ibm/fdc/library.xml",
+      "directive": "demo-mount"
+    },
+    {
+      "path": "machines/pcx86/ibm/fdc/library.xml",
+      "directive": "external-library"
+    },
+    {
+      "path": "machines/pcx86/ibm/hdc/10mb/pcdos200-empty2-xt3.xml",
+      "directive": "presentation"
+    },
+    {
+      "path": "machines/pcx86/ibm/hdc/10mb/pcdos200-empty2-xt3.xml",
+      "directive": "demo-mount"
+    },
+    {
+      "path": "machines/pcx86/ibm/keyboard/us83-softkeys.xml",
+      "directive": "presentation"
+    }
+  ]
+}

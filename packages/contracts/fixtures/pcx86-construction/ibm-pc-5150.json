@@ -1,0 +1,267 @@
+{
+  "schema": "emucat.pcx86.machine-construction",
+  "version": 1,
+  "engine": {
+    "id": "pcx86",
+    "version": "2.30",
+    "revision": "3f4b8fb08c8552256623b9ab93916beda1fa375c"
+  },
+  "source": {
+    "repository": "davidfriscia/pcjs",
+    "revision": "7461b71afee6af4ff997d65602ef33b9d9ad28f4",
+    "root": "machines/pcx86/ibm/5150/cga/256kb/machine.xml",
+    "compiler": "1.0.0",
+    "closure": [
+      {
+        "path": "machines/pcx86/ibm/5150/cga/256kb/machine.xml",
+        "sha256": "af56a1f607a14f5628ce0424943cdc3d71fc8ac493ecc3a87926bad07f1c0cb6"
+      },
+      {
+        "path": "machines/pcx86/ibm/fdc/library.xml",
+        "sha256": "5296bea88ed8504b16657dc74065a88dc649c67c29f030bd22c2391667dd0a7e"
+      },
+      {
+        "path": "machines/pcx86/ibm/keyboard/us83-softkeys.xml",
+        "sha256": "115ddc7607bf4d28030a13bb4be62fcd215990d3be5a818bdea71339bb27ab12"
+      },
+      {
+        "path": "machines/pcx86/ibm/video/cga/ibm-cga.xml",
+        "sha256": "9788eb0121f3a839d52fb770f42e54a9a372255f66ca5af296e920ad943c3864"
+      }
+    ]
+  },
+  "components": [
+    {
+      "id": "pc-cga-256k",
+      "sourcePath": "machines/pcx86/ibm/5150/cga/256kb/machine.xml",
+      "type": "bus",
+      "addressBits": 20
+    },
+    {
+      "id": "ramLow",
+      "sourcePath": "machines/pcx86/ibm/5150/cga/256kb/machine.xml",
+      "type": "ram",
+      "role": "conventional",
+      "address": 0,
+      "length": 262144,
+      "allocation": "chipset-switches",
+      "biosTest": false
+    },
+    {
+      "id": "romBASIC",
+      "sourcePath": "machines/pcx86/ibm/5150/cga/256kb/machine.xml",
+      "type": "rom",
+      "role": "basic",
+      "address": 1007616,
+      "length": 32768,
+      "aliases": [],
+      "firmware": "fw-romBASIC"
+    },
+    {
+      "id": "romBIOS",
+      "sourcePath": "machines/pcx86/ibm/5150/cga/256kb/machine.xml",
+      "type": "rom",
+      "role": "bios",
+      "address": 1040384,
+      "length": 8192,
+      "aliases": [],
+      "firmware": "fw-romBIOS"
+    },
+    {
+      "id": "videoCGA",
+      "sourcePath": "machines/pcx86/ibm/video/cga/ibm-cga.xml",
+      "type": "video",
+      "model": "cga",
+      "memoryBytes": 16384,
+      "screenWidth": 1280,
+      "screenHeight": 800,
+      "font": {
+        "kind": "asset",
+        "layout": "ibm-cga-mda-8k",
+        "firmware": "fw-videoCGA"
+      }
+    },
+    {
+      "id": "fdcNEC",
+      "sourcePath": "machines/pcx86/ibm/fdc/library.xml",
+      "type": "fdc",
+      "model": "pcx86-fdc",
+      "slots": [
+        {
+          "id": "A",
+          "capacityKiB": 360,
+          "empty": "no-medium"
+        },
+        {
+          "id": "B",
+          "capacityKiB": 360,
+          "empty": "no-medium"
+        }
+      ]
+    },
+    {
+      "id": "keyboard",
+      "sourcePath": "machines/pcx86/ibm/keyboard/us83-softkeys.xml",
+      "type": "keyboard",
+      "model": "us83"
+    },
+    {
+      "id": "cpu8088",
+      "sourcePath": "machines/pcx86/ibm/5150/cga/256kb/machine.xml",
+      "type": "cpu",
+      "model": 8088,
+      "hz": 4772727
+    },
+    {
+      "id": "chipset",
+      "sourcePath": "machines/pcx86/ibm/5150/cga/256kb/machine.xml",
+      "type": "chipset",
+      "model": "5150",
+      "sw1": "01001001",
+      "sw2": "10011000",
+      "monitor": "color",
+      "speaker": true
+    },
+    {
+      "id": "com1",
+      "sourcePath": "machines/pcx86/ibm/5150/cga/256kb/machine.xml",
+      "type": "serial",
+      "adapter": 1
+    },
+    {
+      "id": "lpt1",
+      "sourcePath": "machines/pcx86/ibm/5150/cga/256kb/machine.xml",
+      "type": "parallel",
+      "adapter": 2
+    }
+  ],
+  "firmware": [
+    {
+      "id": "fw-romBASIC",
+      "consumer": "romBASIC",
+      "role": "basic",
+      "format": "json5",
+      "sourcePath": "machines/pcx86/ibm/5150/rom/basic/BASIC100.json5",
+      "required": true
+    },
+    {
+      "id": "fw-romBIOS",
+      "consumer": "romBIOS",
+      "role": "bios",
+      "format": "json5",
+      "sourcePath": "machines/pcx86/ibm/5150/rom/bios/1981-04-24/PCBIOS-REV1.json5",
+      "required": true
+    },
+    {
+      "id": "fw-videoCGA",
+      "consumer": "videoCGA",
+      "role": "video-font",
+      "format": "json5",
+      "sourcePath": "machines/pcx86/ibm/video/cga/IBM-CGA.json5",
+      "required": true
+    }
+  ],
+  "capabilities": [
+    "bus.20",
+    "chipset.5150",
+    "chipset.speaker",
+    "cpu.8088",
+    "fdc.pcx86",
+    "keyboard.us83",
+    "pcx86.v2",
+    "peripheral.parallel",
+    "peripheral.serial",
+    "ram.chipset-switches",
+    "ram.conventional",
+    "rom.mapped",
+    "video.cga",
+    "video.font.ibm-cga-mda-8k"
+  ],
+  "defaults": [
+    {
+      "component": "chipset",
+      "field": "monitor",
+      "kind": "engine-derived"
+    },
+    {
+      "component": "chipset",
+      "field": "speaker",
+      "kind": "engine-default"
+    },
+    {
+      "component": "pc-cga-256k",
+      "field": "addressBits",
+      "kind": "engine-default"
+    },
+    {
+      "component": "ramLow",
+      "field": "length",
+      "kind": "engine-derived"
+    },
+    {
+      "component": "videoCGA",
+      "field": "model",
+      "kind": "engine-derived"
+    },
+    {
+      "component": "videoCGA",
+      "field": "memoryBytes",
+      "kind": "engine-default"
+    },
+    {
+      "component": "videoCGA",
+      "field": "font",
+      "kind": "engine-derived"
+    },
+    {
+      "component": "fdcNEC",
+      "field": "slots",
+      "kind": "engine-derived"
+    },
+    {
+      "component": "cpu8088",
+      "field": "hz",
+      "kind": "engine-default"
+    }
+  ],
+  "overrides": [],
+  "excluded": [
+    {
+      "path": "machines/pcx86/ibm/5150/cga/256kb/machine.xml",
+      "directive": "site-style"
+    },
+    {
+      "path": "machines/pcx86/ibm/5150/cga/256kb/machine.xml",
+      "directive": "presentation"
+    },
+    {
+      "path": "machines/pcx86/ibm/5150/cga/256kb/machine.xml",
+      "directive": "debugger"
+    },
+    {
+      "path": "machines/pcx86/ibm/5150/cga/256kb/machine.xml",
+      "directive": "site-polyfill"
+    },
+    {
+      "path": "machines/pcx86/ibm/video/cga/ibm-cga.xml",
+      "directive": "presentation"
+    },
+    {
+      "path": "machines/pcx86/ibm/fdc/library.xml",
+      "directive": "presentation"
+    },
+    {
+      "path": "machines/pcx86/ibm/fdc/library.xml",
+      "directive": "demo-mount"
+    },
+    {
+      "path": "machines/pcx86/ibm/fdc/library.xml",
+      "directive": "external-library"
+    },
+    {
+      "path": "machines/pcx86/ibm/keyboard/us83-softkeys.xml",
+      "directive": "presentation"
+    }
+  ],
+  "digest": "823d389dd7fd23a7bdd0c03cd8c377d8f644498a4f40d93a96ab7e3ef72e61de"
+}

@@ -12,6 +12,7 @@
     "test": "vitest run",
     "test:e2e": "vitest run --config e2e/vitest.config.ts",
     "db:migrate": "tsx src/db/migrate-cli.ts",
+    "pcx86:construction": "tsx src/browser-construction/cli.ts",
     "build:ntfs-wasm": "node scripts/build-ntfs-wasm.mjs",
     "build:deflate-wasm": "node scripts/build-deflate-wasm.mjs"
   },
@@ -33,6 +34,7 @@
     "@types/ssh2": "^1.15.6",
     "@types/ws": "^8.18.2",
     "playwright-core": "1.56.1",
+    "saxes": "6.0.0",
     "tsx": "^4.23.15",
     "typescript": "~6.0.3",
     "vitest": "^5.1.0",

@@ -1,0 +1,916 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "schema": {
+      "type": "string",
+      "const": "emucat.pcx86.machine-construction"
+    },
+    "version": {
+      "type": "number",
+      "const": 1
+    },
+    "engine": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "const": "pcx86"
+        },
+        "version": {
+          "type": "string",
+          "const": "2.30"
+        },
+        "revision": {
+          "type": "string",
+          "const": "3f4b8fb08c8552256623b9ab93916beda1fa375c"
+        }
+      },
+      "required": ["id", "version", "revision"],
+      "additionalProperties": false
+    },
+    "source": {
+      "type": "object",
+      "properties": {
+        "repository": {
+          "type": "string",
+          "const": "davidfriscia/pcjs"
+        },
+        "revision": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$"
+        },
+        "root": {
+          "type": "string",
+          "maxLength": 256,
+          "pattern": "^machines\\/pcx86(?:\\/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*\\/[A-Za-z0-9_-][A-Za-z0-9_.-]*\\.xml$"
+        },
+        "compiler": {
+          "type": "string",
+          "const": "1.0.0"
+        },
+        "closure": {
+          "minItems": 1,
+          "maxItems": 64,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string",
+                "maxLength": 256,
+                "pattern": "^machines\\/pcx86(?:\\/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*\\/[A-Za-z0-9_-][A-Za-z0-9_.-]*\\.xml$"
+              },
+              "sha256": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              }
+            },
+            "required": ["path", "sha256"],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": ["repository", "revision", "root", "compiler", "closure"],
+      "additionalProperties": false
+    },
+    "components": {
+      "minItems": 1,
+      "maxItems": 48,
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "maxLength": 48,
+                "pattern": "^[A-Za-z][A-Za-z0-9_-]*$"
+              },
+              "sourcePath": {
+                "type": "string",
+                "maxLength": 256,
+                "pattern": "^machines\\/pcx86(?:\\/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*\\/[A-Za-z0-9_-][A-Za-z0-9_.-]*\\.xml$"
+              },
+              "type": {
+                "type": "string",
+                "const": "cpu"
+              },
+              "model": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "const": 8088
+                  },
+                  {
+                    "type": "number",
+                    "const": 8086
+                  },
+                  {
+                    "type": "number",
+                    "const": 80188
+                  },
+                  {
+                    "type": "number",
+                    "const": 80286
+                  },
+                  {
+                    "type": "number",
+                    "const": 80386
+                  }
+                ]
+              },
+              "hz": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100000000
+              }
+            },
+            "required": ["id", "sourcePath", "type", "model", "hz"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "maxLength": 48,
+                "pattern": "^[A-Za-z][A-Za-z0-9_-]*$"
+              },
+              "sourcePath": {
+                "type": "string",
+                "maxLength": 256,
+                "pattern": "^machines\\/pcx86(?:\\/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*\\/[A-Za-z0-9_-][A-Za-z0-9_.-]*\\.xml$"
+              },
+              "type": {
+                "type": "string",
+                "const": "bus"
+              },
+              "addressBits": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "const": 20
+                  },
+                  {
+                    "type": "number",
+                    "const": 24
+                  },
+                  {
+                    "type": "number",
+                    "const": 32
+                  }
+                ]
+              }
+            },
+            "required": ["id", "sourcePath", "type", "addressBits"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "maxLength": 48,
+                "pattern": "^[A-Za-z][A-Za-z0-9_-]*$"
+              },
+              "sourcePath": {
+                "type": "string",
+                "maxLength": 256,
+                "pattern": "^machines\\/pcx86(?:\\/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*\\/[A-Za-z0-9_-][A-Za-z0-9_.-]*\\.xml$"
+              },
+              "type": {
+                "type": "string",
+                "const": "chipset"
+              },
+              "model": {
+                "type": "string",
+                "enum": ["4860", "5150", "5160", "5170", "att6300", "deskpro386", "mpc1600", "z150"]
+              },
+              "sw1": {
+                "type": "string",
+                "pattern": "^[01]{8}$"
+              },
+              "sw2": {
+                "type": "string",
+                "pattern": "^[01]{8}$"
+              },
+              "monitor": {
+                "type": "string",
+                "enum": ["none", "tv", "mono", "color", "ega", "vga"]
+              },
+              "speaker": {
+                "type": "boolean"
+              }
+            },
+            "required": ["id", "sourcePath", "type", "model", "monitor", "speaker"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "maxLength": 48,
+                "pattern": "^[A-Za-z][A-Za-z0-9_-]*$"
+              },
+              "sourcePath": {
+                "type": "string",
+                "maxLength": 256,
+                "pattern": "^machines\\/pcx86(?:\\/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*\\/[A-Za-z0-9_-][A-Za-z0-9_.-]*\\.xml$"
+              },
+              "type": {
+                "type": "string",
+                "const": "ram"
+              },
+              "role": {
+                "type": "string",
+                "enum": ["conventional", "extended", "sparse", "compaq-high"]
+              },
+              "address": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "length": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 4294967295
+              },
+              "allocation": {
+                "type": "string",
+                "enum": ["fixed", "chipset-switches"]
+              },
+              "biosTest": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "id",
+              "sourcePath",
+              "type",
+              "role",
+              "address",
+              "length",
+              "allocation",
+              "biosTest"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "maxLength": 48,
+                "pattern": "^[A-Za-z][A-Za-z0-9_-]*$"
+              },
+              "sourcePath": {
+                "type": "string",
+                "maxLength": 256,
+                "pattern": "^machines\\/pcx86(?:\\/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*\\/[A-Za-z0-9_-][A-Za-z0-9_.-]*\\.xml$"
+              },
+              "type": {
+                "type": "string",
+                "const": "rom"
+              },
+              "role": {
+                "type": "string",
+                "enum": ["bios", "basic", "disk-option", "video-option", "expansion"]
+              },
+              "address": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "length": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 524288
+              },
+              "aliases": {
+                "maxItems": 8,
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 4294967295
+                }
+              },
+              "firmware": {
+                "type": "string",
+                "maxLength": 48,
+                "pattern": "^[A-Za-z][A-Za-z0-9_-]*$"
+              },
+              "notify": {
+                "type": "object",
+                "properties": {
+                  "video": {
+                    "type": "string",
+                    "maxLength": 48,
+                    "pattern": "^[A-Za-z][A-Za-z0-9_-]*$"
+                  },
+                  "offsets": {
+                    "maxItems": 4,
+                    "type": "array",
+                    "items": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 524287
+                    }
+                  }
+                },
+                "required": ["video", "offsets"],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "id",
+              "sourcePath",
+              "type",
+              "role",
+              "address",
+              "length",
+              "aliases",
+              "firmware"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "maxLength": 48,
+                "pattern": "^[A-Za-z][A-Za-z0-9_-]*$"
+              },
+              "sourcePath": {
+                "type": "string",
+                "maxLength": 256,
+                "pattern": "^machines\\/pcx86(?:\\/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*\\/[A-Za-z0-9_-][A-Za-z0-9_.-]*\\.xml$"
+              },
+              "type": {
+                "type": "string",
+                "const": "video"
+              },
+              "model": {
+                "type": "string",
+                "enum": ["mda", "cga", "ega", "vga", "vdu"]
+              },
+              "memoryBytes": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 262144
+              },
+              "screenWidth": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 4096
+              },
+              "screenHeight": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 4096
+              },
+              "switches": {
+                "type": "string",
+                "pattern": "^[01]{4}$"
+              },
+              "irq": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 15
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "font": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "asset"
+                      },
+                      "firmware": {
+                        "type": "string",
+                        "maxLength": 48,
+                        "pattern": "^[A-Za-z][A-Za-z0-9_-]*$"
+                      },
+                      "layout": {
+                        "type": "string",
+                        "enum": ["ibm-cga-mda-8k", "cga-2k"]
+                      }
+                    },
+                    "required": ["kind", "firmware", "layout"],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "option-rom"
+                      },
+                      "rom": {
+                        "type": "string",
+                        "maxLength": 48,
+                        "pattern": "^[A-Za-z][A-Za-z0-9_-]*$"
+                      }
+                    },
+                    "required": ["kind", "rom"],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "sourcePath",
+              "type",
+              "model",
+              "memoryBytes",
+              "screenWidth",
+              "screenHeight",
+              "font"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "maxLength": 48,
+                "pattern": "^[A-Za-z][A-Za-z0-9_-]*$"
+              },
+              "sourcePath": {
+                "type": "string",
+                "maxLength": 256,
+                "pattern": "^machines\\/pcx86(?:\\/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*\\/[A-Za-z0-9_-][A-Za-z0-9_.-]*\\.xml$"
+              },
+              "type": {
+                "type": "string",
+                "const": "keyboard"
+              },
+              "model": {
+                "type": "string",
+                "enum": ["us62", "us83", "us84", "us101"]
+              }
+            },
+            "required": ["id", "sourcePath", "type", "model"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "maxLength": 48,
+                "pattern": "^[A-Za-z][A-Za-z0-9_-]*$"
+              },
+              "sourcePath": {
+                "type": "string",
+                "maxLength": 256,
+                "pattern": "^machines\\/pcx86(?:\\/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*\\/[A-Za-z0-9_-][A-Za-z0-9_.-]*\\.xml$"
+              },
+              "type": {
+                "type": "string",
+                "const": "fdc"
+              },
+              "model": {
+                "type": "string",
+                "const": "pcx86-fdc"
+              },
+              "slots": {
+                "minItems": 1,
+                "maxItems": 4,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "enum": ["A", "B", "C", "D"]
+                    },
+                    "capacityKiB": {
+                      "anyOf": [
+                        {
+                          "type": "number",
+                          "const": 360
+                        },
+                        {
+                          "type": "number",
+                          "const": 1200
+                        },
+                        {
+                          "type": "number",
+                          "const": 1440
+                        }
+                      ]
+                    },
+                    "empty": {
+                      "type": "string",
+                      "const": "no-medium"
+                    }
+                  },
+                  "required": ["id", "capacityKiB", "empty"],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": ["id", "sourcePath", "type", "model", "slots"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "maxLength": 48,
+                "pattern": "^[A-Za-z][A-Za-z0-9_-]*$"
+              },
+              "sourcePath": {
+                "type": "string",
+                "maxLength": 256,
+                "pattern": "^machines\\/pcx86(?:\\/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*\\/[A-Za-z0-9_-][A-Za-z0-9_.-]*\\.xml$"
+              },
+              "type": {
+                "type": "string",
+                "const": "hdc"
+              },
+              "model": {
+                "type": "string",
+                "enum": ["XT", "AT"]
+              },
+              "interface": {
+                "type": "string",
+                "enum": ["xt-dma", "at-pio"]
+              },
+              "table": {
+                "type": "string",
+                "enum": ["XT", "AT", "COMPAQ"]
+              },
+              "slots": {
+                "minItems": 1,
+                "maxItems": 2,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "index": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "empty": {
+                      "type": "string",
+                      "const": "no-medium"
+                    },
+                    "selection": {
+                      "type": "string",
+                      "const": "vm-specific"
+                    },
+                    "constraint": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "type": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 47
+                            },
+                            "chs": {
+                              "type": "array",
+                              "prefixItems": [
+                                {
+                                  "type": "integer",
+                                  "minimum": 1,
+                                  "maximum": 1024
+                                },
+                                {
+                                  "type": "integer",
+                                  "minimum": 1,
+                                  "maximum": 16
+                                },
+                                {
+                                  "type": "integer",
+                                  "minimum": 1,
+                                  "maximum": 63
+                                },
+                                {
+                                  "type": "number",
+                                  "const": 512
+                                }
+                              ],
+                              "items": false,
+                              "minItems": 4,
+                              "maxItems": 4
+                            }
+                          },
+                          "required": ["type", "chs"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": ["index", "empty", "selection", "constraint"],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": ["id", "sourcePath", "type", "model", "interface", "table", "slots"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "maxLength": 48,
+                "pattern": "^[A-Za-z][A-Za-z0-9_-]*$"
+              },
+              "sourcePath": {
+                "type": "string",
+                "maxLength": 256,
+                "pattern": "^machines\\/pcx86(?:\\/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*\\/[A-Za-z0-9_-][A-Za-z0-9_.-]*\\.xml$"
+              },
+              "type": {
+                "type": "string",
+                "enum": ["serial", "parallel"]
+              },
+              "adapter": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 3
+              }
+            },
+            "required": ["id", "sourcePath", "type", "adapter"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "maxLength": 48,
+                "pattern": "^[A-Za-z][A-Za-z0-9_-]*$"
+              },
+              "sourcePath": {
+                "type": "string",
+                "maxLength": 256,
+                "pattern": "^machines\\/pcx86(?:\\/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*\\/[A-Za-z0-9_-][A-Za-z0-9_.-]*\\.xml$"
+              },
+              "type": {
+                "type": "string",
+                "const": "mouse"
+              },
+              "serial": {
+                "type": "string",
+                "maxLength": 48,
+                "pattern": "^[A-Za-z][A-Za-z0-9_-]*$"
+              }
+            },
+            "required": ["id", "sourcePath", "type", "serial"],
+            "additionalProperties": false
+          }
+        ]
+      }
+    },
+    "firmware": {
+      "maxItems": 16,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 48,
+            "pattern": "^[A-Za-z][A-Za-z0-9_-]*$"
+          },
+          "consumer": {
+            "type": "string",
+            "maxLength": 48,
+            "pattern": "^[A-Za-z][A-Za-z0-9_-]*$"
+          },
+          "role": {
+            "type": "string",
+            "enum": ["bios", "basic", "disk-option", "video-option", "expansion", "video-font"]
+          },
+          "format": {
+            "type": "string",
+            "enum": ["json5", "json", "bin", "rom"]
+          },
+          "sourcePath": {
+            "type": "string",
+            "maxLength": 256,
+            "pattern": "^(?:machines|devices)\\/pcx86(?:\\/[A-Za-z0-9_-][A-Za-z0-9_.-]*)+$"
+          },
+          "originalSha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "decoded": {
+            "type": "object",
+            "properties": {
+              "bytes": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 524288
+              },
+              "sha256": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              }
+            },
+            "required": ["bytes", "sha256"],
+            "additionalProperties": false
+          },
+          "required": {
+            "type": "boolean",
+            "const": true
+          }
+        },
+        "required": ["id", "consumer", "role", "format", "sourcePath", "required"],
+        "additionalProperties": false
+      }
+    },
+    "capabilities": {
+      "minItems": 1,
+      "maxItems": 48,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "pcx86.v2",
+          "cpu.8086",
+          "cpu.8088",
+          "cpu.80188",
+          "cpu.80286",
+          "cpu.80386",
+          "bus.20",
+          "bus.24",
+          "bus.32",
+          "chipset.4860",
+          "chipset.5150",
+          "chipset.5160",
+          "chipset.5170",
+          "chipset.att6300",
+          "chipset.deskpro386",
+          "chipset.mpc1600",
+          "chipset.z150",
+          "ram.conventional",
+          "ram.extended",
+          "ram.sparse",
+          "ram.compaq-high",
+          "ram.chipset-switches",
+          "rom.mapped",
+          "rom.aliases",
+          "rom.video-notify",
+          "video.font.ibm-cga-mda-8k",
+          "video.font.cga-2k",
+          "video.multi",
+          "chipset.speaker",
+          "video.cga",
+          "video.mda",
+          "video.ega",
+          "video.vga",
+          "video.vdu",
+          "keyboard.us62",
+          "keyboard.us83",
+          "keyboard.us84",
+          "keyboard.us101",
+          "fdc.pcx86",
+          "hdc.xt-dma",
+          "hdc.at-pio",
+          "disk-table.XT",
+          "disk-table.AT",
+          "disk-table.COMPAQ",
+          "peripheral.serial",
+          "peripheral.parallel",
+          "peripheral.mouse"
+        ]
+      }
+    },
+    "defaults": {
+      "maxItems": 96,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "component": {
+            "type": "string",
+            "maxLength": 48,
+            "pattern": "^[A-Za-z][A-Za-z0-9_-]*$"
+          },
+          "field": {
+            "type": "string",
+            "maxLength": 48,
+            "pattern": "^[A-Za-z][A-Za-z0-9_-]*$"
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["engine-default", "engine-derived"]
+          }
+        },
+        "required": ["component", "field", "kind"],
+        "additionalProperties": false
+      }
+    },
+    "overrides": {
+      "maxItems": 64,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "maxLength": 256,
+            "pattern": "^machines\\/pcx86(?:\\/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*\\/[A-Za-z0-9_-][A-Za-z0-9_.-]*\\.xml$"
+          },
+          "target": {
+            "type": "string",
+            "maxLength": 256,
+            "pattern": "^machines\\/pcx86(?:\\/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*\\/[A-Za-z0-9_-][A-Za-z0-9_.-]*\\.xml$"
+          },
+          "tag": {
+            "type": "string",
+            "maxLength": 48,
+            "pattern": "^[A-Za-z][A-Za-z0-9_-]*$"
+          },
+          "fields": {
+            "minItems": 1,
+            "maxItems": 24,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 48,
+              "pattern": "^[A-Za-z][A-Za-z0-9_-]*$"
+            }
+          }
+        },
+        "required": ["from", "target", "tag", "fields"],
+        "additionalProperties": false
+      }
+    },
+    "excluded": {
+      "maxItems": 128,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "maxLength": 256,
+            "pattern": "^machines\\/pcx86(?:\\/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*\\/[A-Za-z0-9_-][A-Za-z0-9_.-]*\\.xml$"
+          },
+          "directive": {
+            "type": "string",
+            "enum": [
+              "site-style",
+              "site-polyfill",
+              "presentation",
+              "debugger",
+              "demo-mount",
+              "demo-state",
+              "page-typing",
+              "external-library",
+              "startup",
+              "external-binding"
+            ]
+          }
+        },
+        "required": ["path", "directive"],
+        "additionalProperties": false
+      }
+    },
+    "digest": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    }
+  },
+  "required": [
+    "schema",
+    "version",
+    "engine",
+    "source",
+    "components",
+    "firmware",
+    "capabilities",
+    "defaults",
+    "overrides",
+    "excluded",
+    "digest"
+  ],
+  "additionalProperties": false
+}

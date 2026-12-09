@@ -31,6 +31,11 @@ private VM creation, and runtime configuration. The Creator resolver lives in
 `apps/api/src/browser-workbench/hardware-resolution.ts`; migration
 `0027_browser_vm_hardware_binding` adds immutable bindings for new browser VMs.
 
+[B4-R1-B1](browser-emulation/b4-r1/completion-report.md) adds an offline PCx86 definition compiler
+(`apps/api/src/browser-construction`), shared construction validation and fork-independent vectors
+(`packages/contracts/fixtures/pcx86-construction`) under [ADR 0073](decisions/0073-pcx86-machine-construction-definitions.md).
+It does not activate database attachments or change B4 runtime, Creator availability or qualification.
+
 The authorized [B2 Workbench](browser-emulation/b2-completion-report.md) adds owner-only execution of the
 existing IBM AT reference VM (`apps/web/src/workbench`, `apps/api/src/routes/browser-workbench.ts`),
 with migration `0023_browser_reference_workbench` and managed import in `apps/api/src/browser-workbench`.

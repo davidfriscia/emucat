@@ -1,0 +1,85 @@
+{
+  "root": "machines/pcx86/ibm/4860/cga/64kb/debugger/machine.xml",
+  "status": "unresolved-source",
+  "parsing": "passed",
+  "referenceResolution": "passed",
+  "structuralProjection": "passed",
+  "semanticValidation": "passed",
+  "runtimeCapabilities": "not-evaluated",
+  "runtimeInitialization": "not-run",
+  "executionQualification": "not-run",
+  "issues": [
+    {
+      "category": "source",
+      "code": "missing_firmware",
+      "component": "romBIOS",
+      "sourcePath": "devices/pcx86/ibm/4860/rom/JRBIOS.json5",
+      "message": "Required firmware source path is absent; no substitute was used."
+    }
+  ],
+  "componentTypes": ["bus", "cpu", "ram", "rom", "video", "fdc", "keyboard", "chipset"],
+  "closure": [
+    {
+      "path": "machines/pcx86/ibm/4860/cga/64kb/debugger/machine.xml",
+      "sha256": "3d4b8e42c5fed9ffc26b53c3170944eef3cfa4632ab9656ade04a501fe8c47cf"
+    },
+    {
+      "path": "machines/pcx86/ibm/fdc/library.xml",
+      "sha256": "5296bea88ed8504b16657dc74065a88dc649c67c29f030bd22c2391667dd0a7e"
+    },
+    {
+      "path": "machines/pcx86/ibm/keyboard/us62-buttons-minimal.xml",
+      "sha256": "24c12e0aa19c92f98bd6eb1fbb4354ed8d1ac60ab5586f1599549d00764c8d02"
+    },
+    {
+      "path": "machines/pcx86/ibm/video/cga/ibm-cga.xml",
+      "sha256": "9788eb0121f3a839d52fb770f42e54a9a372255f66ca5af296e920ad943c3864"
+    },
+    {
+      "path": "machines/pcx86/panel/wide.xml",
+      "sha256": "176b61b7d2d658985afeecd90517522ec42a98112504756ab2ae14a050c914c6"
+    }
+  ],
+  "excluded": [
+    {
+      "path": "machines/pcx86/ibm/4860/cga/64kb/debugger/machine.xml",
+      "directive": "site-style"
+    },
+    {
+      "path": "machines/pcx86/ibm/4860/cga/64kb/debugger/machine.xml",
+      "directive": "presentation"
+    },
+    {
+      "path": "machines/pcx86/ibm/4860/cga/64kb/debugger/machine.xml",
+      "directive": "site-polyfill"
+    },
+    {
+      "path": "machines/pcx86/ibm/video/cga/ibm-cga.xml",
+      "directive": "presentation"
+    },
+    {
+      "path": "machines/pcx86/ibm/fdc/library.xml",
+      "directive": "presentation"
+    },
+    {
+      "path": "machines/pcx86/ibm/fdc/library.xml",
+      "directive": "demo-mount"
+    },
+    {
+      "path": "machines/pcx86/ibm/fdc/library.xml",
+      "directive": "external-library"
+    },
+    {
+      "path": "machines/pcx86/ibm/keyboard/us62-buttons-minimal.xml",
+      "directive": "presentation"
+    },
+    {
+      "path": "machines/pcx86/ibm/4860/cga/64kb/debugger/machine.xml",
+      "directive": "debugger"
+    },
+    {
+      "path": "machines/pcx86/panel/wide.xml",
+      "directive": "presentation"
+    }
+  ]
+}
