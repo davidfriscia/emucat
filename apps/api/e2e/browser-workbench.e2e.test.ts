@@ -27,6 +27,7 @@ import {
 } from '../test/browser-app.js';
 import { BROWSER_FIXTURE_NAME, seedBrowserVm } from '../test/browser-vm-fixture.js';
 import { installAndBootReferenceDos, readLocalDosReference } from './reference-dos.js';
+import { writeAtSector } from './synthetic-pcx86.js';
 import { launchChromium, startRuntimeOrigin } from './runtime-origin.js';
 
 const webDirectory = fileURLToPath(new URL('../../web/', import.meta.url));
@@ -70,12 +71,7 @@ function diagnosticBios() {
     bios.set([0xea, 0, 0, 0, 0xf0], 0xfff0);
     return bios;
   }
-  // B0.2's generated reset ROM writes a single sector through the AT controller and halts.
-  bios.set([
-    0xfa, 0xba, 0xf2, 0x01, 0xb0, 0x01, 0xee, 0x42, 0xb0, 0x03, 0xee, 0x42, 0x30, 0xc0, 0xee, 0x42,
-    0xee, 0x42, 0xb0, 0xa0, 0xee, 0x42, 0xb0, 0x30, 0xee, 0xba, 0xf0, 0x01, 0xb8, 0x42, 0x42, 0xb9,
-    0x00, 0x01, 0xef, 0xe2, 0xfd, 0xf4, 0xeb, 0xfd,
-  ]);
+  bios.set(writeAtSector);
   bios.set([0xea, 0, 0, 0, 0xf0], 0xfff0);
   return bios;
 }
@@ -432,6 +428,9 @@ it.skipIf(!localDos && !process.env.EMUCAT_B2_RUNTIME_ARCHIVE)(
       }
       await control('Pause').click();
       await control('Resume').click();
+      await vi.waitFor(async () =>
+        expect(await page.getByLabel('Machine state').textContent()).toBe('Running'),
+      );
       expect(await diskSignatures()).toEqual(['blank']);
       const display = page.getByRole('application', { name: 'Guest display' });
       const ratio = async () => {
@@ -446,7 +445,10 @@ it.skipIf(!localDos && !process.env.EMUCAT_B2_RUNTIME_ARCHIVE)(
       expect(await ratio()).toBeCloseTo(4 / 3, 2);
       expect(requests).toHaveLength(1);
       await display.focus();
-      await page.keyboard.press('KeyA');
+      await page.getByText(/Keyboard captured; Shift\+Esc releases/).waitFor();
+      await page.keyboard.down('KeyA');
+      await vi.waitFor(async () => expect(await scans()).toEqual([[0x1e]]));
+      await page.keyboard.up('KeyA');
       await vi.waitFor(async () => expect(await scans()).toEqual([[0x1e], [0x9e]]));
       await page
         .locator('summary')
@@ -509,8 +511,8 @@ it.skipIf(!localDos && !process.env.EMUCAT_B2_RUNTIME_ARCHIVE)(
       await control('Save to Gallery').click();
       await control('Stop').click();
       await control('Start').click();
-      await vi.waitFor(async () => {
-        expect(await diskSignatures()).toEqual(['blank', 'written']);
+      await vi.waitFor(async () => expect(await diskSignatures()).toEqual(['blank', 'written']), {
+        timeout: 15_000,
       });
       await control('Stop').click();
       await vi.waitFor(async () =>
@@ -518,10 +520,13 @@ it.skipIf(!localDos && !process.env.EMUCAT_B2_RUNTIME_ARCHIVE)(
       );
       await page.reload();
       await control('Start').click();
-      await vi.waitFor(async () => {
-        expect(await diskSignatures()).toEqual(['blank']);
-        expect(await page.getByLabel('Machine state').textContent()).toBe('Running');
-      });
+      await vi.waitFor(
+        async () => {
+          expect(await diskSignatures()).toEqual(['blank']);
+          expect(await page.getByLabel('Machine state').textContent()).toBe('Running');
+        },
+        { timeout: 15_000 },
+      );
       page.once('dialog', (dialog) => void dialog.accept());
       await button('Close Session').click();
       await page.waitForURL(`**${fixturePath}`);

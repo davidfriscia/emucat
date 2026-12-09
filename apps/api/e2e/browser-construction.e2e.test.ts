@@ -6,6 +6,7 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import type { Page } from 'playwright-core';
 import {
   browserHardwareProfileDetailSchema,
   browserSoftwareRecordSchema,
@@ -29,17 +30,91 @@ import {
   type BrowserTestContext,
 } from '../test/browser-app.js';
 import { launchChromium, startRuntimeOrigin } from './runtime-origin.js';
+import { writeAtSector } from './synthetic-pcx86.js';
 
 const sha256 = (value: string | Buffer) => createHash('sha256').update(value).digest('hex');
 const web = fileURLToPath(new URL('../../web/', import.meta.url));
 const archive = process.env.EMUCAT_ABI3_PREVIEW_ARCHIVE;
 const inventory = process.env.EMUCAT_CONSTRUCTION_TEST_PACKAGE;
 
+type InputReply = { command: string; payload: unknown; ok: boolean };
+
+async function observeRuntime(page: Page) {
+  await page.addInitScript(() => {
+    if (globalThis !== Reflect.get(globalThis, 'top')) return;
+    type ObservedPort = {
+      addEventListener(
+        type: 'message',
+        listener: (event: { data: { id: number; ok: boolean } }) => void,
+      ): void;
+    };
+    const replies: InputReply[] = [];
+    const diskSignatures: string[] = [];
+    Object.defineProperty(globalThis, 'abi3InputReplies', { value: replies });
+    Object.defineProperty(globalThis, 'abi3DiskSignatures', { value: diskSignatures });
+    const original = MessagePort.prototype.postMessage;
+    const pending = new WeakMap<ObservedPort, Map<number, Omit<InputReply, 'ok'>>>();
+    MessagePort.prototype.postMessage = function (
+      this: ObservedPort,
+      data: unknown,
+      ...transfer: unknown[]
+    ) {
+      const request = data as {
+        command?: string;
+        id?: number;
+        payload?: { media?: { hardDisks?: ({ bytes: ArrayBuffer } | null)[] } };
+      } | null;
+      if (request?.command === 'initialize') {
+        const disk = request.payload?.media?.hardDisks?.[0]?.bytes;
+        if (disk instanceof ArrayBuffer) {
+          const marker = new Uint8Array(disk, 2 * 512, 512);
+          diskSignatures.push(
+            marker.every((byte) => byte === 0)
+              ? 'blank'
+              : marker.every((byte) => byte === 0x42)
+                ? 'written'
+                : 'unexpected',
+          );
+        }
+      }
+      if (
+        request?.id !== undefined &&
+        request.command &&
+        ['scan', 'mouse', 'releaseAll'].includes(request.command)
+      ) {
+        let requests = pending.get(this);
+        if (!requests) {
+          const own = new Map<number, Omit<InputReply, 'ok'>>();
+          this.addEventListener('message', ({ data }) => {
+            const item = own.get(data.id);
+            if (!item) return;
+            own.delete(data.id);
+            replies.push({ ...item, ok: data.ok });
+          });
+          pending.set(this, own);
+          requests = own;
+        }
+        requests.set(request.id, { command: request.command, payload: request.payload });
+      }
+      Reflect.apply(original, this, [data, ...transfer]);
+    };
+  });
+  return {
+    takeInputReplies: () =>
+      page.evaluate(() => {
+        const replies = Reflect.get(globalThis, 'abi3InputReplies') as InputReply[];
+        return replies.splice(0);
+      }),
+    diskSignatures: () => page.evaluate(() => Reflect.get(globalThis, 'abi3DiskSignatures')),
+  };
+}
+
 async function attach(
   { pool }: BrowserTestContext,
   mediaRoot: string,
   definition: Pcx86ConstructionDefinition,
   label: string,
+  writeDisk = false,
 ) {
   const profileId = `profile-${sha256(label).slice(0, 20)}`;
   const tupleId = `config-${sha256(`${label} tuple`).slice(0, 20)}`;
@@ -92,7 +167,20 @@ async function attach(
     if (!size || use.format !== 'json5')
       throw new Error('Expected an applicable synthetic ROM or font');
     const raw = Buffer.alloc(size);
-    if (use.role === 'bios') raw.set([0xeb, 0xfe], size - 16);
+    if (use.role === 'bios') {
+      // Assert DTR+RTS at COM2's MCR before idling. All fixtures sharing this
+      // XT ROM source use identical bytes, including those without a mouse.
+      raw.set(
+        use.sourcePath.endsWith('/XTBIOS-REV1.json5')
+          ? [0xba, 0xfc, 0x02, 0xb0, 0x03, 0xee, 0xeb, 0xfe]
+          : [0xeb, 0xfe],
+        size - 16,
+      );
+      if (writeDisk) {
+        raw.set(writeAtSector, size - 128);
+        raw.set([0xe9, 0x8d, 0xff], size - 16);
+      }
+    }
     const original = JSON.stringify({ bytes: [...raw] });
     const originalSha256 = sha256(original);
     const decoded = { bytes: size, sha256: sha256(raw) };
@@ -135,7 +223,7 @@ async function attach(
     const templateId = `${hdc.table.toLowerCase()}-type-${constraint.type}`;
     const { chs, type } = constraint;
     await pool.execute(
-      `INSERT INTO browser_disk_templates
+      `INSERT IGNORE INTO browser_disk_templates
       (id, package_sha256, controller, drive_type, cylinders, heads, sectors_per_track,
        bytes_per_sector, logical_bytes, evidence) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
@@ -396,22 +484,29 @@ it.skipIf(!archive || !inventory)(
 
       browser = await launchChromium();
       const page = await browser.newPage();
+      const { takeInputReplies, diskSignatures } = await observeRuntime(page);
       const login = await page.request.post(`${appOrigin}/api/v1/auth/login`, {
         data: { username: 'admin', password: ADMIN_PASSWORD },
       });
       expect(login.status()).toBe(200);
-      await page.goto(`${appOrigin}/browser-vms/new`);
-      await page.getByLabel('VM name').fill(vmName);
-      await page.getByLabel('Hardware family').selectOption('fixture/construction');
-      await page
-        .getByLabel('Hardware profile and revision')
-        .selectOption(`${hardware.profileId}/1`);
-      await page
-        .getByLabel('Configuration', { exact: true })
-        .selectOption(`${hardware.profileId}/1/${hardware.tupleId}/abi3`);
-      await page.getByRole('button', { name: 'Create private VM' }).click();
-      const identity = `/vms/pcjs/${encodeURIComponent(vmName)}`;
-      await page.waitForURL(`${appOrigin}${identity}`);
+      async function createInCreator(name: string, membership: typeof hardware) {
+        await page.goto(`${appOrigin}/browser-vms/new`);
+        await page.getByLabel('VM name').fill(name);
+        await page.getByLabel('Hardware family').selectOption('fixture/construction');
+        await page
+          .getByLabel('Hardware profile and revision')
+          .selectOption(`${membership.profileId}/${membership.revision}`);
+        await page
+          .getByLabel('Configuration', { exact: true })
+          .selectOption(
+            `${membership.profileId}/${membership.revision}/${membership.tupleId}/abi3`,
+          );
+        await page.getByRole('button', { name: 'Create private VM' }).click();
+        const path = `/vms/pcjs/${encodeURIComponent(name)}`;
+        await page.waitForURL(`${appOrigin}${path}`);
+        return path;
+      }
+      const identity = await createInCreator(vmName, hardware);
       const retry = await admin.request({ method: 'POST', url: '/browser/vms', payload: data });
       expect(retry.statusCode, retry.body).toBe(200);
       const vmApi = `/browser${identity}`;
@@ -451,11 +546,25 @@ it.skipIf(!archive || !inventory)(
         timeout: 20_000,
       });
       const frame = page.locator('iframe[title="PCx86 guest display"]');
+      const canvas = frame.contentFrame().locator('#guest canvas');
+      async function expectCanvas(width: number, height: number) {
+        await vi.waitFor(async () => {
+          expect(await canvas.getAttribute('width', { timeout: 1_000 })).toBe(String(width));
+          expect(await canvas.getAttribute('height', { timeout: 1_000 })).toBe(String(height));
+        });
+      }
       const src = await frame.getAttribute('src');
       expect(src).toMatch(/session=[a-f0-9]{32}$/);
       const displaySelect = page.getByRole('combobox', { name: 'Display', exact: true });
+      expect(
+        await displaySelect
+          .locator('option')
+          .evaluateAll((options) => options.map((option) => option.getAttribute('value'))),
+      ).toEqual(['videoMDA', 'videoCGA']);
+      await displaySelect.selectOption('videoMDA');
+      await expectCanvas(1440, 900);
       await displaySelect.selectOption('videoCGA');
-      await vi.waitFor(async () => expect(await displaySelect.inputValue()).toBe('videoCGA'));
+      await expectCanvas(1280, 800);
       expect(await frame.getAttribute('src')).toBe(src);
       await page.getByRole('button', { name: 'Capture Screenshot' }).click();
       await page.getByRole('button', { name: 'Save to Gallery' }).click();
@@ -510,6 +619,11 @@ it.skipIf(!archive || !inventory)(
         .getByLabel('Media Bay')
         .getByText('Compatible test floppy · write protected')
         .waitFor();
+      await page.getByRole('button', { name: /^Eject A/ }).click();
+      await page
+        .getByLabel('Media Bay')
+        .getByText('Compatible test floppy · write protected')
+        .waitFor({ state: 'hidden' });
       await page.getByRole('button', { name: 'Stop', exact: true }).click();
       await vi.waitFor(async () => expect(await machine.textContent()).toBe('Stopped'), {
         timeout: 15_000,
@@ -526,6 +640,7 @@ it.skipIf(!archive || !inventory)(
         mediaRoot,
         deskpro,
         'Historical COMPAQ Deskpro 386',
+        true,
       );
       expect((await approve(deskproHardware, deskpro.digest, pin.archiveSha256)).statusCode).toBe(
         204,
@@ -574,15 +689,112 @@ it.skipIf(!archive || !inventory)(
       });
       expect(await frame.count()).toBe(0);
       expect(diskRequests).toBe(1);
+      expect(await diskSignatures()).toEqual(['blank']);
       await page.getByRole('button', { name: 'Start', exact: true }).click();
       await vi.waitFor(async () => expect(await machine.textContent()).toBe('Running'), {
         timeout: 20_000,
       });
       expect(diskRequests).toBe(1);
+      expect(await diskSignatures()).toEqual(['blank', 'written']);
       page.once('dialog', (dialog) => dialog.accept());
       await page.getByRole('button', { name: 'Close Session', exact: true }).click();
       await page.waitForURL(`${appOrigin}${deskproIdentity}`);
       expect(await frame.count()).toBe(0);
+      await page.getByRole('link', { name: 'Open Workbench', exact: true }).click();
+      await page.getByRole('button', { name: 'Start', exact: true }).click();
+      await vi.waitFor(async () => expect(await machine.textContent()).toBe('Running'), {
+        timeout: 20_000,
+      });
+      expect(diskRequests).toBe(2);
+      expect(await diskSignatures()).toEqual(['blank', 'written', 'blank']);
+      await page.getByRole('button', { name: 'Stop', exact: true }).click();
+      await vi.waitFor(async () => expect(await machine.textContent()).toBe('Stopped'), {
+        timeout: 20_000,
+      });
+
+      const representatives = [
+        ['ibm/5150/cga/256kb', 'IBM PC 5150 CGA', 'cga', 1280, 800],
+        ['ibm/5160/cga/640kb', 'IBM XT 5160 CGA', 'cga', 1280, 800],
+        ['ibm/5170/cga/1024kb/rev3', 'IBM AT 5170 CGA', 'cga', 1280, 800],
+        ['ibm/5160/ega/640kb', 'IBM XT 5160 EGA', 'ega', 1280, 700],
+        ['compaq/deskpro386/vga/2048kb', 'COMPAQ DeskPro 386 VGA', 'vga', 1280, 960],
+        ['ibm/5150/mda/256kb', 'IBM PC 5150 MDA', 'mda', 1440, 900],
+        ['ibm/5160/cga/640kb/mouse', 'IBM XT 5160 serial mouse', 'cga', 1280, 800],
+      ] as const;
+      for (const [root, name, model, width, height] of representatives) {
+        const definition = compiled.definitions.find(
+          ({ source }) => source.root === `machines/pcx86/${root}/machine.xml`,
+        );
+        if (!definition) throw new Error(`Missing historical definition: ${root}`);
+        const membership = await attach(context, mediaRoot, definition, name);
+        expect((await approve(membership, definition.digest, pin.archiveSha256)).statusCode).toBe(
+          204,
+        );
+        const path = await createInCreator(name, membership);
+        const response = await admin.get(`/browser${path}/launch`);
+        expect(response.statusCode, response.body).toBe(200);
+        const descriptor = constructionBrowserLaunchSchema.parse(response.json());
+        expect(descriptor.binding).toEqual({ ...membership, definitionDigest: definition.digest });
+        const displays = descriptor.definition.components.filter(({ type }) => type === 'video');
+        expect(displays).toMatchObject([{ model, screenWidth: width, screenHeight: height }]);
+        await page.getByRole('link', { name: 'Open Workbench', exact: true }).click();
+        await page.getByRole('button', { name: 'Start', exact: true }).click();
+        await vi.waitFor(async () => expect(await machine.textContent()).toBe('Running'), {
+          timeout: 20_000,
+        });
+        await expectCanvas(width, height);
+        expect(await displaySelect.count()).toBe(0);
+        if (root === 'ibm/5160/cga/640kb/mouse' || root === 'ibm/5170/cga/1024kb/rev3') {
+          const mouseActive = root.endsWith('/mouse');
+          const display = page.getByRole('application', { name: 'Guest display' });
+          await display.focus();
+          await page
+            .getByText(
+              `${mouseActive ? 'Keyboard and mouse' : 'Keyboard'} captured; Shift+Esc releases`,
+              { exact: false },
+            )
+            .waitFor();
+          const input: InputReply[] = [];
+          const bounds = await display.boundingBox();
+          if (!bounds) throw new Error('Expected a visible guest display');
+          const x = Math.floor(bounds.x + bounds.width / 2);
+          const y = Math.floor(bounds.y + bounds.height / 2);
+          await page.mouse.click(x, y);
+          await page.mouse.move(x + 8, y + 5);
+          await page.keyboard.press('KeyA');
+          await page.keyboard.press('ControlRight');
+          await page.keyboard.press('Shift+Escape');
+          await vi.waitFor(async () => {
+            input.push(...(await takeInputReplies()));
+            expect(input).toEqual(
+              expect.arrayContaining([
+                { command: 'scan', payload: [0x1e], ok: true },
+                { command: 'scan', payload: [0x9e], ok: true },
+              ]),
+            );
+            expect(input.at(-1)).toMatchObject({ command: 'releaseAll', ok: true });
+          });
+          const mouse = input.filter(({ command }) => command === 'mouse');
+          if (mouseActive) {
+            expect(mouse).toEqual(
+              expect.arrayContaining([
+                { command: 'mouse', payload: { dx: 0, dy: 0, buttons: 1 }, ok: true },
+                { command: 'mouse', payload: { dx: 0, dy: 0, buttons: 0 }, ok: true },
+                { command: 'mouse', payload: { dx: 8, dy: 5, buttons: 0 }, ok: true },
+              ]),
+            );
+          } else expect(mouse).toEqual([]);
+          expect(input.map(({ payload }) => payload)).not.toContainEqual([0xe0, 0x1d]);
+          await page
+            .getByText('Focus the display to send keyboard input', { exact: false })
+            .waitFor();
+        }
+        await page.getByRole('button', { name: 'Stop', exact: true }).click();
+        await vi.waitFor(async () => expect(await machine.textContent()).toBe('Stopped'), {
+          timeout: 20_000,
+        });
+        expect(await frame.count()).toBe(0);
+      }
     } finally {
       try {
         await browser?.close();
@@ -599,5 +811,5 @@ it.skipIf(!archive || !inventory)(
       }
     }
   },
-  100_000,
+  240_000,
 );
