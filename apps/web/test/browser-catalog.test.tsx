@@ -63,8 +63,17 @@ describe('private browser catalog and detail', () => {
     const closed = {
       ...configuration,
       tupleId: 'config-00000000000000000000',
-      title: 'Unmapped PC',
-      reasons: ['machine_not_representable'],
+      title: 'Construction preview',
+      reasons: ['construction_runtime_unavailable'],
+      construction: {
+        busAddressBits: 32,
+        chipset: 'deskpro386',
+        keyboard: 'us101',
+        diskController: 'AT',
+        diskTable: 'COMPAQ',
+        peripherals: ['serial', 'mouse'],
+        firmwareUses: ['bios', 'video-option'],
+      },
     } satisfies BrowserCreatorConfiguration;
     const vmName = 'New PC';
     const created = {
@@ -81,20 +90,29 @@ describe('private browser catalog and detail', () => {
     });
     renderAt('/browser-vms/new');
     fireEvent.change(await screen.findByLabelText('VM name'), { target: { value: vmName } });
-    fireEvent.change(await screen.findByLabelText('Hardware family'), {
-      target: { value: configuration.family },
-    });
-    fireEvent.change(screen.getByLabelText('Hardware profile and revision'), {
-      target: { value: `${configuration.profileId}/2` },
-    });
+    const family = await screen.findByLabelText('Hardware family');
+    const selectProfile = () => {
+      fireEvent.change(family, { target: { value: configuration.family } });
+      fireEvent.change(screen.getByLabelText('Hardware profile and revision'), {
+        target: { value: `${configuration.profileId}/2` },
+      });
+    };
+    selectProfile();
     const variants = screen.getByLabelText('Configuration');
+    expect(within(variants).queryByRole('option', { name: /Construction preview/ })).toBeNull();
+    fireEvent.click(screen.getByLabelText('Show unavailable configurations'));
+    selectProfile();
     const choose = (name: RegExp) => {
       const option = within(variants).getByRole<HTMLOptionElement>('option', { name });
       fireEvent.change(variants, { target: { value: option.value } });
     };
     const submit = screen.getByRole<HTMLButtonElement>('button', { name: 'Create private VM' });
-    choose(/Unmapped PC/);
+    choose(/Construction preview/);
     expect(submit.disabled).toBe(true);
+    expect(screen.getByText('32 bits')).toBeTruthy();
+    expect(screen.getByText('US101')).toBeTruthy();
+    expect(screen.getByText('AT · COMPAQ disk table')).toBeTruthy();
+    expect(screen.getByText('No verified runtime is enabled for this construction.')).toBeTruthy();
     choose(/IBM PC 5150/);
     expect(submit.disabled).toBe(false);
     fireEvent.click(submit);

@@ -1,8 +1,11 @@
 # B4-R1-B4.2: ABI 3 construction foundation
 
 **Partial implementation.** EmuCat can reproduce and verify the historical inventory, import immutable
-definitions, display reviewed attachments, and verify the isolated ABI 3 preview. It cannot create or
-launch an ABI 3 VM. The B4 Creator, launch descriptor, production runtime pin and Workbench remain
+definitions, display reviewed attachments, and verify the isolated ABI 3 preview. The shared
+launch and wire contracts support an explicit ABI 3 descriptor. The separate frontend transport
+is exercised against the verified preview in Chromium. EmuCat does not issue ABI 3 launch descriptors or
+create ABI 3 VMs. The Creator defaults to available configurations and lets users inspect other
+configurations without enabling them. The production runtime pin and Workbench execution remain
 unchanged. The [completion report](completion-report.md) records what was verified; the
 [reconciliation handoff](reconciliation-handoff.md) describes the remaining gates.
 
@@ -31,7 +34,8 @@ erDiagram
     BROWSER_VM_HARDWARE ||--o| VM_CONSTRUCTION_BINDING : optionally_has
 ```
 
-The optional VM-binding table is not written by this increment. The creators of existing browser
+The optional VM-binding table is not written by this increment. If an owner has an ABI 3 binding,
+the legacy launch endpoint refuses it rather than selecting ABI 1 or ABI 2. The creators of existing browser
 and native VMs, their ownership and visibility, shared asset references, and qualification records
 are not modified by the migration or import.
 
@@ -118,5 +122,9 @@ The [coverage data](coverage.json) distinguishes source projection, independent 
 compiled-runtime synthetic construction, and operational eligibility. The 109 roots are not
 the 130 B3 catalog tuples. The 88 admitted definitions were not qualified for production; none
 were granted Creator eligibility. An attached definition appears to an administrator as
-runtime unavailable (or retired). Existing ABI 1 and ABI 2 selections and VMs continue to use
+runtime unavailable (or retired). For a configuration outside the legacy supported set, Creator
+inspection reads and verifies the exact attachment and shows its data-driven CPU, memory, video,
+bus, chipset, keyboard, firmware roles, peripherals and slot topology, without making it
+selectable for creation. The displayed catalog status is not an ABI 3 qualification.
+Existing ABI 1 and ABI 2 selections and VMs continue to use
 their existing routes. Do not change `deploy/browser-runtime-pin.json` to the preview.

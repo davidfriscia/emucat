@@ -10,3 +10,4 @@ apps/web/e2e/dist-app
 # Keep the pinned PCjs schema and fixture bytes reproducible.
 deploy/bin/pcx86-abi3/*.json
 deploy/test/fixtures/pcx86-abi3/*.json
+packages/contracts/src/pcx86-abi3-protocol.schema.json

@@ -12,13 +12,14 @@ for this verification. Fixtures do not reconcile the real inventory.
    `apps/api/src/browser-workbench/hardware-resolution.ts`. Keep unsupported, unresolved, invalid,
    missing-asset, retired, and qualification states distinct from operational eligibility. Preserve
    the ABI 1 and ABI 2 resolver paths and allow verified artifact coexistence without downgrades.
-2. Add an explicit ABI 3 member in `packages/contracts/src/browser-workbench.ts`, bind it atomically
+2. Use the explicit ABI 3 member in `packages/contracts/src/browser-workbench.ts`, bind it atomically
    in the existing Creator transaction, and issue exact launch descriptors and owner-only,
    same-origin, no-store private asset responses from `routes/browser-workbench.ts`. Verify original
    and decoded firmware identity, precise ROM mapping, exact media geometry, and aggregate budgets.
-3. Implement the separate ABI 3 adapter and dynamic topology in the existing Creator and Workbench.
-   Follow the pinned PCjs final wire schema and structured-clone rules. In particular, serialize
-   commands, reject mismatched topology, retire unexpected frames, distinguish CPU stop from
+3. Connect the separate ABI 3 transport in `apps/web/src/workbench/pcx86-abi3-transport.ts` to an
+   application adapter and dynamic topology in the existing Creator and Workbench. The transport
+   serializes commands and retires unexpected frames. Use the shared initialization validator
+   to reject mismatched topology, distinguish CPU stop from
    terminal capture, and retain only completely verified volatile media. Preserve the approved
    Workbench and screenshot-gallery path.
 4. Run a new authenticated application E2E from Creator to Workbench against the verified preview,

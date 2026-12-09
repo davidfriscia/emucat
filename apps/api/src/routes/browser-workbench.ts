@@ -62,6 +62,18 @@ export function registerBrowserWorkbenchRoutes(
     if (!binding) throw new ApiError(404, 'vm_not_found', 'Virtual machine not found');
     return binding;
   }
+  const constructionUnavailable = () =>
+    new ApiError(
+      503,
+      'construction_runtime_unavailable',
+      'No verified ABI 3 runtime is enabled for this machine',
+    );
+
+  async function requireLegacyLaunch(request: FastifyRequest<{ Params: BrowserVmIdentity }>) {
+    const binding = await findOwnedVmBinding(pool, sessionOf(request).user.id, request.params);
+    if (binding?.constructionDigest) throw constructionUnavailable();
+    return requireBinding(request);
+  }
   async function assetBytes(
     request: FastifyRequest,
     role: (typeof referenceRoles)[number],
@@ -82,6 +94,7 @@ export function registerBrowserWorkbenchRoutes(
   async function dynamicMachine(request: FastifyRequest<{ Params: BrowserVmIdentity }>) {
     const owner = sessionOf(request).user.id;
     const binding = await findOwnedVmBinding(pool, owner, request.params);
+    if (binding?.constructionDigest) throw constructionUnavailable();
     const reference = binding ? undefined : await requireBinding(request);
     const selection = binding ?? { profileId: B2_PROFILE, revision: 1, tupleId: B2_TUPLE };
     const { machine, firmware, configuration } = await resolveSelection(
@@ -172,7 +185,7 @@ export function registerBrowserWorkbenchRoutes(
               disk,
             });
           }
-          const binding = await requireBinding(request);
+          const binding = await requireLegacyLaunch(request);
           const reconciliation = await verifyB2LibraryReconciliation(pool, mediaRoot, binding);
           if (reconciliation.status === 'unavailable') {
             request.log.error(
@@ -225,7 +238,7 @@ export function registerBrowserWorkbenchRoutes(
         '/vms/:emulatorType/:vmName/assets/:asset',
         { schema: { params: assetParams } },
         async (request, reply) => {
-          const binding = await requireBinding(request);
+          const binding = await requireLegacyLaunch(request);
           const { asset } = request.params;
           const bytes =
             asset === 'disk'
@@ -242,7 +255,7 @@ export function registerBrowserWorkbenchRoutes(
         { schema: { params: browserVmIdentitySchema, querystring: captureQuery } },
         async (request, reply): Promise<MediaUploadResponse> => {
           if (protocol === 2) await dynamicMachine(request);
-          else await requireBinding(request);
+          else await requireLegacyLaunch(request);
           if (!(request.body instanceof Readable)) {
             throw new ApiError(415, 'unsupported_media_type', 'Send application/octet-stream');
           }

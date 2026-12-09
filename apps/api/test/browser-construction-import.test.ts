@@ -3,14 +3,12 @@ import { readFileSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import cookie from '@fastify/cookie';
 import {
   canonicalPcx86Json,
   pcx86Compare,
   pcx86ConstructionSchema,
   pcx86FontRoutes,
 } from '@emucat/contracts';
-import Fastify from 'fastify';
 import type { RowDataPacket } from 'mysql2/promise';
 import { expect, it } from 'vitest';
 import { createSession } from '../src/auth/sessions.js';
@@ -21,11 +19,14 @@ import {
 } from '../src/browser-construction/import-package.js';
 import { importConstructionPackage } from '../src/browser-construction/import-store.js';
 import { firmwareId } from '../src/browser-library/hardware/package.js';
+import {
+  findOwnedVmBinding,
+  listCreatorConfigurations,
+  resolveSelection,
+} from '../src/browser-workbench/hardware-resolution.js';
 import { loadMigrations, migrate } from '../src/db/migrate.js';
-import { registerErrorHandling } from '../src/errors.js';
 import { databaseReadiness } from '../src/readiness.js';
-import { registerBrowserHardwareLibraryRoutes } from '../src/routes/browser-hardware-library.js';
-import { zodValidatorCompiler } from '../src/validation.js';
+import { startBrowserApp, TestClient, type BrowserTestContext } from './browser-app.js';
 import { seedBrowserVm } from './browser-vm-fixture.js';
 import { createTestDatabase } from './test-database.js';
 
@@ -44,7 +45,7 @@ const definition = (name: string) =>
   );
 const ibm = definition('ibm-pc-5150');
 const xt = definition('ibm-xt-5160');
-const membership = ['profile-d5e49982692087f370bf', 1, 'config-9fbbe8a61850c1a18cd8'] as const;
+const membership = [`profile-${'a'.repeat(20)}`, 1, `config-${'b'.repeat(20)}`] as const;
 const tupleEvidence = JSON.stringify({ display_name: 'Fixture tuple', source: ibm.source.root });
 const member = { profileId: membership[0], revision: membership[1], tupleId: membership[2] };
 const vmName = 'Synthetic B4 owner-private machine';
@@ -85,16 +86,15 @@ it('rejects a reminted package containing an invalid definition or inconsistent 
 });
 
 it('preserves populated B4 and enforces exact immutable construction references on upgrade', async () => {
-  const database = await createTestDatabase();
-  const pool = database.createPool();
   const old = await mkdtemp(join(tmpdir(), 'emucat-b42-old-'));
-  const app = Fastify();
+  let context: BrowserTestContext | undefined;
   try {
     const migrations = await loadMigrations();
     for (const migration of migrations.filter(({ version }) => version < '0029')) {
       await writeFile(join(old, `${migration.version}.sql`), migration.sql);
     }
-    await migrate(database.options, old);
+    context = await startBrowserApp({}, {}, {}, old);
+    const { pool, database } = context;
     const owner = randomUUID();
     await pool.execute(
       `INSERT INTO users (id, username, display_name, role, password_hash)
@@ -298,27 +298,23 @@ it('preserves populated B4 and enforces exact immutable construction references 
     });
     expect(await snapshot()).toEqual(before);
 
-    void app.register(cookie);
-    app.setValidatorCompiler(zodValidatorCompiler);
-    registerErrorHandling(app);
-    const session = { idleTtlSeconds: 3600, absoluteTtlSeconds: 7200 };
-    registerBrowserHardwareLibraryRoutes(app, {
-      pool,
-      session,
-      cookie: { secure: false, maxAgeSeconds: 7200 },
-      mediaRoot: old,
+    const runtimeUrl = `https://runtime.example.test/${'a'.repeat(64)}/runtime.html`;
+    const app = await context.buildAnother({
+      browserEmulationEnabled: true,
+      browserWorkbench: { mediaRoot: old, runtimeUrl, protocol: 2 },
     });
+    const session = context.dependencies.session;
     const profile = `/admin/browser-library/hardware/profiles/${member.profileId}`;
-    expect((await app.inject(profile)).statusCode).toBe(401);
+    const anonymous = new TestClient(app);
+    expect((await anonymous.get(profile)).statusCode).toBe(401);
     const { token } = await createSession(
       pool,
       { id: owner, username: 'fixture-owner', displayName: 'Fixture owner', role: 'admin' },
       session,
     );
-    const response = await app.inject({
-      url: profile,
-      headers: { cookie: `emucat_session=${token}` },
-    });
+    const client = new TestClient(app);
+    client.cookie = token;
+    const response = await client.get(profile);
     expect(response.statusCode, response.body).toBe(200);
     expect(response.headers['cache-control']).toBe('no-store');
     expect(response.json()).toMatchObject({
@@ -343,6 +339,42 @@ it('preserves populated B4 and enforces exact immutable construction references 
         },
       ],
     });
+    const resolution = {
+      mediaRoot: old,
+      dynamicRuntime: true,
+      onFirmwareError: (error: unknown) => {
+        throw error;
+      },
+    };
+    const configurations = await listCreatorConfigurations(
+      pool,
+      { offset: 0, limit: 10 },
+      resolution,
+    );
+    expect(configurations.items).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          ...member,
+          reasons: ['construction_runtime_unavailable'],
+          cpu: 8088,
+          video: 'CGA',
+          conventionalBytes: 262_144,
+          construction: {
+            busAddressBits: 20,
+            chipset: '5150',
+            keyboard: 'us83',
+            diskController: null,
+            diskTable: null,
+            peripherals: ['serial', 'parallel'],
+            firmwareUses: ibm.firmware.map(({ role }) => role),
+          },
+          floppyBays: [
+            { id: 'A', capacityKiB: 360, mediaKiB: [] },
+            { id: 'B', capacityKiB: 360, mediaKiB: [] },
+          ],
+        }),
+      ]),
+    );
     await expect(
       pool.execute('INSERT INTO browser_vm_construction_binding VALUES (?, ?, ?, ?, ?, ?)', [
         'pcjs',
@@ -357,6 +389,23 @@ it('preserves populated B4 and enforces exact immutable construction references 
       ...membership,
       key,
     ]);
+    const identity = { emulatorType: 'pcjs' as const, vmName };
+    const bound = await findOwnedVmBinding(pool, owner, identity);
+    expect(bound?.constructionDigest).toBe(ibm.digest);
+    expect(await findOwnedVmBinding(pool, randomUUID(), identity)).toBeUndefined();
+    const rebound = await resolveSelection(pool, member, resolution, false, false, ibm.digest);
+    expect(rebound.machine).toBeUndefined();
+    expect(rebound.configuration.reasons).toEqual(['construction_runtime_unavailable']);
+    const incorrect = await resolveSelection(pool, member, resolution, false, false, xt.digest);
+    expect(incorrect.configuration.reasons).toContain('construction_definition_invalid');
+    const vm = `/browser/vms/pcjs/${encodeURIComponent(vmName)}`;
+    const launch = await client.get(`${vm}/launch`);
+    expect(launch.statusCode, launch.body).toBe(503);
+    expect(launch.json()).toMatchObject({ error: { code: 'construction_runtime_unavailable' } });
+    expect(launch.headers['cache-control']).toBe('no-store');
+    const legacyAsset = await client.get(`${vm}/runtime-assets/bios`);
+    expect(legacyAsset.statusCode).toBe(503);
+    expect((await anonymous.get(`${vm}/launch`)).statusCode).toBe(401);
     await expect(
       pool.execute('DELETE FROM browser_vm_construction_binding WHERE vm_name = ?', [vmName]),
     ).rejects.toThrow(/Delete the browser VM hardware binding instead/);
@@ -366,9 +415,7 @@ it('preserves populated B4 and enforces exact immutable construction references 
     );
     expect(rows).toEqual([]);
   } finally {
-    await app.close();
-    await pool.end();
-    await database.drop();
+    await context?.close();
     await rm(old, { recursive: true, force: true });
   }
 }, 30_000);

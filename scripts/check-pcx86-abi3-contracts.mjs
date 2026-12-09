@@ -10,8 +10,8 @@ assert(
 const revision = '2aecac98c856c9de56567b8a1e8ffee1f9bcf906';
 const files = {
   'deploy/bin/pcx86-abi3': ['manifest.schema.json', 'profile.schema.json'],
+  'packages/contracts/src': ['protocol.schema.json'],
   'deploy/test/fixtures/pcx86-abi3': [
-    'protocol.schema.json',
     'fixtures.json',
     'effective.example.json',
     'manifest.example.json',
@@ -26,7 +26,12 @@ for (const [local, names] of Object.entries(files)) {
       { maxBuffer: 128 * 1024, timeout: 15_000, env: { ...process.env, GIT_NO_LAZY_FETCH: '1' } },
     );
     assert(
-      readFileSync(new URL(`../${local}/${file}`, import.meta.url)).equals(expected),
+      readFileSync(
+        new URL(
+          `../${local}/${file === 'protocol.schema.json' ? 'pcx86-abi3-' : ''}${file}`,
+          import.meta.url,
+        ),
+      ).equals(expected),
       `PCjs contract differs: ${file}`,
     );
   }

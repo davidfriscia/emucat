@@ -1,8 +1,9 @@
 # Runtime configuration architecture
 
 This guide describes the existing launch path. The [ABI 3 foundation](../b4-r1/b42/implementation.md)
-verifies and tests the integration preview on an isolated origin but does not add an application
-launch descriptor, adapter, or production activation.
+verifies and tests the integration preview on an isolated origin. The shared launch descriptor and
+frontend transport exist, but the API does not issue ABI 3 launches and the Workbench does not
+select the transport.
 
 ```mermaid
 erDiagram

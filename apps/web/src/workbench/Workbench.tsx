@@ -7,7 +7,7 @@ import {
   type PointerEvent,
   type ReactNode,
 } from 'react';
-import type { BrowserWorkbenchLaunch, BrowserVmIdentity } from '@emucat/contracts';
+import type { LegacyBrowserWorkbenchLaunch, BrowserVmIdentity } from '@emucat/contracts';
 import { useAsync } from '../useAsync';
 import { Keyboard, keyboardWidths, type KeyboardSize } from './Keyboard';
 import { adjacentDisk, type CollectionMember, type WorkbenchLibrary } from './library-media';
@@ -160,7 +160,7 @@ export function Workbench({
   exit,
 }: {
   vm: BrowserVmIdentity;
-  launch: BrowserWorkbenchLaunch;
+  launch: LegacyBrowserWorkbenchLaunch;
   library: WorkbenchLibrary;
   exit: () => void;
 }) {

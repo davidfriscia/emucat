@@ -2,7 +2,7 @@ import {
   BROWSER_SCREENSHOT_MAX_BYTES,
   PCJS_REFERENCE_BYTES,
   PCJS_REFERENCE_PROFILE,
-  type BrowserWorkbenchLaunch,
+  type LegacyBrowserWorkbenchLaunch,
 } from '@emucat/contracts';
 import { z } from 'zod';
 import type { Floppy, MachineInput, WorkbenchAdapter, WorkbenchStatus } from './adapter';
@@ -83,7 +83,7 @@ export class PCx86Adapter implements WorkbenchAdapter {
 
   constructor(
     container: HTMLElement,
-    runtime: BrowserWorkbenchLaunch['runtime'],
+    runtime: LegacyBrowserWorkbenchLaunch['runtime'],
     onFault: (error: Error) => void,
   ) {
     const url = new URL(runtime.url);

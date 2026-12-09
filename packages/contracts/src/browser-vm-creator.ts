@@ -37,6 +37,9 @@ export const browserHardwareReasonSchema = z.enum([
   'firmware_unavailable',
   'firmware_integrity_failed',
   'disk_template_unavailable',
+  'construction_definition_invalid',
+  'construction_runtime_unavailable',
+  'construction_retired',
 ]);
 export type BrowserHardwareReason = z.infer<typeof browserHardwareReasonSchema>;
 
@@ -53,7 +56,7 @@ export const browserCreatorConfigurationSchema = hardwareSelectionSchema.extend(
   reasons: browserHardwareReasonSchema.array(),
   floppyBays: z.array(
     z.strictObject({
-      id: z.enum(['A', 'B']),
+      id: z.enum(['A', 'B', 'C', 'D']),
       capacityKiB: positiveInteger,
       mediaKiB: positiveInteger.array(),
     }),
@@ -66,6 +69,17 @@ export const browserCreatorConfigurationSchema = hardwareSelectionSchema.extend(
     }),
   ),
   firmware: z.array(z.strictObject({ role: pcx86FirmwareRoleSchema, label: z.string() })),
+  construction: z
+    .strictObject({
+      busAddressBits: z.union([z.literal(20), z.literal(24), z.literal(32)]),
+      chipset: z.string().min(1).max(16),
+      keyboard: z.string().min(1).max(16),
+      diskController: z.enum(['XT', 'AT']).nullable(),
+      diskTable: z.enum(['XT', 'AT', 'COMPAQ']).nullable(),
+      peripherals: z.array(z.enum(['serial', 'parallel', 'mouse'])).max(48),
+      firmwareUses: z.array(z.string().min(1).max(24)).max(16),
+    })
+    .optional(),
 });
 export type BrowserCreatorConfiguration = z.infer<typeof browserCreatorConfigurationSchema>;
 

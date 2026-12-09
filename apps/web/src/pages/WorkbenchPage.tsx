@@ -70,6 +70,12 @@ function OwnedWorkbench({ vm }: { vm: BrowserVmIdentity }) {
   const load = useCallback(
     async (signal: AbortSignal) => {
       const launch = await fetchBrowserLaunch(vm, signal);
+      if ('kind' in launch)
+        throw new ApiRequestError(
+          503,
+          'browser_runtime_unavailable',
+          'This Workbench does not support ABI 3 sessions yet.',
+        );
       const initial = await browserSoftwareWorkbenchList(vm, { limit: 50 }, signal);
       const install = 'machine' in launch ? launch.referenceInstall : launch.assets.install;
       const reference = install && initial.reference ? libraryMember(initial.reference) : null;

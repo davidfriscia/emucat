@@ -1,7 +1,8 @@
 # Create a private browser VM
 
-The existing Creator choices are unchanged by the partial ABI 3 foundation. A construction
-attachment inspected by an administrator is not a selectable configuration by itself.
+The Creator shows available configurations by default. Select **Show unavailable configurations**
+to inspect their hardware and the reason creation is blocked. An ABI 3 construction attachment
+is not a launch qualification and does not enable VM creation in this increment.
 
 Sign in as the account that will own the VM. In **Catalog**, select **Create browser VM**.
 Enter a unique VM name and optional display name or description. Search for the family,

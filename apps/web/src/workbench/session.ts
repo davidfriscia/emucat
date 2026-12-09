@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import type {
-  BrowserWorkbenchLaunch,
+  LegacyBrowserWorkbenchLaunch,
   BrowserVmIdentity,
   Pcx86FirmwareRole,
 } from '@emucat/contracts';
@@ -19,7 +19,7 @@ type Inputs =
 
 export function useWorkbenchSession(
   vm: BrowserVmIdentity,
-  launch: BrowserWorkbenchLaunch,
+  launch: LegacyBrowserWorkbenchLaunch,
   frame: RefObject<HTMLDivElement | null>,
   library: WorkbenchLibrary,
 ) {

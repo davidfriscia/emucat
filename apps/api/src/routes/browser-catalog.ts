@@ -76,6 +76,8 @@ export function registerBrowserCatalogRoutes(
           binding,
           resolution(request),
           false,
+          false,
+          binding.constructionDigest ?? undefined,
         );
         const disk = selectedDisk(configuration, binding.diskTemplateId);
         if (binding.diskTemplateId && !disk)
