@@ -1,5 +1,10 @@
 # Troubleshoot browser VM creation and launch
 
+An ABI 3 attachment marked **Runtime unavailable** has no enabled verified ABI 3 artifact.
+**Qualification pending** means that the exact definition and runtime have no approved matching
+review. Do not substitute a legacy selector or change the production pin to a preview.
+See the [ABI 3 integration and activation guide](../b4-r1/b42/implementation.md).
+
 | Symptom                                 | Check and response                                                                                                                                                                                                                            |
 | --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | No Creator or Workbench                 | Confirm sign-in and browser feature availability. An administrator who does not own an existing browser VM cannot launch it or read its assets.                                                                                               |
@@ -28,3 +33,13 @@ ROM roles, isolated runtime response and framebuffer status against the
 guarantee a particular guest can boot. When the failure is repeatable on an exact
 qualified tuple with verified assets, record the diagnostic details for an agent;
 do not change the ROM mapping, allow an untrusted iframe or disable integrity checks.
+
+## ABI 3-specific failures
+
+| Symptom                                              | Check and response                                                                                                                                                                                                                                                                                      |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Missing construction, or ambiguous crosswalk         | Check the exact membership and review report in the [construction import guide](../b4-r1/b42/implementation.md#reproduce-and-review-an-import). Re-export the same-root census and review source, firmware and storage evidence. Leave incomplete or conflicting matches unattached.                    |
+| Capability or resource budget refusal                | Compare the verified runtime profile and effective definition with [coverage data](../b4-r1/b42/coverage.json). Check the exact selected geometry, combined firmware/media and capture budget. Do not override the profile or substitute a similar tuple.                                               |
+| Handshake, initialization or terminal protocol fault | Record the application build, origin, archive/profile/definition digests and refusal code. Check the exact runtime URL, frame policy and private asset verification before a new session. Do not reuse a retired frame or downgrade the binding.                                                        |
+| Capture busy or uncertain                            | A refusal does not confirm new writes were retained. Let the guest finish I/O, then retry Stop. If the frame is retired, only the previously verified volatile media (if any) is reusable.                                                                                                              |
+| Update or runtime readiness failure                  | Stop activation. Verify the app and runtime digest URLs separately, the migration state and matched backup. Use the [managed recovery instructions](../b4-r1/b42/reconciliation-handoff.md#4-separate-owner-authorization-for-mars); do not switch to the preview or repair applied migrations by hand. |

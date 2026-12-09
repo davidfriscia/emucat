@@ -1,5 +1,7 @@
 import {
   browserVmRoute,
+  pcx86GeometrySchema,
+  vmNameKey,
   type BrowserSoftwareMountItem,
   type BrowserVmIdentity,
 } from '@emucat/contracts';
@@ -28,6 +30,14 @@ function libraryMember({
   image,
 }: BrowserSoftwareMountItem): CollectionMember {
   const geometry = image.geometry;
+  const chs =
+    geometry &&
+    pcx86GeometrySchema.safeParse([
+      geometry.cylinders,
+      geometry.heads,
+      geometry.sectorsPerTrack,
+      geometry.bytesPerSector,
+    ]);
   return {
     id: item?.id ?? image.id,
     disk: {
@@ -40,6 +50,7 @@ function libraryMember({
       geometry: geometry
         ? `${geometry.cylinders} × ${geometry.heads} × ${geometry.sectorsPerTrack} × ${geometry.bytesPerSector}`
         : null,
+      ...(chs?.success ? { chs: chs.data } : {}),
       capacity: image.availability === 'available' ? image.capacity : null,
       availability:
         image.availability === 'available'
@@ -70,8 +81,23 @@ function OwnedWorkbench({ vm }: { vm: BrowserVmIdentity }) {
   const load = useCallback(
     async (signal: AbortSignal) => {
       const launch = await fetchBrowserLaunch(vm, signal);
+      if (
+        'kind' in launch &&
+        (launch.vm.emulatorType !== vm.emulatorType ||
+          vmNameKey(launch.vm.vmName) !== vmNameKey(vm.vmName))
+      )
+        throw new ApiRequestError(
+          502,
+          'browser_launch_mismatch',
+          'The launch descriptor does not match this virtual machine.',
+        );
       const initial = await browserSoftwareWorkbenchList(vm, { limit: 50 }, signal);
-      const install = 'machine' in launch ? launch.referenceInstall : launch.assets.install;
+      const install =
+        'kind' in launch
+          ? undefined
+          : 'machine' in launch
+            ? launch.referenceInstall
+            : launch.assets.install;
       const reference = install && initial.reference ? libraryMember(initial.reference) : null;
       if (
         install &&

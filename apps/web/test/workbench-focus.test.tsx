@@ -39,6 +39,8 @@ it('delivers the matching break even if an operation or modifier changes after t
     drives: [
       { mounted: reference, last: reference },
       { mounted: null, last: null },
+      { mounted: null, last: null },
+      { mounted: null, last: null },
     ],
     pending: false,
     message: '',
@@ -48,6 +50,8 @@ it('delivers the matching break even if an operation or modifier changes after t
     run: vi.fn(),
     stop: vi.fn(),
     exchange: vi.fn(),
+    selectDisplay: vi.fn(),
+    mouse: vi.fn(),
     screenshot: vi.fn(),
     saveScreenshot: vi.fn(),
     close: vi.fn(),

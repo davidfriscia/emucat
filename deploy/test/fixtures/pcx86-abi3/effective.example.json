@@ -1,0 +1,262 @@
+{
+  "state": "ready",
+  "effective": {
+    "components": [
+      {
+        "id": "pc-cga-256k",
+        "type": "bus"
+      },
+      {
+        "id": "ramLow",
+        "type": "ram"
+      },
+      {
+        "id": "romBASIC",
+        "type": "rom"
+      },
+      {
+        "id": "romBIOS",
+        "type": "rom"
+      },
+      {
+        "id": "videoCGA",
+        "type": "video"
+      },
+      {
+        "id": "fdcNEC",
+        "type": "fdc"
+      },
+      {
+        "id": "keyboard",
+        "type": "keyboard"
+      },
+      {
+        "id": "cpu8088",
+        "type": "cpu"
+      },
+      {
+        "id": "chipset",
+        "type": "chipset"
+      },
+      {
+        "id": "com1",
+        "type": "serial"
+      },
+      {
+        "id": "lpt1",
+        "type": "parallel"
+      }
+    ],
+    "cpu": {
+      "model": 8088,
+      "hz": 4772727,
+      "running": false
+    },
+    "busWidth": 20,
+    "chipset": {
+      "id": "chipset",
+      "model": "5150",
+      "monitor": "color",
+      "sw1": "01001001",
+      "sw2": "10011000",
+      "speaker": true,
+      "cmos": null
+    },
+    "memory": [
+      {
+        "id": "ramLow",
+        "address": 0,
+        "bytes": 262144,
+        "allocated": false,
+        "role": "conventional",
+        "allocation": "chipset-switches"
+      }
+    ],
+    "roms": [
+      {
+        "id": "romBASIC",
+        "role": "basic",
+        "address": 1007616,
+        "bytes": 32768,
+        "aliases": [],
+        "firmware": "fw-romBASIC",
+        "notify": null
+      },
+      {
+        "id": "romBIOS",
+        "role": "bios",
+        "address": 1040384,
+        "bytes": 8192,
+        "aliases": [],
+        "firmware": "fw-romBIOS",
+        "notify": null
+      }
+    ],
+    "keyboard": {
+      "id": "keyboard",
+      "model": "us83"
+    },
+    "displays": [
+      {
+        "id": "videoCGA",
+        "adapter": 2,
+        "monitor": null,
+        "mode": null,
+        "address": 0,
+        "apertureBytes": 0,
+        "width": 0,
+        "height": 0,
+        "presentationWidth": 1280,
+        "presentationHeight": 800,
+        "model": "cga",
+        "memoryBytes": 16384,
+        "irq": null,
+        "switches": 9,
+        "fontOffsets": [
+          6144,
+          0
+        ]
+      }
+    ],
+    "peripherals": [
+      {
+        "id": "com1",
+        "adapter": 1,
+        "port": 1016,
+        "irq": 4,
+        "type": "serial"
+      },
+      {
+        "id": "lpt1",
+        "adapter": 2,
+        "port": 888,
+        "irq": 7,
+        "type": "parallel"
+      }
+    ],
+    "floppy": {
+      "id": "fdcNEC",
+      "slots": [
+        {
+          "id": "A",
+          "capacityKiB": 360,
+          "selected": null
+        },
+        {
+          "id": "B",
+          "capacityKiB": 360,
+          "selected": null
+        }
+      ]
+    },
+    "hardDisk": null
+  },
+  "definitionDigest": "823d389dd7fd23a7bdd0c03cd8c377d8f644498a4f40d93a96ab7e3ef72e61de",
+  "operations": [
+    {
+      "command": "start",
+      "states": [
+        "ready"
+      ],
+      "conditional": null
+    },
+    {
+      "command": "pause",
+      "states": [
+        "running"
+      ],
+      "conditional": null
+    },
+    {
+      "command": "resume",
+      "states": [
+        "paused"
+      ],
+      "conditional": null
+    },
+    {
+      "command": "stop",
+      "states": [
+        "running",
+        "paused"
+      ],
+      "conditional": null
+    },
+    {
+      "command": "reset",
+      "states": [
+        "running",
+        "paused"
+      ],
+      "conditional": null
+    },
+    {
+      "command": "status",
+      "states": [
+        "ready",
+        "running",
+        "paused"
+      ],
+      "conditional": null
+    },
+    {
+      "command": "scan",
+      "states": [
+        "running"
+      ],
+      "conditional": null
+    },
+    {
+      "command": "releaseAll",
+      "states": [
+        "ready",
+        "running",
+        "paused"
+      ],
+      "conditional": null
+    },
+    {
+      "command": "display",
+      "states": [
+        "ready",
+        "running",
+        "paused"
+      ],
+      "conditional": null
+    },
+    {
+      "command": "screenshot",
+      "states": [
+        "ready",
+        "running",
+        "paused"
+      ],
+      "conditional": null
+    },
+    {
+      "command": "exchange",
+      "states": [
+        "ready",
+        "running",
+        "paused"
+      ],
+      "conditional": null
+    },
+    {
+      "command": "capture",
+      "states": [
+        "paused"
+      ],
+      "conditional": null
+    },
+    {
+      "command": "dispose",
+      "states": [
+        "ready",
+        "running",
+        "paused"
+      ],
+      "conditional": null
+    }
+  ]
+}

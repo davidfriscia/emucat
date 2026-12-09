@@ -76,9 +76,9 @@ function isSameOrigin(origin: string, request: FastifyRequest, publicOrigin?: st
  * that sends neither header is not a browser and so cannot be a CSRF victim, but on session routes it
  * still needs the token.
  */
-export function requireSameOrigin(publicOrigin?: string) {
+export function requireSameOrigin(publicOrigin?: string, includeReads = false) {
   return async (request: FastifyRequest): Promise<void> => {
-    if (SAFE_METHODS.has(request.method)) return;
+    if (!includeReads && SAFE_METHODS.has(request.method)) return;
     const fetchSite = request.headers['sec-fetch-site'];
     const origin = request.headers.origin;
     const crossSite = fetchSite !== undefined && !TRUSTED_FETCH_SITES.has(fetchSite);

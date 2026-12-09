@@ -29,6 +29,34 @@ describe('API configuration', () => {
     expect(attempt).not.toThrow(/super-secret/);
   });
 
+  it('requires a complete ABI 3 configuration on a distinct HTTPS origin', () => {
+    const artifactPath = `/${'0'.repeat(64)}/runtime.html`;
+    const env = {
+      DB_PASSWORD: 'x',
+      PUBLIC_ORIGIN: 'https://app.example',
+      BROWSER_EMULATION_ENABLED: 'true',
+      BROWSER_RUNTIME_URL: `https://legacy.example${artifactPath}`,
+      BROWSER_CONSTRUCTION_RUNTIME_URL: `https://construction.example${artifactPath}`,
+      BROWSER_CONSTRUCTION_PIN_PATH: '/run/construction/pin.json',
+      BROWSER_CONSTRUCTION_ARCHIVE_PATH: '/run/construction/artifact.tar',
+    };
+    expect(loadConfig(env).browserConstructionRuntime).toEqual({
+      url: env.BROWSER_CONSTRUCTION_RUNTIME_URL,
+      pinPath: env.BROWSER_CONSTRUCTION_PIN_PATH,
+      archivePath: env.BROWSER_CONSTRUCTION_ARCHIVE_PATH,
+    });
+    for (const overrides of [
+      { BROWSER_CONSTRUCTION_ARCHIVE_PATH: '' },
+      { BROWSER_EMULATION_ENABLED: 'false' },
+      { BROWSER_CONSTRUCTION_RUNTIME_URL: `http://construction.example${artifactPath}` },
+      { BROWSER_CONSTRUCTION_RUNTIME_URL: env.BROWSER_RUNTIME_URL },
+      { BROWSER_CONSTRUCTION_RUNTIME_URL: `https://app.example${artifactPath}` },
+    ])
+      expect(() => loadConfig({ ...env, ...overrides })).toThrow(
+        /BROWSER_CONSTRUCTION_RUNTIME_URL/,
+      );
+  });
+
   it('applies the archive policy defaults, reads overrides, and refuses values out of range', () => {
     const defaults = loadConfig({ DB_PASSWORD: 'x' }).archives;
     expect(defaults).toEqual(DEFAULT_ARCHIVE_POLICY);

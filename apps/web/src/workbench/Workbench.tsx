@@ -7,13 +7,18 @@ import {
   type PointerEvent,
   type ReactNode,
 } from 'react';
-import type { BrowserWorkbenchLaunch, BrowserVmIdentity } from '@emucat/contracts';
+import {
+  canonicalPcx86Json,
+  type BrowserWorkbenchLaunch,
+  type BrowserVmIdentity,
+} from '@emucat/contracts';
 import { useAsync } from '../useAsync';
 import { Keyboard, keyboardWidths, type KeyboardSize } from './Keyboard';
 import { adjacentDisk, type CollectionMember, type WorkbenchLibrary } from './library-media';
 import { MediaBrowser } from './MediaBrowser';
-import { scanBytes } from './pcx86-input';
+import { constructionScanBytes, scanBytes } from './pcx86-input';
 import { useWorkbenchSession } from './session';
+import { driveIndices, driveLabels, type DriveIndex } from './adapter';
 import './workbench.css';
 
 const tools = {
@@ -167,17 +172,38 @@ export function Workbench({
   const guestFrame = useRef<HTMLDivElement>(null);
   const guest = useWorkbenchSession(vm, launch, guestFrame, library);
   const dynamic = 'machine' in launch ? launch : null;
+  const construction = 'kind' in launch ? launch : null;
+  const parts = construction?.definition.components;
+  const displays = parts?.filter((part) => part.type === 'video') ?? [];
+  const keyboard = parts?.find((part) => part.type === 'keyboard')?.model;
+  const displayModel = displays.find(({ id }) => id === guest.status?.activeDisplay) ?? displays[0];
+  const cpu = parts?.find((part) => part.type === 'cpu');
+  const ram = parts?.reduce((total, part) => total + (part.type === 'ram' ? part.length : 0), 0);
+  const disk = construction?.media.hardDisk;
+  const primary = disk?.slots[0];
+  const slots = construction?.media.floppy.slots;
+  const bays = slots ? driveIndices.slice(0, slots.length) : driveIndices.slice(0, 2);
   const diskLabel = dynamic
     ? dynamic.disk
       ? `${dynamic.disk.controller} Type ${dynamic.disk.driveType} · ${dynamic.disk.chs.join(' × ')}`
       : 'No hard disk installed'
     : 'AT Type 2 · 615 × 4 × 17';
-  const compatible = (bay: 0 | 1, member: CollectionMember) =>
+  const compatible = (bay: DriveIndex, member: CollectionMember) =>
     member.disk.capacity !== null &&
-    (!dynamic || dynamic.floppyBays[bay].includes(member.disk.capacity));
+    (construction
+      ? !!member.disk.chs &&
+        !!slots?.[bay]?.supportedGeometries.some(
+          (geometry) => canonicalPcx86Json(geometry) === canonicalPcx86Json(member.disk.chs),
+        )
+      : (bay === 0 || bay === 1) &&
+        member.disk.capacity !== 1440 &&
+        (!dynamic ||
+          dynamic.floppyBays[bay].some((capacity) => capacity === member.disk.capacity)));
   const sets = [
     useSetMembers(library, guest.drives[0].last?.collection?.setId),
     useSetMembers(library, guest.drives[1].last?.collection?.setId),
+    useSetMembers(library, guest.drives[2].last?.collection?.setId),
+    useSetMembers(library, guest.drives[3].last?.collection?.setId),
   ] as const;
   const desk = useRef<HTMLDivElement>(null);
   const display = useRef<HTMLDivElement>(null);
@@ -201,7 +227,7 @@ export function Workbench({
   const [scale, setScale] = useState('Default');
   const [full, setFull] = useState(false);
   const previewDownload = useRef<HTMLAnchorElement>(null);
-  const [drive, setDrive] = useState<0 | 1>(0);
+  const [drive, setDrive] = useState<DriveIndex>(0);
   const [fullscreenError, setFullscreenError] = useState('');
   const active = guest.state === 'Running' && !guest.pending;
   const hasGuest = guest.state === 'Running' || guest.state === 'Paused';
@@ -210,8 +236,13 @@ export function Workbench({
   const raised = stack.findLast((tool) => visibility[tool] === 'open');
   // PCx86 can scale the framebuffer; Raw Pixels uses the logical CGA mode instead.
   const mode = guest.status?.mode;
-  const rawWidth = mode != null && [0, 1, 4, 5].includes(mode) ? 320 : 640;
-  const ratio = aspect === 'Historical 4:3' ? 4 / 3 : rawWidth / 200;
+  const rawWidth = construction
+    ? guest.status?.width || displayModel?.screenWidth || 640
+    : mode != null && [0, 1, 4, 5].includes(mode)
+      ? 320
+      : 640;
+  const rawHeight = construction ? guest.status?.height || displayModel?.screenHeight || 400 : 200;
+  const ratio = aspect === 'Historical 4:3' ? 4 / 3 : rawWidth / rawHeight;
   const point = (tool: Tool, width: number) => ({
     x: Math.min(positions[tool].x, floor(area.width - width - 4)),
     y: Math.min(
@@ -247,13 +278,13 @@ export function Workbench({
   }, []);
   const hasVolatileSession = guest.state !== 'Ready' && guest.state !== 'Closed';
 
-  function changeDisk(bay: 0 | 1, next: CollectionMember | null) {
+  function changeDisk(bay: DriveIndex, next: CollectionMember | null) {
     const mounted = guest.drives[bay].mounted;
     if (
       next &&
       mounted &&
       (!mounted.collection || mounted.collection.setId !== next.collection?.setId) &&
-      !window.confirm(`Replace ${mounted.disk.label} in drive ${bay === 0 ? 'A' : 'B'}?`)
+      !window.confirm(`Replace ${mounted.disk.label} in drive ${driveLabels[bay]}?`)
     )
       return;
     clearInput();
@@ -311,8 +342,10 @@ export function Workbench({
         event.currentTarget.blur();
         return;
       }
-      if (event.metaKey || !scanBytes(code, true).length) return;
-      if (scanBytes(code, false).length) heldPhysical.current.add(code);
+      const scan = (pressed: boolean) =>
+        construction ? constructionScanBytes(code, pressed, keyboard) : scanBytes(code, pressed);
+      if (event.metaKey || !scan(true).length) return;
+      if (scan(false).length) heldPhysical.current.add(code);
     } else if (!heldPhysical.current.delete(code)) {
       return;
     }
@@ -360,8 +393,12 @@ export function Workbench({
       !window.confirm('Close Session? All volatile disk changes will be lost.')
     )
       return;
-    guest.close();
-    exit();
+    const closing = guest.close();
+    if (closing)
+      void closing.then((mounted) => {
+        if (mounted) exit();
+      });
+    else exit();
   }
   function tool(tool: Tool, preferred: number, children: ReactNode) {
     const actual = Math.min(preferred, Math.max(120, area.width - 24));
@@ -407,6 +444,22 @@ export function Workbench({
           width + 4,
           <>
             <div className="wb-command">
+              {displays.length > 1 && (
+                <label>
+                  Display{' '}
+                  <select
+                    value={displayModel?.id}
+                    disabled={!hasGuest || guest.pending}
+                    onChange={(event) => guest.selectDisplay(event.target.value)}
+                  >
+                    {displays.map(({ id, model }) => (
+                      <option key={id} value={id}>
+                        {model.toUpperCase()} ({id})
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
               <label>
                 Aspect{' '}
                 <select value={aspect} onChange={(event) => setAspect(event.target.value)}>
@@ -458,6 +511,23 @@ export function Workbench({
                     focus('display');
                     captured.current = true;
                     setPhysical(true);
+                    if (guest.status?.mouseActive && active) {
+                      event.currentTarget.setPointerCapture(event.pointerId);
+                      guest.mouse(0, 0, event.buttons);
+                    }
+                  }}
+                  onPointerMove={(event) => {
+                    if (guest.status?.mouseActive && active && captured.current)
+                      guest.mouse(event.movementX, event.movementY, event.buttons);
+                  }}
+                  onPointerUp={(event) => {
+                    if (guest.status?.mouseActive && active && captured.current)
+                      guest.mouse(0, 0, event.buttons);
+                  }}
+                  onPointerCancel={clearInput}
+                  onContextMenu={(event) => {
+                    if (guest.status?.mouseActive && active && captured.current)
+                      event.preventDefault();
                   }}
                   onFocus={() => {
                     captured.current = true;
@@ -475,7 +545,7 @@ export function Workbench({
             </div>
             <footer className="wb-status">
               {fullscreenError ||
-                `${guest.status?.mode == null ? 'CGA' : `CGA mode ${guest.status.mode}`} · ${physical ? 'Keyboard captured; Shift+Esc releases' : 'Focus the display to send keyboard input'}`}
+                `${displayModel?.model.toUpperCase() ?? 'CGA'}${mode == null ? '' : ` mode ${mode}`}${construction && guest.status?.width ? ` · ${rawWidth} × ${rawHeight}` : ''} · ${physical ? `${guest.status?.mouseActive ? 'Keyboard and mouse' : 'Keyboard'} captured; Shift+Esc releases` : 'Focus the display to send keyboard input'}`}
             </footer>
           </>,
         )}
@@ -483,11 +553,13 @@ export function Workbench({
           'control',
           windowSizes.control,
           <div className="wb-panel">
-            <h2>IBM PC AT 5170 Rev. 3</h2>
+            <h2>{construction?.title ?? 'IBM PC AT 5170 Rev. 3'}</h2>
             <p>
-              {dynamic
-                ? `${dynamic.title} · ${dynamic.qualification === 'experimental' ? 'Experimental' : 'Validated'} · Intel ${dynamic.cpu} · ${dynamic.cpuHz / 1_000_000} MHz · ${(dynamic.conventionalBytes + dynamic.extendedBytes) / 1024} KiB RAM · ${dynamic.video}`
-                : 'Intel 80286 · 8 MHz · 1 MiB RAM · IBM CGA'}
+              {construction && cpu
+                ? `${construction.qualification === 'experimental' ? 'Experimental' : 'Validated'} · Intel ${cpu.model} · ${cpu.hz / 1_000_000} MHz · ${(ram ?? 0) / 1024} KiB RAM · ${displays.map(({ model }) => model.toUpperCase()).join(', ')}`
+                : dynamic
+                  ? `${dynamic.title} · ${dynamic.qualification === 'experimental' ? 'Experimental' : 'Validated'} · Intel ${dynamic.cpu} · ${dynamic.cpuHz / 1_000_000} MHz · ${(dynamic.conventionalBytes + dynamic.extendedBytes) / 1024} KiB RAM · ${dynamic.video}`
+                  : 'Intel 80286 · 8 MHz · 1 MiB RAM · IBM CGA'}
             </p>
             <output className="wb-readout" aria-label="Machine state">
               {guest.state}
@@ -570,18 +642,25 @@ export function Workbench({
           'bay',
           windowSizes.bay,
           <div className="wb-panel">
-            {([0, 1] as const).map((bay) => {
+            {bays.map((bay) => {
               const { mounted, last } = guest.drives[bay];
-              const label = bay === 0 ? 'A' : 'B';
+              const label = slots?.[bay]?.id ?? driveLabels[bay];
+              const status = guest.status?.floppyStatus?.[bay];
               const set = sets[bay];
               const members = set.status === 'success' ? set.data : [];
               const previous = adjacentDisk(members, last, -1);
               const next = adjacentDisk(members, last, 1);
               return (
                 <div className="wb-drive" key={bay}>
-                  <strong>Drive {label}</strong>
+                  <strong>
+                    Drive {label}
+                    {slots?.[bay] && ` · ${slots[bay].capacityKiB} KiB`}
+                  </strong>
                   <span className="wb-readout" aria-label={`Drive ${label} media`}>
                     {mounted ? `${mounted.disk.label} · write protected` : 'Empty'}
+                    {status?.motor && ' · motor on'}
+                    {status?.uncertain && ' · uncertain write'}
+                    {status?.changed && ' · changed'}
                   </span>
                   <button
                     disabled={!exchangeAllowed || !mounted}
@@ -619,10 +698,23 @@ export function Workbench({
                 </div>
               );
             })}
-            <div className="wb-drive">
-              <strong>Fixed Disk</strong>
-              <span className="wb-readout">{diskLabel}</span>
-            </div>
+            {(!construction || disk) && (
+              <div className="wb-drive">
+                <strong>
+                  {disk ? `Fixed Disk · ${disk.model} · ${disk.table}` : 'Fixed Disk'}
+                </strong>
+                <span className="wb-readout">
+                  {disk
+                    ? primary?.selected
+                      ? `Position 0 · Type ${primary.selected.driveType} · ${primary.selected.chs.join(' × ')}`
+                      : `Position 0 · Empty${primary?.selectable ? '' : ' (not selectable)'}`
+                    : diskLabel}
+                </span>
+                {disk?.slots.some(({ index }) => index === 1) && (
+                  <span>Position 1 · Empty (not selectable)</span>
+                )}
+              </div>
+            )}
             <button onClick={() => open('media')}>Browse Media</button>
             {guest.message && <p role="status">{guest.message}</p>}
           </div>,
@@ -648,6 +740,7 @@ export function Workbench({
             readPage={library.readPage}
             initial={library.reference?.id ?? ''}
             drive={drive}
+            drives={bays}
             onDrive={setDrive}
             insert={(member) => changeDisk(drive, member)}
             compatible={(member) => compatible(drive, member)}

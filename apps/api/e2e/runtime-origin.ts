@@ -24,7 +24,12 @@ export function launchChromium() {
 }
 
 /** Use the deployment nginx configuration with distinct loopback hostnames and no external TLS proxy. */
-export async function startRuntimeOrigin(staticDir: string, appOrigin: string, digest: string) {
+export async function startRuntimeOrigin(
+  staticDir: string,
+  appOrigin: string,
+  digest: string,
+  protocol: 1 | 2 | 3 = 1,
+) {
   const host = '127.0.0.1';
   const container = `emucat-runtime-origin-${randomUUID()}`;
   const work = await mkdtemp(join(tmpdir(), 'emucat-runtime-origin-'));
@@ -40,6 +45,7 @@ export async function startRuntimeOrigin(staticDir: string, appOrigin: string, d
     const config = (await readFile(configTemplate, 'utf8'))
       .replaceAll('@RUNTIME_HOST@', host)
       .replaceAll('@APP_ORIGIN@', appOrigin)
+      .replaceAll('@LEGACY_RUNTIME_MODULE@', protocol === 3 ? '' : '|runtime\\.mjs')
       .replaceAll('@DIGEST@', digest);
     const configPath = join(work, 'runtime.conf');
     await writeFile(configPath, config);

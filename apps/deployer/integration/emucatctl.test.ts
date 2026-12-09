@@ -65,18 +65,30 @@ function update(h: Host, ...args: string[]) {
 const builds = (h: Host) => h.calls().filter((call) => call.startsWith('docker build'));
 const sha256 = (bytes: Buffer | string) => createHash('sha256').update(bytes).digest('hex');
 
-function runtimeRelease(h: Host, release: string) {
+function runtimeRelease(h: Host, release: string, protocol: 1 | 3 = 1) {
   const cache = join(h.root, 'state/browser-runtimes');
   const installed = join(h.root, 'tooling/bin');
   const fixture = join(h.dir, release);
   for (const path of [cache, installed, fixture, join(h.work, 'deploy/nginx')]) {
     mkdirSync(path, { recursive: true });
   }
-  for (const name of ['browser-runtime.compose.yaml', 'nginx/browser-runtime.conf.template']) {
+  for (const name of [
+    'browser-runtime.compose.yaml',
+    'browser-construction-runtime.compose.yaml',
+    'nginx/browser-runtime.conf.template',
+  ]) {
     copyFileSync(join(REPOSITORY, 'deploy', name), join(h.work, 'deploy', name));
   }
   const verifier = join(installed, 'browser-runtime.mjs');
   copyFileSync(join(REPOSITORY, 'deploy/bin/browser-runtime.mjs'), verifier);
+  mkdirSync(join(installed, 'pcx86-abi3'), { recursive: true });
+  for (const file of [
+    'browser-runtime-abi3.mjs',
+    'pcx86-abi3/manifest.schema.json',
+    'pcx86-abi3/profile.schema.json',
+  ]) {
+    copyFileSync(join(REPOSITORY, 'deploy/bin', file), join(installed, file));
+  }
   const appEnv = join(h.configDir, 'app.env');
   if (!readFileSync(appEnv, 'utf8').includes('BROWSER_RUNTIME_ORIGIN=')) {
     appendFileSync(
@@ -90,7 +102,7 @@ function runtimeRelease(h: Host, release: string) {
     'pcx86.js',
     'runtime.css',
     'runtime.html',
-    'runtime.mjs',
+    ...(protocol === 1 ? ['runtime.mjs'] : []),
   ];
   const artifacts = Object.fromEntries(
     files.map((name) => {
@@ -104,26 +116,47 @@ function runtimeRelease(h: Host, release: string) {
     sourceRepository: 'davidfriscia/pcjs',
     release,
     sourceCommit: '1'.repeat(40),
-    bridgeProtocol: 1,
-    adapterCompatibility: 1,
+    bridgeProtocol: protocol,
+    adapterCompatibility: protocol,
   };
-  writeFileSync(
-    join(fixture, 'manifest.json'),
-    JSON.stringify({
-      ...identity,
-      schemaVersion: 1,
-      engineVersion: '2.30',
-      profile: 'ibm-at-5170-rev3-cga',
-      toolchain: { node: '22.22.3' },
-      recipe: { id: 'synthetic-v1', sha256: sha256('recipe') },
-      lockSha256: sha256('lock'),
-      inputsSha256: sha256('input'),
-      artifacts,
-      qualification: { inherited: 'none', synthetic: 'deployment harness', guest: 'not used' },
-      license: 'LICENSE.txt',
-      notice: 'NOTICE.txt',
-    }),
+  const previewManifest = JSON.parse(
+    readFileSync(join(REPOSITORY, 'deploy/test/fixtures/pcx86-abi3/manifest.example.json'), 'utf8'),
   );
+  const abi3Metadata = {
+    engineBaseline: previewManifest.engineBaseline,
+    constructionVersions: previewManifest.constructionVersions,
+    profile: {
+      id: previewManifest.constructionProfile.id,
+      version: previewManifest.constructionProfile.version,
+      sha256: previewManifest.constructionProfile.sha256,
+    },
+  };
+  const manifest =
+    protocol === 3
+      ? {
+          ...previewManifest,
+          release,
+          sourceCommit: identity.sourceCommit,
+          buildMode: 'production',
+          toolchain: { ...previewManifest.toolchain, platform: 'win32-x64' },
+          artifacts,
+        }
+      : {
+          ...identity,
+          schemaVersion: 1,
+          engineVersion: '2.30',
+          profile: 'ibm-at-5170-rev3-cga',
+          toolchain: { node: '22.22.3' },
+          recipe: { id: 'synthetic-v1', sha256: sha256('recipe') },
+          lockSha256: sha256('lock'),
+          inputsSha256: sha256('input'),
+          artifacts,
+          qualification: { inherited: 'none', synthetic: 'deployment harness', guest: 'not used' },
+          license: 'LICENSE.txt',
+          notice: 'NOTICE.txt',
+        };
+  const serializedManifest = JSON.stringify(manifest);
+  writeFileSync(join(fixture, 'manifest.json'), serializedManifest);
   const archive = execFileSync('tar', [
     '--format=ustar',
     '--mode=644',
@@ -140,7 +173,10 @@ function runtimeRelease(h: Host, release: string) {
   ]);
   const digest = sha256(archive);
   const archivePath = join(fixture, `${release}.tar`);
-  const pinPath = join(h.work, 'deploy/browser-runtime-pin.json');
+  const pinPath =
+    protocol === 3
+      ? join(h.configDir, 'browser-construction-runtime-pin.json')
+      : join(h.work, 'deploy/browser-runtime-pin.json');
   writeFileSync(archivePath, archive);
   writeFileSync(
     pinPath,
@@ -149,6 +185,7 @@ function runtimeRelease(h: Host, release: string) {
       asset: `${release}.tar`,
       archiveSize: archive.length,
       archiveSha256: digest,
+      ...(protocol === 3 ? { ...abi3Metadata, manifestSha256: sha256(serializedManifest) } : {}),
     }),
   );
   // Prime the actual validated cache without GitHub traffic; every emucatctl invocation still
@@ -165,7 +202,7 @@ function runtimeRelease(h: Host, release: string) {
     cache,
     archivePath,
   ]);
-  const commit = h.commit('develop', release);
+  const commit = protocol === 1 ? h.commit('develop', release) : develop(h);
   return { commit, digest, cacheEntry: join(cache, digest) };
 }
 
@@ -347,6 +384,48 @@ describe('update', () => {
     assert.ok(existsSync(join(next.cacheEntry, 'artifact.tar')));
   });
 
+  it('activates the optional ABI 3 overlay independently and rolls back to the legacy-only release', () => {
+    const h = host();
+    const legacy = runtimeRelease(h, 'legacy-only');
+    assert.equal(update(h, '--expect', legacy.commit).done, 'succeeded');
+    const next = runtimeRelease(h, 'legacy-next');
+    const construction = runtimeRelease(h, 'pcx86-emucat-abi3-test', 3);
+    const env = join(h.configDir, 'app.env');
+    appendFileSync(
+      env,
+      'BROWSER_CONSTRUCTION_RUNTIME_ORIGIN=https://construction.example.invalid\n',
+    );
+    const installed = update(h, '--expect', next.commit);
+    assert.equal(installed.result.status, 0, installed.result.stderr + installed.result.stdout);
+    const release = join(h.root, 'releases', next.commit);
+    assert.match(
+      readFileSync(join(release, 'browser-frame.conf'), 'utf8'),
+      /frame-src https:\/\/runtime\.example\.invalid https:\/\/construction\.example\.invalid"/,
+    );
+    assert.match(
+      readFileSync(join(release, 'browser-construction-runtime.env'), 'utf8'),
+      new RegExp(`/${construction.digest}/runtime\\.html`),
+    );
+    assert.doesNotMatch(
+      readFileSync(join(release, 'browser-construction-runtime.conf'), 'utf8'),
+      /runtime\\\.mjs/,
+    );
+    assert.deepEqual(
+      readFileSync(join(release, 'browser-construction-runtime.tar')),
+      readFileSync(join(construction.cacheEntry, 'artifact.tar')),
+    );
+    assert.ok(h.calls().some((call) => call.includes('browser-construction-runtime.compose.yaml')));
+    assert.equal(
+      readFileSync(join(h.fake, 'running-construction-runtime'), 'utf8'),
+      construction.digest,
+    );
+    h.setFake('applied', '0001_initial_schema\n');
+    const rollback = h.run('rollback-app', '--yes', '--to', legacy.commit);
+    assert.equal(rollback.status, 0, rollback.stderr);
+    assert.equal(readFileSync(join(h.fake, 'running-runtime'), 'utf8'), legacy.digest);
+    assert.equal(readFileSync(join(h.fake, 'running-construction-runtime'), 'utf8'), '');
+  });
+
   it('imports library bytes only after a matched backup and keeps stdin out of command arguments', () => {
     const h = host();
     const release = runtimeRelease(h, 'library-runtime');
@@ -377,6 +456,35 @@ describe('update', () => {
     );
     assert.ok(h.calls().some((call) => call.includes(`import --expect ${expected}`)));
     const dump = readdirSync(h.backups).find((name) => name.endsWith('-browser-library.sql.gz'));
+    assert.ok(dump);
+    assert.ok(existsSync(join(h.backups, dump.replace(/\.sql\.gz$/, '.browser-media.tar.gz'))));
+  });
+
+  it('requires a reviewed construction digest and paired backup before forwarding stdin', () => {
+    const h = host();
+    const release = runtimeRelease(h, 'construction-runtime');
+    const deployed = update(h, '--expect', release.commit);
+    assert.equal(deployed.result.status, 0, deployed.result.stderr);
+    const input = '{"version":1,"fixture":"construction"}';
+    const runImport = (...args: string[]) =>
+      spawnSync(CTL, ['import-browser-construction', ...args], {
+        env: h.env,
+        encoding: 'utf8',
+        input,
+        timeout: 60_000,
+      });
+    const sha = 'a'.repeat(64);
+    assert.notEqual(runImport().status, 0);
+    h.setFake('fail', 'backup');
+    assert.match(runImport('--expect', sha).stderr, /pre-import backup failed/);
+    assert.equal(existsSync(join(h.fake, 'browser-construction-stdin')), false);
+    h.setFake('fail', null);
+    const imported = runImport('--expect', sha);
+    assert.equal(imported.status, 0, imported.stderr);
+    assert.equal(readFileSync(join(h.fake, 'browser-construction-stdin'), 'utf8'), input);
+    const dump = readdirSync(h.backups).find((name) =>
+      name.endsWith('-browser-construction.sql.gz'),
+    );
     assert.ok(dump);
     assert.ok(existsSync(join(h.backups, dump.replace(/\.sql\.gz$/, '.browser-media.tar.gz'))));
   });

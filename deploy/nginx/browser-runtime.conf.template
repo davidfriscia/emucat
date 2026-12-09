@@ -41,7 +41,7 @@ http {
         add_header Cache-Control $runtime_cache_control always;
         add_header Permissions-Policy "camera=(), microphone=(), geolocation=(), usb=(), payment=(), serial=()" always;
         add_header Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors @APP_ORIGIN@" always;
-        location ~ ^/@DIGEST@/(LICENSE\.txt|NOTICE\.txt|manifest\.json|pcx86\.js|runtime\.css|runtime\.html|runtime\.mjs)$ {
+        location ~ ^/@DIGEST@/(LICENSE\.txt|NOTICE\.txt|manifest\.json|pcx86\.js|runtime\.css|runtime\.html@LEGACY_RUNTIME_MODULE@)$ {
             limit_except GET { deny all; }
             alias /runtime/$1;
         }

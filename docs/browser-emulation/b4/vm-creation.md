@@ -1,10 +1,21 @@
 # Create a private browser VM
 
+The Creator shows available configurations by default. Select **Show unavailable configurations**
+to inspect their hardware and the reason creation is blocked. An ABI 3 construction attachment
+alone does not enable VM creation. Where an [ABI 3 runtime is configured](../b4-r1/b42/implementation.md)
+and the exact scope is qualified, the Creator offers that choice alongside eligible legacy choices.
+
 Sign in as the account that will own the VM. In **Catalog**, select **Create browser VM**.
 Enter a unique VM name and optional display name or description. Search for the family,
 select a published profile revision, then choose an exact configuration. Inspect the fixed
 hardware and any availability reason before creating. The revision and hardware binding
 cannot be edited afterward; changing the hardware means creating another VM.
+
+For an approved ABI 3 configuration, choose its explicit ABI 3 entry rather than the legacy
+choice. For example, the synthetic preview exercised an XT EGA with one display and a 5150
+with a CGA/MDA display selector. Those [examples](../b4-r1/b42/acceptance-matrix.md#representative-application-evidence)
+demonstrate the interface, not production availability. The walkthroughs below describe
+the historical B4 (ABI 2) guest workflow.
 
 | Machine     | Search and select                                                         | Storage and first boot                                                                                                                                         |
 | ----------- | ------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |

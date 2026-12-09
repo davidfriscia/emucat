@@ -23,7 +23,15 @@ export async function createBrowserVm(
   input: CreateBrowserVm,
   options: HardwareResolutionOptions,
 ) {
-  const { emulatorType, vmName, displayName, description, hardware, diskTemplateId } = input;
+  const {
+    emulatorType,
+    vmName,
+    displayName,
+    description,
+    hardware,
+    diskTemplateId,
+    constructionDigest,
+  } = input;
   const digest = sha256(
     Buffer.from(
       JSON.stringify([
@@ -34,6 +42,7 @@ export async function createBrowserVm(
         hardware.revision,
         hardware.tupleId,
         diskTemplateId,
+        ...(constructionDigest ? [constructionDigest] : []),
       ]),
     ),
   );
@@ -57,7 +66,14 @@ export async function createBrowserVm(
          VALUES (?, ?, 'browser', 'private', ?, ?, ?)`,
         [emulatorType, vmName, displayName, description, owner],
       );
-      const { configuration } = await resolveSelection(db, hardware, options, true, true);
+      const { configuration, construction } = await resolveSelection(
+        db,
+        hardware,
+        options,
+        true,
+        true,
+        constructionDigest,
+      );
       if (configuration.reasons.length > 0) {
         throw new ApiError(
           409,
@@ -72,6 +88,12 @@ export async function createBrowserVm(
           'This disk template does not match the selected hardware slot',
         );
       }
+      if (construction && construction.definition.digest !== constructionDigest)
+        throw new ApiError(
+          409,
+          'construction_binding_required',
+          'Select the exact construction definition',
+        );
       await db.execute(
         'INSERT INTO browser_vms (emulator_type, vm_name, owner_user_id) VALUES (?, ?, ?)',
         [emulatorType, vmName, owner],
@@ -90,6 +112,20 @@ export async function createBrowserVm(
           digest,
         ],
       );
+      if (construction)
+        await db.execute(
+          `INSERT INTO browser_vm_construction_binding
+         (emulator_type, vm_name, profile_id, revision, tuple_id, definition_digest)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+          [
+            emulatorType,
+            vmName,
+            hardware.profileId,
+            hardware.revision,
+            hardware.tupleId,
+            Buffer.from(construction.definition.digest, 'hex'),
+          ],
+        );
       return { vm: { emulatorType, vmName }, created: true };
     });
   } catch (error) {

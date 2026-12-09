@@ -35,6 +35,9 @@ const envSchema = z.object({
   BROWSER_EMULATION_ENABLED: emptyAsUndefined(booleanFlag.default(false)),
   BROWSER_RUNTIME_URL: emptyAsUndefined(browserRuntimeUrlSchema.optional()),
   BROWSER_RUNTIME_PROTOCOL: z.enum(['1', '2']).default('1'),
+  BROWSER_CONSTRUCTION_RUNTIME_URL: emptyAsUndefined(browserRuntimeUrlSchema.optional()),
+  BROWSER_CONSTRUCTION_PIN_PATH: emptyAsUndefined(z.string().min(1).optional()),
+  BROWSER_CONSTRUCTION_ARCHIVE_PATH: emptyAsUndefined(z.string().min(1).optional()),
   BROWSER_MEDIA_PATH: z.string().min(1).default('var/browser-media'),
   DB_HOST: z.string().min(1).default('127.0.0.1'),
   DB_PORT: z.coerce.number().int().min(1).max(65535).default(3307),
@@ -197,6 +200,7 @@ export interface Config {
   browserEmulationEnabled: boolean;
   browserRuntimeUrl: string | undefined;
   browserRuntimeProtocol: 1 | 2;
+  browserConstructionRuntime: { url: string; pinPath: string; archivePath: string } | undefined;
   browserMediaPath: string;
   database: {
     host: string;
@@ -242,6 +246,23 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     throw new ConfigError(`Invalid configuration:\n  ${problems.join('\n  ')}`);
   }
   const values = parsed.data;
+  const constructionUrl = values.BROWSER_CONSTRUCTION_RUNTIME_URL;
+  const constructionPin = values.BROWSER_CONSTRUCTION_PIN_PATH;
+  const constructionArchive = values.BROWSER_CONSTRUCTION_ARCHIVE_PATH;
+  if (
+    (constructionUrl || constructionPin || constructionArchive) &&
+    (!constructionUrl?.startsWith('https://') ||
+      !constructionPin ||
+      !constructionArchive ||
+      !values.BROWSER_EMULATION_ENABLED ||
+      !values.PUBLIC_ORIGIN ||
+      new URL(constructionUrl).origin === new URL(values.PUBLIC_ORIGIN).origin ||
+      (values.BROWSER_RUNTIME_URL &&
+        new URL(constructionUrl).origin === new URL(values.BROWSER_RUNTIME_URL).origin))
+  )
+    throw new ConfigError(
+      'BROWSER_CONSTRUCTION_RUNTIME_URL, BROWSER_CONSTRUCTION_PIN_PATH and BROWSER_CONSTRUCTION_ARCHIVE_PATH require enabled browser emulation and a distinct HTTPS runtime origin',
+    );
   if (
     values.BROWSER_RUNTIME_URL &&
     (!values.BROWSER_RUNTIME_URL.startsWith('https://') ||
@@ -282,6 +303,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     browserEmulationEnabled: values.BROWSER_EMULATION_ENABLED,
     browserRuntimeUrl: values.BROWSER_RUNTIME_URL,
     browserRuntimeProtocol: values.BROWSER_RUNTIME_PROTOCOL === '2' ? 2 : 1,
+    browserConstructionRuntime:
+      constructionUrl && constructionPin && constructionArchive
+        ? {
+            url: constructionUrl,
+            pinPath: absolute(constructionPin),
+            archivePath: absolute(constructionArchive),
+          }
+        : undefined,
     browserMediaPath: absolute(values.BROWSER_MEDIA_PATH),
     database: {
       host: values.DB_HOST,

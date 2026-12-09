@@ -34,6 +34,8 @@ import {
 } from '../browser-library/hardware/store.js';
 import { curatedMachine } from '../browser-workbench/curated-hardware.js';
 import { resolveSelection } from '../browser-workbench/hardware-resolution.js';
+import { recordConstructionQualification } from '../browser-workbench/construction-resolution.js';
+import type { ConstructionRuntime } from '../browser-workbench/construction-runtime.js';
 import { withTransaction } from '../db/pool.js';
 import { ApiError } from '../errors.js';
 
@@ -42,6 +44,7 @@ export interface BrowserHardwareLibraryDependencies extends SessionGuardOptions 
   mediaRoot: string;
   runtimeUrl?: string;
   dynamicRuntime?: boolean;
+  constructionRuntime?: ConstructionRuntime | undefined;
 }
 
 const page = z.strictObject({
@@ -79,6 +82,12 @@ const templateKey = z.strictObject({ id: diskIdSchema });
 const importKey = z.strictObject({ id: digestSchema });
 const inventoryKey = importKey.extend({ document: z.enum(inventoryNames) });
 const revisionKey = profileKey.extend({ revision: z.coerce.number().int().min(1).max(0xffffffff) });
+const constructionQualificationKey = revisionKey.extend({ tupleId: tupleIdSchema });
+const constructionQualificationBody = browserHardwareQualificationReviewSchema.extend({
+  definitionDigest: digestSchema,
+  archiveSha256: digestSchema,
+  profileSha256: digestSchema,
+});
 const draft = z.strictObject({
   title: z
     .string()
@@ -140,6 +149,24 @@ interface TupleRow extends RowDataPacket {
   runtimeSha256: string | null;
   launchConfig: string | JsonEvidence | null;
   evidence: string | JsonEvidence;
+  evidenceSha256: string;
+}
+interface ConstructionRow extends RowDataPacket {
+  revision: number;
+  tupleId: string;
+  digest: string;
+  schemaVersion: number;
+  engineRevision: string;
+  compilerVersion: string;
+  sourceRepository: string;
+  sourceRevision: string;
+  sourceRoot: string;
+  capabilities: string | string[];
+  retired: number;
+  revisionState: RevisionState;
+  qualification: Qualification | null;
+  evidenceKind: BrowserHardwareQualificationReview['evidenceKind'] | null;
+  qualificationEvidence: string | null;
 }
 interface RevisionRow extends RowDataPacket {
   revision: number;
@@ -218,7 +245,8 @@ export function registerBrowserHardwareLibraryRoutes(
   parent: FastifyInstance,
   dependencies: BrowserHardwareLibraryDependencies,
 ): void {
-  const { pool, mediaRoot, runtimeUrl, publicOrigin } = dependencies;
+  const { pool, mediaRoot, runtimeUrl, publicOrigin, constructionRuntime } = dependencies;
+  const runtime = constructionRuntime?.identity;
   const idRoute = (key: z.ZodType<Id>) => ({ schema: { params: key } });
   const pageRoute = { schema: { querystring: page } };
   const base = '/admin/browser-library/hardware';
@@ -300,6 +328,8 @@ export function registerBrowserHardwareLibraryRoutes(
           [disks],
           [selection],
           [reviews],
+          [constructions],
+          [constructionUses],
         ] = await Promise.all([
           pool.execute<RevisionRow[]>(
             `SELECT revision, title, state, default_tuple_id AS defaultTupleId, created_at AS createdAt
@@ -307,7 +337,8 @@ export function registerBrowserHardwareLibraryRoutes(
             [params.id],
           ),
           pool.execute<TupleRow[]>(
-            `SELECT id, qualification, runtime_sha256 AS runtimeSha256, launch_config AS launchConfig, evidence
+            `SELECT id, qualification, runtime_sha256 AS runtimeSha256, launch_config AS launchConfig, evidence,
+              SHA2(CAST(evidence AS BINARY), 256) AS evidenceSha256
            FROM browser_hardware_tuples WHERE profile_id = ? ORDER BY id`,
             [params.id],
           ),
@@ -354,7 +385,44 @@ export function registerBrowserHardwareLibraryRoutes(
                ) WHERE t.profile_id = ?`,
             [params.id],
           ),
+          pool.execute<ConstructionRow[]>(
+            `SELECT c.revision, c.tuple_id AS tupleId, LOWER(HEX(c.definition_digest)) AS digest,
+               d.schema_version AS schemaVersion, d.engine_revision AS engineRevision,
+               d.compiler_version AS compilerVersion, d.required_capabilities AS capabilities,
+               JSON_VALUE(d.source_provenance, '$.repository') AS sourceRepository,
+               JSON_VALUE(d.source_provenance, '$.revision') AS sourceRevision,
+               JSON_VALUE(d.source_provenance, '$.root') AS sourceRoot,
+               (r.state = 'retired' OR l.retired_at IS NOT NULL) AS retired, r.state AS revisionState,
+               q.qualification, q.evidence_kind AS evidenceKind, q.evidence AS qualificationEvidence
+             FROM browser_hardware_membership_construction c
+             JOIN browser_hardware_revisions r USING (profile_id, revision)
+             JOIN browser_machine_construction_definitions d USING (definition_digest)
+             JOIN browser_machine_construction_lifecycle l USING (definition_digest)
+             LEFT JOIN browser_construction_qualification_reviews q ON q.id = (
+               SELECT MAX(review.id) FROM browser_construction_qualification_reviews review
+               WHERE review.profile_id = c.profile_id AND review.revision = c.revision
+                 AND review.tuple_id = c.tuple_id AND review.definition_digest = c.definition_digest
+                 AND review.archive_digest = UNHEX(?) AND review.capability_digest = UNHEX(?)
+             )
+             WHERE c.profile_id = ? ORDER BY c.revision DESC, c.tuple_id LIMIT 13000`,
+            [runtime?.archiveSha256 ?? null, runtime?.profile.sha256 ?? null, params.id],
+          ),
+          pool.execute<
+            (RowDataPacket & { revision: number; tupleId: string; use: string; assetId: string })[]
+          >(
+            `SELECT revision, tuple_id AS tupleId, use_id AS \`use\`, firmware_id AS assetId
+             FROM browser_hardware_construction_asset_uses
+             WHERE profile_id = ? ORDER BY revision DESC, tuple_id, use_id LIMIT 208000`,
+            [params.id],
+          ),
         ]);
+        const constructionFirmware = new Map<string, { use: string; assetId: string }[]>();
+        for (const { revision, tupleId, use, assetId } of constructionUses) {
+          const key = `${revision}:${tupleId}`;
+          const list = constructionFirmware.get(key) ?? [];
+          list.push({ use, assetId });
+          constructionFirmware.set(key, list);
+        }
         const reference =
           !dependencies.dynamicRuntime && selection.length
             ? await referenceAvailability(pool, mediaRoot, runtimeUrl)
@@ -429,6 +497,49 @@ export function registerBrowserHardwareLibraryRoutes(
               runtimeVersions: evidence.runtime_versions as string[],
               launchConfig: tuple.launchConfig === null ? null : json(tuple.launchConfig),
               evidence,
+              evidenceSha256: tuple.evidenceSha256,
+              constructions: constructions
+                .filter(
+                  ({ tupleId, revision }) =>
+                    tupleId === tuple.id && revisions.some((row) => row.revision === revision),
+                )
+                .map(
+                  ({
+                    tupleId,
+                    retired,
+                    revisionState,
+                    capabilities,
+                    qualification,
+                    evidenceKind,
+                    qualificationEvidence,
+                    ...entry
+                  }) => ({
+                    ...entry,
+                    capabilities: json(capabilities),
+                    firmware: constructionFirmware.get(`${entry.revision}:${tupleId}`) ?? [],
+                    qualificationScope: runtime
+                      ? {
+                          archiveSha256: runtime.archiveSha256,
+                          profileSha256: runtime.profile.sha256,
+                        }
+                      : null,
+                    qualificationReview:
+                      qualification && evidenceKind && qualificationEvidence
+                        ? { qualification, evidenceKind, evidence: qualificationEvidence }
+                        : null,
+                    availability: retired
+                      ? 'configuration_retired'
+                      : !runtime
+                        ? 'runtime_unavailable'
+                        : revisionState !== 'published'
+                          ? 'revision_not_published'
+                          : tuple.qualification === 'unsupported' || qualification === 'unsupported'
+                            ? 'unsupported'
+                            : qualification === 'experimental' || qualification === 'validated'
+                              ? 'eligibility_requires_asset_checks'
+                              : 'qualification_pending',
+                  }),
+                ),
               firmware: firmware
                 .filter(({ tupleId }) => tupleId === tuple.id)
                 .map(({ firmwareId, ordinal }) => ({ firmwareId, ordinal })),
@@ -492,6 +603,26 @@ export function registerBrowserHardwareLibraryRoutes(
               [tupleId, current, qualification, evidenceKind, evidence, sessionOf(request).user.id],
             );
           });
+          return reply.code(204).send();
+        },
+      );
+      api.post<{
+        Params: z.infer<typeof constructionQualificationKey>;
+        Body: z.infer<typeof constructionQualificationBody>;
+      }>(
+        '/profiles/:id/revisions/:revision/tuples/:tupleId/construction-qualification',
+        { schema: { params: constructionQualificationKey, body: constructionQualificationBody } },
+        async (request, reply) => {
+          const { id: profileId, revision, tupleId } = request.params;
+          const recorded = await withTransaction(pool, (db) =>
+            recordConstructionQualification(
+              db,
+              { profileId, revision, tupleId },
+              request.body,
+              sessionOf(request).user.id,
+            ),
+          );
+          if (!recorded) throw hardwareNotFound();
           return reply.code(204).send();
         },
       );

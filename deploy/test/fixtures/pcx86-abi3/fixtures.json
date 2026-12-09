@@ -1,0 +1,54 @@
+{
+  "pairing": {
+    "type": "pcjs-connect",
+    "protocol": 3,
+    "adapter": 3,
+    "session": "00112233445566778899aabbccddeeff",
+    "release": "pcx86-emucat-abi3-b41-preview",
+    "profileSha256": "d93512f30266fdce4af71865965d63ad5b8f09251d9d79be9e8e26915575bbed"
+  },
+  "ready": {
+    "type": "pcjs-ready",
+    "protocol": 3,
+    "adapter": 3,
+    "session": "00112233445566778899aabbccddeeff",
+    "release": "pcx86-emucat-abi3-b41-preview",
+    "profileSha256": "d93512f30266fdce4af71865965d63ad5b8f09251d9d79be9e8e26915575bbed"
+  },
+  "transportStatusRequest": {"id":1,"session":"00112233445566778899aabbccddeeff","command":"status","payload":null},
+  "transportStatusReply": {"id":1,"session":"00112233445566778899aabbccddeeff","ok":true,"result":{"state":"transport-ready"}},
+  "initializeExample": {
+    "definitionFixture": "../construction/fixtures/ibm-pc-5150.json",
+    "definitionDigest": "823d389dd7fd23a7bdd0c03cd8c377d8f644498a4f40d93a96ab7e3ef72e61de",
+    "media": {"floppies":[null,null],"hardDisks":[]},
+    "firmware": [
+      {"use":"fw-romBASIC","assetId":"synthetic-basic","consumer":"romBASIC","role":"basic","format":"json5","sourcePath":"machines/pcx86/ibm/5150/rom/basic/BASIC100.json5","sourceRevision":"7461b71afee6af4ff997d65602ef33b9d9ad28f4","originalSha256":"c35020473aed1b4642cd726cad727b63fff2824ad68cedd7ffb73c7cbd890479","decoded":{"bytes":32768,"sha256":"c35020473aed1b4642cd726cad727b63fff2824ad68cedd7ffb73c7cbd890479"},"bufferFixture":"zero"},
+      {"use":"fw-romBIOS","assetId":"synthetic-bios","consumer":"romBIOS","role":"bios","format":"json5","sourcePath":"machines/pcx86/ibm/5150/rom/bios/1981-04-24/PCBIOS-REV1.json5","sourceRevision":"7461b71afee6af4ff997d65602ef33b9d9ad28f4","originalSha256":"030756d7ca49618ef3a9836d4b261942a5af51007a717984a49620d5ce120aa5","decoded":{"bytes":8192,"sha256":"030756d7ca49618ef3a9836d4b261942a5af51007a717984a49620d5ce120aa5"},"bufferFixture":"reset-loop"},
+      {"use":"fw-videoCGA","assetId":"synthetic-video-font","consumer":"videoCGA","role":"video-font","format":"json5","sourcePath":"machines/pcx86/ibm/video/cga/IBM-CGA.json5","sourceRevision":"7461b71afee6af4ff997d65602ef33b9d9ad28f4","originalSha256":"9f1dcbc35c350d6027f98be0f5c8b43b42ca52b7604459c0c42be3aa88913d47","decoded":{"bytes":8192,"sha256":"9f1dcbc35c350d6027f98be0f5c8b43b42ca52b7604459c0c42be3aa88913d47"},"bufferFixture":"zero"}
+    ]
+  },
+  "postInitializePayloads": {
+    "status":null,"start":null,"pause":null,"stop":null,"resume":null,"reset":null,"scan":[42],"releaseAll":null,
+    "mouse":{"dx":5,"dy":-3,"buttons":1},"display":{"display":"videoCGA"},"screenshot":{"display":null},
+    "exchange":{"controller":"fdcNEC","slot":"A","medium":null},"capture":null,"dispose":null
+  },
+  "busyCaptureReply": {
+    "id":6,"session":"00112233445566778899aabbccddeeff","ok":false,
+    "error":{"category":"media","code":"media-busy","message":"Native disk I/O is not idle.","terminal":false}
+  },
+  "emptyCaptureReply": {"id":6,"session":"00112233445566778899aabbccddeeff","ok":true,"result":{"state":"disposed","exports":[]}},
+  "negative": [
+    {"mutate":"connect.adapter","value":2,"expect":"silent-handshake-rejection"},
+    {"mutate":"connect.profileSha256","value":"0000000000000000000000000000000000000000000000000000000000000000","expect":"silent-handshake-rejection"},
+    {"mutate":"request.id after ID 1","value":1,"expect":"protocol/out-of-order"},
+    {"mutate":"initialize.definition.digest","value":"0000000000000000000000000000000000000000000000000000000000000000","expect":"integrity/digest_mismatch"},
+    {"mutate":"initialize.firmware[0].consumer","value":"other","expect":"asset/asset-integrity"},
+    {"mutate":"dual-display.payload.display","value":null,"expect":"protocol/invalid-input"},
+    {"mutate":"response includes both result and error","value":true,"expect":"adapter-retirement"}
+  ],
+  "canonicalTestVector": {
+    "profile":{"sha256":"removed","z":[{"sha256":"retained","b":1,"a":0},"x"],"a":{"2":3,"10":4}},
+    "canonical":"{\"a\":{\"10\":4,\"2\":3},\"z\":[{\"a\":0,\"b\":1,\"sha256\":\"retained\"},\"x\"]}",
+    "sha256":"4681a8c1a4d2b978567ad85ea5e96a0c26bd3cf313bf2888ed1e361fbb66c78f"
+  }
+}

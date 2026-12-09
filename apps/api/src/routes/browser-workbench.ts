@@ -5,12 +5,15 @@ import {
   PCJS_REFERENCE_BYTES,
   PCJS_REFERENCE_PROFILE,
   browserAssetSchema,
+  constructionBrowserLaunchSchema,
   dynamicBrowserAssetSchema,
   dynamicBrowserLaunchSchema,
+  pcx86GeometrySchema,
   browserVmIdentitySchema,
   sha256HexSchema,
   type BrowserVmIdentity,
   type BrowserWorkbenchLaunch,
+  type ConstructionBrowserLaunch,
   type MediaUploadResponse,
 } from '@emucat/contracts';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
@@ -25,12 +28,19 @@ import {
   resolveSelection,
   selectedDisk,
 } from '../browser-workbench/hardware-resolution.js';
+import {
+  ConstructionFirmwareBusy,
+  readConstructionFirmware,
+} from '../browser-workbench/construction-resolution.js';
 import { ApiError } from '../errors.js';
 import { storeUpload, type UploadGate } from '../media/uploads.js';
 import type { BrowserDependencies } from './browser.js';
 
 const assetParams = browserVmIdentitySchema.extend({ asset: browserAssetSchema });
 const dynamicParams = browserVmIdentitySchema.extend({ asset: dynamicBrowserAssetSchema });
+const constructionParams = browserVmIdentitySchema.extend({
+  asset: z.string().regex(/^[A-Za-z][A-Za-z0-9_-]{0,47}$/),
+});
 const captureQuery = z.strictObject({ sha256: sha256HexSchema });
 const zeroBlock = Buffer.alloc(64 * 1024);
 function* blankDisk(size = PCJS_REFERENCE_BYTES.disk) {
@@ -48,10 +58,14 @@ const diskDigest = zeroDigest(PCJS_REFERENCE_BYTES.disk);
 export function registerBrowserWorkbenchRoutes(
   parent: FastifyInstance,
   dependencies: BrowserDependencies,
-  { mediaRoot, runtimeUrl, protocol = 1 }: NonNullable<BrowserDependencies['browserWorkbench']>,
   gate: UploadGate,
 ): void {
   const { pool, storage, media, session, cookie, publicOrigin } = dependencies;
+  const legacy = dependencies.browserWorkbench;
+  const runtime = dependencies.browserConstructionRuntime;
+  const mediaRoot = legacy?.mediaRoot ?? dependencies.browserLibraryMediaRoot ?? '';
+  const protocol = legacy?.protocol ?? 1;
+  const privateRead = requireSameOrigin(publicOrigin, true);
   const uploadPolicy = {
     ...media,
     maxUploadBytes: Math.min(media.maxUploadBytes, BROWSER_SCREENSHOT_MAX_BYTES),
@@ -61,6 +75,51 @@ export function registerBrowserWorkbenchRoutes(
     const binding = await findOwnedReference(pool, sessionOf(request).user.id, request.params);
     if (!binding) throw new ApiError(404, 'vm_not_found', 'Virtual machine not found');
     return binding;
+  }
+  const constructionUnavailable = () =>
+    new ApiError(
+      503,
+      'construction_runtime_unavailable',
+      'No verified ABI 3 runtime is enabled for this machine',
+    );
+
+  async function requireLegacyLaunch(request: FastifyRequest<{ Params: BrowserVmIdentity }>) {
+    const binding = await findOwnedVmBinding(pool, sessionOf(request).user.id, request.params);
+    if (binding?.constructionDigest) throw constructionUnavailable();
+    return requireBinding(request);
+  }
+  async function constructionMachine(
+    request: FastifyRequest<{ Params: BrowserVmIdentity }>,
+    binding: NonNullable<Awaited<ReturnType<typeof findOwnedVmBinding>>>,
+    verifyFirmware: boolean,
+  ) {
+    if (!runtime) throw constructionUnavailable();
+    if (!binding.constructionDigest)
+      throw new ApiError(404, 'vm_not_found', 'Virtual machine not found');
+    const { construction, configuration } = await resolveSelection(
+      pool,
+      binding,
+      {
+        mediaRoot,
+        dynamicRuntime: protocol === 2,
+        constructionRuntime: runtime,
+        verifyFirmware,
+        onFirmwareError: (err, firmwareId) =>
+          request.log.error({ err, firmwareId }, 'Browser hardware firmware is missing or corrupt'),
+      },
+      false,
+      false,
+      binding.constructionDigest,
+    );
+    const disk = selectedDisk(configuration, binding.diskTemplateId);
+    if (binding.diskTemplateId && !disk) configuration.reasons.push('disk_template_unavailable');
+    if (!construction || configuration.reasons.length)
+      throw new ApiError(
+        503,
+        'browser_configuration_unavailable',
+        `Hardware configuration is unavailable: ${configuration.reasons.join(', ')}`,
+      );
+    return { construction, configuration, disk };
   }
   async function assetBytes(
     request: FastifyRequest,
@@ -82,6 +141,7 @@ export function registerBrowserWorkbenchRoutes(
   async function dynamicMachine(request: FastifyRequest<{ Params: BrowserVmIdentity }>) {
     const owner = sessionOf(request).user.id;
     const binding = await findOwnedVmBinding(pool, owner, request.params);
+    if (binding?.constructionDigest) throw constructionUnavailable();
     const reference = binding ? undefined : await requireBinding(request);
     const selection = binding ?? { profileId: B2_PROFILE, revision: 1, tupleId: B2_TUPLE };
     const { machine, firmware, configuration } = await resolveSelection(
@@ -138,6 +198,74 @@ export function registerBrowserWorkbenchRoutes(
         '/vms/:emulatorType/:vmName/launch',
         { schema: { params: browserVmIdentitySchema } },
         async (request): Promise<BrowserWorkbenchLaunch> => {
+          const owned = await findOwnedVmBinding(pool, sessionOf(request).user.id, request.params);
+          if (owned?.constructionDigest) {
+            await privateRead(request);
+            const { construction, configuration, disk } = await constructionMachine(
+              request,
+              owned,
+              true,
+            );
+            const { definition, firmware, media } = construction;
+            const selected: NonNullable<
+              ConstructionBrowserLaunch['media']['hardDisk']
+            >['slots'][number]['selected'] = disk && {
+              id: disk.id,
+              driveType: disk.driveType,
+              chs: pcx86GeometrySchema.parse(disk.chs),
+              readOnly: false,
+              sha256: zeroDigest(disk.logicalBytes),
+            };
+            const hardware = media.hardDisk;
+            const {
+              ramBytes,
+              firmwareBytes,
+              floppyBytes,
+              hardDiskBytes,
+              selectedMediaBytes,
+              transferBytes,
+              captureBytes,
+              screenshotBytes,
+            } = construction.runtime.profile.budgets;
+            return constructionBrowserLaunchSchema.parse({
+              kind: 'pcx86-construction',
+              vm: { emulatorType: request.params.emulatorType, vmName: owned.vmName },
+              binding: {
+                profileId: owned.profileId,
+                revision: owned.revision,
+                tupleId: owned.tupleId,
+                definitionDigest: definition.digest,
+              },
+              engineVersion: '2.30',
+              title: configuration.title,
+              qualification: construction.qualification,
+              runtime: construction.runtime.identity,
+              definition,
+              firmware,
+              media: {
+                floppy: media.floppy,
+                hardDisk: hardware && {
+                  ...hardware,
+                  slots: hardware.slots.map((slot) => ({
+                    ...slot,
+                    selected: slot.index === 0 ? selected : null,
+                  })),
+                },
+              },
+              budgets: {
+                ramBytes,
+                firmwareBytes,
+                floppyBytes,
+                hardDiskBytes,
+                selectedMediaBytes,
+                transferBytes,
+                captureBytes,
+                screenshotBytes,
+              },
+            });
+          }
+          if (!legacy) throw new ApiError(404, 'vm_not_found', 'Virtual machine not found');
+          const { runtimeUrl } = legacy;
           if (protocol === 2) {
             const { machine, configuration, disk, reference } = await dynamicMachine(request);
             if (reference) await assetBytes(request, 'install', reference.install_sha256);
@@ -172,7 +300,7 @@ export function registerBrowserWorkbenchRoutes(
               disk,
             });
           }
-          const binding = await requireBinding(request);
+          const binding = await requireLegacyLaunch(request);
           const reconciliation = await verifyB2LibraryReconciliation(pool, mediaRoot, binding);
           if (reconciliation.status === 'unavailable') {
             request.log.error(
@@ -200,7 +328,65 @@ export function registerBrowserWorkbenchRoutes(
           };
         },
       );
-      if (protocol === 2)
+      if (runtime) {
+        api.get<{ Params: BrowserVmIdentity }>(
+          '/vms/:emulatorType/:vmName/construction-assets/disk',
+          { schema: { params: browserVmIdentitySchema }, onRequest: privateRead },
+          async (request, reply) => {
+            const owned = await findOwnedVmBinding(
+              pool,
+              sessionOf(request).user.id,
+              request.params,
+            );
+            if (!owned?.constructionDigest)
+              throw new ApiError(404, 'vm_not_found', 'Virtual machine not found');
+            const { disk } = await constructionMachine(request, owned, false);
+            if (!disk)
+              throw new ApiError(404, 'browser_asset_not_found', 'Machine asset not found');
+            return reply
+              .type('application/octet-stream')
+              .header('content-length', disk.logicalBytes)
+              .send(Readable.from(blankDisk(disk.logicalBytes)));
+          },
+        );
+        api.get<{ Params: z.infer<typeof constructionParams> }>(
+          '/vms/:emulatorType/:vmName/construction-assets/firmware/:asset',
+          { schema: { params: constructionParams }, onRequest: privateRead },
+          async (request, reply) => {
+            const owned = await findOwnedVmBinding(
+              pool,
+              sessionOf(request).user.id,
+              request.params,
+            );
+            if (!owned?.constructionDigest)
+              throw new ApiError(404, 'vm_not_found', 'Virtual machine not found');
+            const { construction } = await constructionMachine(request, owned, false);
+            const { asset } = request.params;
+            const use = construction.firmware.find(({ use }) => use === asset);
+            if (!use) throw new ApiError(404, 'browser_asset_not_found', 'Machine asset not found');
+            try {
+              const bytes = await readConstructionFirmware(mediaRoot, use);
+              return reply
+                .type('application/octet-stream')
+                .header('content-length', bytes.length)
+                .send(bytes);
+            } catch (error) {
+              if (error instanceof ConstructionFirmwareBusy)
+                throw new ApiError(503, 'browser_media_busy', error.message);
+              request.log.error(
+                { err: error, firmwareId: use.assetId },
+                'Construction firmware failed verification',
+              );
+              throw new ApiError(
+                503,
+                'browser_media_unavailable',
+                'Construction firmware is unavailable',
+              );
+            }
+          },
+        );
+      }
+      if (legacy && protocol === 2)
         api.get<{ Params: z.infer<typeof dynamicParams> }>(
           '/vms/:emulatorType/:vmName/runtime-assets/:asset',
           { schema: { params: dynamicParams } },
@@ -221,28 +407,32 @@ export function registerBrowserWorkbenchRoutes(
               .send(bytes);
           },
         );
-      api.get<{ Params: z.infer<typeof assetParams> }>(
-        '/vms/:emulatorType/:vmName/assets/:asset',
-        { schema: { params: assetParams } },
-        async (request, reply) => {
-          const binding = await requireBinding(request);
-          const { asset } = request.params;
-          const bytes =
-            asset === 'disk'
-              ? Readable.from(blankDisk())
-              : await assetBytes(request, asset, binding[`${asset}_sha256`]);
-          return reply
-            .type('application/octet-stream')
-            .header('content-length', PCJS_REFERENCE_BYTES[asset])
-            .send(bytes);
-        },
-      );
+      if (legacy)
+        api.get<{ Params: z.infer<typeof assetParams> }>(
+          '/vms/:emulatorType/:vmName/assets/:asset',
+          { schema: { params: assetParams } },
+          async (request, reply) => {
+            const binding = await requireLegacyLaunch(request);
+            const { asset } = request.params;
+            const bytes =
+              asset === 'disk'
+                ? Readable.from(blankDisk())
+                : await assetBytes(request, asset, binding[`${asset}_sha256`]);
+            return reply
+              .type('application/octet-stream')
+              .header('content-length', PCJS_REFERENCE_BYTES[asset])
+              .send(bytes);
+          },
+        );
       api.post<{ Params: BrowserVmIdentity; Querystring: z.infer<typeof captureQuery> }>(
         '/vms/:emulatorType/:vmName/screenshots',
         { schema: { params: browserVmIdentitySchema, querystring: captureQuery } },
         async (request, reply): Promise<MediaUploadResponse> => {
-          if (protocol === 2) await dynamicMachine(request);
-          else await requireBinding(request);
+          const owned = await findOwnedVmBinding(pool, sessionOf(request).user.id, request.params);
+          if (owned?.constructionDigest) await constructionMachine(request, owned, false);
+          else if (!legacy) throw new ApiError(404, 'vm_not_found', 'Virtual machine not found');
+          else if (protocol === 2) await dynamicMachine(request);
+          else await requireLegacyLaunch(request);
           if (!(request.body instanceof Readable)) {
             throw new ApiError(415, 'unsupported_media_type', 'Send application/octet-stream');
           }

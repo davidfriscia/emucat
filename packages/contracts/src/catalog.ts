@@ -192,6 +192,10 @@ export const browserVmIdentitySchema = vmPathParamsSchema.extend({
 export type BrowserVmIdentity = z.infer<typeof browserVmIdentitySchema>;
 export const createBrowserVmSchema = browserVmIdentitySchema.extend({
   hardware: hardwareSelectionSchema,
+  constructionDigest: z
+    .string()
+    .regex(/^[0-9a-f]{64}$/)
+    .optional(),
   diskTemplateId: browserCreatorDiskSchema.shape.id.nullable(),
   displayName: vmDisplayNameSchema.nullable(),
   description: vmDescriptionSchema.nullable(),

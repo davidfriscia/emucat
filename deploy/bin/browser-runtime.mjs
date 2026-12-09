@@ -16,6 +16,7 @@ import {
 import { join } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath, URL } from 'node:url';
+import { abi3ManifestIdentity, abi3PinIdentity } from './browser-runtime-abi3.mjs';
 
 const repository = 'davidfriscia/pcjs';
 const tuple = {
@@ -32,15 +33,16 @@ const dynamicTuple = {
   adapterCompatibility: 2,
   profiles: ['ibm-pc-5150-cga', 'ibm-xt-5160-cga', 'ibm-at-5170-rev3-cga'],
 };
-const files = [
+const abi3Files = [
   'LICENSE.txt',
   'NOTICE.txt',
   'manifest.json',
   'pcx86.js',
   'runtime.css',
   'runtime.html',
-  'runtime.mjs',
 ];
+const legacyFiles = [...abi3Files, 'runtime.mjs'];
+const runtimeFiles = (protocol) => (protocol === 3 ? abi3Files : legacyFiles);
 const maxArchiveBytes = 8 * 1024 * 1024;
 const maxManifestBytes = 32 * 1024;
 const block = 512;
@@ -74,7 +76,8 @@ async function readBounded(path, limit) {
   }
 }
 
-export function validatePin(pin) {
+function checkedPin(pin, preview) {
+  const abi3 = pin?.bridgeProtocol === 3;
   check(
     exactKeys(pin, [
       'engine',
@@ -86,6 +89,7 @@ export function validatePin(pin) {
       'sourceCommit',
       'bridgeProtocol',
       'adapterCompatibility',
+      ...(abi3 ? ['engineBaseline', 'constructionVersions', 'profile', 'manifestSha256'] : []),
     ]) &&
       pin.engine === tuple.engine &&
       pin.sourceRepository === repository &&
@@ -100,11 +104,18 @@ export function validatePin(pin) {
       sha.test(pin.archiveSha256) &&
       typeof pin.sourceCommit === 'string' &&
       git.test(pin.sourceCommit) &&
-      ((pin.bridgeProtocol === 1 && pin.adapterCompatibility === 1) ||
-        (pin.bridgeProtocol === 2 && pin.adapterCompatibility === 2)),
+      (abi3
+        ? abi3PinIdentity(pin, preview)
+        : !preview &&
+          ((pin.bridgeProtocol === 1 && pin.adapterCompatibility === 1) ||
+            (pin.bridgeProtocol === 2 && pin.adapterCompatibility === 2))),
     'Invalid or unsupported browser runtime pin',
   );
   return pin;
+}
+
+export function validatePin(pin) {
+  return checkedPin(pin, false);
 }
 
 function field(header, offset, length) {
@@ -121,7 +132,16 @@ function octal(header, offset, length) {
 }
 
 export function verifyBundle(archive, pin) {
-  validatePin(pin);
+  return verifyPinnedArchive(archive, pin, false);
+}
+
+export function verifyPreviewBundle(archive, pin) {
+  return verifyPinnedArchive(archive, pin, true);
+}
+
+function verifyPinnedArchive(archive, pin, preview) {
+  checkedPin(pin, preview);
+  const files = runtimeFiles(pin.bridgeProtocol);
   check(
     archive.length === pin.archiveSize && hash(archive) === pin.archiveSha256,
     'Runtime archive size or SHA-256 mismatch',
@@ -169,8 +189,30 @@ export function verifyBundle(archive, pin) {
   const manifestBytes = entries.get('manifest.json');
   check(manifestBytes.length <= maxManifestBytes, 'Runtime manifest is too large');
   const manifest = JSON.parse(manifestBytes.toString('utf8'));
-  const expected = pin.bridgeProtocol === 2 ? dynamicTuple : tuple;
   const artifactNames = files.filter((file) => file !== 'manifest.json');
+  if (pin.bridgeProtocol === 3) {
+    check(
+      hash(manifestBytes) === pin.manifestSha256 && abi3ManifestIdentity(manifest, pin, preview),
+      'Invalid or incompatible browser runtime ABI 3 manifest or construction profile',
+    );
+  } else {
+    const expected = { 1: tuple, 2: dynamicTuple }[pin.bridgeProtocol];
+    verifyLegacyManifest(manifest, pin, expected, artifactNames);
+  }
+  for (const filename of artifactNames) {
+    const artifact = manifest.artifacts[filename];
+    const bytes = entries.get(filename);
+    check(
+      exactKeys(artifact, ['size', 'sha256']) &&
+        artifact.size === bytes.length &&
+        artifact.sha256 === hash(bytes),
+      `Runtime artifact failed verification: ${filename}`,
+    );
+  }
+  return entries;
+}
+
+function verifyLegacyManifest(manifest, pin, expected, artifactNames) {
   check(
     exactKeys(manifest, [
       'schemaVersion',
@@ -216,17 +258,6 @@ export function verifyBundle(archive, pin) {
       exactKeys(manifest.artifacts, artifactNames),
     'Invalid or incompatible browser runtime manifest',
   );
-  for (const filename of artifactNames) {
-    const artifact = manifest.artifacts[filename];
-    const bytes = entries.get(filename);
-    check(
-      exactKeys(artifact, ['size', 'sha256']) &&
-        artifact.size === bytes.length &&
-        artifact.sha256 === hash(bytes),
-      `Runtime artifact failed verification: ${filename}`,
-    );
-  }
-  return entries;
 }
 
 async function download(pin) {
@@ -288,7 +319,7 @@ export async function acquire(pin, cache, offline = false, fetchArchive = downlo
     const publicRoot = join(destination, 'static');
     check((await lstat(publicRoot)).isDirectory(), 'Runtime static cache is not a directory');
     check(
-      (await readdir(publicRoot)).length === files.length,
+      (await readdir(publicRoot)).length === entries.size,
       'Unexpected file in runtime static cache',
     );
     for (const [name, bytes] of entries) {
@@ -312,7 +343,7 @@ export async function acquire(pin, cache, offline = false, fetchArchive = downlo
     }
     // The directory is mounted into unprivileged nginx, independently of the deployer's umask.
     await chmod(publicRoot, 0o755);
-    for (const name of files) await chmod(join(publicRoot, name), 0o644);
+    for (const name of entries.keys()) await chmod(join(publicRoot, name), 0o644);
     await rename(staging, destination);
   } finally {
     await rm(staging, { recursive: true, force: true });

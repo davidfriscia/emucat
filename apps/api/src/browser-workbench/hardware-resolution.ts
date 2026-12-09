@@ -5,11 +5,18 @@ import type {
   HardwareSelection,
   Pcx86FirmwareRole,
 } from '@emucat/contracts';
+import {
+  canonicalPcx86Construction,
+  isPcx86Abi3Record,
+  verifyPcx86Construction,
+} from '@emucat/contracts';
 import type { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { z } from 'zod';
 import { readDecodedFirmware } from '../browser-library/hardware/store.js';
 import { ApiError } from '../errors.js';
 import { curatedMachine } from './curated-hardware.js';
+import { resolveConstruction, type ResolvedConstruction } from './construction-resolution.js';
+import type { ConstructionRuntime } from './construction-runtime.js';
 
 type Database = Pool | PoolConnection;
 type ReadLog = (error: unknown, firmwareId: string) => void;
@@ -20,6 +27,9 @@ interface TupleRow extends RowDataPacket, HardwareSelection {
   state: 'draft' | 'published' | 'retired';
   qualification: BrowserCreatorConfiguration['qualification'];
   evidence: string | object;
+  definitionDigest: string | null;
+  canonicalDefinition: Buffer | null;
+  retiredDefinition: Date | null;
 }
 
 interface FirmwareRow extends RowDataPacket {
@@ -49,14 +59,21 @@ interface DiskRow extends RowDataPacket {
 interface VmBinding extends RowDataPacket, HardwareSelection {
   vmName: string;
   diskTemplateId: string | null;
+  constructionDigest: string | null;
 }
 
 const tupleSelect = `SELECT p.id AS profileId, p.family, r.revision, r.title AS profileTitle, r.state,
-  t.id AS tupleId, t.qualification, t.evidence
+  t.id AS tupleId, t.qualification, t.evidence,
+  LOWER(HEX(c.definition_digest)) AS definitionDigest,
+  d.canonical_content AS canonicalDefinition, l.retired_at AS retiredDefinition
   FROM browser_hardware_revision_tuples rt
   JOIN browser_hardware_revisions r USING (profile_id, revision)
   JOIN browser_hardware_profiles p ON p.id = rt.profile_id
-  JOIN browser_hardware_tuples t ON t.id = rt.tuple_id`;
+  JOIN browser_hardware_tuples t ON t.id = rt.tuple_id
+  LEFT JOIN browser_hardware_membership_construction c
+    ON c.profile_id = rt.profile_id AND c.revision = rt.revision AND c.tuple_id = rt.tuple_id
+  LEFT JOIN browser_machine_construction_definitions d ON d.definition_digest = c.definition_digest
+  LEFT JOIN browser_machine_construction_lifecycle l ON l.definition_digest = d.definition_digest`;
 
 const observedEvidence = z.object({
   display_name: z.string(),
@@ -73,6 +90,8 @@ export interface HardwareResolutionOptions {
   mediaRoot: string;
   dynamicRuntime: boolean;
   onFirmwareError: ReadLog;
+  constructionRuntime?: ConstructionRuntime | undefined;
+  verifyFirmware?: boolean;
 }
 
 async function resolve(
@@ -81,14 +100,26 @@ async function resolve(
   options: HardwareResolutionOptions,
   forCreation: boolean,
   lock: boolean,
-) {
-  const machine = curatedMachine(row.tupleId);
+  boundConstructionDigest?: string,
+): Promise<{
+  configuration: BrowserCreatorConfiguration;
+  machine: ReturnType<typeof curatedMachine>;
+  firmware: Partial<Record<Pcx86FirmwareRole, Buffer>>;
+  construction?: ResolvedConstruction;
+}> {
+  const curated = curatedMachine(row.tupleId);
+  const construction =
+    boundConstructionDigest !== undefined || (forCreation && !curated && !!row.definitionDigest);
+  const machine = construction ? undefined : curated;
   const reasons: BrowserCreatorConfiguration['reasons'] = [];
   if (forCreation && row.state !== 'published') reasons.push('revision_not_published');
-  if (row.qualification === 'inventoried' || row.qualification === 'unsupported')
+  if (row.qualification === 'unsupported' || (!construction && row.qualification === 'inventoried'))
     reasons.push(row.qualification);
-  if (!machine) reasons.push('machine_not_representable');
-  if (!options.dynamicRuntime) reasons.push('runtime_not_compatible');
+  if (!construction) {
+    if (!machine) reasons.push('machine_not_representable');
+    if (!machine && !row.definitionDigest) reasons.push('crosswalk_unresolved');
+    if (!options.dynamicRuntime) reasons.push('runtime_not_compatible');
+  }
 
   const evidence = observedEvidence.parse(
     typeof row.evidence === 'string' ? JSON.parse(row.evidence) : row.evidence,
@@ -121,6 +152,88 @@ async function resolve(
     firmware: machine?.firmware.map(({ role, label }) => ({ role, label })) ?? [],
   };
   const firmware: Partial<Record<Pcx86FirmwareRole, Buffer>> = {};
+  if (construction) {
+    configuration.bridgeProtocol = 3;
+    if (!options.constructionRuntime) reasons.push('construction_runtime_unavailable');
+    if (row.state === 'retired' || row.retiredDefinition) reasons.push('construction_retired');
+    if (!row.definitionDigest) {
+      reasons.push('construction_definition_unavailable');
+      return { configuration, machine: undefined, firmware };
+    }
+    let candidate: unknown;
+    if (row.canonicalDefinition) {
+      try {
+        const body: unknown = JSON.parse(row.canonicalDefinition.toString('utf8'));
+        if (isPcx86Abi3Record(body) && !Object.hasOwn(body, 'digest'))
+          candidate = { ...body, digest: row.definitionDigest };
+      } catch (error) {
+        if (!(error instanceof SyntaxError)) throw error;
+      }
+    }
+    const verified = await verifyPcx86Construction(candidate);
+    if (
+      !verified.ok ||
+      !row.canonicalDefinition?.equals(
+        Buffer.from(canonicalPcx86Construction(verified.definition)),
+      ) ||
+      verified.definition.digest !== row.definitionDigest ||
+      (boundConstructionDigest !== undefined && boundConstructionDigest !== row.definitionDigest)
+    ) {
+      reasons.push('construction_definition_invalid');
+    } else {
+      const { components } = verified.definition;
+      const cpu = components.find((part) => part.type === 'cpu');
+      const bus = components.find((part) => part.type === 'bus');
+      const board = components.find((part) => part.type === 'chipset');
+      const keyboard = components.find((part) => part.type === 'keyboard');
+      const ram = components.filter((part) => part.type === 'ram');
+      const hdc = components.find((part) => part.type === 'hdc');
+      if (bus && board && keyboard) {
+        configuration.construction = {
+          definitionDigest: verified.definition.digest,
+          busAddressBits: bus.addressBits,
+          chipset: board.model,
+          keyboard: keyboard.model,
+          diskController: hdc?.model ?? null,
+          diskTable: hdc?.table ?? null,
+          peripherals: components.flatMap(({ type }) =>
+            type === 'mouse' || type === 'serial' || type === 'parallel' ? [type] : [],
+          ),
+          firmwareUses: verified.definition.firmware.map(({ role }) => role),
+        };
+      }
+      configuration.cpu = cpu?.model ?? null;
+      configuration.cpuHz = cpu?.hz ?? null;
+      configuration.conventionalBytes = ram
+        .filter((part) => part.role === 'conventional')
+        .reduce((sum, part) => sum + part.length, 0);
+      configuration.extendedBytes = ram
+        .filter((part) => part.role === 'extended')
+        .reduce((sum, part) => sum + part.length, 0);
+      configuration.video = components
+        .filter((part) => part.type === 'video')
+        .map((part) => part.model.toUpperCase())
+        .join(', ');
+      configuration.floppyBays =
+        components
+          .find((part) => part.type === 'fdc')
+          ?.slots.map(({ id, capacityKiB }) => ({ id, capacityKiB, mediaKiB: [] })) ?? [];
+      configuration.diskSlots = hdc ? [{ id: 'C', controller: hdc.table, templates: [] }] : [];
+      if (options.constructionRuntime && row.state !== 'retired' && !row.retiredDefinition) {
+        const resolved = await resolveConstruction(
+          db,
+          configuration,
+          verified.definition,
+          options.constructionRuntime,
+          options,
+          lock,
+        );
+        if (resolved)
+          return { configuration, machine: undefined, firmware, construction: resolved };
+      }
+    }
+    return { configuration, machine: undefined, firmware };
+  }
   if (!machine) return { configuration, machine, firmware };
 
   const [[assets], [disks]] = await Promise.all([
@@ -215,6 +328,10 @@ export async function listCreatorConfigurations(
   const items = [];
   for (const row of rows.slice(0, limit)) {
     items.push((await resolve(pool, row, options, true, false)).configuration);
+    if (curatedMachine(row.tupleId) && row.definitionDigest)
+      items.push(
+        (await resolve(pool, row, options, true, false, row.definitionDigest)).configuration,
+      );
   }
   return { items, nextOffset: rows.length > limit ? offset + limit : null };
 }
@@ -225,6 +342,7 @@ export async function resolveSelection(
   options: HardwareResolutionOptions,
   forCreation: boolean,
   lock = false,
+  boundConstructionDigest?: string,
 ) {
   const [rows] = await db.execute<TupleRow[]>(
     `${tupleSelect} WHERE rt.profile_id = ? AND rt.revision = ? AND rt.tuple_id = ? ${lock ? 'FOR UPDATE' : ''}`,
@@ -237,14 +355,16 @@ export async function resolveSelection(
       'invalid_hardware_tuple',
       'Choose an exact hardware revision and configuration',
     );
-  return resolve(db, row, options, forCreation, lock);
+  return resolve(db, row, options, forCreation, lock, boundConstructionDigest);
 }
 
 export async function findOwnedVmBinding(pool: Pool, owner: string, vm: BrowserVmIdentity) {
   const [rows] = await pool.execute<VmBinding[]>(
     `SELECT h.vm_name AS vmName, h.profile_id AS profileId, h.revision,
-       h.tuple_id AS tupleId, h.disk_template_id AS diskTemplateId
+       h.tuple_id AS tupleId, h.disk_template_id AS diskTemplateId,
+       LOWER(HEX(c.definition_digest)) AS constructionDigest
      FROM browser_vm_hardware h JOIN browser_vms b USING (emulator_type, vm_name)
+     LEFT JOIN browser_vm_construction_binding c USING (emulator_type, vm_name)
      WHERE b.owner_user_id = ? AND b.emulator_type = ? AND b.vm_name = ?`,
     [owner, vm.emulatorType, vm.vmName],
   );

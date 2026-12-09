@@ -1,5 +1,15 @@
 # Browser hardware model
 
+The [ABI 3 construction foundation](../b4-r1/b42/implementation.md) adds an optional immutable
+definition to an existing revision and tuple. It is not a second hardware catalog and does not
+replace configuration identity or launch qualification.
+
+The tuple identifies a catalog configuration; a construction definition describes its exact
+component graph, source closure and mapped firmware uses. A verified runtime capability
+profile describes what that artifact can construct, not what is qualified. The resolver can
+offer an ABI 3 configuration only when the audited attachment, exact runtime review, assets and
+storage topology all agree. A new ABI 3 VM pins both its catalog membership and definition digest.
+
 The Hardware Library is a catalog of observed PCjs hardware, not a menu of interchangeable
 parts. An IBM AT configuration does not become an XT configuration by changing the ROM or
 disk size. [ADR 0072](../../decisions/0072-browser-hardware-launch-eligibility.md) separates

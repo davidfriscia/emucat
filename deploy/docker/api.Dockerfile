@@ -38,6 +38,7 @@ RUN pnpm --filter @emucat/contracts build && pnpm --filter @emucat/api build
 # Checks that need no database. The API's own tests need a MariaDB root account and run in development
 # and CI instead; see docs/deployment.md.
 FROM build AS verify
+COPY deploy/test/fixtures/pcx86-abi3 deploy/test/fixtures/pcx86-abi3
 RUN pnpm --filter @emucat/contracts check \
     && pnpm --filter @emucat/api check \
     && pnpm --filter @emucat/contracts test \
@@ -83,6 +84,8 @@ ENV NODE_ENV=production \
 RUN mkdir -p /data/storage /data/notes && chown 1000:1000 /data/storage /data/notes
 WORKDIR /app
 COPY --from=prod --chown=root:root /prod/api ./
+COPY --chmod=644 deploy/bin/browser-runtime.mjs deploy/bin/browser-runtime-abi3.mjs /deploy/bin/
+COPY --chmod=644 deploy/bin/pcx86-abi3/*.json /deploy/bin/pcx86-abi3/
 USER 1000:1000
 EXPOSE 4000
 VOLUME ["/data/storage", "/data/notes"]

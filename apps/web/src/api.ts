@@ -542,6 +542,20 @@ export function fetchDynamicBrowserAsset(
   );
 }
 
+export function fetchConstructionBrowserAsset(
+  vm: BrowserVmIdentity,
+  asset: { firmwareUse: string } | 'disk',
+  expected: { size: number; sha256: string },
+  signal: AbortSignal,
+) {
+  const path = asset === 'disk' ? asset : `firmware/${encodeURIComponent(asset.firmwareUse)}`;
+  return fetchVerifiedBrowserBytes(
+    `${relative(browserVmApiPath(vm))}/construction-assets/${path}`,
+    expected,
+    signal,
+  );
+}
+
 export function browserSoftwareWorkbenchList(
   vm: BrowserVmIdentity,
   filters: Pick<BrowserSoftwareQuery, 'q' | 'parentId' | 'sort' | 'format' | 'offset' | 'limit'>,
@@ -640,6 +654,21 @@ export async function reviewBrowserHardwareQualification(
 ) {
   await send(
     `/admin/browser-library/hardware/profiles/${encodeURIComponent(profileId)}/tuples/${encodeURIComponent(tupleId)}/qualification`,
+    { method: 'POST', body },
+  );
+}
+export async function reviewBrowserConstructionQualification(
+  profileId: string,
+  revision: number,
+  tupleId: string,
+  body: BrowserHardwareQualificationReview & {
+    definitionDigest: string;
+    archiveSha256: string;
+    profileSha256: string;
+  },
+) {
+  await send(
+    `${hardwarePath}/profiles/${encodeURIComponent(profileId)}/revisions/${revision}/tuples/${encodeURIComponent(tupleId)}/construction-qualification`,
     { method: 'POST', body },
   );
 }

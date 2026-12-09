@@ -10,6 +10,11 @@
 set -Eeuo pipefail
 export MSYS_NO_PATHCONV=1
 
+if ! docker compose version >/dev/null 2>&1; then
+  echo 'Docker Compose v2 is required for the Compose smoke test.' >&2
+  exit 1
+fi
+
 # Windows paths for the Docker and Git CLIs when run from Git Bash; unchanged elsewhere.
 host_path() { if command -v cygpath >/dev/null; then cygpath -m "$1"; else printf '%s' "$1"; fi; }
 repo=$(host_path "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)")
@@ -123,8 +128,9 @@ echo "Starting the application"
 compose up --detach --wait --wait-timeout 120 >/dev/null
 
 base=http://127.0.0.1:$http_port
-headers() { curl --silent --output /dev/null --dump-header - "$base$1" | tr -d '\r'; }
-body() { curl --silent "$base$1"; }
+http() { curl --silent --show-error --noproxy '*' --connect-timeout 3 --max-time 10 "$@"; }
+headers() { http --output /dev/null --dump-header - "$base$1" | tr -d '\r'; }
+body() { http "$base$1"; }
 has() { grep -qi -- "$2" <<<"$1"; }
 lacks() { ! grep -qi -- "$2" <<<"$1"; }
 
@@ -147,6 +153,11 @@ check "the API container is healthy (ready = database and schema)" \
   test "$(docker inspect --format '{{.State.Health.Status}}' "$(compose ps -q api)")" = healthy
 check "the web container is healthy" \
   test "$(docker inspect --format '{{.State.Health.Status}}' "$(compose ps -q web)")" = healthy
+if ! http --fail --output /dev/null "$base/"; then
+  printf '  FAIL  the host cannot serve the app shell at %s; host HTTP and later checks were not run\n' "$base" >&2
+  compose port web 8080 >&2 || true
+  exit 1
+fi
 check "GET / serves the app shell" has "$(body /)" 'id="root"'
 check "the app shell is revalidated, not cached" has "$(headers /)" 'cache-control: no-cache'
 check "a VM detail route falls back to the app (SPA)" has "$(body /vms/qemu/Win98)" 'id="root"'
@@ -156,7 +167,7 @@ check "a missing asset is a 404, not the app" has "$(headers /assets/missing.js)
 check "/api/v1/ready reaches the API and is ready" has "$(body /api/v1/ready)" '"status":"ready"'
 check "/api/v1/info is the API" has "$(body /api/v1/info)" '"name":"EmuCat"'
 check "unknown API routes answer from the API" has "$(body /api/v1/nope)" '"code":"not_found"'
-ws=$(curl --silent --output /dev/null --write-out '%{http_code}' --http1.1 -H 'Connection: Upgrade' \
+ws=$(http --output /dev/null --write-out '%{http_code}' --http1.1 -H 'Connection: Upgrade' \
   -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' -H 'Sec-WebSocket-Key: c21va2UtdGVzdC1rZXk=' \
   "$base/api/v1/agent/ws" || true)
 echo "  (handshake answered $ws)"
@@ -189,16 +200,16 @@ check "the API reports its build commit" has "$(inspect "$api" '{{range .Config.
 
 echo "Signing in as the first administrator, through the proxy"
 jar=$(host_path "$work/cookies")
-setup=$(curl --silent --cookie-jar "$jar" -H 'content-type: application/json' -H "origin: $base" \
+setup=$(http --cookie-jar "$jar" -H 'content-type: application/json' -H "origin: $base" \
   -d "{\"setupToken\":\"$setup_token\",\"username\":\"admin\",\"displayName\":\"Smoke\",\"password\":\"smoke test password 1\"}" \
   "$base/api/v1/setup")
 check "setup and sign-in work behind the proxy" has "$setup" '"csrfToken"'
-version=$(curl --silent --cookie "$jar" "$base/api/v1/admin/system/version")
+version=$(http --cookie "$jar" "$base/api/v1/admin/system/version")
 check "the version endpoint reports the build commit" has "$version" "\"buildCommit\":\"$commit\""
-updates=$(curl --silent --cookie "$jar" "$base/api/v1/admin/system/updates")
+updates=$(http --cookie "$jar" "$base/api/v1/admin/system/updates")
 check "with no deployment service running, updates say so" has "$updates" '"service":"unavailable"'
 check "anonymous update requests are refused" test \
-  "$(curl --silent --output /dev/null --write-out '%{http_code}' -X POST -H "origin: $base" "$base/api/v1/admin/system/updates")" = 401
+  "$(http --output /dev/null --write-out '%{http_code}' -X POST -H "origin: $base" "$base/api/v1/admin/system/updates")" = 401
 
 echo "Replacing the containers"
 docker exec "$api" node -e "require('fs').writeFileSync('/data/storage/survives.txt','kept')"

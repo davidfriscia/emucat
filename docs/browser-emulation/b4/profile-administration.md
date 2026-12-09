@@ -1,5 +1,9 @@
 # Hardware profile administration
 
+If a reviewed construction is attached, the tuple shows its definition digest, source,
+firmware-use bindings, and ABI 3 availability separately from its B4 qualification. See the
+[offline review and managed import](../b4-r1/b42/implementation.md). This does not enable ABI 3 launch.
+
 Open **Administration → Hardware Library** to inspect families, profile revisions, observed
 tuples, firmware bindings and storage associations. Firmware and Hard Disk Templates have
 separate library views. Only an administrator can change library state; execution still

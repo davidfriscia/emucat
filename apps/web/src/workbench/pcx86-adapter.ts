@@ -2,10 +2,16 @@ import {
   BROWSER_SCREENSHOT_MAX_BYTES,
   PCJS_REFERENCE_BYTES,
   PCJS_REFERENCE_PROFILE,
-  type BrowserWorkbenchLaunch,
+  type LegacyBrowserWorkbenchLaunch,
 } from '@emucat/contracts';
 import { z } from 'zod';
-import type { Floppy, MachineInput, WorkbenchAdapter, WorkbenchStatus } from './adapter';
+import type {
+  DriveIndex,
+  Floppy,
+  LegacyMachineInput,
+  WorkbenchAdapter,
+  WorkbenchStatus,
+} from './adapter';
 import { scanBytes } from './pcx86-input';
 
 const drive = z
@@ -83,7 +89,7 @@ export class PCx86Adapter implements WorkbenchAdapter {
 
   constructor(
     container: HTMLElement,
-    runtime: BrowserWorkbenchLaunch['runtime'],
+    runtime: LegacyBrowserWorkbenchLaunch['runtime'],
     onFault: (error: Error) => void,
   ) {
     const url = new URL(runtime.url);
@@ -228,8 +234,16 @@ export class PCx86Adapter implements WorkbenchAdapter {
     return transaction;
   }
 
-  initialize(input: MachineInput): Promise<WorkbenchStatus> {
-    const bays = input.bays.map((floppy) => floppy && { ...floppy, bytes: floppy.bytes.slice(0) });
+  initialize(input: LegacyMachineInput): Promise<WorkbenchStatus> {
+    const bays = input.bays.map(
+      (floppy) =>
+        floppy && {
+          id: floppy.id,
+          capacity: floppy.capacity,
+          readOnly: floppy.readOnly,
+          bytes: floppy.bytes.slice(0),
+        },
+    );
     const floppyTransfers = bays.flatMap((floppy) => (floppy ? [floppy.bytes] : []));
     if ('machine' in input) {
       this.diskSize = input.disk?.byteLength ?? 0;
@@ -293,8 +307,17 @@ export class PCx86Adapter implements WorkbenchAdapter {
     }
     return png;
   }
-  exchange(bay: 0 | 1, floppy: Floppy | null) {
-    const copy = floppy && { ...floppy, bytes: floppy.bytes.slice(0) };
+  exchange(bay: DriveIndex, floppy: Floppy | null) {
+    if (bay > 1 || floppy?.capacity === 1440)
+      return Promise.reject(
+        new WorkbenchRefusal('The floppy selection is unavailable on this runtime'),
+      );
+    const copy = floppy && {
+      id: floppy.id,
+      capacity: floppy.capacity,
+      readOnly: floppy.readOnly,
+      bytes: floppy.bytes.slice(0),
+    };
     return this.request('exchange', { bay, floppy: copy }, exchanged, copy ? [copy.bytes] : []);
   }
 

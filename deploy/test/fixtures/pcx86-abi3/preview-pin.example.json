@@ -1,0 +1,20 @@
+{
+  "sourceRepository": "davidfriscia/pcjs",
+  "sourceCommit": "6703681b0525efed2bf039c8e61561466174b100",
+  "engineBaseline": "3f4b8fb08c8552256623b9ab93916beda1fa375c",
+  "release": "pcx86-emucat-abi3-b41-preview",
+  "runtimeOrigin": "https://runtime.example.invalid",
+  "archive": "pcx86-emucat-abi3-b41-preview.tar",
+  "archiveSize": 680960,
+  "archiveSha256": "39231e85fafef1c36678b8099bcd925e41055889e94146cb07e274dc6c2f9eb2",
+  "manifest": "./manifest.example.json",
+  "manifestSha256": "54949fdf5a2b7f4809beaeeb1530a5f502768c206e93bc62ed35fd2dad1230ab",
+  "bridgeProtocol": 3,
+  "adapterCompatibility": 3,
+  "constructionVersions": [1],
+  "profile": {
+    "id": "pcx86-2.30-construction-abi3",
+    "version": 1,
+    "sha256": "d93512f30266fdce4af71865965d63ad5b8f09251d9d79be9e8e26915575bbed"
+  }
+}

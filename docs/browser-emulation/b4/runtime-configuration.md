@@ -1,5 +1,9 @@
 # Runtime configuration architecture
 
+This guide describes the legacy B4 launch path. For optional generic construction, see the
+[ABI 3 integration guide](../b4-r1/b42/implementation.md), including qualification,
+private asset delivery, and a separate verified runtime origin.
+
 ```mermaid
 erDiagram
   FAMILY ||--o{ PROFILE : groups

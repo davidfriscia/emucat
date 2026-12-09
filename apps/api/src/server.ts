@@ -18,6 +18,7 @@ import { DEFAULT_PAIRING_RATE_LIMITS } from './routes/agent-pairing.js';
 import { announceSetupToken, DEFAULT_AUTH_RATE_LIMITS } from './routes/auth.js';
 import type { BrowserDependencies } from './routes/browser.js';
 import { MARS_REFERENCE_ENV } from './browser-workbench/reference-package.js';
+import { loadConstructionRuntime } from './browser-workbench/construction-runtime.js';
 import { NO_REPOSITORY_ACCESS, SshRepositoryAccess } from './repository-access/ssh.js';
 import { NotesStorage } from './notes/storage.js';
 import { fileMediaStorage } from './storage/media-storage.js';
@@ -35,11 +36,16 @@ function loggerOptions(config: Config) {
 async function main(): Promise<void> {
   loadDotEnv();
   const config = loadConfig();
+  const constructionRuntime =
+    config.browserConstructionRuntime && config.publicOrigin
+      ? await loadConstructionRuntime(config.browserConstructionRuntime, config.publicOrigin)
+      : undefined;
   const pool = createPool(config.database);
   const migrations = await loadMigrations();
   const browser: BrowserDependencies = {
     browserEmulationEnabled: config.browserEmulationEnabled,
     browserLibraryMediaRoot: config.browserMediaPath,
+    browserConstructionRuntime: constructionRuntime,
     browserWorkbench:
       config.environment === MARS_REFERENCE_ENV && config.browserRuntimeUrl
         ? {

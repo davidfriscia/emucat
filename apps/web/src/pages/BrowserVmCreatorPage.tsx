@@ -18,7 +18,18 @@ const reasons: Record<BrowserCreatorConfiguration['reasons'][number], string> = 
   firmware_binding_mismatch: 'The firmware bindings do not match this machine.',
   firmware_unavailable: 'Required firmware is missing or retired.',
   firmware_integrity_failed: 'Required firmware failed integrity verification.',
+  firmware_verification_busy: 'Firmware verification is busy. Refresh and try again.',
   disk_template_unavailable: 'The selected disk template is unavailable.',
+  construction_definition_invalid: 'The immutable construction definition failed verification.',
+  construction_definition_unavailable: 'No verified definition is attached to this revision.',
+  construction_runtime_unavailable: 'No verified runtime is enabled for this construction.',
+  construction_retired: 'This construction or hardware revision is retired.',
+  crosswalk_unresolved: 'This configuration has no reviewed construction attachment.',
+  missing_capability: 'The runtime lacks a required hardware capability.',
+  unsupported_parameter_combination: 'The runtime does not support this hardware combination.',
+  unsupported_media_geometry: 'The runtime does not support this media geometry.',
+  resource_budget_exceeded: 'This construction exceeds the runtime resource limits.',
+  qualification_pending: 'This definition and runtime have not been qualified together.',
 };
 
 export function BrowserHardwareSummary({
@@ -26,20 +37,23 @@ export function BrowserHardwareSummary({
 }: {
   configuration: BrowserCreatorConfiguration;
 }) {
-  const { cpu, cpuHz, conventionalBytes, extendedBytes, video, qualification } = configuration;
+  const { cpu, cpuHz, conventionalBytes, extendedBytes, video, qualification, construction } =
+    configuration;
   return (
     <>
       <p className="mb-2">
         <strong>
+          {construction && configuration.reasons.length > 0 ? 'Catalog status: ' : ''}
           {qualification[0]?.toUpperCase()}
           {qualification.slice(1)}
         </strong>
         {' · '}
         {configuration.reasons.length ? 'Unavailable' : 'Technically available'}
       </p>
-      {qualification === 'experimental' && (
-        <p>Experimental hardware may not boot or work with every guest.</p>
-      )}
+      {qualification === 'experimental' &&
+        (!construction || configuration.reasons.length === 0) && (
+          <p>Experimental hardware may not boot or work with every guest.</p>
+        )}
       <dl className="vm-facts">
         <div>
           <dt>CPU</dt>
@@ -60,6 +74,26 @@ export function BrowserHardwareSummary({
           <dt>Video</dt>
           <dd>{video ?? 'Unknown'}</dd>
         </div>
+        {construction && (
+          <>
+            <div>
+              <dt>Bus address width</dt>
+              <dd>{construction.busAddressBits} bits</dd>
+            </div>
+            <div>
+              <dt>Chipset</dt>
+              <dd>{construction.chipset}</dd>
+            </div>
+            <div>
+              <dt>Guest keyboard</dt>
+              <dd>{construction.keyboard.toUpperCase()}</dd>
+            </div>
+            <div>
+              <dt>Declared peripherals</dt>
+              <dd>{construction.peripherals.join(', ') || 'None'}</dd>
+            </div>
+          </>
+        )}
         <div>
           <dt>Floppy bays</dt>
           <dd>
@@ -71,15 +105,21 @@ export function BrowserHardwareSummary({
         <div>
           <dt>Fixed disk controller</dt>
           <dd>
-            {configuration.diskSlots.map(({ controller }) => controller).join(', ') ||
-              'No supported controller'}
+            {construction
+              ? construction.diskController
+                ? `${construction.diskController} · ${construction.diskTable} disk table`
+                : 'No controller'
+              : configuration.diskSlots.map(({ controller }) => controller).join(', ') ||
+                'No supported controller'}
           </dd>
         </div>
         <div>
           <dt>Required firmware</dt>
           <dd>
-            {configuration.firmware.map(({ label }) => label).join(', ') ||
-              'Not resolved by the adapter'}
+            {construction
+              ? construction.firmwareUses.map((role) => role.replaceAll('-', ' ')).join(', ')
+              : configuration.firmware.map(({ label }) => label).join(', ') ||
+                'Not resolved by the adapter'}
           </dd>
         </div>
       </dl>
@@ -95,7 +135,7 @@ export function BrowserHardwareSummary({
 }
 
 const keyOf = (item: BrowserCreatorConfiguration) =>
-  `${item.profileId}/${item.revision}/${item.tupleId}`;
+  `${item.profileId}/${item.revision}/${item.tupleId}${item.bridgeProtocol === 3 ? '/abi3' : ''}`;
 
 export function BrowserVmCreatorPage() {
   const navigate = useNavigate();
@@ -104,6 +144,7 @@ export function BrowserVmCreatorPage() {
   const [family, setFamily] = useState('');
   const [profile, setProfile] = useState('');
   const [configurationId, setConfigurationId] = useState('');
+  const [includeUnavailable, setIncludeUnavailable] = useState(false);
   const [disk, setDisk] = useState('');
   const [vmName, setVmName] = useState('');
   const [displayName, setDisplayName] = useState('');
@@ -115,7 +156,10 @@ export function BrowserVmCreatorPage() {
     [q, offset],
   );
   const { state, reload } = useAsync(load);
-  const items = state.status === 'success' ? state.data.items : [];
+  const items =
+    state.status === 'success'
+      ? state.data.items.filter((item) => includeUnavailable || item.reasons.length === 0)
+      : [];
   const families = [...new Set(items.map((item) => item.family))];
   const familyItems = items.filter((item) => item.family === family);
   const profiles = new Map(
@@ -147,6 +191,9 @@ export function BrowserVmCreatorPage() {
         tupleId: selected.tupleId,
       },
       diskTemplateId: disk || null,
+      ...(selected.construction
+        ? { constructionDigest: selected.construction.definitionDigest }
+        : {}),
     });
     if (!parsed.success) {
       setError(new Error(parsed.error.issues[0]?.message ?? 'Review your selections'));
@@ -224,6 +271,22 @@ export function BrowserVmCreatorPage() {
               resetSelection();
             }}
           />
+          <div className="form-check mb-2">
+            <input
+              id="creator-unavailable"
+              className="form-check-input"
+              type="checkbox"
+              checked={includeUnavailable}
+              onChange={(event) => {
+                setIncludeUnavailable(event.target.checked);
+                setOffset(0);
+                resetSelection();
+              }}
+            />
+            <label className="form-check-label" htmlFor="creator-unavailable">
+              Show unavailable configurations
+            </label>
+          </div>
           {state.status === 'loading' && <LoadingState label="Loading hardware configurations" />}
           {state.status === 'error' && (
             <ErrorState
@@ -234,7 +297,13 @@ export function BrowserVmCreatorPage() {
           )}
           {state.status === 'success' && (
             <>
-              {items.length === 0 && <p>No configurations match.</p>}
+              {items.length === 0 && (
+                <p>
+                  {includeUnavailable
+                    ? 'No configurations match.'
+                    : 'No available configurations on this page.'}
+                </p>
+              )}
               {(offset > 0 || state.data.nextOffset !== null) && (
                 <div className="d-flex gap-2 mb-2">
                   <button
@@ -317,7 +386,8 @@ export function BrowserVmCreatorPage() {
                 <option value="">Select an exact configuration</option>
                 {options.map((item) => (
                   <option key={keyOf(item)} value={keyOf(item)}>
-                    {item.title} · {item.qualification}
+                    {item.title}
+                    {item.bridgeProtocol === 3 ? ' (ABI 3)' : ''} · {item.qualification}
                     {item.reasons.length ? ' · unavailable' : ''}
                   </option>
                 ))}
@@ -336,6 +406,7 @@ export function BrowserVmCreatorPage() {
                   <select
                     id="creator-disk"
                     className="form-select"
+                    disabled={selected.reasons.length > 0}
                     value={disk}
                     onChange={(event) => setDisk(event.target.value)}
                   >
