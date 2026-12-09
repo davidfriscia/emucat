@@ -489,6 +489,31 @@ describe('update', () => {
     assert.ok(existsSync(join(h.backups, dump.replace(/\.sql\.gz$/, '.browser-media.tar.gz'))));
   });
 
+  it('exports only from a running release with census support and does not take a backup', () => {
+    const h = host();
+    const release = runtimeRelease(h, 'construction-export');
+    const exportInventory = () => h.run('export-browser-construction');
+    assert.match(exportInventory().stderr, /current application must be healthy/);
+    const deployed = update(h, '--expect', release.commit);
+    assert.equal(deployed.result.status, 0, deployed.result.stderr);
+    const backups = readdirSync(h.backups);
+    assert.notEqual(h.run('export-browser-construction', 'extra').status, 0);
+    h.setFake('fail', 'browser-construction-export-unsupported');
+    assert.match(exportInventory().stderr, /deployed API does not support/);
+    h.setFake('fail', 'browser-construction-export');
+    const failed = exportInventory();
+    assert.notEqual(failed.status, 0);
+    assert.match(failed.stderr, /discard the output/);
+    h.setFake('fail', null);
+    const exported = exportInventory();
+    assert.equal(exported.status, 0, exported.stderr);
+    assert.deepEqual(JSON.parse(exported.stdout), {
+      version: 1,
+      fixture: 'construction-inventory',
+    });
+    assert.deepEqual(readdirSync(h.backups), backups);
+  });
+
   for (const [fail, code] of [
     ['build', 'build_failed'],
     ['verify', 'test_failed'],

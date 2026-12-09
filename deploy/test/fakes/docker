@@ -97,6 +97,15 @@ case ${1:-} in
           cat >"$fake/browser-construction-stdin"
           exit
         fi
+        if [[ $* == 'exec -T api test -f dist/browser-construction/inventory-export-cli.js' ]]; then
+          [[ $fail != browser-construction-export-unsupported ]]
+          exit
+        fi
+        if [[ $* == 'exec -T api node dist/browser-construction/inventory-export-cli.js' ]]; then
+          [[ $fail != browser-construction-export ]] || exit 1
+          printf '%s\n' '{"version":1,"fixture":"construction-inventory"}'
+          exit 0
+        fi
         [[ ${2:-} == -T && ${3:-} == api && ${4:-} == sh && $* == *'/data/browser-media'* ]] || exit 64
         root=$(cd "$fake/../.." && pwd)
         cd "$root/data/browser-media" || exit 1

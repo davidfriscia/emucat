@@ -128,8 +128,9 @@ echo "Starting the application"
 compose up --detach --wait --wait-timeout 120 >/dev/null
 
 base=http://127.0.0.1:$http_port
+discard=$(host_path "$work/http-discard")
 http() { curl --silent --show-error --noproxy '*' --connect-timeout 3 --max-time 10 "$@"; }
-headers() { http --output /dev/null --dump-header - "$base$1" | tr -d '\r'; }
+headers() { http --output "$discard" --dump-header - "$base$1" | tr -d '\r'; }
 body() { http "$base$1"; }
 has() { grep -qi -- "$2" <<<"$1"; }
 lacks() { ! grep -qi -- "$2" <<<"$1"; }
@@ -153,7 +154,7 @@ check "the API container is healthy (ready = database and schema)" \
   test "$(docker inspect --format '{{.State.Health.Status}}' "$(compose ps -q api)")" = healthy
 check "the web container is healthy" \
   test "$(docker inspect --format '{{.State.Health.Status}}' "$(compose ps -q web)")" = healthy
-if ! http --fail --output /dev/null "$base/"; then
+if ! http --fail --output "$discard" "$base/"; then
   printf '  FAIL  the host cannot serve the app shell at %s; host HTTP and later checks were not run\n' "$base" >&2
   compose port web 8080 >&2 || true
   exit 1
@@ -167,7 +168,7 @@ check "a missing asset is a 404, not the app" has "$(headers /assets/missing.js)
 check "/api/v1/ready reaches the API and is ready" has "$(body /api/v1/ready)" '"status":"ready"'
 check "/api/v1/info is the API" has "$(body /api/v1/info)" '"name":"EmuCat"'
 check "unknown API routes answer from the API" has "$(body /api/v1/nope)" '"code":"not_found"'
-ws=$(http --output /dev/null --write-out '%{http_code}' --http1.1 -H 'Connection: Upgrade' \
+ws=$(http --output "$discard" --write-out '%{http_code}' --http1.1 -H 'Connection: Upgrade' \
   -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' -H 'Sec-WebSocket-Key: c21va2UtdGVzdC1rZXk=' \
   "$base/api/v1/agent/ws" || true)
 echo "  (handshake answered $ws)"
@@ -209,7 +210,7 @@ check "the version endpoint reports the build commit" has "$version" "\"buildCom
 updates=$(http --cookie "$jar" "$base/api/v1/admin/system/updates")
 check "with no deployment service running, updates say so" has "$updates" '"service":"unavailable"'
 check "anonymous update requests are refused" test \
-  "$(http --output /dev/null --write-out '%{http_code}' -X POST -H "origin: $base" "$base/api/v1/admin/system/updates")" = 401
+  "$(http --output "$discard" --write-out '%{http_code}' -X POST -H "origin: $base" "$base/api/v1/admin/system/updates")" = 401
 
 echo "Replacing the containers"
 docker exec "$api" node -e "require('fs').writeFileSync('/data/storage/survives.txt','kept')"

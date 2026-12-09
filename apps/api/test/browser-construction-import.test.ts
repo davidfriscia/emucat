@@ -12,13 +12,22 @@ import {
 import type { RowDataPacket } from 'mysql2/promise';
 import { expect, it } from 'vitest';
 import { createSession } from '../src/auth/sessions.js';
+import { authenticatePcx86CapabilityProfile } from '../src/browser-construction/capability-profile.js';
 import {
   constructionPackageReport,
+  reviewedConstructionPackage,
   verifyConstructionPackage,
   type ConstructionReview,
 } from '../src/browser-construction/import-package.js';
 import { importConstructionPackage } from '../src/browser-construction/import-store.js';
-import { firmwareId } from '../src/browser-library/hardware/package.js';
+import { auditInventoryFirmware } from '../src/browser-construction/inventory-firmware-audit.js';
+import { reconcileHistoricalInventory } from '../src/browser-construction/inventory-reconciliation.js';
+import {
+  exportInventorySnapshot,
+  verifyInventorySnapshot,
+} from '../src/browser-construction/inventory-snapshot.js';
+import { gitPcx86Source } from '../src/browser-construction/source.js';
+import { firmwareId, verifyHardwarePackage } from '../src/browser-library/hardware/package.js';
 import {
   findOwnedVmBinding,
   listCreatorConfigurations,
@@ -27,6 +36,7 @@ import {
 import { loadMigrations, migrate } from '../src/db/migrate.js';
 import { databaseReadiness } from '../src/readiness.js';
 import { startBrowserApp, TestClient, type BrowserTestContext } from './browser-app.js';
+import { b3PackagePath, populateAndUpgradeB3, startB3App } from './browser-b4-fixture.js';
 import { seedBrowserVm } from './browser-vm-fixture.js';
 import { createTestDatabase } from './test-database.js';
 
@@ -49,6 +59,13 @@ const membership = [`profile-${'a'.repeat(20)}`, 1, `config-${'b'.repeat(20)}`] 
 const tupleEvidence = JSON.stringify({ display_name: 'Fixture tuple', source: ibm.source.root });
 const member = { profileId: membership[0], revision: membership[1], tupleId: membership[2] };
 const vmName = 'Synthetic B4 owner-private machine';
+const inventoryPath = process.env.EMUCAT_CONSTRUCTION_TEST_PACKAGE;
+const campaign = {
+  pcjs: process.env.EMUCAT_B5_PCJS_REPOSITORY,
+  profile: process.env.EMUCAT_B5_PRODUCTION_PROFILE,
+  profileDigest: process.env.EMUCAT_B5_PRODUCTION_PROFILE_SHA256,
+  output: process.env.EMUCAT_B5_RECONCILE_OUTPUT,
+};
 
 function signed<T extends object>(body: T) {
   return { ...body, packageSha256: digest(canonicalPcx86Json(body)) };
@@ -257,6 +274,43 @@ it('preserves populated B4 and enforces exact immutable construction references 
       attachedDigest: null,
       tupleEvidenceSha256: digest(tupleEvidence),
     };
+    const census = await exportInventorySnapshot(pool);
+    expect(verifyInventorySnapshot(census)).toEqual(census);
+    expect(census.tuples).toEqual([
+      {
+        tupleId: member.tupleId,
+        profileId: member.profileId,
+        evidenceSha256: historical.tupleEvidenceSha256,
+        sourceRevision: ibm.source.revision,
+        sourceRoot: ibm.source.root,
+        qualification: 'experimental',
+      },
+    ]);
+    expect(census.memberships).toEqual([{ ...member, state: 'published', attachedDigest: null }]);
+    expect(census.firmware).toEqual(
+      assets.map((asset, ordinal) =>
+        expect.objectContaining({
+          tupleId: member.tupleId,
+          ordinal,
+          assetId: asset.assetId,
+          originalSha256: asset.originalSha256,
+          decodedSha256: asset.decoded.sha256,
+        }),
+      ),
+    );
+    expect(() => verifyInventorySnapshot({ ...census, memberships: [] })).toThrow(
+      /snapshot digest mismatch/,
+    );
+    const audit = await auditInventoryFirmware(census, old);
+    expect(audit.uses.map(({ status }) => status)).toEqual(assets.map(() => 'verified'));
+    const firstAsset = assets[0]!;
+    const assetPath = join(originals, firstAsset.originalSha256);
+    const original = await readFile(assetPath);
+    await rm(assetPath);
+    expect((await auditInventoryFirmware(census, old)).uses[0]?.status).toBe('missing');
+    await writeFile(assetPath, Buffer.alloc(original.length));
+    expect((await auditInventoryFirmware(census, old)).uses[0]?.status).toBe('integrity-failed');
+    await writeFile(assetPath, original);
     const review = {
       definitionDigest: ibm.digest,
       assets,
@@ -298,6 +352,9 @@ it('preserves populated B4 and enforces exact immutable construction references 
       attached: 0,
     });
     expect(await snapshot()).toEqual(before);
+    expect((await exportInventorySnapshot(pool)).memberships).toEqual([
+      { ...member, state: 'published', attachedDigest: ibm.digest },
+    ]);
 
     const runtimeUrl = `https://runtime.example.test/${'a'.repeat(64)}/runtime.html`;
     const app = await context.buildAnother({
@@ -420,7 +477,7 @@ it('preserves populated B4 and enforces exact immutable construction references 
     await context?.close();
     await rm(old, { recursive: true, force: true });
   }
-}, 30_000);
+}, 60_000);
 
 it('rolls back every write on import conflict and permits an exact retry after recovery', async () => {
   const database = await createTestDatabase();
@@ -453,9 +510,77 @@ it('rolls back every write on import conflict and permits an exact retry after r
     await pool.end();
     await database.drop();
   }
-}, 30_000);
+}, 60_000);
 
-const inventoryPath = process.env.EMUCAT_CONSTRUCTION_TEST_PACKAGE;
+it.skipIf(!campaign.pcjs)(
+  'reconciles and rehearses the exact historical B3 population against a consistent upgraded census',
+  async () => {
+    const { pcjs, profile, profileDigest, output } = campaign;
+    if (!pcjs || !profile || !profileDigest || !output || !b3PackagePath || !inventoryPath)
+      throw new Error('Supply the B5 reconciliation inputs and private output directory');
+    const mediaRoot = await mkdtemp(join(tmpdir(), 'emucat-b5-b3-media-'));
+    let context: BrowserTestContext | undefined;
+    try {
+      context = await startB3App({});
+      await populateAndUpgradeB3(context, mediaRoot);
+      const { pool } = context;
+      const baseline = verifyHardwarePackage(await readFile(b3PackagePath));
+      const inventory = await verifyConstructionPackage(
+        JSON.parse(await readFile(inventoryPath, 'utf8')),
+      );
+      const source = gitPcx86Source(pcjs, baseline.preview.source.commit);
+      const capability = authenticatePcx86CapabilityProfile(
+        JSON.parse(await readFile(profile, 'utf8')),
+        profileDigest,
+      );
+      const census = verifyInventorySnapshot(await exportInventorySnapshot(pool));
+      expect(census.tuples).toHaveLength(130);
+      expect(census.firmware.length).toBeGreaterThan(256);
+      expect(census).toEqual(await exportInventorySnapshot(pool));
+      const firmware = await auditInventoryFirmware(census, mediaRoot);
+      const { report, reviewed } = await reconcileHistoricalInventory(
+        inventory,
+        baseline,
+        census,
+        source,
+        capability,
+      );
+      expect(report.roots).toHaveLength(109);
+      expect(report.configurations).toHaveLength(130);
+      expect(report.roots.filter(({ digest }) => digest)).toHaveLength(88);
+      expect(reviewed.length).toBeGreaterThan(0);
+      expect(reviewed.every(({ attach }) => attach !== null)).toBe(true);
+      const proposal = await reviewedConstructionPackage(inventory, reviewed);
+      for (const [name, data] of Object.entries({ census, firmware, report, proposal }))
+        await writeFile(join(output, `${name}.json`), JSON.stringify(data), {
+          flag: 'wx',
+          mode: 0o600,
+        });
+      const imported = await importConstructionPackage(pool, proposal, mediaRoot);
+      expect(imported).toMatchObject({ inserted: 88, attached: reviewed.length });
+      expect(await importConstructionPackage(pool, proposal, mediaRoot)).toMatchObject({
+        inserted: 0,
+        attached: 0,
+        recorded: 0,
+      });
+      const after = await exportInventorySnapshot(pool);
+      expect(after.tuples).toEqual(census.tuples);
+      expect(after.memberships.filter(({ attachedDigest }) => attachedDigest)).toHaveLength(
+        reviewed.length,
+      );
+      expect(after.firmware).toEqual(census.firmware);
+      expect(after.disks).toEqual(census.disks);
+      await writeFile(join(output, 'import-result.json'), JSON.stringify(imported), {
+        flag: 'wx',
+        mode: 0o600,
+      });
+    } finally {
+      await context?.close();
+      await rm(mediaRoot, { recursive: true, force: true });
+    }
+  },
+  240_000,
+);
 it.skipIf(!inventoryPath)(
   'imports and exactly retries the reproduced historical inventory on MariaDB',
   async () => {

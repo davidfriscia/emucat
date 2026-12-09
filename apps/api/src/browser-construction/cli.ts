@@ -1,7 +1,12 @@
 import { parseArgs } from 'node:util';
 import { writeFile } from 'node:fs/promises';
 import { pcx86ConstructionJsonSchema, pcx86SourcePath, pcx86Compare } from '@emucat/contracts';
-import { SOURCE_COMMIT } from '../browser-library/hardware/package.js';
+import {
+  MAX_PACKAGE_BYTES,
+  SOURCE_COMMIT,
+  verifyHardwarePackage,
+} from '../browser-library/hardware/package.js';
+import { authenticatePcx86CapabilityProfile } from './capability-profile.js';
 import { compilePcx86Definition } from './compiler.js';
 import { constructionCoverage } from './coverage.js';
 import { dryRunPcx86Crosswalk } from './crosswalk.js';
@@ -12,6 +17,9 @@ import {
   reviewedConstructionPackage,
   verifyConstructionPackage,
 } from './import-package.js';
+import { reconcileHistoricalInventory } from './inventory-reconciliation.js';
+import { auditInventoryFirmware } from './inventory-firmware-audit.js';
+import { MAX_INVENTORY_SNAPSHOT, verifyInventorySnapshot } from './inventory-snapshot.js';
 import { gitPcx86Source, readBounded, snapshotPcx86Source, SourceFailure } from './source.js';
 
 function inventory(input: string) {
@@ -126,6 +134,56 @@ async function main() {
     );
     return;
   }
+  if (
+    positionals[0] === 'reconcile-inventory' &&
+    positionals.length === 8 &&
+    !Object.keys(values).length
+  ) {
+    const [, git, inventoryPackage, baseline, snapshot, profile, profileDigest, proposed] =
+      positionals;
+    const construction = await verifyConstructionPackage(
+      JSON.parse(readBounded(inventoryPackage!, MAX_CONSTRUCTION_PACKAGE).toString('utf8')),
+    );
+    const { report, reviewed } = await reconcileHistoricalInventory(
+      construction,
+      verifyHardwarePackage(readBounded(baseline!, MAX_PACKAGE_BYTES)),
+      verifyInventorySnapshot(
+        JSON.parse(readBounded(snapshot!, MAX_INVENTORY_SNAPSHOT).toString('utf8')),
+      ),
+      gitPcx86Source(git!, SOURCE_COMMIT),
+      authenticatePcx86CapabilityProfile(
+        JSON.parse(readBounded(profile!, 32 * 1024).toString('utf8')),
+        profileDigest!,
+      ),
+    );
+    const proposal = await reviewedConstructionPackage(construction, reviewed);
+    const bytes = JSON.stringify(proposal);
+    if (Buffer.byteLength(bytes) > MAX_CONSTRUCTION_PACKAGE)
+      throw new SourceFailure('package_size', 'Construction package exceeds its input limit.');
+    await writeFile(proposed!, bytes, { flag: 'wx', mode: 0o600 });
+    output({
+      ...report,
+      proposedPackageSha256: proposal.packageSha256,
+      proposedAttachments: reviewed.length,
+    });
+    return;
+  }
+  if (
+    positionals[0] === 'audit-inventory-firmware' &&
+    positionals.length === 3 &&
+    !Object.keys(values).length
+  ) {
+    const [, snapshot, mediaRoot] = positionals;
+    output(
+      await auditInventoryFirmware(
+        verifyInventorySnapshot(
+          JSON.parse(readBounded(snapshot!, MAX_INVENTORY_SNAPSHOT).toString('utf8')),
+        ),
+        mediaRoot!,
+      ),
+    );
+    return;
+  }
   const { git, snapshot, revision, compiler, root, inventory: csv } = values;
   if (
     positionals.length ||
@@ -136,7 +194,7 @@ async function main() {
   )
     throw new SourceFailure(
       'usage',
-      'Use schema, crosswalk FILE, prepare-package PCJS BASELINE OUTPUT, review-package PACKAGE EVIDENCE OUTPUT, verify-package PACKAGE, coverage PACKAGE PROFILE PROFILE_SHA256, or (--git DIR | --snapshot DIR) --revision SHA --compiler 1.0.0 (--root PATH | --inventory CSV).',
+      'Use schema, crosswalk FILE, prepare-package PCJS BASELINE OUTPUT, review-package PACKAGE EVIDENCE OUTPUT, verify-package PACKAGE, coverage PACKAGE PROFILE PROFILE_SHA256, reconcile-inventory PCJS CONSTRUCTION HISTORICAL SNAPSHOT PROFILE PROFILE_SHA256 PROPOSED, audit-inventory-firmware SNAPSHOT MEDIA_ROOT, or (--git DIR | --snapshot DIR) --revision SHA --compiler 1.0.0 (--root PATH | --inventory CSV).',
     );
   const source = git ? gitPcx86Source(git, revision) : snapshotPcx86Source(snapshot!, revision);
   if (root) {
