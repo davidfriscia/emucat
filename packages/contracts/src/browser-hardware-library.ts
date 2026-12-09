@@ -48,6 +48,24 @@ const hardwareTuple = z.object({
   runtimeVersions: z.string().array(),
   availability: z.object({ available: z.boolean(), reason: z.string().nullable().optional() }),
   qualificationReview: browserHardwareQualificationReviewSchema.nullable().optional(),
+  evidenceSha256: sha256HexSchema.optional(),
+  constructions: z
+    .array(
+      z.strictObject({
+        revision: integer,
+        digest: sha256HexSchema,
+        schemaVersion: integer,
+        engineRevision: z.string(),
+        compilerVersion: z.string(),
+        sourceRepository: z.string(),
+        sourceRevision: z.string(),
+        sourceRoot: z.string(),
+        capabilities: z.array(z.string()),
+        firmware: z.array(z.strictObject({ use: key, assetId: key })),
+        availability: z.enum(['runtime_unavailable', 'configuration_retired']),
+      }),
+    )
+    .optional(),
   firmware: z.object({ firmwareId: key, ordinal: integer }).array(),
   disks: z.object({ templateId: key, controllerIndex: integer, driveIndex: integer }).array(),
   evidence,

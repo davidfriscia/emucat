@@ -1,11 +1,16 @@
 import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
-import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import process from 'node:process';
 import { test } from 'node:test';
-import { acquire, verifyBundle } from '../bin/browser-runtime.mjs';
+import { acquire, verifyBundle, verifyPreviewBundle } from '../bin/browser-runtime.mjs';
+import { abi3ProfileDigest } from '../bin/browser-runtime-abi3.mjs';
+import abi3Manifest from './fixtures/pcx86-abi3/manifest.example.json' with { type: 'json' };
+import previewPin from './fixtures/pcx86-abi3/preview-pin.example.json' with { type: 'json' };
+import wire from './fixtures/pcx86-abi3/fixtures.json' with { type: 'json' };
 
 const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const release = 'emucat-pcx86-test';
@@ -117,6 +122,80 @@ test('requires the complete bridge 2 profile set and matching adapter pin', () =
     /incompatible|manifest/i,
   );
 });
+
+const abi3Entries = Object.entries(files).filter(([name]) => name !== 'runtime.mjs');
+const productionAbi3 = {
+  ...abi3Manifest,
+  release: 'pcx86-emucat-abi3-test',
+  buildMode: 'production',
+  toolchain: { ...abi3Manifest.toolchain, platform: 'win32-x64' },
+  artifacts: Object.fromEntries(
+    abi3Entries.map(([name, content]) => [name, { size: content.length, sha256: digest(content) }]),
+  ),
+};
+function abi3Bundle(metadata = productionAbi3, entries = abi3Entries) {
+  return bundle(metadata, entries, {
+    ...pinBase,
+    release: productionAbi3.release,
+    asset: `${productionAbi3.release}.tar`,
+    sourceCommit: abi3Manifest.sourceCommit,
+    bridgeProtocol: 3,
+    adapterCompatibility: 3,
+    engineBaseline: previewPin.engineBaseline,
+    constructionVersions: [1],
+    profile: previewPin.profile,
+    manifestSha256: digest(JSON.stringify(metadata)),
+  });
+}
+
+test('verifies the ABI 3 schema, canonical profile, exact source and six-file allowlist', () => {
+  const { archive, pin } = abi3Bundle();
+  assert.equal(verifyBundle(archive, pin).size, 6);
+  assert.equal(abi3ProfileDigest(abi3Manifest.constructionProfile), previewPin.profile.sha256);
+  assert.equal(
+    abi3ProfileDigest(wire.canonicalTestVector.profile),
+    wire.canonicalTestVector.sha256,
+  );
+  assert.throws(() => verifyBundle(archive, { ...pin, sourceCommit }), /incompatible/);
+  assert.throws(
+    () => verifyBundle(archive, { ...pin, profile: { ...pin.profile, sha256: digest('other') } }),
+    /construction profile/,
+  );
+  const unexpectedModule = abi3Bundle(productionAbi3, Object.entries(files));
+  assert.throws(
+    () => verifyBundle(unexpectedModule.archive, unexpectedModule.pin),
+    /archive entry/,
+  );
+  for (const metadata of [
+    { ...productionAbi3, engineBaseline: sourceCommit },
+    { ...productionAbi3, buildMode: 'integration-preview' },
+    {
+      ...productionAbi3,
+      constructionProfile: {
+        ...productionAbi3.constructionProfile,
+        operations: [...productionAbi3.constructionProfile.operations].reverse(),
+      },
+    },
+  ]) {
+    const invalid = abi3Bundle(metadata);
+    assert.throws(() => verifyBundle(invalid.archive, invalid.pin), /incompatible/);
+  }
+});
+
+test(
+  'the actual pinned ABI 3 preview verifies only through the explicit test path',
+  {
+    skip: !process.env.EMUCAT_ABI3_PREVIEW_ARCHIVE,
+  },
+  async () => {
+    const { archive: asset, runtimeOrigin, manifest: manifestPath, ...identity } = previewPin;
+    assert.ok(runtimeOrigin.endsWith('.invalid') && manifestPath === './manifest.example.json');
+    const pin = { ...identity, asset, engine: 'pcx86' };
+    const bytes = await readFile(process.env.EMUCAT_ABI3_PREVIEW_ARCHIVE);
+    assert.equal(verifyPreviewBundle(bytes, pin).size, 6);
+    assert.throws(() => verifyBundle(bytes, pin), /unsupported browser runtime pin/);
+  },
+);
 
 test('rejects unsafe entries and trailing payloads even with a matching outer pin', () => {
   for (const entry of [

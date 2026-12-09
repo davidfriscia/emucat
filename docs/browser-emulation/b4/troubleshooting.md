@@ -1,5 +1,9 @@
 # Troubleshoot browser VM creation and launch
 
+An ABI 3 attachment marked **Runtime unavailable** in the Hardware Library is expected in this
+increment. Do not replace the production pin with the preview or change qualification to work
+around it. See the [ABI 3 foundation scope](../b4-r1/b42/implementation.md).
+
 | Symptom                                 | Check and response                                                                                                                                                                                                                            |
 | --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | No Creator or Workbench                 | Confirm sign-in and browser feature availability. An administrator who does not own an existing browser VM cannot launch it or read its assets.                                                                                               |

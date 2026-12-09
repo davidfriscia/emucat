@@ -307,6 +307,44 @@ function ProfileEditor({
                     </>
                   )}
                 </dl>
+                <h4 className="h6">Construction definitions (ABI 3)</h4>
+                {tuple.evidenceSha256 && (
+                  <p className="text-break">Tuple evidence SHA-256: {tuple.evidenceSha256}</p>
+                )}
+                {tuple.constructions?.length ? (
+                  tuple.constructions.map((construction) => (
+                    <details key={construction.revision} className="mb-3">
+                      <summary>
+                        Revision {construction.revision} · {text(construction.availability)}
+                      </summary>
+                      <dl className="mt-2">
+                        <dt>Definition SHA-256</dt>
+                        <dd className="text-break">{construction.digest}</dd>
+                        <dt>Source</dt>
+                        <dd className="text-break">
+                          {construction.sourceRepository}@{construction.sourceRevision}:{' '}
+                          {construction.sourceRoot}
+                        </dd>
+                        <dt>Schema and compiler</dt>
+                        <dd>
+                          v{construction.schemaVersion} · {construction.compilerVersion}
+                        </dd>
+                        <dt>Engine revision</dt>
+                        <dd className="text-break">{construction.engineRevision}</dd>
+                        <dt>Required capabilities</dt>
+                        <dd>{construction.capabilities.join(', ')}</dd>
+                        <dt>Exact firmware uses</dt>
+                        <dd className="text-break">
+                          {construction.firmware
+                            .map(({ use, assetId }) => `${use}: ${assetId}`)
+                            .join(', ') || 'None'}
+                        </dd>
+                      </dl>
+                    </details>
+                  ))
+                ) : (
+                  <p>No reviewed construction attachment.</p>
+                )}
                 <h4 className="h6">Qualification evidence</h4>
                 {tuple.qualificationReview && (
                   <p className="text-break">

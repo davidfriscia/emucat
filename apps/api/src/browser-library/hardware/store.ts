@@ -64,12 +64,16 @@ export async function readDecodedFirmware(
   mediaRoot: string,
   original: { size: number; sha256: string },
   decoded: { size: number; sha256: string },
+  format: 'bin' | 'rom' | 'json' | 'json5' = 'json5',
 ) {
-  const bytes = decodeRom(
-    await verifyOriginal(await originalsDirectory(mediaRoot), original.sha256, original.size),
-    decoded.size,
+  const source = await verifyOriginal(
+    await originalsDirectory(mediaRoot),
+    original.sha256,
+    original.size,
   );
-  if (sha256(bytes) !== decoded.sha256) throw new Error('Decoded firmware failed integrity');
+  const bytes = format === 'bin' || format === 'rom' ? source : decodeRom(source, decoded.size);
+  if (bytes.length !== decoded.size || sha256(bytes) !== decoded.sha256)
+    throw new Error('Decoded firmware failed integrity');
   return bytes;
 }
 

@@ -1,5 +1,9 @@
 # Runtime configuration architecture
 
+This guide describes the existing launch path. The [ABI 3 foundation](../b4-r1/b42/implementation.md)
+verifies and tests the integration preview on an isolated origin but does not add an application
+launch descriptor, adapter, or production activation.
+
 ```mermaid
 erDiagram
   FAMILY ||--o{ PROFILE : groups

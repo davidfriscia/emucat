@@ -77,6 +77,14 @@ function runtimeRelease(h: Host, release: string) {
   }
   const verifier = join(installed, 'browser-runtime.mjs');
   copyFileSync(join(REPOSITORY, 'deploy/bin/browser-runtime.mjs'), verifier);
+  mkdirSync(join(installed, 'pcx86-abi3'), { recursive: true });
+  for (const file of [
+    'browser-runtime-abi3.mjs',
+    'pcx86-abi3/manifest.schema.json',
+    'pcx86-abi3/profile.schema.json',
+  ]) {
+    copyFileSync(join(REPOSITORY, 'deploy/bin', file), join(installed, file));
+  }
   const appEnv = join(h.configDir, 'app.env');
   if (!readFileSync(appEnv, 'utf8').includes('BROWSER_RUNTIME_ORIGIN=')) {
     appendFileSync(
@@ -377,6 +385,35 @@ describe('update', () => {
     );
     assert.ok(h.calls().some((call) => call.includes(`import --expect ${expected}`)));
     const dump = readdirSync(h.backups).find((name) => name.endsWith('-browser-library.sql.gz'));
+    assert.ok(dump);
+    assert.ok(existsSync(join(h.backups, dump.replace(/\.sql\.gz$/, '.browser-media.tar.gz'))));
+  });
+
+  it('requires a reviewed construction digest and paired backup before forwarding stdin', () => {
+    const h = host();
+    const release = runtimeRelease(h, 'construction-runtime');
+    const deployed = update(h, '--expect', release.commit);
+    assert.equal(deployed.result.status, 0, deployed.result.stderr);
+    const input = '{"version":1,"fixture":"construction"}';
+    const runImport = (...args: string[]) =>
+      spawnSync(CTL, ['import-browser-construction', ...args], {
+        env: h.env,
+        encoding: 'utf8',
+        input,
+        timeout: 60_000,
+      });
+    const sha = 'a'.repeat(64);
+    assert.notEqual(runImport().status, 0);
+    h.setFake('fail', 'backup');
+    assert.match(runImport('--expect', sha).stderr, /pre-import backup failed/);
+    assert.equal(existsSync(join(h.fake, 'browser-construction-stdin')), false);
+    h.setFake('fail', null);
+    const imported = runImport('--expect', sha);
+    assert.equal(imported.status, 0, imported.stderr);
+    assert.equal(readFileSync(join(h.fake, 'browser-construction-stdin'), 'utf8'), input);
+    const dump = readdirSync(h.backups).find((name) =>
+      name.endsWith('-browser-construction.sql.gz'),
+    );
     assert.ok(dump);
     assert.ok(existsSync(join(h.backups, dump.replace(/\.sql\.gz$/, '.browser-media.tar.gz'))));
   });

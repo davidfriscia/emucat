@@ -1,5 +1,9 @@
 # Browser hardware model
 
+The [ABI 3 construction foundation](../b4-r1/b42/implementation.md) adds an optional immutable
+definition to an existing revision and tuple. It is not a second hardware catalog and does not
+replace configuration identity or launch qualification.
+
 The Hardware Library is a catalog of observed PCjs hardware, not a menu of interchangeable
 parts. An IBM AT configuration does not become an XT configuration by changing the ROM or
 disk size. [ADR 0072](../../decisions/0072-browser-hardware-launch-eligibility.md) separates

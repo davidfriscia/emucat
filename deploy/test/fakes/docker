@@ -90,6 +90,13 @@ case ${1:-} in
           [[ $fail != browser-library-import ]]
           exit
         fi
+        if [[ $* == 'exec -T api test -f dist/browser-construction/import-cli.js' ]]; then
+          exit 0
+        fi
+        if [[ $* =~ ^exec\ -T\ api\ node\ dist/browser-construction/import-cli\.js\ --expect\ [0-9a-f]{64}$ ]]; then
+          cat >"$fake/browser-construction-stdin"
+          exit
+        fi
         [[ ${2:-} == -T && ${3:-} == api && ${4:-} == sh && $* == *'/data/browser-media'* ]] || exit 64
         root=$(cd "$fake/../.." && pwd)
         cd "$root/data/browser-media" || exit 1

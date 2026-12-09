@@ -1,0 +1,545 @@
+{
+  "schemaVersion": 3,
+  "engine": "pcx86",
+  "engineVersion": "2.30",
+  "engineBaseline": "3f4b8fb08c8552256623b9ab93916beda1fa375c",
+  "sourceRepository": "davidfriscia/pcjs",
+  "sourceCommit": "6703681b0525efed2bf039c8e61561466174b100",
+  "release": "pcx86-emucat-abi3-b41-preview",
+  "bridgeProtocol": 3,
+  "adapterCompatibility": 3,
+  "constructionVersions": [
+    1
+  ],
+  "constructionProfile": {
+    "id": "pcx86-2.30-construction-abi3",
+    "version": 1,
+    "capabilities": [
+      "bus.20",
+      "bus.24",
+      "bus.32",
+      "chipset.5150",
+      "chipset.5160",
+      "chipset.5170",
+      "chipset.att6300",
+      "chipset.deskpro386",
+      "chipset.mpc1600",
+      "chipset.speaker",
+      "chipset.z150",
+      "cpu.80188",
+      "cpu.80286",
+      "cpu.80386",
+      "cpu.8086",
+      "cpu.8088",
+      "disk-table.AT",
+      "disk-table.COMPAQ",
+      "disk-table.XT",
+      "fdc.pcx86",
+      "hdc.at-pio",
+      "hdc.xt-dma",
+      "keyboard.us101",
+      "keyboard.us83",
+      "keyboard.us84",
+      "pcx86.v2",
+      "peripheral.mouse",
+      "peripheral.parallel",
+      "peripheral.serial",
+      "ram.chipset-switches",
+      "ram.compaq-high",
+      "ram.conventional",
+      "ram.extended",
+      "ram.sparse",
+      "rom.aliases",
+      "rom.mapped",
+      "rom.video-notify",
+      "video.cga",
+      "video.ega",
+      "video.font.cga-2k",
+      "video.font.ibm-cga-mda-8k",
+      "video.mda",
+      "video.multi",
+      "video.vdu",
+      "video.vga"
+    ],
+    "parameters": {
+      "clockHz": {
+        "8086": [
+          8000000
+        ],
+        "8088": [
+          4772727
+        ],
+        "80188": [
+          4772727
+        ],
+        "80286": [
+          6000000,
+          8000000,
+          12000000
+        ],
+        "80386": [
+          16000000
+        ]
+      },
+      "busWidths": [
+        20,
+        24,
+        32
+      ],
+      "chipsets": {
+        "5150": {
+          "cpu": [
+            8088
+          ],
+          "dips": "sw1-required",
+          "monitor": [
+            "color",
+            "mono",
+            "none"
+          ],
+          "hdc": null
+        },
+        "5160": {
+          "cpu": [
+            8088,
+            80188
+          ],
+          "dips": "sw1-required",
+          "monitor": [
+            "color",
+            "mono",
+            "none"
+          ],
+          "hdc": "XT"
+        },
+        "5170": {
+          "cpu": [
+            80286,
+            80386
+          ],
+          "dips": "absent",
+          "monitor": [
+            "color",
+            "mono",
+            "ega",
+            "vga"
+          ],
+          "hdc": "AT"
+        },
+        "mpc1600": {
+          "cpu": [
+            8088
+          ],
+          "dips": "sw1-required",
+          "monitor": [
+            "color",
+            "mono",
+            "none"
+          ],
+          "hdc": null
+        },
+        "z150": {
+          "cpu": [
+            8088
+          ],
+          "dips": "sw1-required",
+          "monitor": [
+            "color",
+            "mono",
+            "none"
+          ],
+          "hdc": null
+        },
+        "att6300": {
+          "cpu": [
+            8086
+          ],
+          "dips": "sw1-and-sw2-required",
+          "monitor": [
+            "color",
+            "mono",
+            "none"
+          ],
+          "hdc": null
+        },
+        "deskpro386": {
+          "cpu": [
+            80286,
+            80386
+          ],
+          "dips": "absent",
+          "monitor": [
+            "color",
+            "mono",
+            "ega",
+            "vga"
+          ],
+          "hdc": "AT"
+        }
+      },
+      "ram": {
+        "alignment": 4096,
+        "allocation": [
+          "fixed",
+          "chipset-switches"
+        ],
+        "regions32Bit": 8,
+        "sparseBusWidths": [
+          20,
+          32
+        ],
+        "extendedBase24Bit": 1048576,
+        "aggregateMaxBytes": 33554432
+      },
+      "rom": {
+        "alignment": 4096,
+        "aliases": "ordered-disjoint",
+        "roles": [
+          "bios",
+          "basic",
+          "disk-option",
+          "expansion",
+          "video-option"
+        ]
+      },
+      "video": {
+        "models": [
+          "mda",
+          "cga",
+          "vdu",
+          "ega",
+          "vga"
+        ],
+        "dual": [
+          "cga,mda"
+        ],
+        "maxPixelsPerDisplay": 1296000,
+        "egaSwitches": [
+          "0001",
+          "0110",
+          "0010"
+        ],
+        "irqs": [
+          null,
+          2,
+          9
+        ],
+        "fontLayouts": [
+          "ibm-cga-mda-8k",
+          "cga-2k",
+          "option-rom"
+        ]
+      },
+      "keyboard": {
+        "20": [
+          "us83"
+        ],
+        "24": [
+          "us84",
+          "us101"
+        ],
+        "32": [
+          "us84",
+          "us101"
+        ]
+      },
+      "floppy": {
+        "earlySlots": [
+          "A",
+          "B",
+          "C",
+          "D"
+        ],
+        "cmosSlots": [
+          "A",
+          "B"
+        ],
+        "mediaKiB": [
+          360,
+          1200,
+          1440
+        ],
+        "shapes": {
+          "360": [
+            40,
+            2,
+            9,
+            512
+          ],
+          "1200": [
+            80,
+            2,
+            15,
+            512
+          ],
+          "1440": [
+            80,
+            2,
+            18,
+            512
+          ]
+        }
+      },
+      "hardDisk": {
+        "positions": [
+          0,
+          1
+        ],
+        "selectable": [
+          0
+        ],
+        "types": {
+          "XT": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "AT": [
+            1,
+            2,
+            4,
+            5,
+            10
+          ],
+          "COMPAQ": [
+            1,
+            2,
+            4,
+            5,
+            10,
+            25,
+            35
+          ]
+        },
+        "interfaces": [
+          "xt-dma",
+          "at-pio"
+        ],
+        "shapes": {
+          "XT": {
+            "0": [
+              306,
+              2,
+              17,
+              512
+            ],
+            "1": [
+              375,
+              8,
+              17,
+              512
+            ],
+            "2": [
+              306,
+              6,
+              17,
+              512
+            ],
+            "3": [
+              306,
+              4,
+              17,
+              512
+            ]
+          },
+          "AT": {
+            "1": [
+              306,
+              4,
+              17,
+              512
+            ],
+            "2": [
+              615,
+              4,
+              17,
+              512
+            ],
+            "4": [
+              940,
+              8,
+              17,
+              512
+            ],
+            "5": [
+              940,
+              6,
+              17,
+              512
+            ],
+            "10": [
+              820,
+              3,
+              17,
+              512
+            ]
+          },
+          "COMPAQ": {
+            "1": [
+              306,
+              4,
+              17,
+              512
+            ],
+            "2": [
+              615,
+              4,
+              17,
+              512
+            ],
+            "4": [
+              1023,
+              8,
+              17,
+              512
+            ],
+            "5": [
+              940,
+              6,
+              17,
+              512
+            ],
+            "10": [
+              980,
+              5,
+              17,
+              512
+            ],
+            "25": [
+              966,
+              16,
+              17,
+              512
+            ],
+            "35": [
+              966,
+              8,
+              34,
+              512
+            ]
+          }
+        }
+      },
+      "peripherals": [
+        "serial",
+        "parallel",
+        "mouse",
+        "speaker"
+      ]
+    },
+    "budgets": {
+      "ramBytes": 33554432,
+      "firmwareBytes": 6307840,
+      "floppyBytes": 2949120,
+      "hardDiskBytes": 134529024,
+      "selectedMediaBytes": 137478144,
+      "transferBytes": 143785984,
+      "captureBytes": 137478144,
+      "hardDiskSectors": 262752,
+      "mouseQueueBytes": 64,
+      "concurrentCommands": 1,
+      "definitionBytes": 131072,
+      "components": 48,
+      "declaredFirmwareUses": 16,
+      "effectiveFirmwareUses": 14,
+      "romBytesPerUse": 524288,
+      "fontBytesPerUse": [
+        2048,
+        8192
+      ],
+      "screenshotBytes": 8388608,
+      "physicalFloppySlots": 4,
+      "physicalHardDiskSlots": 2,
+      "nativeReadinessMs": 10000
+    },
+    "operations": [
+      "start",
+      "pause",
+      "resume",
+      "stop",
+      "reset",
+      "status",
+      "scan",
+      "releaseAll",
+      "display",
+      "screenshot",
+      "exchange",
+      "capture",
+      "dispose"
+    ],
+    "conditionalOperations": {
+      "mouse": "peripheral.mouse"
+    },
+    "media": {
+      "explicitEmptySlots": true,
+      "floppyReadOnly": true,
+      "hardDiskWritable": true,
+      "exchange": "floppy-only",
+      "capture": "changed-floppies-and-selected-primary-hard-disk",
+      "captureState": "paused",
+      "terminalCapture": true
+    },
+    "display": {
+      "ordered": true,
+      "nullSelection": "single-only",
+      "initialSelection": "single-only",
+      "screenshotType": "image/png"
+    },
+    "input": {
+      "keyboard": "Set-1",
+      "scanLengths": [
+        1,
+        2,
+        4,
+        6
+      ],
+      "queuedScanBytes": 20,
+      "mouseDelta": 127,
+      "mouseButtons": 3,
+      "mouseReleaseReserveBytes": 15
+    },
+    "sha256": "d93512f30266fdce4af71865965d63ad5b8f09251d9d79be9e8e26915575bbed"
+  },
+  "buildMode": "integration-preview",
+  "toolchain": {
+    "node": "26.13.0",
+    "npm": "11.20.0",
+    "platform": "linux-x64",
+    "gulp": "5.0.1",
+    "gulpCli": "3.1.0",
+    "closure": "20260128.0.0",
+    "closureBackend": "java",
+    "java": "27.0.1.1+4"
+  },
+  "recipe": {
+    "id": "pcjs-emucat-gulp-advanced-v3",
+    "sha256": "38b408a24e8462b089dafeeebf2dd7ed9ee98c9f17def8d400ebaa32f050264d"
+  },
+  "lockSha256": "c560a579329480d0e8673885f91744a1ce427ad192d149d27b4e35e6cb277425",
+  "inputsSha256": "ebeadcd2dd3a780c74b4a43d87fef68b58db0d000029d08aa30a9a8d84f1c52b",
+  "artifacts": {
+    "LICENSE.txt": {
+      "size": 1412,
+      "sha256": "515a42b2797c14eb4daf655f47e6dafe7d3b4d8250310a2c12065b9e70bc13f6"
+    },
+    "NOTICE.txt": {
+      "size": 429,
+      "sha256": "256c840e1008a1b98bbdf1c00e65d94280d538ea5e6274121487c4ac95c59d78"
+    },
+    "pcx86.js": {
+      "size": 662212,
+      "sha256": "4fd92d2ad82165ba737387adfc49a1d3d9f5c52598a040163b5bdaf462c69467"
+    },
+    "runtime.css": {
+      "size": 224,
+      "sha256": "7725ee68b70d46dd9cd2f8f8601e4c21b4b0525ccdceec40015b8791e22d6209"
+    },
+    "runtime.html": {
+      "size": 368,
+      "sha256": "1c299acf1b6877e6b5a48a38caab767c3f7f6cc0f0b8230a7035bed17dddb39e"
+    }
+  },
+  "license": "LICENSE.txt",
+  "notice": "NOTICE.txt"
+}

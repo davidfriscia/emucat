@@ -17,6 +17,8 @@ const REQUIRED_TABLES = [
   'virtual_machines',
   'browser_vms',
   'browser_reference_bindings',
+  'browser_machine_construction_definitions',
+  'browser_vm_construction_binding',
   'vm_versions',
   'agent_vm_state',
   'vm_sessions',
@@ -102,6 +104,30 @@ describe('migration runner', () => {
       await migrate(scratch.options, directory);
       await writeFile(file, 'CREATE TABLE b (id INT);');
       await expect(migrate(scratch.options, directory)).rejects.toThrow(/changed after/);
+    });
+
+    it('refuses to replay 0029 after interrupted DDL and keeps readiness failed', async () => {
+      const migrations = await loadMigrations();
+      const construction = migrations.find(
+        ({ version }) => version === '0029_browser_machine_construction',
+      );
+      if (!construction) throw new Error('Expected construction migration');
+      for (const migration of migrations.filter(({ version }) => version < construction.version))
+        await writeFile(join(directory, `${migration.version}.sql`), migration.sql);
+      await migrate(scratch.options, directory);
+      const db = scratch.createPool();
+      try {
+        await db.execute('INSERT INTO schema_migrations (version, checksum) VALUES (?, ?)', [
+          construction.version,
+          construction.checksum,
+        ]);
+        await db.query(construction.sql.split(';', 1)[0]!);
+        await expect(migrate(scratch.options)).rejects.toThrow(/did not finish|failed|incomplete/i);
+        const readiness = databaseReadiness(db, migrations, () => undefined);
+        await expect(readiness()).resolves.toEqual({ database: 'ok', migrations: 'failed' });
+      } finally {
+        await db.end();
+      }
     });
 
     it('upgrades populated 0021 data without changing native keys, rows or relationships', async () => {
@@ -270,6 +296,7 @@ describe('migration runner', () => {
           '0026_browser_software_library',
           '0027_browser_vm_hardware_binding',
           '0028_browser_hardware_qualification_reviews',
+          '0029_browser_machine_construction',
         ]);
         expect(await vmSnapshot()).toEqual(before);
         expect((await db.query('SELECT * FROM browser_reference_bindings'))[0]).toEqual([]);
@@ -309,6 +336,7 @@ describe('migration runner', () => {
           '0026_browser_software_library',
           '0027_browser_vm_hardware_binding',
           '0028_browser_hardware_qualification_reviews',
+          '0029_browser_machine_construction',
         ]);
         expect(await snapshot()).toEqual(before);
         await db.execute('DELETE FROM browser_reference_bindings WHERE vm_name = ?', [

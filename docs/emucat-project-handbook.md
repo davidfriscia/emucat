@@ -36,6 +36,11 @@ private VM creation, and runtime configuration. The Creator resolver lives in
 (`packages/contracts/fixtures/pcx86-construction`) under [ADR 0073](decisions/0073-pcx86-machine-construction-definitions.md).
 It does not activate database attachments or change B4 runtime, Creator availability or qualification.
 
+The partial [B4-R1-B4.2 foundation](browser-emulation/b4-r1/b42/implementation.md) adds migration
+`0029_browser_machine_construction`, reviewed offline import and independent ABI 3 artifact
+verification. Administrators can inspect an attachment on its existing Hardware Library revision.
+Neither an attachment nor the Linux preview enables ABI 3 launch or changes qualification.
+
 The authorized [B2 Workbench](browser-emulation/b2-completion-report.md) adds owner-only execution of the
 existing IBM AT reference VM (`apps/web/src/workbench`, `apps/api/src/routes/browser-workbench.ts`),
 with migration `0023_browser_reference_workbench` and managed import in `apps/api/src/browser-workbench`.

@@ -19,7 +19,7 @@ import {
 } from '../browser-library/hardware/package.js';
 import { SourceFailure } from './source.js';
 
-const asset = z.strictObject({
+export const pcx86CrosswalkAssetSchema = z.strictObject({
   binding: z
     .string()
     .max(48)
@@ -38,7 +38,7 @@ const asset = z.strictObject({
     sha256: pcx86Sha256,
   }),
 });
-const disk = z.strictObject({
+export const pcx86CrosswalkDiskSchema = z.strictObject({
   slot: z.number().int().min(0).max(1),
   templateId: diskIdSchema,
   table: z.enum(['XT', 'AT', 'COMPAQ']),
@@ -47,27 +47,27 @@ const disk = z.strictObject({
 });
 const evidence = {
   definition: pcx86ConstructionSchema,
-  assets: z.array(asset).max(16),
-  disks: z.array(disk).max(2),
+  assets: z.array(pcx86CrosswalkAssetSchema).max(16),
+  disks: z.array(pcx86CrosswalkDiskSchema).max(2),
 };
-const membershipSchema = z.strictObject({
+export const pcx86CrosswalkMembershipSchema = z.strictObject({
   profileId: profileIdSchema,
   revision: z.number().int().min(1).max(0xffffffff),
   tupleId: tupleIdSchema,
 });
 const candidateSchema = z.strictObject(evidence);
-const historicalSchema = z.strictObject({
+export const pcx86CrosswalkHistoricalSchema = z.strictObject({
   ...evidence,
-  membership: membershipSchema,
+  membership: pcx86CrosswalkMembershipSchema,
   attachedDigest: pcx86Sha256.nullable(),
 });
 const inputSchema = z.strictObject({
   version: z.literal(1),
   candidate: candidateSchema,
-  inventory: z.array(historicalSchema).max(512),
+  inventory: z.array(pcx86CrosswalkHistoricalSchema).max(512),
 });
 type Evidence = z.infer<typeof candidateSchema>;
-type Membership = z.infer<typeof membershipSchema>;
+type Membership = z.infer<typeof pcx86CrosswalkMembershipSchema>;
 type Conflict =
   | 'source_provenance'
   | 'hardware_semantics'

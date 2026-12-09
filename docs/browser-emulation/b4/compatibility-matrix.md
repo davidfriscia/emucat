@@ -2,6 +2,8 @@
 
 This matrix describes exact bridge 2 representations. It is not approval for every
 configuration in a family or proof that a given installation has the required runtime and ROMs.
+The separate [ABI 3 synthetic coverage](../b4-r1/b42/coverage.json) does not add entries to this
+matrix or establish operational eligibility.
 
 | Configuration ID              | Fixed hardware                                                                           | Supported storage                                                                      | Qualification represented by B4 baseline                                                              |
 | ----------------------------- | ---------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
