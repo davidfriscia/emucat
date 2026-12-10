@@ -9,6 +9,8 @@ The [B5.1 continuation report](continuation-report.md) and [firmware root-cause 
 record the new real-media evidence, resumed acceptance gates and remaining blockers.
 The [B5.2 strategy continuation](strategy-continuation-report.md) records the non-OCR
 bootstrap campaign, native controls and the current controlled release recommendation.
+The [B5.3 final review](final-qualification-review.md) records the exact 20-scope local
+proposal and remaining publication and rollout gates.
 
 | Workstream                       | Evidence                                                                                                                           |
 | -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |

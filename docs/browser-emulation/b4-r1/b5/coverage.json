@@ -1056,6 +1056,14 @@
           "mediaSha256": "c0a32154ceb10948f914dde322c6fcd1347dd4508b03d6510142d49ef1b3141c",
           "recordSha256": "671fe8950892c2575ff762c31e04e2b65be1d0490d4d39c193d5966ef515e538"
         }
+      },
+      "finalQualificationReview": {
+        "decision": "held",
+        "reasons": [
+          "advertised-hdd-not-qualified-by-empty-slot-bootstrap",
+          "guest-mouse-not-exercised"
+        ],
+        "bootstrapRecordSha256": "671fe8950892c2575ff762c31e04e2b65be1d0490d4d39c193d5966ef515e538"
       }
     },
     {
@@ -1114,6 +1122,12 @@
           "mediaSha256": "2099c58e20dbc381d87a120110ff17fc9f8c5b8f551a41faa2876f4694b58d20",
           "recordSha256": "2ff040314901cba21bf767930472d4960eb8f5032322a6968d584baedda33280"
         }
+      },
+      "finalQualificationReview": {
+        "decision": "experimental-review-retained",
+        "reasons": ["retained-exact-l2"],
+        "bootstrapRecordSha256": "2ff040314901cba21bf767930472d4960eb8f5032322a6968d584baedda33280",
+        "retainedEvidenceSha256": "51fbad6b95e519cf8015f49bf65dbb03f289f6696e349e787244230a870dc8c6"
       }
     },
     {
@@ -1188,6 +1202,14 @@
           "mediaSha256": "fc0658e3b1e373fb74065e1f8f82ac377efc3282d531cb2d7bd6b930ee600222",
           "recordSha256": "f83a9dac3e79cfcdcdc1f4fd2ff620d3cd5ab8639b906eacb4ca3bf1cde75bde"
         }
+      },
+      "finalQualificationReview": {
+        "decision": "held",
+        "reasons": [
+          "advertised-hdd-not-qualified-by-empty-slot-bootstrap",
+          "xt-1701-resumed-with-hdd-empty"
+        ],
+        "bootstrapRecordSha256": "f83a9dac3e79cfcdcdc1f4fd2ff620d3cd5ab8639b906eacb4ca3bf1cde75bde"
       }
     },
     {
@@ -1244,6 +1266,14 @@
           "mediaSha256": "0927fa494bcf0c4f0affe011a314a939486fc7fa98ecec54f81c96cc8b55e3f9",
           "recordSha256": "45855634373afe4e75dcc75e250572e9cf5da96b3e28fea75e66befc2c6b0de7"
         }
+      },
+      "finalQualificationReview": {
+        "decision": "held",
+        "reasons": [
+          "advertised-hdd-not-qualified-by-empty-slot-bootstrap",
+          "guest-mouse-not-exercised"
+        ],
+        "bootstrapRecordSha256": "45855634373afe4e75dcc75e250572e9cf5da96b3e28fea75e66befc2c6b0de7"
       }
     },
     {
@@ -1300,6 +1330,11 @@
           "mediaSha256": "0ce7604baabdde0c0e035bdec122ecd8fefbfd9574c80cb75cffe2bc3a391416",
           "recordSha256": "b586a4026bdef72574a3f663f73d4863bf6ddef3795ab4031118d71030e69f96"
         }
+      },
+      "finalQualificationReview": {
+        "decision": "experimental-review-added",
+        "reasons": ["exact-floppy-bootstrap-and-bios-keyboard-no-untested-workbench-option"],
+        "bootstrapRecordSha256": "b586a4026bdef72574a3f663f73d4863bf6ddef3795ab4031118d71030e69f96"
       }
     },
     {
@@ -1356,6 +1391,14 @@
           "mediaSha256": "4e04506d44ad53edc4e5330eb898c562dab07cb92ced4de8fe0cdb1be776d8e4",
           "recordSha256": "554cddbc9cf444fc239f8c0721e11cbe90c9d4e06c1f030bfb0e89f1c358db5a"
         }
+      },
+      "finalQualificationReview": {
+        "decision": "held",
+        "reasons": [
+          "advertised-hdd-not-qualified-by-empty-slot-bootstrap",
+          "guest-mouse-not-exercised"
+        ],
+        "bootstrapRecordSha256": "554cddbc9cf444fc239f8c0721e11cbe90c9d4e06c1f030bfb0e89f1c358db5a"
       }
     },
     {
@@ -1412,6 +1455,14 @@
           "mediaSha256": "0ebd63f92f000d10ae07eda8790bab28a7ef73b9f48f79a3ea827ca7e13a4bac",
           "recordSha256": "a1bc3e75cc61308c0aab7b4fcf6d17b6ff36c07939e6585952699508eac69b7b"
         }
+      },
+      "finalQualificationReview": {
+        "decision": "held",
+        "reasons": [
+          "advertised-hdd-not-qualified-by-empty-slot-bootstrap",
+          "guest-mouse-not-exercised"
+        ],
+        "bootstrapRecordSha256": "a1bc3e75cc61308c0aab7b4fcf6d17b6ff36c07939e6585952699508eac69b7b"
       }
     },
     {
@@ -1441,6 +1492,10 @@
       "l3": {
         "result": "not-run",
         "reason": "unsupported-component"
+      },
+      "finalQualificationReview": {
+        "decision": "excluded",
+        "reasons": ["unsupported-component"]
       }
     },
     {
@@ -1470,6 +1525,10 @@
       "l3": {
         "result": "not-run",
         "reason": "legacy-json-source-not-an-xml-root"
+      },
+      "finalQualificationReview": {
+        "decision": "excluded",
+        "reasons": ["legacy-json-source-not-an-xml-root"]
       }
     },
     {
@@ -1499,6 +1558,10 @@
       "l3": {
         "result": "not-run",
         "reason": "legacy-json-source-not-an-xml-root"
+      },
+      "finalQualificationReview": {
+        "decision": "excluded",
+        "reasons": ["legacy-json-source-not-an-xml-root"]
       }
     },
     {
@@ -1528,6 +1591,10 @@
       "l3": {
         "result": "not-run",
         "reason": "unsupported-component"
+      },
+      "finalQualificationReview": {
+        "decision": "excluded",
+        "reasons": ["unsupported-component"]
       }
     },
     {
@@ -1584,6 +1651,14 @@
           "mediaSha256": "0e516251c6a021e365843a1e0a58745623e5cca9013a48e5c10f6cd21a9354ac",
           "recordSha256": "be7cda376505c5094f8dc977899bb20c0327bac346809cf64e14d886adb4996e"
         }
+      },
+      "finalQualificationReview": {
+        "decision": "held",
+        "reasons": [
+          "advertised-hdd-not-qualified-by-empty-slot-bootstrap",
+          "guest-mouse-not-exercised"
+        ],
+        "bootstrapRecordSha256": "be7cda376505c5094f8dc977899bb20c0327bac346809cf64e14d886adb4996e"
       }
     },
     {
@@ -1648,6 +1723,15 @@
           "mediaSha256": "ef20c4b3ea330b5c7a73a9f68b7282b293954ec78f98eb0d021a89c01417a772",
           "recordSha256": "87d3f327bde6aae9b70d1f0fc4918dd46da9618a489505fb0e2d642474d1a05d"
         }
+      },
+      "finalQualificationReview": {
+        "decision": "held",
+        "reasons": [
+          "advertised-hdd-not-qualified-by-empty-slot-bootstrap",
+          "guest-mouse-not-exercised",
+          "xt-1701-resumed-with-hdd-empty"
+        ],
+        "bootstrapRecordSha256": "87d3f327bde6aae9b70d1f0fc4918dd46da9618a489505fb0e2d642474d1a05d"
       }
     },
     {
@@ -1704,6 +1788,14 @@
           "mediaSha256": "1e006b7de27ee0c63c228aa2f94fcca8fdc1c2d8fa86d45690783af0de25bee7",
           "recordSha256": "56a95faac4338e0aedacc7d3b59cf89b1b07606358daa4a2fe0832d60fbfc5e2"
         }
+      },
+      "finalQualificationReview": {
+        "decision": "held",
+        "reasons": [
+          "advertised-hdd-not-qualified-by-empty-slot-bootstrap",
+          "guest-mouse-not-exercised"
+        ],
+        "bootstrapRecordSha256": "56a95faac4338e0aedacc7d3b59cf89b1b07606358daa4a2fe0832d60fbfc5e2"
       }
     },
     {
@@ -1760,6 +1852,14 @@
           "mediaSha256": "6d370e5a7c5fe77a143a2cc8bfbb7929335f28b5d98dfd5d9373505ce3b9ca0a",
           "recordSha256": "140081b2d17e8b725b56f71949a1c25ab48e66bd439c3e1a9a9046468938387f"
         }
+      },
+      "finalQualificationReview": {
+        "decision": "held",
+        "reasons": [
+          "advertised-hdd-not-qualified-by-empty-slot-bootstrap",
+          "guest-mouse-not-exercised"
+        ],
+        "bootstrapRecordSha256": "140081b2d17e8b725b56f71949a1c25ab48e66bd439c3e1a9a9046468938387f"
       }
     },
     {
@@ -1824,6 +1924,15 @@
           "mediaSha256": "c301aa0ae96ae9e6671aa886e37e2f1da47e633b97b5e9b5e845a1753b610de8",
           "recordSha256": "8a2c9c685b3ef7c6edd3b4371ad99f549cdf43394aa9fdde6b0cd305125875e3"
         }
+      },
+      "finalQualificationReview": {
+        "decision": "held",
+        "reasons": [
+          "advertised-hdd-not-qualified-by-empty-slot-bootstrap",
+          "guest-mouse-not-exercised",
+          "xt-1701-resumed-with-hdd-empty"
+        ],
+        "bootstrapRecordSha256": "8a2c9c685b3ef7c6edd3b4371ad99f549cdf43394aa9fdde6b0cd305125875e3"
       }
     },
     {
@@ -1880,6 +1989,11 @@
           "mediaSha256": "97a3838a2150a5311f7edf17efcf68ea40b5efdd26e39778fe24619e823554e2",
           "recordSha256": "e9186a101dbbfe8a53f3f8d3ea23fbadb7123d04aa79f8c37e46c04d9b5121ec"
         }
+      },
+      "finalQualificationReview": {
+        "decision": "inconclusive",
+        "reasons": ["boot-and-keyboard-milestone-not-observed"],
+        "bootstrapRecordSha256": "e9186a101dbbfe8a53f3f8d3ea23fbadb7123d04aa79f8c37e46c04d9b5121ec"
       }
     },
     {
@@ -1949,6 +2063,11 @@
           "mediaSha256": "402efc0f1a4895215cdfdbf851ec678a539a6a929a9c729c43b433970536b432",
           "recordSha256": "5de81525956b7058e4a6b028436fb80de31273adf8f23a7ec52be1b111f60138"
         }
+      },
+      "finalQualificationReview": {
+        "decision": "experimental-review-added",
+        "reasons": ["exact-floppy-bootstrap-and-bios-keyboard-no-untested-workbench-option"],
+        "bootstrapRecordSha256": "79ec1970b809adcceec9a8dc3fa05e2c552a884a93812c60e9eaba7b4afbb7aa"
       }
     },
     {
@@ -1978,6 +2097,10 @@
       "l3": {
         "result": "not-run",
         "reason": "unsupported-component"
+      },
+      "finalQualificationReview": {
+        "decision": "excluded",
+        "reasons": ["unsupported-component"]
       }
     },
     {
@@ -2034,6 +2157,14 @@
           "mediaSha256": "183fc1aec6874a0843c977880d6d20557cf771821dad893e0b2a1d3fb5f2a9c1",
           "recordSha256": "de38850bc53829ba624eab042dba20e3a24a3579e458a30bc599c2d57519ac59"
         }
+      },
+      "finalQualificationReview": {
+        "decision": "held",
+        "reasons": [
+          "advertised-hdd-not-qualified-by-empty-slot-bootstrap",
+          "guest-mouse-not-exercised"
+        ],
+        "bootstrapRecordSha256": "de38850bc53829ba624eab042dba20e3a24a3579e458a30bc599c2d57519ac59"
       }
     },
     {
@@ -2063,6 +2194,10 @@
       "l3": {
         "result": "not-run",
         "reason": "unsupported-component"
+      },
+      "finalQualificationReview": {
+        "decision": "excluded",
+        "reasons": ["unsupported-component"]
       }
     },
     {
@@ -2119,6 +2254,14 @@
           "mediaSha256": "1970dbce7341a72a4eda03e541bef587d75c62f4eafbdf31140b67c3486f887e",
           "recordSha256": "1767796b8d29ab733c31a6e42a38857a2dbd869724c74353760ab9d776477b87"
         }
+      },
+      "finalQualificationReview": {
+        "decision": "held",
+        "reasons": [
+          "advertised-hdd-not-qualified-by-empty-slot-bootstrap",
+          "guest-mouse-not-exercised"
+        ],
+        "bootstrapRecordSha256": "1767796b8d29ab733c31a6e42a38857a2dbd869724c74353760ab9d776477b87"
       }
     },
     {
@@ -2182,6 +2325,11 @@
           "mediaSha256": "402efc0f1a4895215cdfdbf851ec678a539a6a929a9c729c43b433970536b432",
           "recordSha256": "985ad420a721cbfc3dac88c483557634327d5b7480bde9f1f34251582e99e832"
         }
+      },
+      "finalQualificationReview": {
+        "decision": "inconclusive",
+        "reasons": ["boot-and-keyboard-milestone-not-observed"],
+        "bootstrapRecordSha256": "a65314cdf7934e0c6c641220007448ad74b66e1306ef9b1eafcb10fc00f5a160"
       }
     },
     {
@@ -2254,6 +2402,11 @@
           "nativeRecordSha256": "e0ab24032f48708d091017a175d27968745ffd8cd8a3b20fe3637f472f72f7f2",
           "abi3RecordSha256": "0903deb13a1be977ff0c9df736a94258d2f258a5173df098d5f674cd66f09678"
         }
+      },
+      "finalQualificationReview": {
+        "decision": "experimental-review-added",
+        "reasons": ["exact-floppy-bootstrap-and-bios-keyboard-no-untested-workbench-option"],
+        "bootstrapRecordSha256": "b96368665bef566fe52e8586868822dd0c55042e772f2ae87226e54ef466166e"
       }
     },
     {
@@ -2310,6 +2463,14 @@
           "mediaSha256": "a8a4635822122ccf3fec92efdf0dc5e93e74996f108d1d910ddf8bf5d513065e",
           "recordSha256": "fe3204e6d5afb1ffbcec1a25f3cbc317e5f77ccb183e08937a56d73c87cc7331"
         }
+      },
+      "finalQualificationReview": {
+        "decision": "held",
+        "reasons": [
+          "advertised-hdd-not-qualified-by-empty-slot-bootstrap",
+          "guest-mouse-not-exercised"
+        ],
+        "bootstrapRecordSha256": "fe3204e6d5afb1ffbcec1a25f3cbc317e5f77ccb183e08937a56d73c87cc7331"
       }
     },
     {
@@ -2366,6 +2527,11 @@
           "mediaSha256": "b8aaed935c60a6223dde52bc4289076c8a24234ba202ae2b887f09b1d0dcf319",
           "recordSha256": "4f8ba47dcc89ec1328314119004fe99b608a2bd09bb3cb0930f317952ff8e023"
         }
+      },
+      "finalQualificationReview": {
+        "decision": "experimental-review-added",
+        "reasons": ["exact-floppy-bootstrap-and-bios-keyboard-no-untested-workbench-option"],
+        "bootstrapRecordSha256": "4f8ba47dcc89ec1328314119004fe99b608a2bd09bb3cb0930f317952ff8e023"
       }
     },
     {
@@ -2422,6 +2588,11 @@
           "mediaSha256": "49b3dbc4d3985e9a6bd75d9a67cbd4a206f0fd479b6b2d1fae86b34efd3e618f",
           "recordSha256": "d74b4f5cbcc8094b5621225602c6a09862a738283fb9088442df56c7081003be"
         }
+      },
+      "finalQualificationReview": {
+        "decision": "inconclusive",
+        "reasons": ["boot-and-keyboard-milestone-not-observed"],
+        "bootstrapRecordSha256": "d74b4f5cbcc8094b5621225602c6a09862a738283fb9088442df56c7081003be"
       }
     },
     {
@@ -2496,6 +2667,14 @@
           "mediaSha256": "da26e9404c6bcd29ad8726310992898f698ad2775758f17d970f0c7c3c6f4d60",
           "recordSha256": "32003e312aef3c3e97516f58f656dff65b02acad8ca8bad626a2c386e244aec4"
         }
+      },
+      "finalQualificationReview": {
+        "decision": "held",
+        "reasons": [
+          "advertised-hdd-not-qualified-by-empty-slot-bootstrap",
+          "xt-1701-resumed-with-hdd-empty"
+        ],
+        "bootstrapRecordSha256": "32003e312aef3c3e97516f58f656dff65b02acad8ca8bad626a2c386e244aec4"
       }
     },
     {
@@ -2525,6 +2704,10 @@
       "l3": {
         "result": "not-run",
         "reason": "legacy-json-source-not-an-xml-root"
+      },
+      "finalQualificationReview": {
+        "decision": "excluded",
+        "reasons": ["legacy-json-source-not-an-xml-root"]
       }
     },
     {
@@ -2554,6 +2737,10 @@
       "l3": {
         "result": "not-run",
         "reason": "unsupported-component"
+      },
+      "finalQualificationReview": {
+        "decision": "excluded",
+        "reasons": ["unsupported-component"]
       }
     },
     {
@@ -2610,6 +2797,14 @@
           "mediaSha256": "bbd8a6300efb02d24d9ceccf81ffb3706d11fd9160a4c812cf703af5da0eb5c7",
           "recordSha256": "9c6fb283f1b564273770afce38535939caa34d53cb4c2a2b41dbce0ba6bdd8f4"
         }
+      },
+      "finalQualificationReview": {
+        "decision": "held",
+        "reasons": [
+          "advertised-hdd-not-qualified-by-empty-slot-bootstrap",
+          "guest-mouse-not-exercised"
+        ],
+        "bootstrapRecordSha256": "9c6fb283f1b564273770afce38535939caa34d53cb4c2a2b41dbce0ba6bdd8f4"
       }
     },
     {
@@ -2674,6 +2869,14 @@
           "mediaSha256": "5fca3ec81e0add227d7f839e591309bb25b7d82a4db34f9fe2994afb6b3221db",
           "recordSha256": "77e1512da71bcb4888dc20410c085dadb0b72b76edee70ca9df335cc5fce58d0"
         }
+      },
+      "finalQualificationReview": {
+        "decision": "held",
+        "reasons": [
+          "advertised-hdd-not-qualified-by-empty-slot-bootstrap",
+          "xt-1701-resumed-with-hdd-empty"
+        ],
+        "bootstrapRecordSha256": "77e1512da71bcb4888dc20410c085dadb0b72b76edee70ca9df335cc5fce58d0"
       }
     },
     {
@@ -2703,6 +2906,10 @@
       "l3": {
         "result": "not-run",
         "reason": "legacy-json-source-not-an-xml-root"
+      },
+      "finalQualificationReview": {
+        "decision": "excluded",
+        "reasons": ["legacy-json-source-not-an-xml-root"]
       }
     },
     {
@@ -2759,6 +2966,14 @@
           "mediaSha256": "3d006ba2a8a5603a73d95744b1c4d3031ae064538763edf12078dccc647ff179",
           "recordSha256": "b0e0f98d6f71652a6b1924becbf2d75d70bf621fc5ec0a22016090084c909c32"
         }
+      },
+      "finalQualificationReview": {
+        "decision": "held",
+        "reasons": [
+          "advertised-hdd-not-qualified-by-empty-slot-bootstrap",
+          "guest-mouse-not-exercised"
+        ],
+        "bootstrapRecordSha256": "b0e0f98d6f71652a6b1924becbf2d75d70bf621fc5ec0a22016090084c909c32"
       }
     },
     {
@@ -2815,6 +3030,14 @@
           "mediaSha256": "c1a0d9dafe9c6bf3d117b39d445931a4d16b6655003f2bcb3484181019f11761",
           "recordSha256": "e640d10c8c05c9bf9ae69bc504f6ddd5806239ed41e448fe7e248c3ffda6554b"
         }
+      },
+      "finalQualificationReview": {
+        "decision": "held",
+        "reasons": [
+          "advertised-hdd-not-qualified-by-empty-slot-bootstrap",
+          "guest-mouse-not-exercised"
+        ],
+        "bootstrapRecordSha256": "e640d10c8c05c9bf9ae69bc504f6ddd5806239ed41e448fe7e248c3ffda6554b"
       }
     },
     {
@@ -2872,6 +3095,12 @@
           "mediaSha256": "0f4b6c6a17b776b8ec40217207f5fb98a46a5b33b51923a72c19974f6e3a5417",
           "recordSha256": "54433332a1e739b0e7af8d13004b48601b2d500ccb12ac1586f0fcd2b37123d2"
         }
+      },
+      "finalQualificationReview": {
+        "decision": "experimental-review-retained",
+        "reasons": ["retained-exact-l2"],
+        "bootstrapRecordSha256": "54433332a1e739b0e7af8d13004b48601b2d500ccb12ac1586f0fcd2b37123d2",
+        "retainedEvidenceSha256": "bc56454f36e20a9764ee55ac5ecd67aba4f305788570f017270d6fa418c2b986"
       }
     },
     {
@@ -2928,6 +3157,11 @@
           "mediaSha256": "cb2560141b058e159b636f1fede6ef0ef6a9b2493718d0be621371f196238934",
           "recordSha256": "91a6344f8eb590512dce74c18506381193f64cc6bafd1abf90e0dbc5bd105d21"
         }
+      },
+      "finalQualificationReview": {
+        "decision": "inconclusive",
+        "reasons": ["boot-and-keyboard-milestone-not-observed"],
+        "bootstrapRecordSha256": "91a6344f8eb590512dce74c18506381193f64cc6bafd1abf90e0dbc5bd105d21"
       }
     },
     {
@@ -2992,6 +3226,15 @@
           "mediaSha256": "b2fb7fc05106e3b3162a3e3a2f0b9688ad21a3e3f19ea0ad7660f471600eb7fe",
           "recordSha256": "cbee8f9c2b52eceae2e0656b649212332ac2b23760183c38880fc4c589e4dc8b"
         }
+      },
+      "finalQualificationReview": {
+        "decision": "held",
+        "reasons": [
+          "advertised-hdd-not-qualified-by-empty-slot-bootstrap",
+          "guest-mouse-not-exercised",
+          "xt-1701-resumed-with-hdd-empty"
+        ],
+        "bootstrapRecordSha256": "cbee8f9c2b52eceae2e0656b649212332ac2b23760183c38880fc4c589e4dc8b"
       }
     },
     {
@@ -3021,6 +3264,10 @@
       "l3": {
         "result": "not-run",
         "reason": "legacy-json-source-not-an-xml-root"
+      },
+      "finalQualificationReview": {
+        "decision": "excluded",
+        "reasons": ["legacy-json-source-not-an-xml-root"]
       }
     },
     {
@@ -3085,6 +3332,14 @@
           "mediaSha256": "068ff3c2e14d50917d7ce0b0d176f06a34434c7e516c0af07e2917852c7bbae5",
           "recordSha256": "f15920d12e21f1379e927762960fb4e3a317378b5a1811f0c1714adf28170430"
         }
+      },
+      "finalQualificationReview": {
+        "decision": "held",
+        "reasons": [
+          "advertised-hdd-not-qualified-by-empty-slot-bootstrap",
+          "xt-1701-resumed-with-hdd-empty"
+        ],
+        "bootstrapRecordSha256": "f15920d12e21f1379e927762960fb4e3a317378b5a1811f0c1714adf28170430"
       }
     },
     {
@@ -3114,6 +3369,10 @@
       "l3": {
         "result": "not-run",
         "reason": "legacy-json-source-not-an-xml-root"
+      },
+      "finalQualificationReview": {
+        "decision": "excluded",
+        "reasons": ["legacy-json-source-not-an-xml-root"]
       }
     },
     {
@@ -3143,6 +3402,10 @@
       "l3": {
         "result": "not-run",
         "reason": "legacy-json-source-not-an-xml-root"
+      },
+      "finalQualificationReview": {
+        "decision": "excluded",
+        "reasons": ["legacy-json-source-not-an-xml-root"]
       }
     },
     {
@@ -3199,6 +3462,11 @@
           "mediaSha256": "b98f881b517b03803949b3358268bd2e9381ad9751c8827d5c974b03bfb49023",
           "recordSha256": "c7a1c9260c000dd04da85152e7d3477a2d32bc2128d9dc2aa3420cf13fdae382"
         }
+      },
+      "finalQualificationReview": {
+        "decision": "inconclusive",
+        "reasons": ["boot-and-keyboard-milestone-not-observed"],
+        "bootstrapRecordSha256": "c7a1c9260c000dd04da85152e7d3477a2d32bc2128d9dc2aa3420cf13fdae382"
       }
     },
     {
@@ -3255,6 +3523,14 @@
           "mediaSha256": "817deb9a2aaecd9df8dedab9d9c655cf8f8e5b3b50f05a54823c3f1aac8099e7",
           "recordSha256": "fa87e0c0e8e4c56c5189a3c6ef8fbd122bf442fba37b8b9ac5dfd53d433ad81c"
         }
+      },
+      "finalQualificationReview": {
+        "decision": "held",
+        "reasons": [
+          "advertised-hdd-not-qualified-by-empty-slot-bootstrap",
+          "guest-mouse-not-exercised"
+        ],
+        "bootstrapRecordSha256": "fa87e0c0e8e4c56c5189a3c6ef8fbd122bf442fba37b8b9ac5dfd53d433ad81c"
       }
     },
     {
@@ -3319,6 +3595,15 @@
           "mediaSha256": "b7fd5256cbb0ecfdb204c2bcb11d4ae3ec928a3d545a3de8dab047ae1f98fb4d",
           "recordSha256": "264f8ff200d0edb281590eab060f7acdd455cc9c1359bec3a07521e1989c447e"
         }
+      },
+      "finalQualificationReview": {
+        "decision": "held",
+        "reasons": [
+          "advertised-hdd-not-qualified-by-empty-slot-bootstrap",
+          "guest-mouse-not-exercised",
+          "xt-1701-resumed-with-hdd-empty"
+        ],
+        "bootstrapRecordSha256": "264f8ff200d0edb281590eab060f7acdd455cc9c1359bec3a07521e1989c447e"
       }
     },
     {
@@ -3375,6 +3660,14 @@
           "mediaSha256": "b9bcc22b15e4e6fbc587c93b15e2630e5f1ed7cc1296720bac7b334e3624b047",
           "recordSha256": "06039f243f3616b925ee14d2ca9bf4c346c91809bfd239b097cc886b415b2386"
         }
+      },
+      "finalQualificationReview": {
+        "decision": "held",
+        "reasons": [
+          "advertised-hdd-not-qualified-by-empty-slot-bootstrap",
+          "guest-mouse-not-exercised"
+        ],
+        "bootstrapRecordSha256": "06039f243f3616b925ee14d2ca9bf4c346c91809bfd239b097cc886b415b2386"
       }
     },
     {
@@ -3404,6 +3697,10 @@
       "l3": {
         "result": "not-run",
         "reason": "legacy-json-source-not-an-xml-root"
+      },
+      "finalQualificationReview": {
+        "decision": "excluded",
+        "reasons": ["legacy-json-source-not-an-xml-root"]
       }
     },
     {
@@ -3488,6 +3785,12 @@
           "mediaSha256": "7f1b6cdd0c2c5adc91d36b7f6526190953efeab8c356e4a15c624fdd1087a6ea",
           "recordSha256": "38534126761e258c3c8a3eeb5ef2c025d41e61297b55c1877db04d6f7ef3f77e"
         }
+      },
+      "finalQualificationReview": {
+        "decision": "validated-review",
+        "reasons": ["retained-exact-workbench-storage"],
+        "bootstrapRecordSha256": "38534126761e258c3c8a3eeb5ef2c025d41e61297b55c1877db04d6f7ef3f77e",
+        "retainedEvidenceSha256": "272f02c54d5e1eea6529a00a33334bba1e10672a0511c37dd2f132430f779270"
       }
     },
     {
@@ -3517,6 +3820,10 @@
       "l3": {
         "result": "not-run",
         "reason": "legacy-json-source-not-an-xml-root"
+      },
+      "finalQualificationReview": {
+        "decision": "excluded",
+        "reasons": ["legacy-json-source-not-an-xml-root"]
       }
     },
     {
@@ -3546,6 +3853,10 @@
       "l3": {
         "result": "not-run",
         "reason": "unsupported-source-construct"
+      },
+      "finalQualificationReview": {
+        "decision": "excluded",
+        "reasons": ["unsupported-source-construct"]
       }
     },
     {
@@ -3603,6 +3914,12 @@
           "mediaSha256": "11df1bb15fec62a8e64ec278158bb460f1c6ca3c1e0f079be3fc115d566f7e27",
           "recordSha256": "03d7f8f4d683a8e0bd99552f178a5948d9964a7744f9fe946a807dc958bd1e57"
         }
+      },
+      "finalQualificationReview": {
+        "decision": "experimental-review-retained",
+        "reasons": ["retained-exact-l2"],
+        "bootstrapRecordSha256": "03d7f8f4d683a8e0bd99552f178a5948d9964a7744f9fe946a807dc958bd1e57",
+        "retainedEvidenceSha256": "3f1e13ce94faae175a70d4c50ee33b64121b008641de866b7ac78488e6f29ff5"
       }
     },
     {
@@ -3661,6 +3978,12 @@
           "mediaSha256": "fb935c373073fae9f5d7a0505d73c7e159c88a0aae18c46c77eb0250f1cf3a85",
           "recordSha256": "1b54a1ea19d32afea69152d1d6f73c58fae969c865c2d9e8c31d0ecb3a058f37"
         }
+      },
+      "finalQualificationReview": {
+        "decision": "experimental-review-retained",
+        "reasons": ["retained-exact-l2"],
+        "bootstrapRecordSha256": "1b54a1ea19d32afea69152d1d6f73c58fae969c865c2d9e8c31d0ecb3a058f37",
+        "retainedEvidenceSha256": "df5bfa3c37625f57a577cd734b5c77eb3f3441678d770aefe777a2e0c7e82212"
       }
     },
     {
@@ -3717,6 +4040,14 @@
           "mediaSha256": "fbdb89fa4a5fd910529588e6afbd860bd3ede06d4b63489c4b609fa3149acc2b",
           "recordSha256": "5028bf9ac325180d152d430887dbeb72150a51e28c48adc380f0e356eb257b3a"
         }
+      },
+      "finalQualificationReview": {
+        "decision": "held",
+        "reasons": [
+          "advertised-hdd-not-qualified-by-empty-slot-bootstrap",
+          "guest-mouse-not-exercised"
+        ],
+        "bootstrapRecordSha256": "5028bf9ac325180d152d430887dbeb72150a51e28c48adc380f0e356eb257b3a"
       }
     },
     {
@@ -3781,6 +4112,14 @@
           "mediaSha256": "3c1cedcaec967d05c3fee12fc19bb12eab290e7ddd863a318846057468b91c4d",
           "recordSha256": "1454ccbfca105858e336903f6c86374c84dec088db9bb8284f50fd898f1d7f38"
         }
+      },
+      "finalQualificationReview": {
+        "decision": "held",
+        "reasons": [
+          "advertised-hdd-not-qualified-by-empty-slot-bootstrap",
+          "xt-1701-resumed-with-hdd-empty"
+        ],
+        "bootstrapRecordSha256": "1454ccbfca105858e336903f6c86374c84dec088db9bb8284f50fd898f1d7f38"
       }
     },
     {
@@ -3837,6 +4176,14 @@
           "mediaSha256": "dd18521f263d83dcefffe105f73aced328d5ea5d1bb1f10a6a0f8be35101cc5c",
           "recordSha256": "94aa2c5b93c1a2aacb1ba70c560060d623b92dca65affa0815184a8e5d85e46b"
         }
+      },
+      "finalQualificationReview": {
+        "decision": "held",
+        "reasons": [
+          "advertised-hdd-not-qualified-by-empty-slot-bootstrap",
+          "guest-mouse-not-exercised"
+        ],
+        "bootstrapRecordSha256": "94aa2c5b93c1a2aacb1ba70c560060d623b92dca65affa0815184a8e5d85e46b"
       }
     },
     {
@@ -3901,6 +4248,14 @@
           "mediaSha256": "e8c67b629e8957b8c86a7473dfaf0a4f8ff9a9ce1727cd79dcbd482cd2bd37a0",
           "recordSha256": "27c92bfc487ad97d4ba4e27b83a6c329b76cebabf668ece6fe7839ff9ec5c982"
         }
+      },
+      "finalQualificationReview": {
+        "decision": "held",
+        "reasons": [
+          "advertised-hdd-not-qualified-by-empty-slot-bootstrap",
+          "xt-1701-resumed-with-hdd-empty"
+        ],
+        "bootstrapRecordSha256": "27c92bfc487ad97d4ba4e27b83a6c329b76cebabf668ece6fe7839ff9ec5c982"
       }
     },
     {
@@ -3957,6 +4312,15 @@
           "mediaSha256": "ee880f9ac077c01fb371666c0431b37e5c21a5bc361cfbdd3289cf75416411b5",
           "recordSha256": "b417dc2bb4116e8af76938749246fffb70d0ea666df8d0177a03f316675d0f93"
         }
+      },
+      "finalQualificationReview": {
+        "decision": "held",
+        "reasons": [
+          "advertised-hdd-not-qualified-by-empty-slot-bootstrap",
+          "guest-mouse-not-exercised",
+          "firmware-setup-branch-observed"
+        ],
+        "bootstrapRecordSha256": "b417dc2bb4116e8af76938749246fffb70d0ea666df8d0177a03f316675d0f93"
       }
     },
     {
@@ -4021,6 +4385,15 @@
           "mediaSha256": "a6c7522bbb619ee4b6c2ea88800f50934acfb1b473d66341f1e0b96004b39e5d",
           "recordSha256": "7b9458709256ddd9779f0e59cac9f48f60f6daa894e89f47680f684a18443afb"
         }
+      },
+      "finalQualificationReview": {
+        "decision": "held",
+        "reasons": [
+          "advertised-hdd-not-qualified-by-empty-slot-bootstrap",
+          "guest-mouse-not-exercised",
+          "xt-1701-resumed-with-hdd-empty"
+        ],
+        "bootstrapRecordSha256": "7b9458709256ddd9779f0e59cac9f48f60f6daa894e89f47680f684a18443afb"
       }
     },
     {
@@ -4077,6 +4450,14 @@
           "mediaSha256": "e0ff700a781eb1cc0260a2ace2d17fe7868b4d19ee452725499494b2e9cd1cf8",
           "recordSha256": "630e45c9a0d424a6bdf9f6b1af00fe844f2289d04460c76861942678bb79f5f7"
         }
+      },
+      "finalQualificationReview": {
+        "decision": "held",
+        "reasons": [
+          "advertised-hdd-not-qualified-by-empty-slot-bootstrap",
+          "guest-mouse-not-exercised"
+        ],
+        "bootstrapRecordSha256": "630e45c9a0d424a6bdf9f6b1af00fe844f2289d04460c76861942678bb79f5f7"
       }
     },
     {
@@ -4133,6 +4514,14 @@
           "mediaSha256": "8d8318a131648e1f2a97ec8e267065198698075f7c0f68e84674b76c8eb317c6",
           "recordSha256": "67db57c46d45761e927265f1f0b84985f3fe566c85aaacf060c20520666f652c"
         }
+      },
+      "finalQualificationReview": {
+        "decision": "held",
+        "reasons": [
+          "advertised-hdd-not-qualified-by-empty-slot-bootstrap",
+          "guest-mouse-not-exercised"
+        ],
+        "bootstrapRecordSha256": "67db57c46d45761e927265f1f0b84985f3fe566c85aaacf060c20520666f652c"
       }
     },
     {
@@ -4189,6 +4578,14 @@
           "mediaSha256": "aa7848ce9ac6f82240e842488035dedcb20aa7b50472e3dcaf8df2dea2bb94c9",
           "recordSha256": "cb635f608760dc9396dc4c5f69ea5bd6893f38029e8edb29005febbeead6de50"
         }
+      },
+      "finalQualificationReview": {
+        "decision": "held",
+        "reasons": [
+          "advertised-hdd-not-qualified-by-empty-slot-bootstrap",
+          "guest-mouse-not-exercised"
+        ],
+        "bootstrapRecordSha256": "cb635f608760dc9396dc4c5f69ea5bd6893f38029e8edb29005febbeead6de50"
       }
     },
     {
@@ -4218,6 +4615,10 @@
       "l3": {
         "result": "not-run",
         "reason": "unsupported-component"
+      },
+      "finalQualificationReview": {
+        "decision": "excluded",
+        "reasons": ["unsupported-component"]
       }
     },
     {
@@ -4281,6 +4682,11 @@
           "mediaSha256": "402efc0f1a4895215cdfdbf851ec678a539a6a929a9c729c43b433970536b432",
           "recordSha256": "4cdf5c1c7aa705a56f2164b5d84499f1c39c2051e6f64b1d916ea671bd1328f0"
         }
+      },
+      "finalQualificationReview": {
+        "decision": "experimental-review-added",
+        "reasons": ["exact-floppy-bootstrap-and-bios-keyboard-no-untested-workbench-option"],
+        "bootstrapRecordSha256": "3a66c0726d85c7639c248882e9526a49a3a80876040c28bd993fc69029f7c4de"
       }
     },
     {
@@ -4366,6 +4772,12 @@
           "mediaSha256": "c71ad0bdb49287900d01820b396137ca49541c1e9a2a06d0cdfdb0e01150b0d8",
           "recordSha256": "b9e541d54f49ba5b02b63d987bc092eee2262a11cc6c54b010a8a75da1126f59"
         }
+      },
+      "finalQualificationReview": {
+        "decision": "validated-review",
+        "reasons": ["retained-exact-workbench-storage"],
+        "bootstrapRecordSha256": "b9e541d54f49ba5b02b63d987bc092eee2262a11cc6c54b010a8a75da1126f59",
+        "retainedEvidenceSha256": "efa1f9adf86baf0eb5515eb92a509b0e6e812c4b8bfcb0b20a2e669e770eb081"
       }
     },
     {
@@ -4395,6 +4807,10 @@
       "l3": {
         "result": "not-run",
         "reason": "no-inventory-root"
+      },
+      "finalQualificationReview": {
+        "decision": "excluded",
+        "reasons": ["no-inventory-root"]
       }
     },
     {
@@ -4451,6 +4867,14 @@
           "mediaSha256": "8a643f241fff5943369ecd895d80edd7d037fa9e41e4dcbfc8c402dd8d045945",
           "recordSha256": "120d9932d6d72c00d01474c90458f47b11f75e06de50a67ec196f96bd6c59a3b"
         }
+      },
+      "finalQualificationReview": {
+        "decision": "held",
+        "reasons": [
+          "advertised-hdd-not-qualified-by-empty-slot-bootstrap",
+          "guest-mouse-not-exercised"
+        ],
+        "bootstrapRecordSha256": "120d9932d6d72c00d01474c90458f47b11f75e06de50a67ec196f96bd6c59a3b"
       }
     },
     {
@@ -4480,6 +4904,10 @@
       "l3": {
         "result": "not-run",
         "reason": "unsupported-component"
+      },
+      "finalQualificationReview": {
+        "decision": "excluded",
+        "reasons": ["unsupported-component"]
       }
     },
     {
@@ -4536,6 +4964,11 @@
           "mediaSha256": "ed184ac28a3124c26d598c2eadefaf8021acdbdc697315c819276be3985b9e08",
           "recordSha256": "5060f2e85d166f1bbb1677ceaa50dd6815d190af0fd25ec84427ecd1fddcf726"
         }
+      },
+      "finalQualificationReview": {
+        "decision": "inconclusive",
+        "reasons": ["boot-and-keyboard-milestone-not-observed"],
+        "bootstrapRecordSha256": "5060f2e85d166f1bbb1677ceaa50dd6815d190af0fd25ec84427ecd1fddcf726"
       }
     },
     {
@@ -4592,6 +5025,11 @@
           "mediaSha256": "38f0419c4762fd675fa7123889f2388a067a4466622a9a039ee106d1a89a6381",
           "recordSha256": "e0ac2a4d5c317fd3b5a3a5647aabf3b8353007a83c4aa71caa35107aa0862f36"
         }
+      },
+      "finalQualificationReview": {
+        "decision": "experimental-review-added",
+        "reasons": ["exact-floppy-bootstrap-and-bios-keyboard-no-untested-workbench-option"],
+        "bootstrapRecordSha256": "e0ac2a4d5c317fd3b5a3a5647aabf3b8353007a83c4aa71caa35107aa0862f36"
       }
     },
     {
@@ -4648,6 +5086,14 @@
           "mediaSha256": "381fe888f9979951924deda5f0e5e7d923540b774f0813b323005dce898badfc",
           "recordSha256": "31f6a5ae873aebf3f4e434f4473730d06c1ce6e29f926d36184c4a5902cae481"
         }
+      },
+      "finalQualificationReview": {
+        "decision": "held",
+        "reasons": [
+          "advertised-hdd-not-qualified-by-empty-slot-bootstrap",
+          "guest-mouse-not-exercised"
+        ],
+        "bootstrapRecordSha256": "31f6a5ae873aebf3f4e434f4473730d06c1ce6e29f926d36184c4a5902cae481"
       }
     },
     {
@@ -4682,6 +5128,10 @@
       "l3": {
         "result": "not-run",
         "reason": "multiple-exact-revision-memberships"
+      },
+      "finalQualificationReview": {
+        "decision": "excluded",
+        "reasons": ["multiple-exact-revision-memberships"]
       }
     },
     {
@@ -4711,6 +5161,10 @@
       "l3": {
         "result": "not-run",
         "reason": "legacy-json-source-not-an-xml-root"
+      },
+      "finalQualificationReview": {
+        "decision": "excluded",
+        "reasons": ["legacy-json-source-not-an-xml-root"]
       }
     },
     {
@@ -4767,6 +5221,14 @@
           "mediaSha256": "63dffb13184493e193d1321de7a06a422d76d76912a6574e62de866c6454e91b",
           "recordSha256": "cfb6a290b9cfc309dbfda48548d0ffff5c75695ee30eccc24773f56988d86e64"
         }
+      },
+      "finalQualificationReview": {
+        "decision": "held",
+        "reasons": [
+          "advertised-hdd-not-qualified-by-empty-slot-bootstrap",
+          "guest-mouse-not-exercised"
+        ],
+        "bootstrapRecordSha256": "cfb6a290b9cfc309dbfda48548d0ffff5c75695ee30eccc24773f56988d86e64"
       }
     },
     {
@@ -4823,6 +5285,11 @@
           "mediaSha256": "4403e9f02a05b2389aab8342ac8756e3b68bdcd13cd5fb4ee1d8feeab2081b32",
           "recordSha256": "4e35274334c7269e8500de612f18b5f21a39a6354e0dd2b425fca1c56e42678a"
         }
+      },
+      "finalQualificationReview": {
+        "decision": "experimental-review-added",
+        "reasons": ["exact-floppy-bootstrap-and-bios-keyboard-no-untested-workbench-option"],
+        "bootstrapRecordSha256": "4e35274334c7269e8500de612f18b5f21a39a6354e0dd2b425fca1c56e42678a"
       }
     },
     {
@@ -4899,6 +5366,12 @@
           "mediaSha256": "45ad06caecc5ecc59a20bc1c6435d7560ecbdcca21d915b59514d48ddb5c2cb9",
           "recordSha256": "94d65f297609a4ce1f70f5064b200577de8f4a16a01d4fbbc0f6c4714833883b"
         }
+      },
+      "finalQualificationReview": {
+        "decision": "validated-review",
+        "reasons": ["retained-exact-workbench-storage"],
+        "bootstrapRecordSha256": "94d65f297609a4ce1f70f5064b200577de8f4a16a01d4fbbc0f6c4714833883b",
+        "retainedEvidenceSha256": "11c9878c30fd96f93f409fe8f83585711b71ad5071d9a6c20fd50019f2b31288"
       }
     },
     {
@@ -4956,6 +5429,12 @@
           "mediaSha256": "f1650abe64ec6f25ed2c263beb3194156c5c67b0145d04918dbdd160b91beb55",
           "recordSha256": "fbe7c143aae335b0c8d1ed2ad0259da8e371219ca60251702628dd87877b5180"
         }
+      },
+      "finalQualificationReview": {
+        "decision": "experimental-review-retained",
+        "reasons": ["retained-exact-l2"],
+        "bootstrapRecordSha256": "fbe7c143aae335b0c8d1ed2ad0259da8e371219ca60251702628dd87877b5180",
+        "retainedEvidenceSha256": "ac63ade417635ab601cd11a775f571fece0724fd661fe31759933d4019de9a12"
       }
     },
     {
@@ -4985,6 +5464,10 @@
       "l3": {
         "result": "not-run",
         "reason": "unsupported-component"
+      },
+      "finalQualificationReview": {
+        "decision": "excluded",
+        "reasons": ["unsupported-component"]
       }
     },
     {
@@ -5014,6 +5497,10 @@
       "l3": {
         "result": "not-run",
         "reason": "unsupported-component"
+      },
+      "finalQualificationReview": {
+        "decision": "excluded",
+        "reasons": ["unsupported-component"]
       }
     },
     {
@@ -5070,6 +5557,11 @@
           "mediaSha256": "e9f14d54c75f42dfea044019c312812d1e52f1b4dbe7fbbe0c1967670dfeae98",
           "recordSha256": "ec634a5cd8782e0ea8036ad942a74bfa6b7f2e49d8b39e39ecdd6cc8b23ef920"
         }
+      },
+      "finalQualificationReview": {
+        "decision": "inconclusive",
+        "reasons": ["boot-and-keyboard-milestone-not-observed"],
+        "bootstrapRecordSha256": "ec634a5cd8782e0ea8036ad942a74bfa6b7f2e49d8b39e39ecdd6cc8b23ef920"
       }
     },
     {
@@ -5099,6 +5591,10 @@
       "l3": {
         "result": "not-run",
         "reason": "unsupported-component"
+      },
+      "finalQualificationReview": {
+        "decision": "excluded",
+        "reasons": ["unsupported-component"]
       }
     },
     {
@@ -5163,6 +5659,14 @@
           "mediaSha256": "90904b8db0c44ed6ff6411bb462b40f9a6f81e5764f0d48f66a49d79bf648034",
           "recordSha256": "335beea60213725655f2af5a5d8570d5fbc5baae9cdda8fa806b1495206b251e"
         }
+      },
+      "finalQualificationReview": {
+        "decision": "held",
+        "reasons": [
+          "advertised-hdd-not-qualified-by-empty-slot-bootstrap",
+          "xt-1701-resumed-with-hdd-empty"
+        ],
+        "bootstrapRecordSha256": "335beea60213725655f2af5a5d8570d5fbc5baae9cdda8fa806b1495206b251e"
       }
     },
     {
@@ -5220,6 +5724,12 @@
           "mediaSha256": "2294e6f4ead123f3e053e87fd7f11d19c73dc954ba2f700e0075f5a9318a929b",
           "recordSha256": "2a69c7acf16e2d006ea7cd7ea0c71266124e6269a79d0c914a5486654c090340"
         }
+      },
+      "finalQualificationReview": {
+        "decision": "experimental-review-retained",
+        "reasons": ["retained-exact-l2"],
+        "bootstrapRecordSha256": "2a69c7acf16e2d006ea7cd7ea0c71266124e6269a79d0c914a5486654c090340",
+        "retainedEvidenceSha256": "278ed1008704f9c4ff9bd07e28a5fa47ba7774a6563d3fbe98af485962bd793a"
       }
     },
     {
@@ -5276,6 +5786,14 @@
           "mediaSha256": "eb0591976d096a02b3166452f7f07922dbd5b062027727e73f4c90e3fc9264b0",
           "recordSha256": "ab8dd33457c11ebe556825aed0578f76de5267e6f6d8ed6d11b656b06ba85f95"
         }
+      },
+      "finalQualificationReview": {
+        "decision": "held",
+        "reasons": [
+          "advertised-hdd-not-qualified-by-empty-slot-bootstrap",
+          "guest-mouse-not-exercised"
+        ],
+        "bootstrapRecordSha256": "ab8dd33457c11ebe556825aed0578f76de5267e6f6d8ed6d11b656b06ba85f95"
       }
     },
     {
@@ -5310,6 +5828,10 @@
       "l3": {
         "result": "not-run",
         "reason": "multiple-exact-revision-memberships"
+      },
+      "finalQualificationReview": {
+        "decision": "excluded",
+        "reasons": ["multiple-exact-revision-memberships"]
       }
     },
     {
@@ -5339,6 +5861,10 @@
       "l3": {
         "result": "not-run",
         "reason": "ambiguous-semantics"
+      },
+      "finalQualificationReview": {
+        "decision": "excluded",
+        "reasons": ["ambiguous-semantics"]
       }
     },
     {
@@ -5403,6 +5929,15 @@
           "mediaSha256": "91674e015ba0851bc31eaa3d5a1edbdb4c981a3768c49130c1a94c37833b9262",
           "recordSha256": "91fda5f4469d9dc485585d35f9819b293f706a87998c83b65eb72f045a993bf9"
         }
+      },
+      "finalQualificationReview": {
+        "decision": "held",
+        "reasons": [
+          "advertised-hdd-not-qualified-by-empty-slot-bootstrap",
+          "guest-mouse-not-exercised",
+          "xt-1701-resumed-with-hdd-empty"
+        ],
+        "bootstrapRecordSha256": "91fda5f4469d9dc485585d35f9819b293f706a87998c83b65eb72f045a993bf9"
       }
     },
     {
@@ -5460,6 +5995,12 @@
           "mediaSha256": "494ce2970b65ad377c09d09c79a6bdeb27998ed50fe6aa0c96b011801a9f5775",
           "recordSha256": "860dff4d83d7621634bc73eb9df0acae8ca5d8d9b17eaa86ecc83e930ebd1422"
         }
+      },
+      "finalQualificationReview": {
+        "decision": "experimental-review-retained",
+        "reasons": ["retained-exact-l2"],
+        "bootstrapRecordSha256": "860dff4d83d7621634bc73eb9df0acae8ca5d8d9b17eaa86ecc83e930ebd1422",
+        "retainedEvidenceSha256": "78e68d8a4dafad1298dc386bcdddf6349dcb8ba58d23a781a70825c33a54e8d4"
       }
     },
     {
@@ -5489,6 +6030,10 @@
       "l3": {
         "result": "not-run",
         "reason": "unsupported-component"
+      },
+      "finalQualificationReview": {
+        "decision": "excluded",
+        "reasons": ["unsupported-component"]
       }
     },
     {
@@ -5518,6 +6063,10 @@
       "l3": {
         "result": "not-run",
         "reason": "unsupported-component"
+      },
+      "finalQualificationReview": {
+        "decision": "excluded",
+        "reasons": ["unsupported-component"]
       }
     },
     {
@@ -5547,6 +6096,10 @@
       "l3": {
         "result": "not-run",
         "reason": "unsupported-component"
+      },
+      "finalQualificationReview": {
+        "decision": "excluded",
+        "reasons": ["unsupported-component"]
       }
     },
     {
@@ -5604,6 +6157,12 @@
           "mediaSha256": "fd577fc8fccfe698444a6f2bec0ccca252916cd720b5815d11d5b62457a9b764",
           "recordSha256": "fbe29be2bf09f61e14dd02129be313ff646e6aabd246657857a7d561d0326ae4"
         }
+      },
+      "finalQualificationReview": {
+        "decision": "experimental-review-retained",
+        "reasons": ["retained-exact-l2"],
+        "bootstrapRecordSha256": "fbe29be2bf09f61e14dd02129be313ff646e6aabd246657857a7d561d0326ae4",
+        "retainedEvidenceSha256": "283674dfaa9487e1ccc5f258652b2ed0685b3de5eddfb318940a2c1c0212fb5b"
       }
     },
     {
@@ -5633,6 +6192,10 @@
       "l3": {
         "result": "not-run",
         "reason": "legacy-json-source-not-an-xml-root"
+      },
+      "finalQualificationReview": {
+        "decision": "excluded",
+        "reasons": ["legacy-json-source-not-an-xml-root"]
       }
     },
     {
@@ -5689,6 +6252,14 @@
           "mediaSha256": "42b1e04a14e9fb859c638e8c4dab90afb189f76e80f1838778708dfc25b29895",
           "recordSha256": "b145c4317bdd1a6b1e5a6a3b69b3b8c6fb403b774149c4c58c7759ba61622997"
         }
+      },
+      "finalQualificationReview": {
+        "decision": "held",
+        "reasons": [
+          "advertised-hdd-not-qualified-by-empty-slot-bootstrap",
+          "guest-mouse-not-exercised"
+        ],
+        "bootstrapRecordSha256": "b145c4317bdd1a6b1e5a6a3b69b3b8c6fb403b774149c4c58c7759ba61622997"
       }
     },
     {
@@ -5745,6 +6316,14 @@
           "mediaSha256": "5d378f5d07bad1d3cdbe4487bae0db1eef865da15cd38aec7d6beb20e7d142eb",
           "recordSha256": "8ab63255721e5f320f5a1c1edb1cfd8a3f108f662b039e7d41f1e7d6b01cb44a"
         }
+      },
+      "finalQualificationReview": {
+        "decision": "held",
+        "reasons": [
+          "advertised-hdd-not-qualified-by-empty-slot-bootstrap",
+          "guest-mouse-not-exercised"
+        ],
+        "bootstrapRecordSha256": "8ab63255721e5f320f5a1c1edb1cfd8a3f108f662b039e7d41f1e7d6b01cb44a"
       }
     },
     {
@@ -5774,6 +6353,10 @@
       "l3": {
         "result": "not-run",
         "reason": "legacy-json-source-not-an-xml-root"
+      },
+      "finalQualificationReview": {
+        "decision": "excluded",
+        "reasons": ["legacy-json-source-not-an-xml-root"]
       }
     },
     {
@@ -5803,6 +6386,10 @@
       "l3": {
         "result": "not-run",
         "reason": "legacy-json-source-not-an-xml-root"
+      },
+      "finalQualificationReview": {
+        "decision": "excluded",
+        "reasons": ["legacy-json-source-not-an-xml-root"]
       }
     },
     {
@@ -5832,6 +6419,10 @@
       "l3": {
         "result": "not-run",
         "reason": "legacy-json-source-not-an-xml-root"
+      },
+      "finalQualificationReview": {
+        "decision": "excluded",
+        "reasons": ["legacy-json-source-not-an-xml-root"]
       }
     },
     {
@@ -5888,6 +6479,14 @@
           "mediaSha256": "cf7f92bfd88376eba5679f53573070c94813472d24391bd7f99e026812790dfa",
           "recordSha256": "35ec5535fe8ed3a7cd1c90f7821451ec86fc487f5cfaa058e11c05f5c27a76fe"
         }
+      },
+      "finalQualificationReview": {
+        "decision": "held",
+        "reasons": [
+          "advertised-hdd-not-qualified-by-empty-slot-bootstrap",
+          "guest-mouse-not-exercised"
+        ],
+        "bootstrapRecordSha256": "35ec5535fe8ed3a7cd1c90f7821451ec86fc487f5cfaa058e11c05f5c27a76fe"
       }
     },
     {
@@ -5918,6 +6517,10 @@
       "l3": {
         "result": "not-run",
         "reason": "unresolved-source"
+      },
+      "finalQualificationReview": {
+        "decision": "excluded",
+        "reasons": ["unresolved-source"]
       }
     },
     {
@@ -5947,6 +6550,10 @@
       "l3": {
         "result": "not-run",
         "reason": "legacy-json-source-not-an-xml-root"
+      },
+      "finalQualificationReview": {
+        "decision": "excluded",
+        "reasons": ["legacy-json-source-not-an-xml-root"]
       }
     },
     {
@@ -5976,6 +6583,10 @@
       "l3": {
         "result": "not-run",
         "reason": "ambiguous-semantics"
+      },
+      "finalQualificationReview": {
+        "decision": "excluded",
+        "reasons": ["ambiguous-semantics"]
       }
     },
     {
@@ -6032,6 +6643,11 @@
           "mediaSha256": "1e201cd849f001956af5ba92857c682ae5effd25d0f8fcd50ac5949e94e99b37",
           "recordSha256": "b11b7cbd535ae47a6b958d49b29c2a361f42f8592fcf3c763171465f88f7fb4d"
         }
+      },
+      "finalQualificationReview": {
+        "decision": "experimental-review-added",
+        "reasons": ["exact-floppy-bootstrap-and-bios-keyboard-no-untested-workbench-option"],
+        "bootstrapRecordSha256": "b11b7cbd535ae47a6b958d49b29c2a361f42f8592fcf3c763171465f88f7fb4d"
       }
     },
     {
@@ -6088,6 +6704,11 @@
           "mediaSha256": "b49bff10657c4b2bfb8430a53abc193971cb58ca89257ea8383b4dde5d3814b8",
           "recordSha256": "dfff1824b9cd938eac07722e66bddb9917d51d06a93b057f7ed35ab1e98958f8"
         }
+      },
+      "finalQualificationReview": {
+        "decision": "inconclusive",
+        "reasons": ["boot-and-keyboard-milestone-not-observed"],
+        "bootstrapRecordSha256": "dfff1824b9cd938eac07722e66bddb9917d51d06a93b057f7ed35ab1e98958f8"
       }
     },
     {
@@ -6144,6 +6765,14 @@
           "mediaSha256": "0df9fc1f2d4c41c2e5bb6d8d677aef3a9f7d6bb857b8c60ea0cd64dc2673931b",
           "recordSha256": "8ee72880f3f0637e80c1ec787f3cb442e0e1e0c7562a266b18329aaab2c4e5cb"
         }
+      },
+      "finalQualificationReview": {
+        "decision": "held",
+        "reasons": [
+          "advertised-hdd-not-qualified-by-empty-slot-bootstrap",
+          "guest-mouse-not-exercised"
+        ],
+        "bootstrapRecordSha256": "8ee72880f3f0637e80c1ec787f3cb442e0e1e0c7562a266b18329aaab2c4e5cb"
       }
     },
     {
@@ -6200,6 +6829,14 @@
           "mediaSha256": "e5a5041cf1b0a01d572c3302fc67cb3e41a72ab2d5b3fd57fa37592a9936f0c9",
           "recordSha256": "433c143a4a1e8a4559db1d32747dd8b101e968db70706a5645861952e0ba0ed3"
         }
+      },
+      "finalQualificationReview": {
+        "decision": "held",
+        "reasons": [
+          "advertised-hdd-not-qualified-by-empty-slot-bootstrap",
+          "guest-mouse-not-exercised"
+        ],
+        "bootstrapRecordSha256": "433c143a4a1e8a4559db1d32747dd8b101e968db70706a5645861952e0ba0ed3"
       }
     },
     {
@@ -6264,6 +6901,15 @@
           "mediaSha256": "aaa065b5f4f6017937c20395ee58019c17ddaed7f29249d69dc6475d25dba6f3",
           "recordSha256": "8d1dfa2a374d01396a6de3d6c1f77ce0a115be1c8b99567f08c8904c65aa91eb"
         }
+      },
+      "finalQualificationReview": {
+        "decision": "held",
+        "reasons": [
+          "advertised-hdd-not-qualified-by-empty-slot-bootstrap",
+          "guest-mouse-not-exercised",
+          "xt-1701-resumed-with-hdd-empty"
+        ],
+        "bootstrapRecordSha256": "8d1dfa2a374d01396a6de3d6c1f77ce0a115be1c8b99567f08c8904c65aa91eb"
       }
     },
     {
@@ -6293,6 +6939,10 @@
       "l3": {
         "result": "not-run",
         "reason": "unsupported-component"
+      },
+      "finalQualificationReview": {
+        "decision": "excluded",
+        "reasons": ["unsupported-component"]
       }
     },
     {
@@ -6357,6 +7007,14 @@
           "mediaSha256": "02fb2231f0528adc898a28971b970454d1b35ba774275de7c85feaff55862e97",
           "recordSha256": "42c5b943c09a4ea9952630a8c777ad5e551f56835f13f32c1a677924c8a35d12"
         }
+      },
+      "finalQualificationReview": {
+        "decision": "held",
+        "reasons": [
+          "advertised-hdd-not-qualified-by-empty-slot-bootstrap",
+          "xt-1701-resumed-with-hdd-empty"
+        ],
+        "bootstrapRecordSha256": "42c5b943c09a4ea9952630a8c777ad5e551f56835f13f32c1a677924c8a35d12"
       }
     },
     {
@@ -6413,6 +7071,14 @@
           "mediaSha256": "da2ff31615202d4880508990fdb576e379965fa37f7be6a5e60e9167082a7994",
           "recordSha256": "35070a2e3af7d39a4425ea433b9d909369ec8bd6951b9f0f5b83c5eeacc43e53"
         }
+      },
+      "finalQualificationReview": {
+        "decision": "held",
+        "reasons": [
+          "advertised-hdd-not-qualified-by-empty-slot-bootstrap",
+          "guest-mouse-not-exercised"
+        ],
+        "bootstrapRecordSha256": "35070a2e3af7d39a4425ea433b9d909369ec8bd6951b9f0f5b83c5eeacc43e53"
       }
     },
     {
@@ -6442,6 +7108,10 @@
       "l3": {
         "result": "not-run",
         "reason": "legacy-json-source-not-an-xml-root"
+      },
+      "finalQualificationReview": {
+        "decision": "excluded",
+        "reasons": ["legacy-json-source-not-an-xml-root"]
       }
     },
     {
@@ -6471,6 +7141,10 @@
       "l3": {
         "result": "not-run",
         "reason": "unsupported-component"
+      },
+      "finalQualificationReview": {
+        "decision": "excluded",
+        "reasons": ["unsupported-component"]
       }
     },
     {
@@ -6527,6 +7201,11 @@
           "mediaSha256": "8e003831a80c219a9e4b803a7b38bb516b932b745a84d2e47693851b55052836",
           "recordSha256": "c41589fe4f15e07ae01ab93c70e3f5318945c460a411109dd3b0f6bbe7647475"
         }
+      },
+      "finalQualificationReview": {
+        "decision": "inconclusive",
+        "reasons": ["boot-and-keyboard-milestone-not-observed"],
+        "bootstrapRecordSha256": "c41589fe4f15e07ae01ab93c70e3f5318945c460a411109dd3b0f6bbe7647475"
       }
     },
     {
@@ -6556,6 +7235,10 @@
       "l3": {
         "result": "not-run",
         "reason": "unsupported-component"
+      },
+      "finalQualificationReview": {
+        "decision": "excluded",
+        "reasons": ["unsupported-component"]
       }
     },
     {
@@ -6620,6 +7303,14 @@
           "mediaSha256": "fc9e1915f1e07301e98e7f9924a85fd952ff77fb2c5df5a141b183077e57fb61",
           "recordSha256": "b828a7e2054f8ce37eaaf73ef7b433d91478c37b9319ce1bebefbc8ce41f2015"
         }
+      },
+      "finalQualificationReview": {
+        "decision": "held",
+        "reasons": [
+          "advertised-hdd-not-qualified-by-empty-slot-bootstrap",
+          "xt-1701-resumed-with-hdd-empty"
+        ],
+        "bootstrapRecordSha256": "b828a7e2054f8ce37eaaf73ef7b433d91478c37b9319ce1bebefbc8ce41f2015"
       }
     },
     {
@@ -6676,6 +7367,14 @@
           "mediaSha256": "8b7ad635c4651fa598e033df31c49a9ec460b530da056902d7c5888c82681e96",
           "recordSha256": "c9347cec5b22215dac9d8350161bd741629dcadcd9d7970f075106781e7d13df"
         }
+      },
+      "finalQualificationReview": {
+        "decision": "held",
+        "reasons": [
+          "advertised-hdd-not-qualified-by-empty-slot-bootstrap",
+          "guest-mouse-not-exercised"
+        ],
+        "bootstrapRecordSha256": "c9347cec5b22215dac9d8350161bd741629dcadcd9d7970f075106781e7d13df"
       }
     },
     {
@@ -6705,6 +7404,10 @@
       "l3": {
         "result": "not-run",
         "reason": "legacy-json-source-not-an-xml-root"
+      },
+      "finalQualificationReview": {
+        "decision": "excluded",
+        "reasons": ["legacy-json-source-not-an-xml-root"]
       }
     },
     {
@@ -6779,6 +7482,12 @@
           "mediaSha256": "15941092f8c126c627a0f011290f58977ca002e4f6c31889384cf250fdc78a1b",
           "recordSha256": "9c7144d4d3df4071590294155782539d94a584762feec5b51ea72f2a089bb496"
         }
+      },
+      "finalQualificationReview": {
+        "decision": "validated-review",
+        "reasons": ["retained-exact-workbench-storage"],
+        "bootstrapRecordSha256": "9c7144d4d3df4071590294155782539d94a584762feec5b51ea72f2a089bb496",
+        "retainedEvidenceSha256": "9d6e442e197c47f235cdef13fe1a9edfc8be1ac9d92b9288bbc0769c73999e08"
       }
     },
     {
@@ -6835,6 +7544,14 @@
           "mediaSha256": "6c86b278a23f83587f078eb7435f1260afa955cd724efe1ca077cc8ee3ef1406",
           "recordSha256": "356d9b9762632424e56cdcf14ef0aa84cc37ce74c68ee788331b54d9c0bb09c0"
         }
+      },
+      "finalQualificationReview": {
+        "decision": "held",
+        "reasons": [
+          "advertised-hdd-not-qualified-by-empty-slot-bootstrap",
+          "guest-mouse-not-exercised"
+        ],
+        "bootstrapRecordSha256": "356d9b9762632424e56cdcf14ef0aa84cc37ce74c68ee788331b54d9c0bb09c0"
       }
     },
     {
@@ -6899,6 +7616,15 @@
           "mediaSha256": "6fd12f6a568de8d3b624ae47aa70b4d1b333903daa8b965a7fe70daeeb703654",
           "recordSha256": "fca7f1cb334253003b774004a4eebba014136a4ce0604aa469a9614810ea3f4c"
         }
+      },
+      "finalQualificationReview": {
+        "decision": "held",
+        "reasons": [
+          "advertised-hdd-not-qualified-by-empty-slot-bootstrap",
+          "guest-mouse-not-exercised",
+          "xt-1701-resumed-with-hdd-empty"
+        ],
+        "bootstrapRecordSha256": "fca7f1cb334253003b774004a4eebba014136a4ce0604aa469a9614810ea3f4c"
       }
     },
     {
@@ -6955,6 +7681,14 @@
           "mediaSha256": "29832867ba5e7498bf11923a41e10909bf1dac3f511f80b178fe87fc73b31d9b",
           "recordSha256": "6ece3e9ad692e0bcaafb8b6120269ec7a93656c6ee12adec9c16d91d680d1f1c"
         }
+      },
+      "finalQualificationReview": {
+        "decision": "held",
+        "reasons": [
+          "advertised-hdd-not-qualified-by-empty-slot-bootstrap",
+          "guest-mouse-not-exercised"
+        ],
+        "bootstrapRecordSha256": "6ece3e9ad692e0bcaafb8b6120269ec7a93656c6ee12adec9c16d91d680d1f1c"
       }
     },
     {
@@ -6984,6 +7718,10 @@
       "l3": {
         "result": "not-run",
         "reason": "legacy-json-source-not-an-xml-root"
+      },
+      "finalQualificationReview": {
+        "decision": "excluded",
+        "reasons": ["legacy-json-source-not-an-xml-root"]
       }
     },
     {
@@ -7013,6 +7751,10 @@
       "l3": {
         "result": "not-run",
         "reason": "legacy-json-source-not-an-xml-root"
+      },
+      "finalQualificationReview": {
+        "decision": "excluded",
+        "reasons": ["legacy-json-source-not-an-xml-root"]
       }
     },
     {
@@ -7042,6 +7784,10 @@
       "l3": {
         "result": "not-run",
         "reason": "legacy-json-source-not-an-xml-root"
+      },
+      "finalQualificationReview": {
+        "decision": "excluded",
+        "reasons": ["legacy-json-source-not-an-xml-root"]
       }
     },
     {
@@ -7098,6 +7844,14 @@
           "mediaSha256": "24c164e4328157cbd5b53d6337e47a251795e3902f7f4abee0cf7bc82c212f80",
           "recordSha256": "6f54e825aa70972ade5dd72cf919d8dc2e0d271dd92a1c5596fbbc5e388c9da2"
         }
+      },
+      "finalQualificationReview": {
+        "decision": "held",
+        "reasons": [
+          "advertised-hdd-not-qualified-by-empty-slot-bootstrap",
+          "guest-mouse-not-exercised"
+        ],
+        "bootstrapRecordSha256": "6f54e825aa70972ade5dd72cf919d8dc2e0d271dd92a1c5596fbbc5e388c9da2"
       }
     },
     {
@@ -7132,6 +7886,10 @@
       "l3": {
         "result": "not-run",
         "reason": "multiple-exact-revision-memberships"
+      },
+      "finalQualificationReview": {
+        "decision": "excluded",
+        "reasons": ["multiple-exact-revision-memberships"]
       }
     },
     {
@@ -7188,6 +7946,11 @@
           "mediaSha256": "89eba6df156fd1f43ea70815a2d2a82812b56e8062d2c9dbd63a9aed505aff41",
           "recordSha256": "3255f1a448d0b2aabc570ba02ae094a5575da583fbd17373e97410f86ffe0e98"
         }
+      },
+      "finalQualificationReview": {
+        "decision": "inconclusive",
+        "reasons": ["boot-and-keyboard-milestone-not-observed"],
+        "bootstrapRecordSha256": "3255f1a448d0b2aabc570ba02ae094a5575da583fbd17373e97410f86ffe0e98"
       }
     },
     {
@@ -7244,6 +8007,14 @@
           "mediaSha256": "081a5a7fce67522c4565fdd436d3d4e45a5be87453fd615d7c603455e88c2301",
           "recordSha256": "edeb2c22d8b097be43fe86c13c3300fc745d1648b3eaef73fcf030b73379282b"
         }
+      },
+      "finalQualificationReview": {
+        "decision": "held",
+        "reasons": [
+          "advertised-hdd-not-qualified-by-empty-slot-bootstrap",
+          "guest-mouse-not-exercised"
+        ],
+        "bootstrapRecordSha256": "edeb2c22d8b097be43fe86c13c3300fc745d1648b3eaef73fcf030b73379282b"
       }
     },
     {
@@ -7273,6 +8044,10 @@
       "l3": {
         "result": "not-run",
         "reason": "unsupported-component"
+      },
+      "finalQualificationReview": {
+        "decision": "excluded",
+        "reasons": ["unsupported-component"]
       }
     },
     {
@@ -7329,6 +8104,14 @@
           "mediaSha256": "5d84c552d770c4694b0bd80d2ee8a4ff6df121aa58f07d08bfe270d5f85d622b",
           "recordSha256": "0b78a733ddf7122f5f0716911331cfff3b78dc15dca750bd8fdbc0e69f6b1df4"
         }
+      },
+      "finalQualificationReview": {
+        "decision": "held",
+        "reasons": [
+          "advertised-hdd-not-qualified-by-empty-slot-bootstrap",
+          "guest-mouse-not-exercised"
+        ],
+        "bootstrapRecordSha256": "0b78a733ddf7122f5f0716911331cfff3b78dc15dca750bd8fdbc0e69f6b1df4"
       }
     },
     {
@@ -7385,6 +8168,14 @@
           "mediaSha256": "bdd0958329ca0af212b9744b81e537e84e401c2ec8edba528fb1c6497e538133",
           "recordSha256": "e77c736c359bc1dc95854bb41507a5106d50b2b551fb789b0534efda3d5163ab"
         }
+      },
+      "finalQualificationReview": {
+        "decision": "held",
+        "reasons": [
+          "advertised-hdd-not-qualified-by-empty-slot-bootstrap",
+          "guest-mouse-not-exercised"
+        ],
+        "bootstrapRecordSha256": "e77c736c359bc1dc95854bb41507a5106d50b2b551fb789b0534efda3d5163ab"
       }
     }
   ],
@@ -7474,5 +8265,18 @@
     "existingFullL3Passed": 4,
     "candidatesForExistingReviewWorkflow": 12,
     "newOperationalEligibility": 0
+  },
+  "finalQualificationReview": {
+    "dispositions": {
+      "held": 55,
+      "experimental-review-retained": 8,
+      "experimental-review-added": 8,
+      "excluded": 45,
+      "inconclusive": 10,
+      "validated-review": 4
+    },
+    "operationalEligibilityAdded": 0,
+    "exactLocalExperimentalProposals": 16,
+    "exactLocalValidatedProposals": 4
   }
 }

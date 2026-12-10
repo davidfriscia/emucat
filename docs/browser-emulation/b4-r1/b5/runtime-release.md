@@ -46,20 +46,46 @@ PCjs release at the verified source revision with this archive and sidecar. Down
 back, recheck length/hash and run the EmuCat verifier before adopting its HTTPS URL in a
 trusted pin. Never replace an existing tag, asset, or cache entry; keep the legacy pin.
 
+## B5.3 staged release (not published)
+
+Private session `1a5acdcd-bc61-44ab-865d-fda34975412b`, `files\b53-final\runtime-release`,
+contains the exact tar, `.tar.sha256`, standalone manifest for inspection, inactive
+`browser-construction-runtime-pin.json`, and release notes. Both verifier commands were
+rerun without rebuilding. The staged pin file SHA-256 is
+`f4b542f33f8054dfa08493010c8aa0f3c282589133004bb45faa9a253310d587`.
+The sidecar file SHA-256 is `f9ea33b1855f491c726425ecb71378c2f08a355048a75070b3d17b0b0e8aadb6`.
+Only the tar and checksum sidecar are release attachments; the manifest is already in the tar.
+
+Preflight confirmed the exact source SHA is reachable on PCjs `master`, the operator has
+repository push and admin permission, and neither the release nor the tag exists. GitHub's
+repository setting for immutable releases is **disabled**. The owner must enable it before
+publication; this work did not change the repository setting. Confirm the target census and
+intended rollout first. No pin is installed or checked into deployment defaults.
+
 After the remaining acceptance gates pass, the release operator can publish from the
 approved, unchanged PCjs revision using the candidate release ID as the tag:
 
 ```powershell
 $Tag = 'pcx86-emucat-abi3-b41'
 $Source = '2aecac98c856c9de56567b8a1e8ffee1f9bcf906'
-gh release view $Tag --repo davidfriscia/pcjs
-# Proceed only after confirming this tag/release is unused; use the verified candidate files.
-gh release create $Tag $Archive $Sidecar --repo davidfriscia/pcjs --target $Source --title $Tag --notes-file $ReviewedReleaseNotes
-gh release download $Tag --repo davidfriscia/pcjs --pattern 'pcx86-emucat-abi3-b41.tar' --dir $FreshDownloadDirectory
-Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $FreshDownloadDirectory 'pcx86-emucat-abi3-b41.tar')
+$Repo = 'davidfriscia/pcjs'
+gh api "repos/$Repo/immutable-releases" --jq .enabled
+git ls-remote --exit-code --tags "https://github.com/$Repo.git" "refs/tags/$Tag"
+gh release view $Tag --repo $Repo
+# Require enabled immutability and confirmed absence of both tag and release before continuing.
+gh release create $Tag $Archive $Sidecar --draft --repo $Repo --target $Source --title $Tag --notes-file $ReviewedReleaseNotes
+gh release view $Tag --repo $Repo --json isDraft,targetCommitish,assets
+# Inspect the approved commit and both staged assets. Publish only after owner authorization.
+gh release edit $Tag --repo $Repo --draft=false
+gh release view $Tag --repo $Repo --json isImmutable,isDraft,url
+git ls-remote --tags "https://github.com/$Repo.git" "refs/tags/$Tag" "refs/tags/$Tag^{}"
+New-Item -ItemType Directory -Path $FreshCache -ErrorAction Stop
+fnm exec --using=22.22.3 node deploy\bin\browser-runtime.mjs acquire $StagedPin $FreshCache
+fnm exec --using=22.22.3 node deploy\bin\browser-runtime.mjs verify $StagedPin $FreshCache
 ```
 
-Verify the downloaded length, digest and manifest against the table before adopting the pin;
-then verify actual managed acquisition into a new immutable cache and run the paired rollback
-rehearsal. Publication and these final download checks were **not** performed. Do not treat the
+Require `isImmutable=true`, the exact resolved PCjs source commit, and the expected archive
+digest from both verifier calls before adopting the pin. `acquire` on the empty cache
+downloads from the exact release URL and verifies length, digest, manifest and file allowlist
+before staging. Publication and these final download checks were **not** performed. Do not treat the
 private candidate pin or the disposable managed rehearsal as production release evidence.

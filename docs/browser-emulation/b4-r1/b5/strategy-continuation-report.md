@@ -1,5 +1,8 @@
 # B5.2 continuation: qualification strategy and controlled release
 
+This report preserves the B5.2 findings. The [B5.3 final review](final-qualification-review.md)
+supersedes only its proposed rollout size and current release checklist.
+
 ## Scope and decision
 
 The accepted starting points were EmuCat `6d4c447e4bb803a9dcf34d124dd795329a6c08b2`

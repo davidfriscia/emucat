@@ -4,6 +4,16 @@ This matrix carries forward the PARTIAL, DEFERRED and automation gaps in
 [B4.2 acceptance](../b42/acceptance-matrix.md). PASS is scoped to the indicated evidence;
 it never turns an unavailable production configuration into an eligible one.
 
+## B5.3 final qualification review
+
+| Gate                                               | Current status | Boundary                                                                                                                                                                            |
+| -------------------------------------------------- | -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Exact evidence selection                           | PASS locally   | 16 Experimental (8 new, 8 retained) and 4 unchanged Validated proposals; all 130 dispositions and prior evidence preserved.                                                         |
+| Offline fallback                                   | PASS locally   | Documented owner commands restore an isolated B4 backup, apply only the two existing later migrations, and export a consistent census.                                              |
+| Runtime publication, activation and live inventory | HOLD           | The staged bytes and pin verify locally; immutable releases must be enabled, the target census and HTTPS plan confirmed, and the final download verified. No production activation. |
+
+See [the final review](final-qualification-review.md) for the admission and exclusion basis.
+
 ## B5.2 controlled release gates
 
 | Gate                                                 | Current status           | Boundary                                                                                                                                                                                                                     |

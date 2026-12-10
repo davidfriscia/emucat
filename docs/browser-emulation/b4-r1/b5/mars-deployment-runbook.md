@@ -1,10 +1,10 @@
 # MARS deployment runbook
 
 **Hold pending target evidence and final artifact acquisition.** The populated local
-update and matched rollback passed with the B5.2 verifier-image fix; the 12 existing
-exact qualification scopes are candidates for a controlled rollout, not approved
-target eligibility. No final production download or current MARS census has been verified.
-Use the [B5.2 decision](strategy-continuation-report.md) and [acceptance gates](acceptance-matrix.md)
+update and matched rollback passed with the B5.2 verifier-image fix. The B5.3 local
+proposal contains up to 20 exact scopes, not approved target eligibility. No final
+production download or current MARS census has been verified.
+Use the [final review](final-qualification-review.md) and [acceptance gates](acceptance-matrix.md)
 before any explicitly authorized deployment.
 
 ## Preflight and matched backup
@@ -68,67 +68,115 @@ sudo docker exec "$API_CONTAINER" node dist/browser-construction/inventory-expor
 test -s mars-construction-census.json && sha256sum mars-construction-census.json
 ```
 
-If the probe fails, stop; do not copy tools into the running container or substitute
-the individual admin profile/API pages for a consistent census. A **pre-existing**
-matched MARS backup may instead be restored by the owner to an isolated offline copy and
-exported there using the already reviewed CLI, as in [recovery](recovery-and-rollback.md).
-An offline backup snapshot is only as current as its backup; the actual deployment
-still re-exports and dry-runs against the current target. No installed MARS version was
-assumed or contacted during this work.
+The B4 baseline `de2702f` and B4.2 baseline `117a96b` contain neither the managed export
+command nor the API exporter. Both first appear in `2e1d431`. If the probe fails, do not
+copy tools into the running container or substitute the individual admin API pages. Use
+an **existing** MARS SQL backup; no new remote backup is needed for this step.
 
-## Update and reconcile before publication
+### Offline fallback for B4
 
-4. From a checkout of the approved EmuCat commit, run `sudo deploy/bin/emucatctl install`
-   to install the matching managed tooling, then `sudo "$CTL" check`. Deploy the application
-   and its existing forward-only migrations through `sudo "$CTL" update --expect "$APPROVED_COMMIT"`.
-   The update runs its own backup and verified readiness. No B5 migration or Agent update
-   is required; earlier migrations 0029/0030 apply only if not already present.
-   The approved commit must include the root-owned verifier-directory permission fix
-   `8839bdc`: an otherwise valid ABI 3 artifact cannot start with the older API image.
-5. In a restricted directory create a fresh census `sudo "$CTL" export-browser-construction > snapshot.json`
-   with `umask 077`. Transfer it privately. Dry-run with the actual target census (not local
-   fixture data); review classifications, verify every to-be-attached asset and record the
-   canonical `packageSha256`. Keep a fresh snapshot if another writer changes the census.
-6. Transfer only the reviewed package through a trusted SSH/SCP channel with known host
-   verification, private permissions and separate file SHA-256 validation. File SHA-256
-   protects transport; `--expect` checks the **canonical package digest**. No B3 import
-   is necessary when its receipt already matches. Import is transactional and repeatable:
+Run the following in Bash on an **offline workstation with local Docker**, not on MARS.
+Set `BACKUP` to the absolute path of the existing `emucat-db-*.sql.gz` and `WORK` to a
+private existing writable directory. Set `IMAGE` to the locally built, fixed EmuCat API
+image and `MARIADB_IMAGE` to the locally available matching MariaDB series (B4 rehearsal:
+`mariadb:11.8`). If the API image is not available, build it from the verified local
+EmuCat checkout before isolating the network:
+
+```bash
+IMAGE=emucat-api:b53-census
+docker build --file deploy/docker/api.Dockerfile --target runtime --tag "$IMAGE" .
+```
+
+```bash
+(
+  set -euo pipefail
+  umask 077
+  docker image inspect "$IMAGE" "$MARIADB_IMAGE" >/dev/null
+  test -s "$BACKUP"
+  network="emucat-census-$$"
+  db="${network}-db"
+  export MARIADB_ROOT_PASSWORD="$(openssl rand -hex 24)"
+  export DB_PASSWORD="$MARIADB_ROOT_PASSWORD"
+  docker network create --internal "$network" >/dev/null
+  trap 'docker rm -fv "$db" >/dev/null 2>&1 || true; docker network rm "$network" >/dev/null' EXIT
+  docker run -d --name "$db" --network "$network" --env MARIADB_ROOT_PASSWORD \
+    --env MARIADB_DATABASE=emucat_offline "$MARIADB_IMAGE" >/dev/null
+  for ((i=0; i<90; i++)); do
+    docker exec "$db" healthcheck.sh --connect --innodb_initialized >/dev/null 2>&1 && break
+    sleep 1
+  done
+  docker exec "$db" healthcheck.sh --connect --innodb_initialized
+  docker cp "$BACKUP" "$db:/tmp/mars.sql.gz"
+  docker exec "$db" bash -ec \
+    'set -o pipefail; gzip -t /tmp/mars.sql.gz; gzip -dc /tmp/mars.sql.gz | MYSQL_PWD=$MARIADB_ROOT_PASSWORD mariadb -uroot "$MARIADB_DATABASE"'
+  run_api() {
+    docker run --rm --network "$network" --env DB_HOST="$db" --env DB_PORT=3306 \
+      --env DB_NAME=emucat_offline --env DB_USER=root --env DB_PASSWORD "$IMAGE" node "$@"
+  }
+  run_api dist/db/migrate-cli.js
+  partial=$(mktemp "$WORK/mars-construction-census.XXXXXXXX")
+  run_api dist/browser-construction/inventory-export-cli.js > "$partial" || { rm -f -- "$partial"; exit 1; }
+  test -s "$partial"
+  mv -- "$partial" "$WORK/mars-construction-census.json"
+  sha256sum "$WORK/mars-construction-census.json"
+)
+```
+
+Use a fresh private `WORK`. The database is temporary, has no published port, and is
+the only place where the existing migrations are applied. The exporter needs the SQL
+backup, not the paired media archive; retain the pair privately because later firmware
+integrity and disaster recovery still require it. Share only the successful census
+and checksum. Do not send the SQL backup, media, configuration or credentials. Report
+the originating backup's date; a backup snapshot is not the current MARS census.
+
+## Final sequence after the release gates
+
+4. Reconcile the read-only target census or offline snapshot before making changes.
+   Build the reviewed target package from its exact associations; select only those
+   qualification scopes that still match. The 20 local proposals are an upper bound
+   for the first rollout, not evidence that all are already on MARS.
+5. After the owner approves the verified subset and target TLS plan, enable immutable
+   releases in the PCjs repository, publish the staged runtime and download-verify it
+   in a fresh cache ([release instructions](runtime-release.md)). Obtain the approved
+   EmuCat commit on `develop`; it must include `8839bdc`.
+6. Before changing the deployment, quiesce writes and take the matched `emucatctl backup`
+   pair. From the approved checkout run `sudo deploy/bin/emucatctl install`. Install the
+   verified pin in `/opt/emucat/config/browser-construction-runtime-pin.json`, readable by
+   the deployment account. Configure `BROWSER_CONSTRUCTION_RUNTIME_ORIGIN` in `app.env`
+   and the distinct `EMUCAT_BROWSER_CONSTRUCTION_RUNTIME_PORT` in `deploy.env` (default
+   `8082`). Keep `PUBLIC_ORIGIN`, `BROWSER_EMULATION_ENABLED=true` and the existing
+   `BROWSER_RUNTIME_ORIGIN`. Only the app origin serves the API or receives credentials.
+   Use one approved release transition; a healthy same-commit update is a no-op.
+
+```bash
+sudo "$CTL" check
+sudo "$CTL" update --expect "$APPROVED_COMMIT"
+sudo "$CTL" status --json
+umask 077
+sudo "$CTL" export-browser-construction > snapshot.json
+```
+
+7. Verify host HTTP and app HTTPS readiness, both exact HTTPS runtime digest URLs,
+   CSP, cookies and wrong-digest refusal. Compare the fresh current catalogue with the
+   earlier snapshot and regenerate the target proposal if anything changed. Transfer
+   only the resulting reviewed package privately and verify its transport checksum.
+   The `--expect` value below is its **canonical package digest**:
 
 ```bash
 sudo "$CTL" import-browser-construction --expect "$REVIEWED_PACKAGE_SHA256" < reviewed.json
 sudo "$CTL" export-browser-construction > after-import.json
 ```
 
-7. Verify the output census, import receipt, immutable old bindings, and media. Compare
-   with the proposal; where snapshots diverge, regenerate and review instead of forcing
-   an update. The importer does not persist L2/L3 evidence or enable launch. Prepare and
-   inspect the [exact-scope review package](qualification-batch.md). Leave ABI 3 unavailable
-   until evidence, explicit publication and eligibility approval are complete.
-
-## Enable the released runtime, then approve exact scopes
-
-8. Plan runtime activation as part of an approved release transition: a healthy update
-   on the same commit is a no-op. If separating the import-only deployment from runtime
-   activation, use a subsequent approved release with the intended configuration, or
-   rehearse the documented matched release deployment strategy before the maintenance
-   window. Do not improvise a force option.
-9. Save the approved production pin in `/opt/emucat/config/browser-construction-runtime-pin.json`
-   and set `BROWSER_CONSTRUCTION_RUNTIME_ORIGIN` to the owner-provisioned HTTPS hostname in
-   `app.env`, with `BROWSER_EMULATION_ENABLED=true`. Set
-   `EMUCAT_BROWSER_CONSTRUCTION_RUNTIME_PORT` in `deploy.env` if the default `8082` is
-   unsuitable. It must differ from app/legacy ports. Configure the separate ingress
-   following [the topology decision](runtime-topology.md). Pin acquisition and verification
-   occur during `emucatctl update`; do not manually point at a preview or arbitrary tar.
-   This is a three-origin deployment: `PUBLIC_ORIGIN`, existing `BROWSER_RUNTIME_ORIGIN`,
-   and distinct `BROWSER_CONSTRUCTION_RUNTIME_ORIGIN`. Only the application origin serves API
-   or credentials. Keep the two runtime vhosts on independent exact-digest routes.
-10. Use `check`, then `update --expect` for the approved activation release. Verify
-    `status`, app `/ready` through host HTTP and HTTPS, both exact runtime digest URLs,
-    CSP, cookies, and a wrong digest refusal. Run the [owner checklist](mars-acceptance-checklist.md).
-    Dry-run and explicitly approve the reviewed qualification batch on the same-origin admin API.
-    Publish only the individually reviewed Hardware Library revisions and inspect exact eligibility,
-    respecting Experimental vs Validated and the legacy bindings. Do not qualify a whole family.
+8. Confirm the receipt, unchanged old bindings, exact attachments and firmware. Dry-run
+   the reviewed qualification package on the same-origin admin API, inspect the exact
+   review digest, and explicitly publish only the approved reviews and eligible revisions.
+   Verify both Experimental and Validated behavior with the
+   [owner checklist](mars-acceptance-checklist.md); confirm all other new scopes stay
+   unavailable. No new migration or Agent upgrade is required by B5.3: a B4 target may
+   apply existing forward migrations `0029` and `0030`.
 
 On backup, migration, import, qualification or readiness failure, stop before opening
-to users. Do not substitute a pin, downgrade a binding or edit the database manually.
-Follow [the recovery guardrails](recovery-and-rollback.md).
+to users. For a schema-compatible rollback use `sudo "$CTL" rollback-app --to "$PREVIOUS_COMMIT"`.
+If the previous release cannot read the migrated schema, do not override the guard;
+restore the matching SQL/media pair before running the exact prior release as described
+in [recovery](recovery-and-rollback.md). Never downgrade a binding or run repair SQL.

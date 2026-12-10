@@ -64,7 +64,23 @@ review ledger, and treats an immediate exact retry as unchanged. An old approval
 silently replace a newer review. Explicit revision publication and launch checks remain
 separate. This process is not authorization to activate MARS.
 
-B5.2 verified all 12 retained scopes together on a disposable, freshly populated
-MariaDB database: 8 Experimental and 4 Validated rows recorded, then zero extra
-writes on exact retry. Diagnostic bootstrap records are deliberately not accepted as
-L2 or L3 by the package builder, and no new target approval was made.
+B5.2 verified all 12 retained scopes on disposable MariaDB. B5.3 adds an explicit
+offline path for [reviewed floppy-only bootstrap evidence](final-qualification-review.md).
+Raw diagnostic records alone are still refused. Supply `--reviewed-bootstrap $Review`
+to `prepare-qualification` with the explicit record files and this JSON manifest:
+
+```json
+{
+  "format": "emucat.pcx86.reviewed-bootstrap",
+  "version": 1,
+  "archiveSha256": "<verified runtime archive SHA-256>",
+  "profileSha256": "<verified capability profile SHA-256>",
+  "records": ["<exact independently reviewed raw bootstrap record SHA-256>"]
+}
+```
+
+The offline tool requires the observed boot and BIOS keyboard milestones, matching scope
+and firmware, one exercised display, read-only floppy, and no HDD, mouse or diagnostic/setup
+resume for this route. All listed raw records must be supplied exactly once. The batch review
+references the raw record and review-manifest digests; it still needs a target dry run and
+explicit administrator publication. In B5.3 the new 20-scope package was dry-run, not published.
