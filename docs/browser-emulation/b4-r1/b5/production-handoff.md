@@ -1,5 +1,10 @@
 # B5.5 production deployment handoff
 
+For a MARS deployment already on `f2454881aa20e839f904ca0f5d69f08d2ab20aad` with
+the firmware-audit packaging failure, use the [packaging fix and resume
+instructions](production-packaging-fix.md#owner-operated-mars-recovery-and-resume)
+before returning to step 4. Do not repeat initial infrastructure setup.
+
 **Owner-operated procedure; not executed on MARS or the VPS during B5.5.** This rollout
 starts from MARS test `de2702fdcab576d79d9fb7656878eae610309f52`. Use the exact
 `develop` deployment SHA from the delivery handoff. `update --expect` checks the live

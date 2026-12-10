@@ -16,6 +16,8 @@ against the actual offline target catalogue and records the prepared private pac
 The [B5.5 publication report](release-publication-report.md) records the immutable public
 runtime and verified pin. Use the [owner production handoff](production-handoff.md) for
 the authorized MARS rollout.
+For the deployed firmware-audit failure and exact restart procedure, see the
+[B5.5 Production Packaging Fix](production-packaging-fix.md).
 
 | Workstream                       | Evidence                                                                                                                           |
 | -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
