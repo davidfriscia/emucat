@@ -1,6 +1,9 @@
 # MARS deployment runbook
 
-**Hold pending live preflight and final artifact acquisition.** The populated local
+For the published B5.5 release, use the [final owner production handoff](production-handoff.md).
+This document retains the B5.4 pre-publication census and rehearsal procedure.
+
+**B5.4 status (historical): hold pending live preflight and final artifact acquisition.** The populated local
 update and matched rollback passed with the B5.2 verifier-image fix. The actual
 [MARS backup census](mars-offline-reconciliation.md) matches all 20 proposed scopes;
 it is not current live eligibility. Confirm current inventory, actual firmware and all

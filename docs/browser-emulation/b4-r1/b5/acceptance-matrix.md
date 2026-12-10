@@ -4,6 +4,14 @@ This matrix carries forward the PARTIAL, DEFERRED and automation gaps in
 [B4.2 acceptance](../b42/acceptance-matrix.md). PASS is scoped to the indicated evidence;
 it never turns an unavailable production configuration into an eligible one.
 
+## B5.5 publication and owner handoff
+
+| Gate                                          | Current status | Boundary                                                                                                                                                                                             |
+| --------------------------------------------- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Immutable PCjs release and public acquisition | PASS           | Exact approved artifact, sidecar, tag, immutable state and actual public acquire/verify confirmed.                                                                                                   |
+| EmuCat pin                                    | PASS locally   | Checked-in ABI 3 pin remains opt-in via the distinct origin; invalid explicit overrides fail, and legacy pin remains unchanged.                                                                      |
+| MARS deployment and qualification             | OWNER ACTION   | Run the [production handoff](production-handoff.md) and verify fresh census, physical firmware, both HTTPS paths, and explicit review/revision publication. No MARS or VPS deployment was performed. |
+
 ## B5.4 target backup gates
 
 | Gate                                     | Current status        | Boundary                                                                                                                                                                         |

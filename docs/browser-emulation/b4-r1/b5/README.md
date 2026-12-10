@@ -1,9 +1,9 @@
 # B4-R1-B5: production qualification and deployment preparation
 
-**Status: partial delivery; not approved for MARS activation.** The production ABI 3
-candidate, populated inventory rehearsal, and real-media campaign are separate evidence.
-None changes launch eligibility. No PCjs release, production pin, or remote deployment
-was made.
+**Status: published and ready for owner-operated MARS rollout; not deployed.**
+The production ABI 3 release and pin, populated inventory rehearsal and real-media
+campaign are separate evidence. Live readiness and explicit review publication still
+need owner acceptance. None of the offline steps changed MARS launch eligibility.
 
 The [B5.1 continuation report](continuation-report.md) and [firmware root-cause audit](firmware-root-cause.md)
 record the new real-media evidence, resumed acceptance gates and remaining blockers.
@@ -13,6 +13,9 @@ The [B5.3 final review](final-qualification-review.md) records the exact 20-scop
 proposal and remaining publication and rollout gates.
 The [B5.4 MARS backup reconciliation](mars-offline-reconciliation.md) confirms all 20
 against the actual offline target catalogue and records the prepared private packages.
+The [B5.5 publication report](release-publication-report.md) records the immutable public
+runtime and verified pin. Use the [owner production handoff](production-handoff.md) for
+the authorized MARS rollout.
 
 | Workstream                       | Evidence                                                                                                                           |
 | -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |

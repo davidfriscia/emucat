@@ -10,7 +10,7 @@
 | Engine / build / bridge / adapter / definition schema | PCx86 `2.30` / `production` / `3` / `3` / `1`                                                                  |
 | Capability profile                                    | `pcx86-2.30-construction-abi3`, v1, SHA-256 `d93512f30266fdce4af71865965d63ad5b8f09251d9d79be9e8e26915575bbed` |
 | Recipe                                                | `pcjs-emucat-gulp-advanced-v3`, SHA-256 `38b408a24e8462b089dafeeebf2dd7ed9ee98c9f17def8d400ebaa32f050264d`     |
-| Publication URL / tag                                 | None; candidate not published                                                                                  |
+| Publication URL / tag                                 | [pcx86-emucat-abi3-b41](https://github.com/davidfriscia/pcjs/releases/tag/pcx86-emucat-abi3-b41), immutable    |
 
 Both independent Windows x64 runs used Node 22.22.3, npm 10.9.8, Java 21.0.11+9-LTS-211,
 Gulp 5.0.1, and Java Closure Compiler 20260128.0.0 ADVANCED. Isolated sparse clean checkouts,
@@ -46,7 +46,11 @@ PCjs release at the verified source revision with this archive and sidecar. Down
 back, recheck length/hash and run the EmuCat verifier before adopting its HTTPS URL in a
 trusted pin. Never replace an existing tag, asset, or cache entry; keep the legacy pin.
 
-## B5.3 staged release (not published)
+## B5.3 staging and B5.5 publication
+
+The staged candidate was published in B5.5 without changing bytes. See the
+[publication report](release-publication-report.md) for final verification and pin,
+and the [production handoff](production-handoff.md) for owner-operated activation.
 
 Private session `1a5acdcd-bc61-44ab-865d-fda34975412b`, `files\b53-final\runtime-release`,
 contains the exact tar, `.tar.sha256`, standalone manifest for inspection, inactive
@@ -56,14 +60,14 @@ rerun without rebuilding. The staged pin file SHA-256 is
 The sidecar file SHA-256 is `f9ea33b1855f491c726425ecb71378c2f08a355048a75070b3d17b0b0e8aadb6`.
 Only the tar and checksum sidecar are release attachments; the manifest is already in the tar.
 
-Preflight confirmed the exact source SHA is reachable on PCjs `master`, the operator has
+The B5.3 preflight confirmed the exact source SHA was reachable on PCjs `master`, the operator had
 repository push and admin permission, and neither the release nor the tag exists. GitHub's
 repository setting for immutable releases is **disabled**. The owner must enable it before
 publication; this work did not change the repository setting. Confirm the target census and
 intended rollout first. No pin is installed or checked into deployment defaults.
 
-After the remaining acceptance gates pass, the release operator can publish from the
-approved, unchanged PCjs revision using the candidate release ID as the tag:
+The following records the publication procedure; **do not repeat it for this
+already published immutable release**:
 
 ```powershell
 $Tag = 'pcx86-emucat-abi3-b41'
@@ -87,5 +91,5 @@ fnm exec --using=22.22.3 node deploy\bin\browser-runtime.mjs verify $StagedPin $
 Require `isImmutable=true`, the exact resolved PCjs source commit, and the expected archive
 digest from both verifier calls before adopting the pin. `acquire` on the empty cache
 downloads from the exact release URL and verifies length, digest, manifest and file allowlist
-before staging. Publication and these final download checks were **not** performed. Do not treat the
-private candidate pin or the disposable managed rehearsal as production release evidence.
+before staging. B5.5 performed publication and the final download checks; a private
+candidate or a disposable managed rehearsal does not substitute for those checks.
