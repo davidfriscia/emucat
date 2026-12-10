@@ -82,11 +82,14 @@ ENV NODE_ENV=production \
 # Compose sets the same IDs from the host account that owns the media (EMUCAT_APP_USER). The application
 # files stay root-owned, so the process cannot change them.
 RUN mkdir -p /data/storage /data/notes && chown 1000:1000 /data/storage /data/notes
+# COPY --chmod also applies to directories it creates; verifier directories need execute permission.
+RUN install -d -m 0755 /deploy/bin/pcx86-abi3
 WORKDIR /app
 COPY --from=prod --chown=root:root /prod/api ./
 COPY --chmod=644 deploy/bin/browser-runtime.mjs deploy/bin/browser-runtime-abi3.mjs /deploy/bin/
 COPY --chmod=644 deploy/bin/pcx86-abi3/*.json /deploy/bin/pcx86-abi3/
 USER 1000:1000
+RUN node --input-type=module -e "await import('file:///deploy/bin/browser-runtime.mjs')"
 EXPOSE 4000
 VOLUME ["/data/storage", "/data/notes"]
 # Readiness, not just liveness: healthy means the database answers and the schema matches this build.
