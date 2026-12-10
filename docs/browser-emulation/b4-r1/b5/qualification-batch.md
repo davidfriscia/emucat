@@ -63,3 +63,8 @@ records the acting administrator and package/record digests in the existing exac
 review ledger, and treats an immediate exact retry as unchanged. An old approval cannot
 silently replace a newer review. Explicit revision publication and launch checks remain
 separate. This process is not authorization to activate MARS.
+
+B5.2 verified all 12 retained scopes together on a disposable, freshly populated
+MariaDB database: 8 Experimental and 4 Validated rows recorded, then zero extra
+writes on exact retry. Diagnostic bootstrap records are deliberately not accepted as
+L2 or L3 by the package builder, and no new target approval was made.

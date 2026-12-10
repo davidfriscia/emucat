@@ -7,6 +7,8 @@ was made.
 
 The [B5.1 continuation report](continuation-report.md) and [firmware root-cause audit](firmware-root-cause.md)
 record the new real-media evidence, resumed acceptance gates and remaining blockers.
+The [B5.2 strategy continuation](strategy-continuation-report.md) records the non-OCR
+bootstrap campaign, native controls and the current controlled release recommendation.
 
 | Workstream                       | Evidence                                                                                                                           |
 | -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |

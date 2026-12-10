@@ -44,6 +44,17 @@ the local reference `EMUCAT_B2_DOS_{BIOS,CGA,FLOPPY}` paths, a disposable MariaD
 private existing directory for outcome records and failure framebuffers. Test approvals
 are confined to the disposable database and must not be transferred to a real installation.
 
+For the non-OCR bootstrap probe, use the same opt-in E2E command with
+`EMUCAT_B5_DIAGNOSTIC=1` and no DOS floppy variable. `EMUCAT_B5_ONLY` restricts the
+test to exact definitions; use a fresh private output for each shard. The program
+embedded in the test's generated read-only floppy writes a binary tile challenge
+and its inverse after BIOS Enter. Results are separate `bootstrap` records, not
+full L3 or automatic L2 reviews; see [the strategy continuation](strategy-continuation-report.md).
+For an already observed IBM XT `1701` with the firmware's explicit F1 resume prompt,
+the diagnostic-only `EMUCAT_B5_RESUME_XT_DIAGNOSTIC=1` option takes that path once
+and allows five additional seconds. This does not alter production boot behavior or
+imply working HDD storage. Never apply it to unrecognized diagnostics.
+
 Generate local-only TLS material with OpenSSL; do not copy private or production keys:
 
 ```powershell

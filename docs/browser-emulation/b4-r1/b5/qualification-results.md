@@ -2,6 +2,9 @@
 
 The [B5.1 continuation report](continuation-report.md) updates the results below without
 changing the initial observations. Current per-scope evidence is in [coverage](coverage.json).
+The [B5.2 continuation](strategy-continuation-report.md) adds an independent diagnostic
+bootstrap axis: 75 exact boot-and-input passes and ten inconclusive, preserving the
+existing eight L2 and four full L3 passes and the original attempts.
 
 ## B5.1 firmware results
 

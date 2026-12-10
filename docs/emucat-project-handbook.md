@@ -52,6 +52,9 @@ The [B5.1 continuation](browser-emulation/b4-r1/b5/continuation-report.md) adds 
 guest storage evidence, an interrupted import rehearsal and an explicit
 [batch review flow](browser-emulation/b4-r1/b5/qualification-batch.md). Batch reviews use the
 existing qualification ledger and leave revision publication and launch checks separate.
+The [B5.2 continuation](browser-emulation/b4-r1/b5/strategy-continuation-report.md) adds
+an opt-in non-OCR bootstrap fixture and verifies managed populated update and rollback
+after fixing the production image's ABI 3 verifier directory permissions.
 
 The authorized [B2 Workbench](browser-emulation/b2-completion-report.md) adds owner-only execution of the
 existing IBM AT reference VM (`apps/web/src/workbench`, `apps/api/src/routes/browser-workbench.ts`),

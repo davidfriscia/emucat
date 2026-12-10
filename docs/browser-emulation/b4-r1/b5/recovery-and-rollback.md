@@ -43,4 +43,10 @@ The private script, pair and result are under session `1a5acdcd-bc61-44ab-865d-f
 SHA-256 is `8e7ae9e4b497f92f35bd6e288bee129ff0063c9393eb19f48843485e47cf0741`.
 Both backups contain private data and must stay outside Git. The managed update and
 rollback harness verifies separate gating and pin pairings with simulated host clients.
-A managed populated deployment and exact production-pin rollback remain open.
+The later [B5.2 rehearsal](strategy-continuation-report.md#managed-update-and-matched-rollback)
+closed the populated local update and rollback gate with the actual candidate and
+verified both halves of the newly emitted backup by restoring them together. The
+public release download and actual MARS ingress remain outside that local proof.
+If recovery requires restoring an existing dump, use the authorized database
+operator: a dump can contain trigger definers that the application account is
+not permitted to recreate. Do not grant that privilege to the application.

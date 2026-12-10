@@ -4,6 +4,17 @@ This matrix carries forward the PARTIAL, DEFERRED and automation gaps in
 [B4.2 acceptance](../b42/acceptance-matrix.md). PASS is scoped to the indicated evidence;
 it never turns an unavailable production configuration into an eligible one.
 
+## B5.2 controlled release gates
+
+| Gate                                                 | Current status           | Boundary                                                                                                                                                                                                                     |
+| ---------------------------------------------------- | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Diagnostic bootstrap                                 | PASS for 75 exact scopes | Ten remain inconclusive; broader eligibility requires exact review, not family inheritance.                                                                                                                                  |
+| Native differential and native observation           | PARTIAL                  | Two no-HDD, same-browser comparisons reached the same boot and input milestones. Other observations exposed run-control or media differences, not confirmed engine defects.                                                  |
+| Candidate acquisition                                | PASS locally             | Byte corruption refused before cold caching; the real production download remains unverified until publication is authorized.                                                                                                |
+| Managed populated update, rollback and data recovery | PASS locally             | Real API, Nginx and MariaDB verified the fixed image, both digest routes, matched prior-release rollback and restoration of the actual managed SQL/media pair. Remote TLS ingress was not changed or tested.                 |
+| Batch governance and selected scope                  | PASS locally             | 12 genuine reviews explicitly published only in a disposable database; all 12 unchanged on exact retry. None is approved on MARS.                                                                                            |
+| Installed target census, HTTPS preflight and release | OPEN                     | No direct MARS access. Obtain the read-only census, confirm ingress and exact target scopes, then publish, download and verify before pin activation. Other inconclusive scopes need not block the 12-scope initial rollout. |
+
 ## B5.1 continuation decisions
 
 The baseline table below is retained as evidence from the accepted intermediate delivery.

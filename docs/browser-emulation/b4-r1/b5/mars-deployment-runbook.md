@@ -1,9 +1,11 @@
 # MARS deployment runbook
 
-**Hold: not executable end to end for activation.** No approved production download URL,
-deployed B5 commit, target census, qualification acceptance, or matched rollback rehearsal
-exists. Do not deploy this partial delivery. Commands below are for the owner after separate
-authorization and closure of the [acceptance gates](acceptance-matrix.md).
+**Hold pending target evidence and final artifact acquisition.** The populated local
+update and matched rollback passed with the B5.2 verifier-image fix; the 12 existing
+exact qualification scopes are candidates for a controlled rollout, not approved
+target eligibility. No final production download or current MARS census has been verified.
+Use the [B5.2 decision](strategy-continuation-report.md) and [acceptance gates](acceptance-matrix.md)
+before any explicitly authorized deployment.
 
 ## Preflight and matched backup
 
@@ -31,6 +33,49 @@ sudo "$CTL" check-update --json
 sudo "$CTL" backup
 ```
 
+### Obtain the census without deploying
+
+Before the maintenance window, the owner can check the **installed** CLI without
+changing the host:
+
+```bash
+CTL=/opt/emucat/tooling/bin/emucatctl
+sudo "$CTL" status --json
+sudo "$CTL" help | grep -F export-browser-construction
+umask 077
+sudo "$CTL" export-browser-construction > mars-construction-census.json
+test -s mars-construction-census.json && sha256sum mars-construction-census.json
+```
+
+Run the export only if help lists the command and `status` identifies a healthy,
+matching deployed/running release. Discard output on any nonzero export status; transfer
+only the successful census and its transport checksum through the existing private
+channel. Do not send the environment, credentials, firmware or SQL dump.
+
+If the installed wrapper is older but the **running, healthy MARS API image** already
+contains the exporter, the wrapper's existing read-only operation can be run directly.
+Use `sudo docker ps --filter label=com.docker.compose.service=api` to identify the correct
+MARS Compose project and set `API_CONTAINER` to its exact container ID. Set `RUNNING_COMMIT`
+from the matching managed status above, not from an image tag guess:
+
+```bash
+sudo docker exec "$API_CONTAINER" sh -eu -c \
+  'test "$EMUCAT_BUILD_COMMIT" = "$1"; test -f dist/browser-construction/inventory-export-cli.js' \
+  sh "$RUNNING_COMMIT"
+umask 077
+sudo docker exec "$API_CONTAINER" node dist/browser-construction/inventory-export-cli.js \
+  > mars-construction-census.json
+test -s mars-construction-census.json && sha256sum mars-construction-census.json
+```
+
+If the probe fails, stop; do not copy tools into the running container or substitute
+the individual admin profile/API pages for a consistent census. A **pre-existing**
+matched MARS backup may instead be restored by the owner to an isolated offline copy and
+exported there using the already reviewed CLI, as in [recovery](recovery-and-rollback.md).
+An offline backup snapshot is only as current as its backup; the actual deployment
+still re-exports and dry-runs against the current target. No installed MARS version was
+assumed or contacted during this work.
+
 ## Update and reconcile before publication
 
 4. From a checkout of the approved EmuCat commit, run `sudo deploy/bin/emucatctl install`
@@ -38,6 +83,8 @@ sudo "$CTL" backup
    and its existing forward-only migrations through `sudo "$CTL" update --expect "$APPROVED_COMMIT"`.
    The update runs its own backup and verified readiness. No B5 migration or Agent update
    is required; earlier migrations 0029/0030 apply only if not already present.
+   The approved commit must include the root-owned verifier-directory permission fix
+   `8839bdc`: an otherwise valid ABI 3 artifact cannot start with the older API image.
 5. In a restricted directory create a fresh census `sudo "$CTL" export-browser-construction > snapshot.json`
    with `umask 077`. Transfer it privately. Dry-run with the actual target census (not local
    fixture data); review classifications, verify every to-be-attached asset and record the
