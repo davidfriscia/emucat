@@ -1,4 +1,6 @@
+import { spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
+import { once } from 'node:events';
 import { readFileSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -10,7 +12,7 @@ import {
   pcx86FontRoutes,
 } from '@emucat/contracts';
 import type { RowDataPacket } from 'mysql2/promise';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { createSession } from '../src/auth/sessions.js';
 import { authenticatePcx86CapabilityProfile } from '../src/browser-construction/capability-profile.js';
 import {
@@ -556,6 +558,100 @@ it.skipIf(!campaign.pcjs)(
           flag: 'wx',
           mode: 0o600,
         });
+      if (process.env.EMUCAT_B5_INTERRUPT_IMPORT === '1') {
+        const first = [...reviewed].sort((a, b) =>
+          pcx86Compare(a.definitionDigest, b.definitionDigest),
+        )[0]?.attach;
+        const { database, host, port, user, password } = context.database.options;
+        if (!first || !database || !/^emucat_test_[0-9a-f]{12}$/.test(database))
+          throw new Error('Interruption requires a disposable populated database');
+        const blocker = await pool.getConnection();
+        try {
+          await blocker.beginTransaction();
+          await blocker.execute(
+            `SELECT tuple_id FROM browser_hardware_revision_tuples
+             WHERE profile_id = ? AND revision = ? AND tuple_id = ? FOR UPDATE`,
+            [first.profileId, first.revision, first.tupleId],
+          );
+          const child = spawn(
+            process.execPath,
+            [
+              '--import',
+              'tsx',
+              'src/browser-construction/import-cli.ts',
+              '--expect',
+              proposal.packageSha256,
+            ],
+            {
+              env: {
+                ...process.env,
+                DB_HOST: String(host),
+                DB_PORT: String(port),
+                DB_NAME: database,
+                DB_USER: String(user),
+                DB_PASSWORD: String(password),
+                BROWSER_MEDIA_PATH: mediaRoot,
+              },
+              stdio: ['pipe', 'ignore', 'pipe'],
+            },
+          );
+          const exited = once(child, 'exit');
+          let diagnostics = '';
+          child.stderr?.setEncoding('utf8').on('data', (chunk: string) => {
+            diagnostics = (diagnostics + chunk).slice(-400);
+          });
+          child.stdin?.on('error', (error) => {
+            diagnostics = `${diagnostics} stdin: ${error.message}`.slice(-400);
+          });
+          child.stdin?.end(JSON.stringify(proposal));
+          try {
+            await vi.waitFor(
+              async () => {
+                expect(child.exitCode, diagnostics).toBeNull();
+                const [waiting] = await pool.execute<RowDataPacket[]>(
+                  `SELECT trx.trx_mysql_thread_id
+                 FROM information_schema.INNODB_TRX trx
+                 JOIN information_schema.PROCESSLIST p ON p.ID = trx.trx_mysql_thread_id
+                 WHERE p.DB = ? AND trx.trx_state = 'LOCK WAIT' AND trx.trx_rows_modified > 0`,
+                  [database],
+                );
+                expect(waiting).toHaveLength(1);
+              },
+              { timeout: 20_000, interval: 200 },
+            );
+            expect(child.kill('SIGKILL')).toBe(true);
+            await exited;
+          } finally {
+            if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+            await exited;
+          }
+        } finally {
+          await blocker.rollback();
+          blocker.release();
+        }
+        expect(await exportInventorySnapshot(pool)).toEqual(census);
+        for (const table of [
+          'browser_machine_construction_imports',
+          'browser_machine_construction_definitions',
+          'browser_machine_construction_import_definitions',
+        ] as const) {
+          const [counts] = await pool.query<(RowDataPacket & { total: number })[]>(
+            `SELECT COUNT(*) AS total FROM ${table}`,
+          );
+          expect(counts[0]?.total).toBe(0);
+        }
+        await writeFile(
+          join(output, 'interruption.json'),
+          JSON.stringify({
+            packageSha256: proposal.packageSha256,
+            stage: 'transaction-lock-wait-after-writes',
+            interrupted: true,
+            censusUnchanged: true,
+            constructionRows: 0,
+          }),
+          { flag: 'wx', mode: 0o600 },
+        );
+      }
       const imported = await importConstructionPackage(pool, proposal, mediaRoot);
       expect(imported).toMatchObject({ inserted: 88, attached: reviewed.length });
       expect(await importConstructionPackage(pool, proposal, mediaRoot)).toMatchObject({

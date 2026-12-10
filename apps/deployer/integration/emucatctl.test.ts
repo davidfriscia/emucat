@@ -157,20 +157,29 @@ function runtimeRelease(h: Host, release: string, protocol: 1 | 3 = 1) {
         };
   const serializedManifest = JSON.stringify(manifest);
   writeFileSync(join(fixture, 'manifest.json'), serializedManifest);
-  const archive = execFileSync('tar', [
-    '--format=ustar',
-    '--mode=644',
-    '--mtime=@0',
-    '--owner=0',
-    '--group=0',
-    '--numeric-owner',
-    '-C',
-    fixture,
-    '-cf',
-    '-',
-    ...files,
-    'manifest.json',
-  ]);
+  const suppliedArchive = protocol === 3 ? process.env.EMUCAT_TEST_ABI3_ARCHIVE : undefined;
+  const suppliedPin = protocol === 3 ? process.env.EMUCAT_TEST_ABI3_PIN : undefined;
+  assert.equal(
+    Boolean(suppliedArchive),
+    Boolean(suppliedPin),
+    'Provide the exact ABI 3 archive and pin together',
+  );
+  const archive = suppliedArchive
+    ? readFileSync(suppliedArchive)
+    : execFileSync('tar', [
+        '--format=ustar',
+        '--mode=644',
+        '--mtime=@0',
+        '--owner=0',
+        '--group=0',
+        '--numeric-owner',
+        '-C',
+        fixture,
+        '-cf',
+        '-',
+        ...files,
+        'manifest.json',
+      ]);
   const digest = sha256(archive);
   const archivePath = join(fixture, `${release}.tar`);
   const pinPath =
@@ -180,13 +189,17 @@ function runtimeRelease(h: Host, release: string, protocol: 1 | 3 = 1) {
   writeFileSync(archivePath, archive);
   writeFileSync(
     pinPath,
-    JSON.stringify({
-      ...identity,
-      asset: `${release}.tar`,
-      archiveSize: archive.length,
-      archiveSha256: digest,
-      ...(protocol === 3 ? { ...abi3Metadata, manifestSha256: sha256(serializedManifest) } : {}),
-    }),
+    suppliedPin
+      ? readFileSync(suppliedPin)
+      : JSON.stringify({
+          ...identity,
+          asset: `${release}.tar`,
+          archiveSize: archive.length,
+          archiveSha256: digest,
+          ...(protocol === 3
+            ? { ...abi3Metadata, manifestSha256: sha256(serializedManifest) }
+            : {}),
+        }),
   );
   // Prime the actual validated cache without GitHub traffic; every emucatctl invocation still
   // executes the installed verifier and checks that the app's pin matches the immutable cache.
