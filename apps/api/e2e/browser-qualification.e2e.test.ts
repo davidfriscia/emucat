@@ -21,6 +21,7 @@ import {
 import { verifyConstructionRuntime } from '../src/browser-workbench/construction-runtime.js';
 import { decodeRom, readBoundedFile } from '../src/browser-workbench/reference-package.js';
 import { decodeTextScreen } from './reference-dos.js';
+import { displayGlyphs, inspectFirmwareScreen } from './firmware-observation.js';
 import {
   bundleAbi3Transport,
   launchChromium,
@@ -56,6 +57,7 @@ type Attempt = {
   stage: string;
   screenshotSha256: string | null;
   observedMilestone: string | null;
+  diagnostics?: { family: string; display: string; progress: number; decoded: boolean };
 };
 
 it.skipIf(!campaignPackage)(
@@ -342,10 +344,6 @@ it.skipIf(!campaignPackage)(
           expect(await call('start')).toMatchObject({ state: 'running' });
           attempt.stage = 'display';
           await call('display', { display: display.id });
-          const ibmCgaBasic =
-            ibmCga &&
-            ['5150', '5160'].includes(board?.model ?? '') &&
-            definition.firmware.some(({ role }) => role === 'basic');
           let png: Buffer;
           if (guest && font) {
             const glyphs = Buffer.from(font.data, 'base64');
@@ -371,39 +369,73 @@ it.skipIf(!campaignPackage)(
             attempt.observedMilestone = 'pc-dos-3.30-floppy-boot-and-keyboard';
             attempt.result = 'partial';
             attempt.reason = 'floppy-boot-keyboard-version-and-eject-only';
-          } else if (ibmCgaBasic && font) {
-            attempt.stage = 'post-milestone';
-            const glyphs = Buffer.from(font.data, 'base64');
-            const banner = await findText(
-              glyphs,
-              (text) => /IBM Personal Computer\s+Basic/i.test(text),
-              15_000,
-            );
-            png = banner?.png ?? (await screenshot(display.id));
-            if (banner) {
-              attempt.observedMilestone = 'ibm-rom-basic-banner';
-              attempt.stage = 'keyboard';
-              await press(0x1e);
-              await call('releaseAll');
-              const after =
-                !/^a\s*$/im.test(banner.text) &&
-                (await findText(glyphs, (text) => /^a\s*$/im.test(text), 2_000));
-              attempt.result = after ? 'passed' : 'inconclusive';
-              attempt.reason = after
-                ? 'rom-basic-banner-and-key-echo'
-                : 'rom-basic-key-echo-not-confirmed';
-            } else {
-              attempt.result = 'inconclusive';
-              attempt.reason = 'calibrated-ibm-rom-basic-banner-not-observed';
-            }
           } else {
-            attempt.stage = 'display-evidence';
+            attempt.stage = 'post-milestone';
+            const family = board?.model ?? 'unknown';
+            const basic = definition.firmware.some(({ role }) => role === 'basic');
             png = await screenshot(display.id);
-            attempt.stage = 'keyboard';
-            await press(0x2a);
-            await call('releaseAll');
+            let best = png;
             attempt.result = 'inconclusive';
-            attempt.reason = 'manual-review-no-calibrated-firmware-milestone';
+            attempt.reason = 'no-decodable-firmware-text';
+            for (const video of displays) {
+              const glyphs = displayGlyphs(video, firmware);
+              if (!glyphs) continue;
+              if (video !== display) await call('display', { display: video.id });
+              const begin = Date.now();
+              const deadline = begin + (basic ? 18_000 : 12_000);
+              let idle = begin + (basic ? 15_000 : 5_000);
+              let progress = 0;
+              let previous = '';
+              do {
+                const image = await screenshot(video.id);
+                const { text, prompt } = await inspectFirmwareScreen(image, glyphs, family, basic);
+                if (text && text !== previous) {
+                  progress++;
+                  previous = text;
+                  best = image;
+                  idle = Math.max(idle, Date.now() + 3_000);
+                  attempt.reason = 'decoded-text-without-calibrated-firmware-milestone';
+                }
+                attempt.diagnostics = {
+                  family,
+                  display: video.model,
+                  progress,
+                  decoded: Boolean(previous),
+                };
+                if (prompt) {
+                  attempt.observedMilestone = prompt.kind;
+                  attempt.reason = `${prompt.kind}-without-confirmed-keyboard-response`;
+                  best = image;
+                  if (prompt.scan !== undefined) {
+                    attempt.stage = 'keyboard';
+                    await press(prompt.scan);
+                    await call('releaseAll');
+                    const until = Date.now() + 4_000;
+                    do {
+                      const next = await screenshot(video.id);
+                      const after = await inspectFirmwareScreen(next, glyphs, family, basic);
+                      const responded =
+                        prompt.kind === 'rom-basic'
+                          ? !/^a\s*$/im.test(text) && /^a\s*$/im.test(after.text)
+                          : (prompt.kind === 'setup' &&
+                              after.prompt?.kind === 'missing-boot-medium') ||
+                            (prompt.kind === 'missing-boot-medium' &&
+                              after.prompt?.kind === 'rom-basic');
+                      if (responded) {
+                        attempt.result = 'passed';
+                        attempt.reason = `${prompt.kind}-and-observable-keyboard-response`;
+                        best = next;
+                        break;
+                      }
+                    } while (Date.now() < until);
+                  }
+                  break;
+                }
+                await new Promise<void>((resolve) => setTimeout(resolve, 400));
+              } while (Date.now() < idle && Date.now() < deadline);
+              if (attempt.observedMilestone) break;
+            }
+            png = best;
           }
           attempt.stage = 'write-evidence';
           await writeFile(join(output, `${definition.digest}.png`), png, {
@@ -415,6 +447,18 @@ it.skipIf(!campaignPackage)(
         } catch {
           attempt.result = 'failed';
           attempt.reason = `runtime-${attempt.stage}-failed`;
+          if (guest && attempt.stage.startsWith('guest-')) {
+            try {
+              const image = await screenshot(display.id);
+              await writeFile(join(output, `${definition.digest}.png`), image, {
+                flag: 'wx',
+                mode: 0o600,
+              });
+              attempt.screenshotSha256 = sha256(image);
+            } catch {
+              attempt.reason += '-without-screen-evidence';
+            }
+          }
         } finally {
           try {
             if (connected) {

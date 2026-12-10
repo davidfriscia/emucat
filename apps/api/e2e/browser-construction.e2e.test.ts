@@ -8,7 +8,9 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Page } from 'playwright-core';
 import {
+  authenticatedSessionSchema,
   browserHardwareProfileDetailSchema,
+  browserVmDetailSchema,
   browserSoftwareRecordSchema,
   canonicalPcx86Json,
   constructionBrowserLaunchSchema,
@@ -29,6 +31,8 @@ import {
   TestClient,
   type BrowserTestContext,
 } from '../test/browser-app.js';
+import { populateAndUpgradeB3, startB3App } from '../test/browser-b4-fixture.js';
+import { installAndBootReferenceDos, readLocalDosReference } from './reference-dos.js';
 import { launchChromium, readLocalRuntimeTls, startRuntimeOrigin } from './runtime-origin.js';
 import { writeAtSector } from './synthetic-pcx86.js';
 
@@ -37,6 +41,47 @@ const web = fileURLToPath(new URL('../../web/', import.meta.url));
 const productionArchive = process.env.EMUCAT_ABI3_PRODUCTION_ARCHIVE;
 const archive = productionArchive ?? process.env.EMUCAT_ABI3_PREVIEW_ARCHIVE;
 const inventory = process.env.EMUCAT_CONSTRUCTION_TEST_PACKAGE;
+const realDos = process.env.EMUCAT_B5_REAL_DOS_WORKBENCH === '1';
+const dosScenarios = {
+  at: {
+    root: 'machines/pcx86/ibm/5170/cga/640kb/rev3/machine.xml',
+    name: 'IBM AT',
+    dos: 'at',
+    templateId: 'at-type-2',
+    table: 'AT',
+    type: 2,
+    chs: [615, 4, 17, 512],
+  },
+  xt: {
+    root: 'machines/pcx86/ibm/5160/cga/640kb/debugger/machine.xml',
+    name: 'IBM XT',
+    dos: 'xt',
+    templateId: 'xt-type-3',
+    table: 'XT',
+    type: 3,
+    chs: [306, 4, 17, 512],
+  },
+  'xt-256': {
+    root: 'machines/pcx86/ibm/5160/cga/256kb/machine.xml',
+    name: 'IBM XT 256 KiB',
+    dos: 'xt',
+    templateId: 'xt-type-3',
+    table: 'XT',
+    type: 3,
+    chs: [306, 4, 17, 512],
+  },
+  deskpro: {
+    root: 'machines/pcx86/compaq/deskpro386/cga/640kb/machine.xml',
+    name: 'COMPAQ DeskPro 386',
+    dos: 'at',
+    templateId: 'compaq-type-5',
+    table: 'COMPAQ',
+    type: 5,
+    chs: [940, 6, 17, 512],
+  },
+} as const;
+const dosMachine = process.env.EMUCAT_B5_DOS_MACHINE ?? 'at';
+const dosScenario = Object.entries(dosScenarios).find(([key]) => key === dosMachine)?.[1];
 
 type InputReply = { command: string; payload: unknown; ok: boolean };
 
@@ -285,7 +330,7 @@ async function attach(
   return membership;
 }
 
-async function seedSoftware(admin: TestClient) {
+async function seedSoftware(admin: TestClient, dos?: Buffer) {
   async function record(
     kind: SaveBrowserSoftwareRecord['kind'],
     name: string,
@@ -322,6 +367,21 @@ async function seedSoftware(admin: TestClient) {
       },
     };
   });
+  if (dos) {
+    images.push({
+      name: 'B5 reference DOS floppy',
+      label: null,
+      status: 'published',
+      sha256: sha256(dos),
+      base64: dos.toString('base64'),
+      metadata: {
+        originalFilename: 'reference.img',
+        mediaKind: 'floppy',
+        format: 'raw',
+        geometry: { cylinders: 40, heads: 2, sectorsPerTrack: 9, bytesPerSector: 512 },
+      },
+    });
+  }
   const imported = await admin.request({
     method: 'POST',
     url: '/browser/software/import',
@@ -330,9 +390,13 @@ async function seedSoftware(admin: TestClient) {
   expect(imported.statusCode, imported.body).toBe(201);
 }
 
-it.skipIf(!archive || !inventory)(
-  `uses the authenticated Creator and Workbench with exact ${productionArchive ? 'production' : 'preview'} runtime bytes and synthetic fixtures`,
+it.skipIf(!realDos && (!archive || !inventory))(
+  realDos
+    ? `installs real DOS on the exact production ${dosScenario?.name ?? 'selected'} Workbench and reads it after cold capture`
+    : `uses the authenticated Creator and Workbench with exact ${productionArchive ? 'production' : 'preview'} runtime bytes and synthetic fixtures`,
   async () => {
+    if (realDos && !productionArchive)
+      throw new Error('Real DOS requires the production candidate');
     const work = await mkdtemp(join(tmpdir(), 'emucat-abi3-app-'));
     const gateway = createServer((request, response) => {
       if (context) context.app.routing(request, response);
@@ -429,15 +493,262 @@ it.skipIf(!archive || !inventory)(
             'production',
           ),
         ).rejects.toThrow(/unsupported.*pin/i);
-      context = await startBrowserApp({
+      context = await (realDos ? startB3App : startBrowserApp)({
         browserEmulationEnabled: true,
         browserLibraryMediaRoot: mediaRoot,
         browserConstructionRuntime: verified,
         publicOrigin: appOrigin,
       });
+      if (realDos) await populateAndUpgradeB3(context, mediaRoot);
       await context.app.ready();
       const admin = new TestClient(context.app);
       expect((await admin.setup()).statusCode).toBe(201);
+      if (realDos) {
+        if (!dosScenario)
+          throw new Error('Expected at, xt, xt-256, or deskpro as the real DOS scenario');
+        const path = process.env.EMUCAT_B5_QUALIFICATION_PACKAGE;
+        if (!path) throw new Error('Supply the verified historical review proposal');
+        const proposal = await verifyConstructionPackage(JSON.parse(await readFile(path, 'utf8')));
+        expect(await importConstructionPackage(context.pool, proposal, mediaRoot)).toMatchObject({
+          attached: 85,
+        });
+        const definition = proposal.definitions.find(
+          ({ source }) => source.root === dosScenario.root,
+        );
+        const review = proposal.crosswalk?.find(
+          ({ definitionDigest }) => definitionDigest === definition?.digest,
+        );
+        if (!definition || !review?.attach)
+          throw new Error('Expected an exact historical qualification scope');
+        const { profileId, revision } = review.attach;
+        const revisionPath = `/admin/browser-library/hardware/profiles/${profileId}/revisions/${revision}`;
+        const publication = await admin.request({ method: 'POST', url: `${revisionPath}/publish` });
+        expect(publication.statusCode, publication.body).toBe(204);
+        const disk = review.disks.find(({ slot }) => slot === 0);
+        expect(disk).toMatchObject({
+          templateId: dosScenario.templateId,
+          table: dosScenario.table,
+          type: dosScenario.type,
+          chs: dosScenario.chs,
+        });
+        const batchPath = '/admin/browser-library/hardware/construction-qualification';
+        const evidence = {
+          format: 'emucat.pcx86.qualification-review',
+          version: 1,
+          archiveSha256: pin.archiveSha256,
+          profileSha256: pin.profile.sha256,
+          entries: [
+            {
+              ...review.attach,
+              definitionDigest: definition.digest,
+              firmware: review.assets.map(({ binding, assetId, originalSha256, decoded }) => ({
+                use: binding,
+                assetId,
+                originalSha256,
+                decodedSha256: decoded.sha256,
+              })),
+              level: 'L2',
+              result: 'passed',
+              evidenceSha256: sha256('Disposable integration fixture, not a production review'),
+              evidenceReference: 'Disposable integration fixture; authorizes no production launch.',
+              expectedReview: null,
+              diskTemplateId: disk!.templateId,
+            },
+          ],
+        };
+        const post = (path: string, payload: object, client = admin) =>
+          client.request({ method: 'POST', url: `${batchPath}/${path}`, payload });
+        expect((await post('dry-run', evidence, new TestClient(context.app))).statusCode).toBe(401);
+        const viewer = new TestClient(context.app);
+        await context.pool.execute(
+          "INSERT INTO users (id, username, display_name, role, password_hash) VALUES (?, 'review-viewer', 'Review viewer', 'user', ?)",
+          [randomUUID(), await context.dependencies.passwords.hash('review-viewer-password')],
+        );
+        expect((await viewer.login('review-viewer', 'review-viewer-password')).statusCode).toBe(
+          200,
+        );
+        expect((await post('dry-run', evidence, viewer)).statusCode).toBe(403);
+        const crossOrigin = await admin.request({
+          method: 'POST',
+          url: `${batchPath}/dry-run`,
+          payload: evidence,
+          headers: { origin: runtime.origin, 'sec-fetch-site': 'cross-site' },
+        });
+        expect(crossOrigin.statusCode).toBe(403);
+        const changed = { ...evidence, entries: [{ ...evidence.entries[0], firmware: [] }] };
+        expect((await post('dry-run', changed)).statusCode).toBe(400);
+        const wrongFirmware = {
+          ...evidence,
+          entries: evidence.entries.map((item) => ({
+            ...item,
+            firmware: item.firmware.map((use) => ({ ...use, decodedSha256: '0'.repeat(64) })),
+          })),
+        };
+        expect((await post('dry-run', wrongFirmware)).statusCode).toBe(409);
+        const dryRun = await post('dry-run', evidence);
+        expect(dryRun.statusCode, dryRun.body).toBe(200);
+        const approveSha256 = sha256(canonicalPcx86Json(evidence));
+        expect(dryRun.json()).toMatchObject({
+          packageSha256: approveSha256,
+          entries: [{ action: 'ready-for-approval' }],
+        });
+        expect(
+          (await post('publish', { evidence, approveSha256: '0'.repeat(64) })).statusCode,
+        ).toBe(422);
+        const mixed = {
+          ...evidence,
+          entries: [
+            ...evidence.entries,
+            { ...evidence.entries[0], profileId: `profile-${'f'.repeat(20)}` },
+          ],
+        };
+        expect(
+          (
+            await post('publish', {
+              evidence: mixed,
+              approveSha256: sha256(canonicalPcx86Json(mixed)),
+            })
+          ).statusCode,
+        ).toBe(409);
+        expect((await post('dry-run', evidence)).json()).toMatchObject({
+          entries: [{ action: 'ready-for-approval' }],
+        });
+        const published = await post('publish', { evidence, approveSha256 });
+        expect(published.statusCode, published.body).toBe(200);
+        expect(published.json()).toMatchObject({ entries: [{ action: 'published-review' }] });
+        const retry = await post('publish', { evidence, approveSha256 });
+        expect(retry.statusCode, retry.body).toBe(200);
+        expect(retry.json()).toMatchObject({ entries: [{ action: 'unchanged' }] });
+        const stale = {
+          ...evidence,
+          entries: evidence.entries.map((item) => ({ ...item, evidenceSha256: '1'.repeat(64) })),
+        };
+        expect(
+          (
+            await post('publish', {
+              evidence: stale,
+              approveSha256: sha256(canonicalPcx86Json(stale)),
+            })
+          ).statusCode,
+        ).toBe(409);
+        const vmName = `Real DOS ${dosScenario.name} ABI 3`;
+        const vmPath = `/vms/pcjs/${encodeURIComponent(vmName)}`;
+        const apiPath = `/browser${vmPath}`;
+        const created = await admin.request({
+          method: 'POST',
+          url: '/browser/vms',
+          payload: {
+            emulatorType: 'pcjs',
+            vmName,
+            displayName: null,
+            description: null,
+            hardware: review.attach,
+            constructionDigest: definition.digest,
+            diskTemplateId: disk!.templateId,
+          },
+        });
+        expect(created.statusCode, created.body).toBe(201);
+        const launch = constructionBrowserLaunchSchema.parse(
+          (await admin.get(`${apiPath}/launch`)).json(),
+        );
+        expect(launch.media.hardDisk?.slots[0]?.selected).toMatchObject({ chs: dosScenario.chs });
+        const video = launch.firmware.find(({ role }) => role === 'video-font');
+        if (!video) throw new Error('Expected the exact CGA glyph ROM');
+        const font = await admin.get(`${apiPath}/construction-assets/firmware/${video.use}`);
+        expect(font.statusCode).toBe(200);
+        expect(sha256(font.rawPayload)).toBe(video.decoded.sha256);
+        const floppy = (await readLocalDosReference()).assets.install;
+        await seedSoftware(admin, floppy);
+        browser = await launchChromium(tls);
+        const page = await browser.newPage();
+        const login = await page.request.post(`${appOrigin}/api/v1/auth/login`, {
+          data: { username: 'admin', password: ADMIN_PASSWORD },
+        });
+        expect(login.status()).toBe(200);
+        const sessionId = authenticatedSessionSchema.parse(await login.json()).sessionId;
+        await page.goto(`${appOrigin}${vmPath}`);
+        await page.getByRole('link', { name: 'Open Workbench', exact: true }).click();
+        await page.getByRole('button', { name: 'Browse Media' }).click();
+        await page.getByRole('combobox', { name: 'View', exact: true }).selectOption('images');
+        await page.getByRole('button', { name: 'B5 reference DOS floppy' }).click();
+        await page.getByRole('button', { name: 'Insert', exact: true }).click();
+        await page.getByText('B5 reference DOS floppy · write protected').waitFor();
+        await page
+          .locator('.wb-taskbar')
+          .getByRole('button', { name: 'Machine Control', exact: true })
+          .click();
+        await page.getByRole('button', { name: 'Start', exact: true }).click();
+        const startedAt = new Date().toISOString();
+        const marker = randomUUID().replaceAll('-', '').slice(0, 12);
+        await installAndBootReferenceDos(page, font.rawPayload, dosScenario.dos, {
+          abi3: true,
+          marker,
+          resumeSetup: dosMachine === 'deskpro',
+        });
+        await page.getByRole('button', { name: 'Capture Screenshot' }).click();
+        await page.getByRole('button', { name: 'Save to Gallery' }).click();
+        await vi.waitFor(async () => {
+          expect(
+            browserVmDetailSchema.parse((await admin.get(apiPath)).json()).gallery,
+          ).toHaveLength(1);
+        });
+        const assetUrl = `${appOrigin}/api/v1${apiPath}/construction-assets/firmware/${video.use}`;
+        expect((await page.request.get(assetUrl)).status()).toBe(200);
+        await context.pool.execute(
+          'UPDATE user_sessions SET expires_at = UTC_TIMESTAMP(3) - INTERVAL 1 SECOND WHERE id = ?',
+          [sessionId],
+        );
+        expect(await page.getByLabel('Machine state').textContent()).toBe('Running');
+        expect((await page.request.get(assetUrl)).status()).toBe(401);
+        const relogin = await page.request.post(`${appOrigin}/api/v1/auth/login`, {
+          data: { username: 'admin', password: ADMIN_PASSWORD },
+        });
+        expect(relogin.status()).toBe(200);
+        await page.getByRole('button', { name: 'Stop', exact: true }).click();
+        await vi.waitFor(async () =>
+          expect(await page.getByLabel('Machine state').textContent()).toBe('Stopped'),
+        );
+        page.once('dialog', (dialog) => dialog.accept());
+        await page.getByRole('button', { name: 'Close Session' }).click();
+        await page.waitForURL(`${appOrigin}${vmPath}`);
+        expect(await page.locator('iframe[title="PCx86 guest display"]').count()).toBe(0);
+        const output = process.env.EMUCAT_B5_DOS_EVIDENCE;
+        if (output)
+          await writeFile(
+            join(output, `l3-workbench-${dosMachine}-${marker}.json`),
+            JSON.stringify({
+              version: 1,
+              procedure: 'pcx86-abi3-pc-dos-workbench-v1',
+              environment: {
+                platform: process.platform,
+                arch: process.arch,
+                node: process.version,
+                browser: browser.version(),
+              },
+              runtime: {
+                archiveSha256: pin.archiveSha256,
+                profileSha256: pin.profile.sha256,
+                sourceRevision: pin.sourceRevision,
+              },
+              startedAt,
+              finishedAt: new Date().toISOString(),
+              attempt: {
+                level: 'L3',
+                result: 'passed',
+                sourceRoot: definition.source.root,
+                definitionDigest: definition.digest,
+                membership: review.attach,
+                firmware: evidence.entries[0]!.firmware,
+                primaryDisk: disk,
+                floppySha256: sha256(floppy),
+                observation:
+                  'read-only floppy, FDISK, FORMAT, marker readback after cold capture, gallery and disposal',
+              },
+            }),
+            { flag: 'wx', mode: 0o600 },
+          );
+        return;
+      }
       await seedSoftware(admin);
       const compiled = await verifyConstructionPackage(
         JSON.parse(await readFile(inventory!, 'utf8')),

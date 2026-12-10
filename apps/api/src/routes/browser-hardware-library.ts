@@ -36,6 +36,11 @@ import { curatedMachine } from '../browser-workbench/curated-hardware.js';
 import { resolveSelection } from '../browser-workbench/hardware-resolution.js';
 import { recordConstructionQualification } from '../browser-workbench/construction-resolution.js';
 import type { ConstructionRuntime } from '../browser-workbench/construction-runtime.js';
+import {
+  constructionQualificationBatchSchema,
+  publishConstructionQualificationBatchSchema,
+  reviewConstructionQualificationBatch,
+} from '../browser-workbench/qualification-batch.js';
 import { withTransaction } from '../db/pool.js';
 import { ApiError } from '../errors.js';
 
@@ -625,6 +630,25 @@ export function registerBrowserHardwareLibraryRoutes(
           if (!recorded) throw hardwareNotFound();
           return reply.code(204).send();
         },
+      );
+      api.post<{ Body: z.infer<typeof constructionQualificationBatchSchema> }>(
+        '/construction-qualification/dry-run',
+        { schema: { body: constructionQualificationBatchSchema } },
+        (request) =>
+          withTransaction(pool, (db) =>
+            reviewConstructionQualificationBatch(db, request.body, constructionRuntime),
+          ),
+      );
+      api.post<{ Body: z.infer<typeof publishConstructionQualificationBatchSchema> }>(
+        '/construction-qualification/publish',
+        { schema: { body: publishConstructionQualificationBatchSchema } },
+        (request) =>
+          withTransaction(pool, (db) =>
+            reviewConstructionQualificationBatch(db, request.body.evidence, constructionRuntime, {
+              sha256: request.body.approveSha256,
+              reviewer: sessionOf(request).user.id,
+            }),
+          ),
       );
       api.get<{ Params: z.infer<typeof revisionKey> }>(
         '/profiles/:id/revisions/:revision',

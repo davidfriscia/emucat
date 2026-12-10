@@ -1,6 +1,11 @@
 import { parseArgs } from 'node:util';
 import { writeFile } from 'node:fs/promises';
-import { pcx86ConstructionJsonSchema, pcx86SourcePath, pcx86Compare } from '@emucat/contracts';
+import {
+  canonicalPcx86Json,
+  pcx86ConstructionJsonSchema,
+  pcx86SourcePath,
+  pcx86Compare,
+} from '@emucat/contracts';
 import {
   MAX_PACKAGE_BYTES,
   SOURCE_COMMIT,
@@ -20,7 +25,14 @@ import {
 import { reconcileHistoricalInventory } from './inventory-reconciliation.js';
 import { auditInventoryFirmware } from './inventory-firmware-audit.js';
 import { MAX_INVENTORY_SNAPSHOT, verifyInventorySnapshot } from './inventory-snapshot.js';
-import { gitPcx86Source, readBounded, snapshotPcx86Source, SourceFailure } from './source.js';
+import { prepareQualificationPackage } from './qualification-package.js';
+import {
+  gitPcx86Source,
+  readBounded,
+  sha256,
+  snapshotPcx86Source,
+  SourceFailure,
+} from './source.js';
 
 function inventory(input: string) {
   const rows = input.trimEnd().split(/\r?\n/);
@@ -69,6 +81,21 @@ async function main() {
   });
   if (positionals[0] === 'schema' && positionals.length === 1 && !Object.keys(values).length) {
     output(pcx86ConstructionJsonSchema());
+    return;
+  }
+  if (
+    positionals[0] === 'prepare-qualification' &&
+    positionals.length >= 4 &&
+    !Object.keys(values).length
+  ) {
+    const [, proposalPath, destination, ...records] = positionals;
+    const proposal = await verifyConstructionPackage(
+      JSON.parse(readBounded(proposalPath!, MAX_CONSTRUCTION_PACKAGE).toString('utf8')),
+    );
+    const evidence = prepareQualificationPackage(proposal, records);
+    const canonical = canonicalPcx86Json(evidence);
+    await writeFile(destination!, canonical, { flag: 'wx', mode: 0o600 });
+    output({ packageSha256: sha256(canonical), entries: evidence.entries.length });
     return;
   }
   if (positionals[0] === 'crosswalk' && positionals.length === 2 && !Object.keys(values).length) {
@@ -194,7 +221,7 @@ async function main() {
   )
     throw new SourceFailure(
       'usage',
-      'Use schema, crosswalk FILE, prepare-package PCJS BASELINE OUTPUT, review-package PACKAGE EVIDENCE OUTPUT, verify-package PACKAGE, coverage PACKAGE PROFILE PROFILE_SHA256, reconcile-inventory PCJS CONSTRUCTION HISTORICAL SNAPSHOT PROFILE PROFILE_SHA256 PROPOSED, audit-inventory-firmware SNAPSHOT MEDIA_ROOT, or (--git DIR | --snapshot DIR) --revision SHA --compiler 1.0.0 (--root PATH | --inventory CSV).',
+      'Use schema, crosswalk FILE, prepare-package PCJS BASELINE OUTPUT, review-package PACKAGE EVIDENCE OUTPUT, verify-package PACKAGE, prepare-qualification PROPOSAL OUTPUT RECORD..., coverage PACKAGE PROFILE PROFILE_SHA256, reconcile-inventory PCJS CONSTRUCTION HISTORICAL SNAPSHOT PROFILE PROFILE_SHA256 PROPOSED, audit-inventory-firmware SNAPSHOT MEDIA_ROOT, or (--git DIR | --snapshot DIR) --revision SHA --compiler 1.0.0 (--root PATH | --inventory CSV).',
     );
   const source = git ? gitPcx86Source(git, revision) : snapshotPcx86Source(snapshot!, revision);
   if (root) {
