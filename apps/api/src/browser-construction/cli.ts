@@ -77,6 +77,7 @@ async function main() {
       compiler: { type: 'string' },
       root: { type: 'string' },
       inventory: { type: 'string' },
+      'reviewed-bootstrap': { type: 'string' },
     },
   });
   if (positionals[0] === 'schema' && positionals.length === 1 && !Object.keys(values).length) {
@@ -86,13 +87,13 @@ async function main() {
   if (
     positionals[0] === 'prepare-qualification' &&
     positionals.length >= 4 &&
-    !Object.keys(values).length
+    Object.keys(values).every((key) => key === 'reviewed-bootstrap')
   ) {
     const [, proposalPath, destination, ...records] = positionals;
     const proposal = await verifyConstructionPackage(
       JSON.parse(readBounded(proposalPath!, MAX_CONSTRUCTION_PACKAGE).toString('utf8')),
     );
-    const evidence = prepareQualificationPackage(proposal, records);
+    const evidence = prepareQualificationPackage(proposal, records, values['reviewed-bootstrap']);
     const canonical = canonicalPcx86Json(evidence);
     await writeFile(destination!, canonical, { flag: 'wx', mode: 0o600 });
     output({ packageSha256: sha256(canonical), entries: evidence.entries.length });
@@ -221,7 +222,7 @@ async function main() {
   )
     throw new SourceFailure(
       'usage',
-      'Use schema, crosswalk FILE, prepare-package PCJS BASELINE OUTPUT, review-package PACKAGE EVIDENCE OUTPUT, verify-package PACKAGE, prepare-qualification PROPOSAL OUTPUT RECORD..., coverage PACKAGE PROFILE PROFILE_SHA256, reconcile-inventory PCJS CONSTRUCTION HISTORICAL SNAPSHOT PROFILE PROFILE_SHA256 PROPOSED, audit-inventory-firmware SNAPSHOT MEDIA_ROOT, or (--git DIR | --snapshot DIR) --revision SHA --compiler 1.0.0 (--root PATH | --inventory CSV).',
+      'Use schema, crosswalk FILE, prepare-package PCJS BASELINE OUTPUT, review-package PACKAGE EVIDENCE OUTPUT, verify-package PACKAGE, prepare-qualification PROPOSAL OUTPUT RECORD... [--reviewed-bootstrap FILE], coverage PACKAGE PROFILE PROFILE_SHA256, reconcile-inventory PCJS CONSTRUCTION HISTORICAL SNAPSHOT PROFILE PROFILE_SHA256 PROPOSED, audit-inventory-firmware SNAPSHOT MEDIA_ROOT, or (--git DIR | --snapshot DIR) --revision SHA --compiler 1.0.0 (--root PATH | --inventory CSV).',
     );
   const source = git ? gitPcx86Source(git, revision) : snapshotPcx86Source(snapshot!, revision);
   if (root) {

@@ -15,16 +15,38 @@ const membership = z.strictObject({
   revision: z.number().int().min(1).max(0xffffffff),
   tupleId: tupleIdSchema,
 });
+const bootstrapProcedure = 'pcx86-abi3-diagnostic-bootstrap-v1';
+const reviewedBootstrap = z.strictObject({
+  format: z.literal('emucat.pcx86.reviewed-bootstrap'),
+  version: z.literal(1),
+  archiveSha256: pcx86Sha256,
+  profileSha256: pcx86Sha256,
+  records: z.array(pcx86Sha256).min(1).max(130),
+});
+const bootstrapMedia = z
+  .array(
+    z.strictObject({
+      id: z.literal('b5-boot-probe'),
+      chs: z.tuple([z.literal(40), z.literal(2), z.literal(9), z.literal(512)]),
+      sha256: pcx86Sha256,
+      readOnly: z.literal(true),
+    }),
+  )
+  .length(1);
 const record = z.object({
   version: z.literal(1),
-  procedure: z.enum(['pcx86-abi3-real-firmware-v1', 'pcx86-abi3-pc-dos-workbench-v1']),
+  procedure: z.enum([
+    'pcx86-abi3-real-firmware-v1',
+    'pcx86-abi3-pc-dos-workbench-v1',
+    bootstrapProcedure,
+  ]),
   runtime: z.object({
     archiveSha256: pcx86Sha256,
     profileSha256: pcx86Sha256,
     sourceRevision: pcx86Revision,
   }),
   attempt: z.object({
-    level: z.enum(['L2', 'L3']),
+    level: z.enum(['L2', 'L3', 'bootstrap']),
     result: z.literal('passed'),
     sourceRoot: z.string().max(512),
     membership,
@@ -55,12 +77,20 @@ const record = z.object({
       })
       .optional(),
     floppySha256: pcx86Sha256.optional(),
+    stage: z.string().optional(),
+    reason: z.string().optional(),
+    observedMilestone: z.string().nullable().optional(),
+    display: z.string().optional(),
+    setupResumed: z.boolean().optional(),
+    diagnosticResumed: z.boolean().optional(),
+    media: z.unknown().optional(),
   }),
 });
 
 export function prepareQualificationPackage(
   proposal: ConstructionPackage,
   paths: readonly string[],
+  bootstrapReviewPath?: string,
 ) {
   const refuse = (reason: string): never => {
     throw new SourceFailure('invalid_qualification_evidence', reason);
@@ -69,6 +99,13 @@ export function prepareQualificationPackage(
     refuse('Supply between one and 130 exact passing records.');
   const selected = new Set<string>();
   const entries = [];
+  const approvalBytes = bootstrapReviewPath && readBounded(bootstrapReviewPath, 16 * 1024);
+  const approval = approvalBytes
+    ? reviewedBootstrap.parse(JSON.parse(approvalBytes.toString('utf8')))
+    : undefined;
+  const remaining = new Set(approval?.records);
+  if (approval && remaining.size !== approval.records.length)
+    refuse('The bootstrap review contains duplicate records.');
   let runtime: z.infer<typeof record>['runtime'] | undefined;
   for (const path of paths) {
     const raw = readBounded(path, 64 * 1024);
@@ -76,6 +113,7 @@ export function prepareQualificationPackage(
     if (!parsed.success)
       return refuse('Evidence record is incomplete, unsupported, or not a passing attempt.');
     const { attempt, procedure, runtime: identity } = parsed.data;
+    const evidenceSha256 = sha256(raw);
     if (runtime && canonicalPcx86Json(runtime) !== canonicalPcx86Json(identity))
       refuse('All evidence must use one exact runtime and capability profile.');
     runtime = identity;
@@ -118,7 +156,38 @@ export function prepareQualificationPackage(
       .sort((a, b) => pcx86Compare(a.use, b.use));
     if (canonicalPcx86Json(firmware) !== canonicalPcx86Json(evidenceAssets))
       refuse('Evidence firmware is incomplete or duplicated.');
-    if (attempt.level === 'L2') {
+    if (attempt.level === 'bootstrap') {
+      const displays = definition.components.filter(({ type }) => type === 'video');
+      const floppy = definition.components.find((part) => part.type === 'fdc');
+      if (
+        !approval ||
+        !approvalBytes ||
+        identity.archiveSha256 !== approval.archiveSha256 ||
+        identity.profileSha256 !== approval.profileSha256 ||
+        !remaining.delete(evidenceSha256) ||
+        procedure !== bootstrapProcedure ||
+        attempt.stage !== 'observed' ||
+        attempt.reason !== 'boot-sector-and-enter-challenge' ||
+        attempt.observedMilestone !== 'boot-sector-and-bios-keyboard' ||
+        attempt.setupResumed ||
+        attempt.diagnosticResumed ||
+        !bootstrapMedia.safeParse(attempt.media).success ||
+        attempt.primaryDisk ||
+        attempt.floppySha256 ||
+        review.disks.length !== 0 ||
+        definition.components.some(({ type }) => type === 'hdc' || type === 'mouse') ||
+        displays.length !== 1 ||
+        displays[0]?.id !== attempt.display ||
+        floppy?.slots[0]?.id !== 'A' ||
+        floppy.slots[0].capacityKiB < 360 ||
+        attempt.screenshot !== `${definition.digest}.png` ||
+        sha256(readBounded(join(dirname(path), attempt.screenshot), 8 * 1024 * 1024)) !==
+          attempt.screenshotSha256
+      )
+        refuse(
+          'Bootstrap evidence is not explicitly reviewed or lacks the required floppy-only scope.',
+        );
+    } else if (attempt.level === 'L2') {
       if (
         procedure !== 'pcx86-abi3-real-firmware-v1' ||
         attempt.screenshot !== `${definition.digest}.png` ||
@@ -147,14 +216,18 @@ export function prepareQualificationPackage(
       ...attempt.membership,
       definitionDigest: attempt.definitionDigest,
       firmware,
-      level: attempt.level,
+      level: attempt.level === 'bootstrap' ? 'L2' : attempt.level,
       result: attempt.result,
-      evidenceSha256: sha256(raw),
-      evidenceReference: `${procedure}: ${basename(path)}`,
+      evidenceSha256,
+      evidenceReference:
+        attempt.level === 'bootstrap' && approvalBytes
+          ? `${procedure}: ${basename(path)}; L2 review SHA-256 ${sha256(approvalBytes)}`
+          : `${procedure}: ${basename(path)}`,
       expectedReview: null,
       diskTemplateId: attempt.primaryDisk?.templateId ?? null,
     });
   }
+  if (remaining.size) refuse('Some explicitly reviewed bootstrap records were not supplied.');
   return constructionQualificationBatchSchema.parse({
     format: 'emucat.pcx86.qualification-review',
     version: 1,
