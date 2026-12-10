@@ -12,7 +12,6 @@ import {
   verifyHardwarePackage,
 } from '../browser-library/hardware/package.js';
 import { authenticatePcx86CapabilityProfile } from './capability-profile.js';
-import { compilePcx86Definition } from './compiler.js';
 import { constructionCoverage } from './coverage.js';
 import { dryRunPcx86Crosswalk } from './crosswalk.js';
 import {
@@ -22,7 +21,6 @@ import {
   reviewedConstructionPackage,
   verifyConstructionPackage,
 } from './import-package.js';
-import { reconcileHistoricalInventory } from './inventory-reconciliation.js';
 import { auditInventoryFirmware } from './inventory-firmware-audit.js';
 import { MAX_INVENTORY_SNAPSHOT, verifyInventorySnapshot } from './inventory-snapshot.js';
 import { prepareQualificationPackage } from './qualification-package.js';
@@ -169,6 +167,7 @@ async function main() {
   ) {
     const [, git, inventoryPackage, baseline, snapshot, profile, profileDigest, proposed] =
       positionals;
+    const { reconcileHistoricalInventory } = await import('./inventory-reconciliation.js');
     const construction = await verifyConstructionPackage(
       JSON.parse(readBounded(inventoryPackage!, MAX_CONSTRUCTION_PACKAGE).toString('utf8')),
     );
@@ -225,6 +224,7 @@ async function main() {
       'Use schema, crosswalk FILE, prepare-package PCJS BASELINE OUTPUT, review-package PACKAGE EVIDENCE OUTPUT, verify-package PACKAGE, prepare-qualification PROPOSAL OUTPUT RECORD... [--reviewed-bootstrap FILE], coverage PACKAGE PROFILE PROFILE_SHA256, reconcile-inventory PCJS CONSTRUCTION HISTORICAL SNAPSHOT PROFILE PROFILE_SHA256 PROPOSED, audit-inventory-firmware SNAPSHOT MEDIA_ROOT, or (--git DIR | --snapshot DIR) --revision SHA --compiler 1.0.0 (--root PATH | --inventory CSV).',
     );
   const source = git ? gitPcx86Source(git, revision) : snapshotPcx86Source(snapshot!, revision);
+  const { compilePcx86Definition } = await import('./compiler.js');
   if (root) {
     const projection = compilePcx86Definition(source, root, compiler);
     output(projection);

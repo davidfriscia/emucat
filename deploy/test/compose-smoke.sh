@@ -199,6 +199,10 @@ check "the ingress is bound to the configured address only" \
   has "$(docker port "$web")" "127.0.0.1:$http_port"
 check "the API reports its build commit" has "$(inspect "$api" '{{range .Config.Env}}{{println .}}{{end}}')" "EMUCAT_BUILD_COMMIT=$commit"
 
+echo "Checking browser construction entry points in the final API container"
+check "construction compiler, firmware audit, export and import run with production dependencies" \
+  docker exec -i "$api" node --input-type=module - <"$repo/deploy/test/browser-construction-smoke.mjs"
+
 echo "Signing in as the first administrator, through the proxy"
 jar=$(host_path "$work/cookies")
 setup=$(http --cookie-jar "$jar" -H 'content-type: application/json' -H "origin: $base" \
