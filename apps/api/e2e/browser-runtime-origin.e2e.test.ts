@@ -53,8 +53,10 @@ async function listen(server: Server): Promise<number> {
 }
 
 const previewArchive = process.env.EMUCAT_ABI3_PREVIEW_ARCHIVE;
-it.skipIf(!previewArchive)(
-  'constructs a native synthetic machine using the frontend transport and verified ABI 3 Nginx origin',
+const productionArchive = process.env.EMUCAT_ABI3_PRODUCTION_ARCHIVE;
+const archive = productionArchive ?? previewArchive;
+it.skipIf(!archive)(
+  'constructs and fails closed on an actual verified ABI 3 Nginx origin',
   async () => {
     const staticDir = await mkdtemp(join(tmpdir(), 'emucat-abi3-static-'));
     const transportDir = await mkdtemp(join(tmpdir(), 'emucat-abi3-transport-'));
@@ -77,17 +79,28 @@ it.skipIf(!previewArchive)(
       const verifierPath = new URL('../../../deploy/bin/browser-runtime.mjs', import.meta.url);
       const {
         verifyPreviewBundle,
+        verifyBundle,
+        validatePin,
       }: {
         verifyPreviewBundle: (archive: Buffer, pin: object) => Map<string, Buffer>;
+        verifyBundle: (archive: Buffer, pin: unknown) => Map<string, Buffer>;
+        validatePin: (
+          data: unknown,
+        ) => Pick<typeof examplePin, 'release' | 'archiveSha256' | 'profile'>;
       } = await import(verifierPath.href);
-      const { archive: asset, manifest, runtimeOrigin, ...identity } = examplePin;
+      const { archive: asset, manifest, runtimeOrigin, ...previewPin } = examplePin;
       expect(manifest).toBe('./manifest.example.json');
       expect(runtimeOrigin).toBe('https://runtime.example.invalid');
-      const entries = verifyPreviewBundle(await readFile(previewArchive!), {
-        ...identity,
-        asset,
-        engine: 'pcx86',
-      });
+      const pinPath = process.env.EMUCAT_ABI3_PRODUCTION_PIN;
+      if (productionArchive && !pinPath) throw new Error('Supply the trusted production pin');
+      const pin: unknown = productionArchive
+        ? JSON.parse(await readFile(pinPath!, 'utf8'))
+        : { ...previewPin, asset, engine: 'pcx86' };
+      const bytes = await readFile(archive!);
+      const entries = productionArchive
+        ? verifyBundle(bytes, pin)
+        : verifyPreviewBundle(bytes, pin as object);
+      const identity = productionArchive ? validatePin(pin) : previewPin;
       await chmod(staticDir, 0o755);
       for (const [name, bytes] of entries)
         await writeFile(join(staticDir, name), bytes, { mode: 0o644 });
@@ -123,6 +136,11 @@ it.skipIf(!previewArchive)(
           try {
             const session = currentSession();
             const status = await call('status');
+            const refused = (error: unknown) =>
+              error instanceof Error
+                ? { message: error.message, code: Reflect.get(error, 'refusal')?.code }
+                : { message: 'unexpected non-error' };
+            const earlyStart = await call('start').then(() => null, refused);
             const firmware = fixture.initializeExample.firmware.map(
               ({ bufferFixture, ...asset }) => {
                 const bytes = new Uint8Array(asset.decoded.bytes);
@@ -139,6 +157,7 @@ it.skipIf(!previewArchive)(
             });
             const transferred = firmware.every(({ buffer }) => buffer.byteLength === 0);
             const start = await call('start');
+            const earlyCapture = await call('capture').then(() => null, refused);
             const screenshot = await transport.request(
               'screenshot',
               { display: null },
@@ -161,18 +180,48 @@ it.skipIf(!previewArchive)(
             );
             try {
               const nextSession = currentSession();
-              const disposed = await restarted.request('dispose', null, (result) => result);
+              await restarted.request('status', null, (result) => result);
+              const restartedFrame = document.body.querySelector('iframe');
+              if (!restartedFrame) throw new Error('Missing fresh runtime frame');
+              restartedFrame.src = 'about:blank';
+              const navigationDeadline = Date.now() + 5_000;
+              while (document.body.querySelector('iframe') && Date.now() < navigationDeadline)
+                await new Promise<void>((resolve) => setTimeout(resolve, 25));
+              const navigation = await restarted
+                .request('status', null, (result) => result)
+                .then(() => null, refused);
+              const navigationRetired = document.body.querySelector('iframe') === null;
+              const isolated = new Abi3Transport(
+                document.body,
+                { ...runtime, profileSha256: 'f'.repeat(64) },
+                (error) => faults.push(error.message),
+              );
+              const wrongProfile = await isolated
+                .request('status', null, (result) => result)
+                .then(() => null, refused);
+              const profileRetired = document.body.querySelector('iframe') === null;
+              isolated.cancel();
+              const clean = new Abi3Transport(document.body, runtime, (error) =>
+                faults.push(error.message),
+              );
+              const disposed = await clean.request('dispose', null, (result) => result);
               return {
                 session,
                 nextSession,
                 status,
+                earlyStart,
                 initialization,
                 start,
+                earlyCapture,
                 screenshot,
                 stop,
                 capture,
                 transferred,
                 retired,
+                navigation,
+                navigationRetired,
+                wrongProfile,
+                profileRetired,
                 disposed,
                 faults,
               };
@@ -189,8 +238,8 @@ it.skipIf(!previewArchive)(
             origin: runtime.origin,
             protocol: 3 as const,
             adapter: 3 as const,
-            release: examplePin.release,
-            profileSha256: examplePin.profile.sha256,
+            release: identity.release,
+            profileSha256: identity.profile.sha256,
           },
           fixture: wire,
           definition,
@@ -215,8 +264,10 @@ it.skipIf(!previewArchive)(
         },
       });
       expect(actual.status).toEqual(wire.transportStatusReply.result);
+      expect(actual.earlyStart).toMatchObject({ code: 'invalid-state' });
       expect(actual.initialization).toEqual(expectedInitialization);
       expect(actual.start).toMatchObject({ state: 'running' });
+      expect(actual.earlyCapture).toMatchObject({ code: 'invalid-state' });
       expect(actual.screenshot).toEqual([137, 80, 78, 71, 13, 10, 26, 10]);
       expect(actual.stop).toMatchObject({ state: 'paused' });
       expect(actual.capture).toEqual({ state: 'disposed', exports: [] });
@@ -224,8 +275,12 @@ it.skipIf(!previewArchive)(
       expect(actual.retired).toBe(true);
       expect(actual.nextSession).toMatch(/^[0-9a-f]{32}$/);
       expect(actual.nextSession).not.toBe(actual.session);
+      expect(actual.navigation?.message).toMatch(/closed/);
+      expect(actual.navigationRetired).toBe(true);
+      expect(actual.wrongProfile?.message).toMatch(/did not connect|closed unexpectedly|profile/i);
+      expect(actual.profileRetired).toBe(true);
       expect(actual.disposed).toEqual({ state: 'disposed' });
-      expect(actual.faults).toEqual([]);
+      expect(actual.faults).toHaveLength(2);
     } finally {
       try {
         await browser?.close();

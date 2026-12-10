@@ -61,7 +61,7 @@ export function classifyFirmwarePrompt(
     /^\s*1701\s*$/im.test(text) &&
     /error\.\s*\(resume\s*=\s*"?F1"? key\)/i.test(text)
   )
-    return { kind: 'diagnostic' };
+    return { kind: 'diagnostic', scan: 0x3b };
   if (/\b(?:system diagnostics|diagnostic menu|diagnostic diskette)\b/i.test(text))
     return { kind: 'diagnostic' };
   return null;

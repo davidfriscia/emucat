@@ -22,6 +22,7 @@ import { verifyConstructionRuntime } from '../src/browser-workbench/construction
 import { decodeRom, readBoundedFile } from '../src/browser-workbench/reference-package.js';
 import { decodeTextScreen } from './reference-dos.js';
 import { displayGlyphs, inspectFirmwareScreen } from './firmware-observation.js';
+import { diagnosticFloppy, hasDiagnosticPattern } from './diagnostic-floppy.js';
 import {
   bundleAbi3Transport,
   launchChromium,
@@ -50,13 +51,17 @@ declare const document: { body: { querySelector(tag: 'iframe'): unknown } };
 const sha256 = (value: Uint8Array) => createHash('sha256').update(value).digest('hex');
 const productionArchive = process.env.EMUCAT_ABI3_PRODUCTION_ARCHIVE;
 const campaignPackage = process.env.EMUCAT_B5_QUALIFICATION_PACKAGE;
+const diagnostic = process.env.EMUCAT_B5_DIAGNOSTIC === '1';
 type Attempt = {
-  level: 'L2' | 'L3';
+  level: 'L2' | 'L3' | 'bootstrap';
   result: 'passed' | 'partial' | 'inconclusive' | 'failed';
   reason: string;
   stage: string;
   screenshotSha256: string | null;
   observedMilestone: string | null;
+  display?: string;
+  setupResumed?: boolean;
+  diagnosticResumed?: boolean;
   diagnostics?: { family: string; display: string; progress: number; decoded: boolean };
 };
 
@@ -76,6 +81,7 @@ it.skipIf(!campaignPackage)(
     const baseline = verifyHardwarePackage(await readBoundedFile(originalPath, MAX_PACKAGE_BYTES));
     const selected = new Set(process.env.EMUCAT_B5_ONLY?.split(',').filter(Boolean) ?? []);
     const floppyPath = process.env.EMUCAT_B5_DOS_FLOPPY;
+    if (diagnostic && floppyPath) throw new Error('Choose one guest fixture per campaign');
     const guest = floppyPath ? await readBoundedFile(floppyPath, 368_640) : null;
     const floppyDigest = guest && sha256(guest);
     if (
@@ -187,21 +193,25 @@ it.skipIf(!campaignPackage)(
         const displays = definition.components.filter((part) => part.type === 'video');
         if (!fdc || !displays.length) throw new Error('Missing bound display or floppy topology');
         const display = displays[0]!;
-        const font = firmware.find(
-          (use) => use.consumer === display.id && use.role === 'video-font',
-        );
-        const ibmCga =
-          ['5150', '5160', '5170'].includes(board?.model ?? '') &&
-          display.model === 'cga' &&
-          displays.length === 1 &&
-          font?.sourcePath === 'machines/pcx86/ibm/video/cga/IBM-CGA.json5';
-        const floppy: ConstructionBrowserLaunch['media']['floppy']['slots'][number]['selected'] =
-          floppyDigest
-            ? { id: 'b5-pc-dos-330', chs: [40, 2, 9, 512], sha256: floppyDigest, readOnly: true }
+        const dosGlyphs =
+          guest && display.model === 'cga' && displays.length === 1
+            ? displayGlyphs(display, firmware)
             : null;
-        if (floppy && (!ibmCga || fdc.slots[0]?.id !== 'A' || fdc.slots[0].capacityKiB < 360))
+        const probe = diagnostic ? diagnosticFloppy(definition.digest) : null;
+        const bootImage = probe?.image ?? guest;
+        const mediaDigest = bootImage && sha256(bootImage);
+        const floppy: ConstructionBrowserLaunch['media']['floppy']['slots'][number]['selected'] =
+          mediaDigest
+            ? {
+                id: probe ? 'b5-boot-probe' : 'b5-pc-dos-330',
+                chs: [40, 2, 9, 512],
+                sha256: mediaDigest,
+                readOnly: true,
+              }
+            : null;
+        if (guest && (!dosGlyphs || fdc.slots[0]?.id !== 'A' || fdc.slots[0].capacityKiB < 360))
           throw new Error(
-            'Selected definition does not support the calibrated IBM CGA DOS fixture',
+            'Selected definition does not support the CGA DOS observer and 360 KiB fixture',
           );
         const media: ConstructionBrowserLaunch['media'] = {
           floppy: {
@@ -234,7 +244,7 @@ it.skipIf(!campaignPackage)(
           }
         }
         const attempt: Attempt = {
-          level: guest ? 'L3' : 'L2',
+          level: probe ? 'bootstrap' : guest ? 'L3' : 'L2',
           result: 'failed',
           reason: 'setup',
           stage: 'setup',
@@ -274,13 +284,14 @@ it.skipIf(!campaignPackage)(
         }
         async function findText(
           glyphs: Buffer,
+          layout: NonNullable<Parameters<typeof decodeTextScreen>[3]>,
           matches: (text: string) => boolean,
           duration: number,
         ) {
           const deadline = Date.now() + duration;
           do {
             const png = await screenshot(display.id);
-            const text = await decodeTextScreen(png, glyphs, 80);
+            const text = await decodeTextScreen(png, glyphs, 80, layout);
             if (matches(text)) return { png, text };
             await new Promise<void>((resolve) => setTimeout(resolve, 250));
           } while (Date.now() < deadline);
@@ -335,7 +346,7 @@ it.skipIf(!campaignPackage)(
               slots: fdc.slots.length,
               disks: hdc?.slots.length ?? 0,
               floppy,
-              floppyData: guest?.toString('base64'),
+              floppyData: bootImage?.toString('base64'),
               controller: fdc.id,
             },
           );
@@ -345,10 +356,83 @@ it.skipIf(!campaignPackage)(
           attempt.stage = 'display';
           await call('display', { display: display.id });
           let png: Buffer;
-          if (guest && font) {
-            const glyphs = Buffer.from(font.data, 'base64');
+          if (probe) {
+            attempt.stage = 'diagnostic-bootstrap';
+            png = await screenshot(display.id);
+            attempt.result = 'inconclusive';
+            attempt.reason = 'diagnostic-bootstrap-not-observed';
+            let deadline = Date.now() + 22_000;
+            let active = display;
+            let matched = false;
+            do {
+              for (const video of displays) {
+                if (video !== active) {
+                  await call('display', { display: video.id });
+                  active = video;
+                }
+                const image = await screenshot(video.id);
+                if (await hasDiagnosticPattern(image, probe.pattern, false)) {
+                  matched = true;
+                  png = image;
+                  break;
+                }
+                if (attempt.reason === 'diagnostic-bootstrap-not-observed') png = image;
+                if (!attempt.setupResumed && !attempt.diagnosticResumed) {
+                  const glyphs = displayGlyphs(video, firmware);
+                  if (glyphs) {
+                    const { prompt } = await inspectFirmwareScreen(
+                      image,
+                      glyphs,
+                      board?.model ?? '',
+                      false,
+                    );
+                    if (prompt?.kind === 'setup') {
+                      await press(0x3b);
+                      attempt.setupResumed = true;
+                    } else if (prompt?.kind === 'diagnostic') {
+                      png = image;
+                      attempt.reason = 'firmware-diagnostic-requires-review';
+                      if (
+                        prompt.scan === 0x3b &&
+                        process.env.EMUCAT_B5_RESUME_XT_DIAGNOSTIC === '1'
+                      ) {
+                        await press(prompt.scan);
+                        attempt.diagnosticResumed = true;
+                        deadline += 5_000;
+                      }
+                    }
+                  }
+                }
+              }
+              if (!matched) await new Promise<void>((resolve) => setTimeout(resolve, 400));
+            } while (!matched && Date.now() < deadline);
+            if (matched) {
+              attempt.display = active.id;
+              attempt.observedMilestone = 'boot-sector-executed';
+              attempt.reason = 'diagnostic-keyboard-response-not-observed';
+              await press(0x1c);
+              await call('releaseAll');
+              const inputDeadline = Date.now() + 5_000;
+              do {
+                const image = await screenshot(active.id);
+                if (await hasDiagnosticPattern(image, probe.pattern, true)) {
+                  png = image;
+                  attempt.result = 'passed';
+                  attempt.reason = 'boot-sector-and-enter-challenge';
+                  attempt.observedMilestone = 'boot-sector-and-bios-keyboard';
+                  break;
+                }
+                await new Promise<void>((resolve) => setTimeout(resolve, 250));
+              } while (Date.now() < inputDeadline);
+            }
+          } else if (guest && dosGlyphs) {
             const expectText = async (pattern: RegExp) => {
-              const observed = await findText(glyphs, (text) => pattern.test(text), 30_000);
+              const observed = await findText(
+                dosGlyphs.font,
+                dosGlyphs.layouts[0]!,
+                (text) => pattern.test(text),
+                30_000,
+              );
               if (!observed) throw new Error('Guest did not reach its expected text milestone');
               return observed;
             };
@@ -406,7 +490,7 @@ it.skipIf(!campaignPackage)(
                   attempt.observedMilestone = prompt.kind;
                   attempt.reason = `${prompt.kind}-without-confirmed-keyboard-response`;
                   best = image;
-                  if (prompt.scan !== undefined) {
+                  if (prompt.kind !== 'diagnostic' && prompt.scan !== undefined) {
                     attempt.stage = 'keyboard';
                     await press(prompt.scan);
                     await call('releaseAll');
@@ -511,7 +595,11 @@ it.skipIf(!campaignPackage)(
           join(output, `${definition.digest}.json`),
           JSON.stringify({
             version: 1,
-            procedure: guest ? 'pcx86-abi3-pc-dos-floppy-v1' : 'pcx86-abi3-real-firmware-v1',
+            procedure: diagnostic
+              ? 'pcx86-abi3-diagnostic-bootstrap-v1'
+              : guest
+                ? 'pcx86-abi3-pc-dos-floppy-v1'
+                : 'pcx86-abi3-real-firmware-v1',
             environment,
             runtime: {
               archiveSha256,
@@ -538,5 +626,5 @@ it.skipIf(!campaignPackage)(
       }
     }
   },
-  15 * 60_000,
+  diagnostic ? 50 * 60_000 : 15 * 60_000,
 );

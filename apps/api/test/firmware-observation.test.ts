@@ -28,6 +28,7 @@ it('requires a machine-compatible firmware milestone and separate input evidence
   });
   expect(classifyFirmwarePrompt('1701\nERROR. (RESUME = "F1" KEY)', '5160', false)).toEqual({
     kind: 'diagnostic',
+    scan: 0x3b,
   });
   expect(
     classifyFirmwarePrompt('162-System Options Not Set\n(RESUME = "F1" KEY)', 'deskpro386', false),
