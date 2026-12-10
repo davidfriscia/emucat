@@ -8,8 +8,12 @@ also backs up the running release before attempting a write.
 
 - **Before activation:** refusal or interrupted import must not be worked around with SQL.
   Check status and receipt, export fresh census, resolve conflicts and retry the **same**
-  verified package if still applicable. The database transaction/fault/retry test is
-  not evidence of terminating a real import process and recovering it.
+  verified package if still applicable. In a disposable MariaDB rehearsal, the real import
+  CLI was terminated after the server reported it waiting on an exact membership lock
+  with uncommitted writes. The census, import receipts and definitions remained unchanged.
+  The next actual import attached the 85 reviewed memberships and its identical retry
+  made no writes. Use `EMUCAT_B5_INTERRUPT_IMPORT=1` with the historical reconciliation test;
+  never apply this fault injection to a managed deployment.
 - **Eligibility:** use the existing admin flow to withdraw the exact launch scope.
   This prevents later launch and asset reads but cannot retrieve bytes already delivered
   to running frames. Ending owner sessions discards session-local state.

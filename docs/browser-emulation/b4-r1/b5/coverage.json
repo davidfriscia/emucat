@@ -1020,6 +1020,30 @@
       "l3": {
         "result": "not-run",
         "reason": "not-selected-for-guest-sample"
+      },
+      "continuation": {
+        "l2": [
+          {
+            "procedure": "pcx86-abi3-real-firmware-v1",
+            "evidenceSha256": "1d06ababca6892898f49410bd350cbc5d469093c57944fd55b2e9aafb9b158fe",
+            "revision": 1,
+            "result": "inconclusive",
+            "reason": "no-decodable-firmware-text",
+            "milestone": null
+          }
+        ],
+        "l2Focused": [
+          {
+            "procedure": "pcx86-abi3-real-firmware-v1",
+            "evidenceSha256": "fea56e5bf3536880049636231c4d2cacb5e922e26ae837ec471ad8b9cd8415da",
+            "revision": 1,
+            "result": "inconclusive",
+            "reason": "no-decodable-firmware-text",
+            "milestone": null
+          }
+        ],
+        "priorL2Limitation": "harness-limitation-no-calibrated-observer",
+        "targetEligibility": "not-established"
       }
     },
     {
@@ -1051,6 +1075,21 @@
       "l3": {
         "result": "not-run",
         "reason": "not-selected-for-guest-sample"
+      },
+      "continuation": {
+        "l2": [
+          {
+            "procedure": "pcx86-abi3-real-firmware-v1",
+            "evidenceSha256": "51fbad6b95e519cf8015f49bf65dbb03f289f6696e349e787244230a870dc8c6",
+            "revision": 1,
+            "result": "passed",
+            "reason": "rom-basic-and-observable-keyboard-response",
+            "milestone": "rom-basic"
+          }
+        ],
+        "priorL2Limitation": "input-observation-limitation",
+        "eligibilityCandidate": "experimental-review",
+        "targetEligibility": "not-established"
       }
     },
     {
@@ -1081,6 +1120,30 @@
       "l3": {
         "result": "not-run",
         "reason": "not-selected-for-guest-sample"
+      },
+      "continuation": {
+        "l2": [
+          {
+            "procedure": "pcx86-abi3-real-firmware-v1",
+            "evidenceSha256": "b88b89b544d6458985051f4fb1505cf543b30ea688744dfe5dd2ee222d3cff93",
+            "revision": 1,
+            "result": "inconclusive",
+            "reason": "decoded-text-without-calibrated-firmware-milestone",
+            "milestone": null
+          }
+        ],
+        "l2Focused": [
+          {
+            "procedure": "pcx86-abi3-real-firmware-v1",
+            "evidenceSha256": "c5c8b8a7fd2d15475d96dee3a7fb90b2404769a8853342441fda9f51d4b25271",
+            "revision": 1,
+            "result": "inconclusive",
+            "reason": "diagnostic-without-confirmed-keyboard-response",
+            "milestone": "diagnostic"
+          }
+        ],
+        "priorL2Limitation": "harness-limitation-no-calibrated-observer",
+        "targetEligibility": "not-established"
       }
     },
     {
@@ -1111,6 +1174,20 @@
       "l3": {
         "result": "not-run",
         "reason": "not-selected-for-guest-sample"
+      },
+      "continuation": {
+        "l2": [
+          {
+            "procedure": "pcx86-abi3-real-firmware-v1",
+            "evidenceSha256": "da2c63db4620e3ea0559ce76c307fc51c18c2867ba71ef3246285f8db6b25fce",
+            "revision": 1,
+            "result": "inconclusive",
+            "reason": "decoded-text-without-calibrated-firmware-milestone",
+            "milestone": null
+          }
+        ],
+        "priorL2Limitation": "harness-limitation-no-calibrated-observer",
+        "targetEligibility": "not-established"
       }
     },
     {
@@ -1141,6 +1218,20 @@
       "l3": {
         "result": "not-run",
         "reason": "not-selected-for-guest-sample"
+      },
+      "continuation": {
+        "l2": [
+          {
+            "procedure": "pcx86-abi3-real-firmware-v1",
+            "evidenceSha256": "35f6533657463709478e93dc3c87207b80fe57c3586ec24754f7422d8e4cd03f",
+            "revision": 1,
+            "result": "inconclusive",
+            "reason": "no-decodable-firmware-text",
+            "milestone": null
+          }
+        ],
+        "priorL2Limitation": "unresolved-cause",
+        "targetEligibility": "not-established"
       }
     },
     {
@@ -1171,6 +1262,20 @@
       "l3": {
         "result": "not-run",
         "reason": "not-selected-for-guest-sample"
+      },
+      "continuation": {
+        "l2": [
+          {
+            "procedure": "pcx86-abi3-real-firmware-v1",
+            "evidenceSha256": "007b29f3ca84db08039e52aaaf3226ac18f94625f0f23475b6a318ff8a8b920e",
+            "revision": 1,
+            "result": "inconclusive",
+            "reason": "decoded-text-without-calibrated-firmware-milestone",
+            "milestone": null
+          }
+        ],
+        "priorL2Limitation": "harness-limitation-no-calibrated-observer",
+        "targetEligibility": "not-established"
       }
     },
     {
@@ -1201,6 +1306,20 @@
       "l3": {
         "result": "not-run",
         "reason": "not-selected-for-guest-sample"
+      },
+      "continuation": {
+        "l2": [
+          {
+            "procedure": "pcx86-abi3-real-firmware-v1",
+            "evidenceSha256": "274e85123501663c142570435452941830f3ed3c556670aa6129e0f0c258ae5d",
+            "revision": 1,
+            "result": "inconclusive",
+            "reason": "no-decodable-firmware-text",
+            "milestone": null
+          }
+        ],
+        "priorL2Limitation": "harness-limitation-no-calibrated-observer",
+        "targetEligibility": "not-established"
       }
     },
     {
@@ -1347,6 +1466,20 @@
       "l3": {
         "result": "not-run",
         "reason": "not-selected-for-guest-sample"
+      },
+      "continuation": {
+        "l2": [
+          {
+            "procedure": "pcx86-abi3-real-firmware-v1",
+            "evidenceSha256": "b3b0e97a458f3d8944685a38f2593bd51ca594303379ba2dd4afec4ede76e9b4",
+            "revision": 1,
+            "result": "inconclusive",
+            "reason": "no-decodable-firmware-text",
+            "milestone": null
+          }
+        ],
+        "priorL2Limitation": "harness-limitation-no-calibrated-observer",
+        "targetEligibility": "not-established"
       }
     },
     {
@@ -1377,6 +1510,20 @@
       "l3": {
         "result": "not-run",
         "reason": "not-selected-for-guest-sample"
+      },
+      "continuation": {
+        "l2": [
+          {
+            "procedure": "pcx86-abi3-real-firmware-v1",
+            "evidenceSha256": "84fb698cf294f286e747c84753ed6c551b28cc3b61905f22dc29b8838c2ee18e",
+            "revision": 1,
+            "result": "inconclusive",
+            "reason": "decoded-text-without-calibrated-firmware-milestone",
+            "milestone": null
+          }
+        ],
+        "priorL2Limitation": "harness-limitation-no-calibrated-observer",
+        "targetEligibility": "not-established"
       }
     },
     {
@@ -1407,6 +1554,20 @@
       "l3": {
         "result": "not-run",
         "reason": "not-selected-for-guest-sample"
+      },
+      "continuation": {
+        "l2": [
+          {
+            "procedure": "pcx86-abi3-real-firmware-v1",
+            "evidenceSha256": "cb3f7302cd0377288493ef5804e454076e895129fcfbac8bcb708680e2a3f1d2",
+            "revision": 1,
+            "result": "inconclusive",
+            "reason": "decoded-text-without-calibrated-firmware-milestone",
+            "milestone": null
+          }
+        ],
+        "priorL2Limitation": "harness-limitation-no-calibrated-observer",
+        "targetEligibility": "not-established"
       }
     },
     {
@@ -1437,6 +1598,20 @@
       "l3": {
         "result": "not-run",
         "reason": "not-selected-for-guest-sample"
+      },
+      "continuation": {
+        "l2": [
+          {
+            "procedure": "pcx86-abi3-real-firmware-v1",
+            "evidenceSha256": "b1722f5a42a8428dd184fc195e24fe07152bb350ef8e38badf0f675f8c01da48",
+            "revision": 1,
+            "result": "inconclusive",
+            "reason": "decoded-text-without-calibrated-firmware-milestone",
+            "milestone": null
+          }
+        ],
+        "priorL2Limitation": "harness-limitation-no-calibrated-observer",
+        "targetEligibility": "not-established"
       }
     },
     {
@@ -1467,6 +1642,20 @@
       "l3": {
         "result": "not-run",
         "reason": "not-selected-for-guest-sample"
+      },
+      "continuation": {
+        "l2": [
+          {
+            "procedure": "pcx86-abi3-real-firmware-v1",
+            "evidenceSha256": "73ac8f808e24175e6baafbf54bc71a04b270a89be80efcd39c1a1c65a92de1e7",
+            "revision": 1,
+            "result": "inconclusive",
+            "reason": "decoded-text-without-calibrated-firmware-milestone",
+            "milestone": null
+          }
+        ],
+        "priorL2Limitation": "unresolved-cause",
+        "targetEligibility": "not-established"
       }
     },
     {
@@ -1497,6 +1686,20 @@
       "l3": {
         "result": "not-run",
         "reason": "not-selected-for-guest-sample"
+      },
+      "continuation": {
+        "l2": [
+          {
+            "procedure": "pcx86-abi3-real-firmware-v1",
+            "evidenceSha256": "3a450122ca391bdd52fbf0a885e3226d85ef5e49009fbc7b54f0409f4ce5017a",
+            "revision": 1,
+            "result": "inconclusive",
+            "reason": "no-decodable-firmware-text",
+            "milestone": null
+          }
+        ],
+        "priorL2Limitation": "harness-limitation-no-calibrated-observer",
+        "targetEligibility": "not-established"
       }
     },
     {
@@ -1527,6 +1730,20 @@
       "l3": {
         "result": "not-run",
         "reason": "not-selected-for-guest-sample"
+      },
+      "continuation": {
+        "l2": [
+          {
+            "procedure": "pcx86-abi3-real-firmware-v1",
+            "evidenceSha256": "52c0ba0689424c156b863a080ec9f45373e2791781ad0a1ac2e6a3eee8fde9eb",
+            "revision": 1,
+            "result": "inconclusive",
+            "reason": "decoded-text-without-calibrated-firmware-milestone",
+            "milestone": null
+          }
+        ],
+        "priorL2Limitation": "harness-limitation-no-calibrated-observer",
+        "targetEligibility": "not-established"
       }
     },
     {
@@ -1586,6 +1803,20 @@
       "l3": {
         "result": "not-run",
         "reason": "not-selected-for-guest-sample"
+      },
+      "continuation": {
+        "l2": [
+          {
+            "procedure": "pcx86-abi3-real-firmware-v1",
+            "evidenceSha256": "ee1d04fd65ee508a5bbad9b1e12b5c84749ad3873de527d9fa60e4e24a0e347d",
+            "revision": 1,
+            "result": "inconclusive",
+            "reason": "decoded-text-without-calibrated-firmware-milestone",
+            "milestone": null
+          }
+        ],
+        "priorL2Limitation": "harness-limitation-no-calibrated-observer",
+        "targetEligibility": "not-established"
       }
     },
     {
@@ -1645,6 +1876,20 @@
       "l3": {
         "result": "not-run",
         "reason": "not-selected-for-guest-sample"
+      },
+      "continuation": {
+        "l2": [
+          {
+            "procedure": "pcx86-abi3-real-firmware-v1",
+            "evidenceSha256": "0a2829c03de1634a202b6036e4c1de07b7ce842d0419d627fe5a3fbf0a78a2c7",
+            "revision": 1,
+            "result": "inconclusive",
+            "reason": "no-decodable-firmware-text",
+            "milestone": null
+          }
+        ],
+        "priorL2Limitation": "harness-limitation-no-calibrated-observer",
+        "targetEligibility": "not-established"
       }
     },
     {
@@ -1675,6 +1920,20 @@
       "l3": {
         "result": "not-run",
         "reason": "not-selected-for-guest-sample"
+      },
+      "continuation": {
+        "l2": [
+          {
+            "procedure": "pcx86-abi3-real-firmware-v1",
+            "evidenceSha256": "72fa31e5e0c28bf1cb9c1b08dac6293394550d22e5284ca2ecb783bffc4f3ee8",
+            "revision": 1,
+            "result": "inconclusive",
+            "reason": "decoded-text-without-calibrated-firmware-milestone",
+            "milestone": null
+          }
+        ],
+        "priorL2Limitation": "harness-limitation-no-calibrated-observer",
+        "targetEligibility": "not-established"
       }
     },
     {
@@ -1705,6 +1964,30 @@
       "l3": {
         "result": "not-run",
         "reason": "not-selected-for-guest-sample"
+      },
+      "continuation": {
+        "l2": [
+          {
+            "procedure": "pcx86-abi3-real-firmware-v1",
+            "evidenceSha256": "900c80f90e68dcba4b54e92739513e48d87a9aecaf3cc5b9ab0b87470ed652bd",
+            "revision": 1,
+            "result": "inconclusive",
+            "reason": "no-decodable-firmware-text",
+            "milestone": null
+          }
+        ],
+        "l2Focused": [
+          {
+            "procedure": "pcx86-abi3-real-firmware-v1",
+            "evidenceSha256": "62f6c183ea43b9f906e38957bbd5420b22adb24eb86bf6eae467170c2d0630d8",
+            "revision": 1,
+            "result": "inconclusive",
+            "reason": "no-decodable-firmware-text",
+            "milestone": null
+          }
+        ],
+        "priorL2Limitation": "harness-limitation-no-calibrated-observer",
+        "targetEligibility": "not-established"
       }
     },
     {
@@ -1735,6 +2018,20 @@
       "l3": {
         "result": "not-run",
         "reason": "not-selected-for-guest-sample"
+      },
+      "continuation": {
+        "l2": [
+          {
+            "procedure": "pcx86-abi3-real-firmware-v1",
+            "evidenceSha256": "6146603d251ec1c3b2655a95b53b0ca671d68252a9ee3ca9cbf1c9979f8eb1c4",
+            "revision": 1,
+            "result": "inconclusive",
+            "reason": "no-decodable-firmware-text",
+            "milestone": null
+          }
+        ],
+        "priorL2Limitation": "harness-limitation-no-calibrated-observer",
+        "targetEligibility": "not-established"
       }
     },
     {
@@ -1765,6 +2062,20 @@
       "l3": {
         "result": "not-run",
         "reason": "not-selected-for-guest-sample"
+      },
+      "continuation": {
+        "l2": [
+          {
+            "procedure": "pcx86-abi3-real-firmware-v1",
+            "evidenceSha256": "3913b3c7e1dcc723c4b093129381f8b09b8fb2f58f2d43a7af3270f2acf9ebf1",
+            "revision": 1,
+            "result": "inconclusive",
+            "reason": "no-decodable-firmware-text",
+            "milestone": null
+          }
+        ],
+        "priorL2Limitation": "unresolved-cause",
+        "targetEligibility": "not-established"
       }
     },
     {
@@ -1795,6 +2106,20 @@
       "l3": {
         "result": "not-run",
         "reason": "not-selected-for-guest-sample"
+      },
+      "continuation": {
+        "l2": [
+          {
+            "procedure": "pcx86-abi3-real-firmware-v1",
+            "evidenceSha256": "4d13c2fa5bdc0cada93adf0677871c48fb8f3e973e384afaed1a83e258c9d58a",
+            "revision": 1,
+            "result": "inconclusive",
+            "reason": "no-decodable-firmware-text",
+            "milestone": null
+          }
+        ],
+        "priorL2Limitation": "harness-limitation-no-calibrated-observer",
+        "targetEligibility": "not-established"
       }
     },
     {
@@ -1825,6 +2150,30 @@
       "l3": {
         "result": "not-run",
         "reason": "not-selected-for-guest-sample"
+      },
+      "continuation": {
+        "l2": [
+          {
+            "procedure": "pcx86-abi3-real-firmware-v1",
+            "evidenceSha256": "3f6b1ba2281e5089c7741cf0937c1db33d4786dfa76b4daba1975b7faf3cd21b",
+            "revision": 1,
+            "result": "inconclusive",
+            "reason": "decoded-text-without-calibrated-firmware-milestone",
+            "milestone": null
+          }
+        ],
+        "l2Focused": [
+          {
+            "procedure": "pcx86-abi3-real-firmware-v1",
+            "evidenceSha256": "beb3db1ed08607623000821f6c6543009382426263105280d48d2f161392a289",
+            "revision": 1,
+            "result": "inconclusive",
+            "reason": "diagnostic-without-confirmed-keyboard-response",
+            "milestone": "diagnostic"
+          }
+        ],
+        "priorL2Limitation": "harness-limitation-no-calibrated-observer",
+        "targetEligibility": "not-established"
       }
     },
     {
@@ -1913,6 +2262,20 @@
       "l3": {
         "result": "not-run",
         "reason": "not-selected-for-guest-sample"
+      },
+      "continuation": {
+        "l2": [
+          {
+            "procedure": "pcx86-abi3-real-firmware-v1",
+            "evidenceSha256": "186419bb0eea3883202359bf5fe563314f2596788c235012c49db2c0a3fc4e83",
+            "revision": 1,
+            "result": "inconclusive",
+            "reason": "no-decodable-firmware-text",
+            "milestone": null
+          }
+        ],
+        "priorL2Limitation": "harness-limitation-no-calibrated-observer",
+        "targetEligibility": "not-established"
       }
     },
     {
@@ -1943,6 +2306,20 @@
       "l3": {
         "result": "not-run",
         "reason": "not-selected-for-guest-sample"
+      },
+      "continuation": {
+        "l2": [
+          {
+            "procedure": "pcx86-abi3-real-firmware-v1",
+            "evidenceSha256": "446ebda6da2c899b1cd5880d4e5e546ea0e0c2dd9a145f8d5f525fad9c89e67a",
+            "revision": 1,
+            "result": "inconclusive",
+            "reason": "decoded-text-without-calibrated-firmware-milestone",
+            "milestone": null
+          }
+        ],
+        "priorL2Limitation": "harness-limitation-no-calibrated-observer",
+        "targetEligibility": "not-established"
       }
     },
     {
@@ -2002,6 +2379,20 @@
       "l3": {
         "result": "not-run",
         "reason": "not-selected-for-guest-sample"
+      },
+      "continuation": {
+        "l2": [
+          {
+            "procedure": "pcx86-abi3-real-firmware-v1",
+            "evidenceSha256": "cffc75e268c46a17c17dc14d9c17cd53ec907946b6fd8b581dcd1a1075d38948",
+            "revision": 1,
+            "result": "inconclusive",
+            "reason": "no-decodable-firmware-text",
+            "milestone": null
+          }
+        ],
+        "priorL2Limitation": "harness-limitation-no-calibrated-observer",
+        "targetEligibility": "not-established"
       }
     },
     {
@@ -2032,6 +2423,20 @@
       "l3": {
         "result": "not-run",
         "reason": "not-selected-for-guest-sample"
+      },
+      "continuation": {
+        "l2": [
+          {
+            "procedure": "pcx86-abi3-real-firmware-v1",
+            "evidenceSha256": "cacfbd6b44bdd82ed018161ee71b7c6544a3f500818d075637a7e668d8bb82a2",
+            "revision": 1,
+            "result": "inconclusive",
+            "reason": "no-decodable-firmware-text",
+            "milestone": null
+          }
+        ],
+        "priorL2Limitation": "harness-limitation-no-calibrated-observer",
+        "targetEligibility": "not-established"
       }
     },
     {
@@ -2062,6 +2467,21 @@
       "l3": {
         "result": "not-run",
         "reason": "not-selected-for-guest-sample"
+      },
+      "continuation": {
+        "l2": [
+          {
+            "procedure": "pcx86-abi3-real-firmware-v1",
+            "evidenceSha256": "bc56454f36e20a9764ee55ac5ecd67aba4f305788570f017270d6fa418c2b986",
+            "revision": 1,
+            "result": "passed",
+            "reason": "rom-basic-and-observable-keyboard-response",
+            "milestone": "rom-basic"
+          }
+        ],
+        "priorL2Limitation": "harness-limitation-no-calibrated-observer",
+        "eligibilityCandidate": "experimental-review",
+        "targetEligibility": "not-established"
       }
     },
     {
@@ -2092,6 +2512,20 @@
       "l3": {
         "result": "not-run",
         "reason": "not-selected-for-guest-sample"
+      },
+      "continuation": {
+        "l2": [
+          {
+            "procedure": "pcx86-abi3-real-firmware-v1",
+            "evidenceSha256": "1569671dde54332caf0fc5854889b9448c53dada9e12267c039437f17aa1105a",
+            "revision": 1,
+            "result": "inconclusive",
+            "reason": "no-decodable-firmware-text",
+            "milestone": null
+          }
+        ],
+        "priorL2Limitation": "harness-limitation-no-calibrated-observer",
+        "targetEligibility": "not-established"
       }
     },
     {
@@ -2122,6 +2556,20 @@
       "l3": {
         "result": "not-run",
         "reason": "not-selected-for-guest-sample"
+      },
+      "continuation": {
+        "l2": [
+          {
+            "procedure": "pcx86-abi3-real-firmware-v1",
+            "evidenceSha256": "a489a1a3e9c7cb10d108863779eafd91a3efb8090141b3ac0bd006cc1a4371dd",
+            "revision": 1,
+            "result": "inconclusive",
+            "reason": "decoded-text-without-calibrated-firmware-milestone",
+            "milestone": null
+          }
+        ],
+        "priorL2Limitation": "harness-limitation-no-calibrated-observer",
+        "targetEligibility": "not-established"
       }
     },
     {
@@ -2181,6 +2629,20 @@
       "l3": {
         "result": "not-run",
         "reason": "not-selected-for-guest-sample"
+      },
+      "continuation": {
+        "l2": [
+          {
+            "procedure": "pcx86-abi3-real-firmware-v1",
+            "evidenceSha256": "af9712d73ae517cfa9931de505a1bff4580e6771794b8e70f7aee9732582356b",
+            "revision": 1,
+            "result": "inconclusive",
+            "reason": "decoded-text-without-calibrated-firmware-milestone",
+            "milestone": null
+          }
+        ],
+        "priorL2Limitation": "unresolved-cause",
+        "targetEligibility": "not-established"
       }
     },
     {
@@ -2269,6 +2731,20 @@
       "l3": {
         "result": "not-run",
         "reason": "not-selected-for-guest-sample"
+      },
+      "continuation": {
+        "l2": [
+          {
+            "procedure": "pcx86-abi3-real-firmware-v1",
+            "evidenceSha256": "2f8fcbf9e686cfa0c8acc8d3ebd67a888d6ea5644d666ae7af5faf71abc7bde1",
+            "revision": 1,
+            "result": "inconclusive",
+            "reason": "decoded-text-without-calibrated-firmware-milestone",
+            "milestone": null
+          }
+        ],
+        "priorL2Limitation": "harness-limitation-no-calibrated-observer",
+        "targetEligibility": "not-established"
       }
     },
     {
@@ -2299,6 +2775,20 @@
       "l3": {
         "result": "not-run",
         "reason": "not-selected-for-guest-sample"
+      },
+      "continuation": {
+        "l2": [
+          {
+            "procedure": "pcx86-abi3-real-firmware-v1",
+            "evidenceSha256": "25a6bfa6c077b9961be5df113f95826e0372d1ff60ec707c7d9461ab5505e473",
+            "revision": 1,
+            "result": "inconclusive",
+            "reason": "no-decodable-firmware-text",
+            "milestone": null
+          }
+        ],
+        "priorL2Limitation": "harness-limitation-no-calibrated-observer",
+        "targetEligibility": "not-established"
       }
     },
     {
@@ -2329,6 +2819,20 @@
       "l3": {
         "result": "not-run",
         "reason": "not-selected-for-guest-sample"
+      },
+      "continuation": {
+        "l2": [
+          {
+            "procedure": "pcx86-abi3-real-firmware-v1",
+            "evidenceSha256": "e6e308e8e79be4b2fe7c9293ff4153c3ef9be1d09becab1110e02bee01fb9090",
+            "revision": 1,
+            "result": "inconclusive",
+            "reason": "decoded-text-without-calibrated-firmware-milestone",
+            "milestone": null
+          }
+        ],
+        "priorL2Limitation": "harness-limitation-no-calibrated-observer",
+        "targetEligibility": "not-established"
       }
     },
     {
@@ -2359,6 +2863,20 @@
       "l3": {
         "result": "not-run",
         "reason": "not-selected-for-guest-sample"
+      },
+      "continuation": {
+        "l2": [
+          {
+            "procedure": "pcx86-abi3-real-firmware-v1",
+            "evidenceSha256": "5fedccfb0f645c14a074ec9c3ac1f11a6145f50fd97c0edafc46104065ed4768",
+            "revision": 1,
+            "result": "inconclusive",
+            "reason": "no-decodable-firmware-text",
+            "milestone": null
+          }
+        ],
+        "priorL2Limitation": "harness-limitation-no-calibrated-observer",
+        "targetEligibility": "not-established"
       }
     },
     {
@@ -2419,6 +2937,47 @@
         "result": "partial",
         "reason": "floppy-boot-keyboard-version-and-eject-only",
         "revision": 1
+      },
+      "continuation": {
+        "l2": [
+          {
+            "procedure": "pcx86-abi3-real-firmware-v1",
+            "evidenceSha256": "2e59391b76196d8316857e60970c84d804103b88929e2db62ed8ac5c2a4af5fb",
+            "revision": 1,
+            "result": "inconclusive",
+            "reason": "decoded-text-without-calibrated-firmware-milestone",
+            "milestone": null
+          }
+        ],
+        "l2Focused": [
+          {
+            "procedure": "pcx86-abi3-real-firmware-v1",
+            "evidenceSha256": "c29a936623f3984bfe0ab8ded571b463bf2135365640f66c5c946a880795f06b",
+            "revision": 1,
+            "result": "inconclusive",
+            "reason": "decoded-text-without-calibrated-firmware-milestone",
+            "milestone": null
+          }
+        ],
+        "l3": [
+          {
+            "procedure": "pcx86-abi3-pc-dos-workbench-v1",
+            "evidenceSha256": "272f02c54d5e1eea6529a00a33334bba1e10672a0511c37dd2f132430f779270",
+            "revision": 1,
+            "result": "passed",
+            "reason": "read-only floppy, FDISK, FORMAT, marker readback after cold capture, gallery and disposal"
+          },
+          {
+            "procedure": "pcx86-abi3-pc-dos-workbench-v1",
+            "evidenceSha256": "a33c320c9fdeb52578b5e6e58304d86dd7c0ff886617fc27a6383e462285a6e6",
+            "revision": 1,
+            "result": "passed",
+            "reason": "read-only floppy, FDISK, FORMAT, marker readback after cold capture, gallery and disposal"
+          }
+        ],
+        "priorL2Limitation": "harness-limitation-no-calibrated-observer",
+        "eligibilityCandidate": "validated-review",
+        "targetEligibility": "not-established"
       }
     },
     {
@@ -2507,6 +3066,21 @@
       "l3": {
         "result": "not-run",
         "reason": "not-selected-for-guest-sample"
+      },
+      "continuation": {
+        "l2": [
+          {
+            "procedure": "pcx86-abi3-real-firmware-v1",
+            "evidenceSha256": "3f1e13ce94faae175a70d4c50ee33b64121b008641de866b7ac78488e6f29ff5",
+            "revision": 1,
+            "result": "passed",
+            "reason": "rom-basic-and-observable-keyboard-response",
+            "milestone": "rom-basic"
+          }
+        ],
+        "priorL2Limitation": "harness-limitation-no-calibrated-observer",
+        "eligibilityCandidate": "experimental-review",
+        "targetEligibility": "not-established"
       }
     },
     {
@@ -2539,6 +3113,20 @@
       "l3": {
         "result": "not-run",
         "reason": "not-selected-for-guest-sample"
+      },
+      "continuation": {
+        "l2": [
+          {
+            "procedure": "pcx86-abi3-real-firmware-v1",
+            "evidenceSha256": "df5bfa3c37625f57a577cd734b5c77eb3f3441678d770aefe777a2e0c7e82212",
+            "revision": 1,
+            "result": "passed",
+            "reason": "rom-basic-and-observable-keyboard-response",
+            "milestone": "rom-basic"
+          }
+        ],
+        "eligibilityCandidate": "experimental-review",
+        "targetEligibility": "not-established"
       }
     },
     {
@@ -2569,6 +3157,20 @@
       "l3": {
         "result": "not-run",
         "reason": "not-selected-for-guest-sample"
+      },
+      "continuation": {
+        "l2": [
+          {
+            "procedure": "pcx86-abi3-real-firmware-v1",
+            "evidenceSha256": "dab078e4392665725493b6d1fbc2e5385e484d9291369da23976223f36a18fee",
+            "revision": 1,
+            "result": "inconclusive",
+            "reason": "no-decodable-firmware-text",
+            "milestone": null
+          }
+        ],
+        "priorL2Limitation": "harness-limitation-no-calibrated-observer",
+        "targetEligibility": "not-established"
       }
     },
     {
@@ -2599,6 +3201,20 @@
       "l3": {
         "result": "not-run",
         "reason": "not-selected-for-guest-sample"
+      },
+      "continuation": {
+        "l2": [
+          {
+            "procedure": "pcx86-abi3-real-firmware-v1",
+            "evidenceSha256": "97d3fa5eb73a61d6bd306ae2f79bc474da7563063e0e885bbfc8804f5dd3b13e",
+            "revision": 1,
+            "result": "inconclusive",
+            "reason": "decoded-text-without-calibrated-firmware-milestone",
+            "milestone": null
+          }
+        ],
+        "priorL2Limitation": "harness-limitation-no-calibrated-observer",
+        "targetEligibility": "not-established"
       }
     },
     {
@@ -2629,6 +3245,20 @@
       "l3": {
         "result": "not-run",
         "reason": "not-selected-for-guest-sample"
+      },
+      "continuation": {
+        "l2": [
+          {
+            "procedure": "pcx86-abi3-real-firmware-v1",
+            "evidenceSha256": "233d2871140d90fa7bb36a703883f485a52121e9ef39358d9ee0d9db35e25935",
+            "revision": 1,
+            "result": "inconclusive",
+            "reason": "no-decodable-firmware-text",
+            "milestone": null
+          }
+        ],
+        "priorL2Limitation": "harness-limitation-no-calibrated-observer",
+        "targetEligibility": "not-established"
       }
     },
     {
@@ -2659,6 +3289,20 @@
       "l3": {
         "result": "not-run",
         "reason": "not-selected-for-guest-sample"
+      },
+      "continuation": {
+        "l2": [
+          {
+            "procedure": "pcx86-abi3-real-firmware-v1",
+            "evidenceSha256": "36f5e6dc8df05945dc103c30b2251346f82d4b269fc42e514aa7f8bc3c8f30da",
+            "revision": 1,
+            "result": "inconclusive",
+            "reason": "decoded-text-without-calibrated-firmware-milestone",
+            "milestone": null
+          }
+        ],
+        "priorL2Limitation": "harness-limitation-no-calibrated-observer",
+        "targetEligibility": "not-established"
       }
     },
     {
@@ -2689,6 +3333,20 @@
       "l3": {
         "result": "not-run",
         "reason": "not-selected-for-guest-sample"
+      },
+      "continuation": {
+        "l2": [
+          {
+            "procedure": "pcx86-abi3-real-firmware-v1",
+            "evidenceSha256": "b51a202bed5746f9248e746b06f414b1dbb22a80322ec78c2fd7f11abd95284f",
+            "revision": 1,
+            "result": "inconclusive",
+            "reason": "no-decodable-firmware-text",
+            "milestone": null
+          }
+        ],
+        "priorL2Limitation": "harness-limitation-no-calibrated-observer",
+        "targetEligibility": "not-established"
       }
     },
     {
@@ -2719,6 +3377,20 @@
       "l3": {
         "result": "not-run",
         "reason": "not-selected-for-guest-sample"
+      },
+      "continuation": {
+        "l2": [
+          {
+            "procedure": "pcx86-abi3-real-firmware-v1",
+            "evidenceSha256": "9454a9aa7858495d89bbb3b1ed9fd2bd85dcdfe023383a2bf22a2f2849fcddbe",
+            "revision": 1,
+            "result": "inconclusive",
+            "reason": "decoded-text-without-calibrated-firmware-milestone",
+            "milestone": null
+          }
+        ],
+        "priorL2Limitation": "harness-limitation-no-calibrated-observer",
+        "targetEligibility": "not-established"
       }
     },
     {
@@ -2749,6 +3421,20 @@
       "l3": {
         "result": "not-run",
         "reason": "not-selected-for-guest-sample"
+      },
+      "continuation": {
+        "l2": [
+          {
+            "procedure": "pcx86-abi3-real-firmware-v1",
+            "evidenceSha256": "2eb3fdbfef581ee2343fbbb0dd750fc7a9dd9a38726d723dd30e99098da89c00",
+            "revision": 1,
+            "result": "inconclusive",
+            "reason": "no-decodable-firmware-text",
+            "milestone": null
+          }
+        ],
+        "priorL2Limitation": "harness-limitation-no-calibrated-observer",
+        "targetEligibility": "not-established"
       }
     },
     {
@@ -2779,6 +3465,20 @@
       "l3": {
         "result": "not-run",
         "reason": "not-selected-for-guest-sample"
+      },
+      "continuation": {
+        "l2": [
+          {
+            "procedure": "pcx86-abi3-real-firmware-v1",
+            "evidenceSha256": "a4b77124c3c1433990b2423a9002d1373ddf829e5183a4b705aabce9da444b47",
+            "revision": 1,
+            "result": "inconclusive",
+            "reason": "no-decodable-firmware-text",
+            "milestone": null
+          }
+        ],
+        "priorL2Limitation": "harness-limitation-no-calibrated-observer",
+        "targetEligibility": "not-established"
       }
     },
     {
@@ -2809,6 +3509,20 @@
       "l3": {
         "result": "not-run",
         "reason": "not-selected-for-guest-sample"
+      },
+      "continuation": {
+        "l2": [
+          {
+            "procedure": "pcx86-abi3-real-firmware-v1",
+            "evidenceSha256": "7aeaedc0496ac1eaef3dd56c4fed342eca0401a91f96c871b81c38c10a640853",
+            "revision": 1,
+            "result": "inconclusive",
+            "reason": "no-decodable-firmware-text",
+            "milestone": null
+          }
+        ],
+        "priorL2Limitation": "harness-limitation-no-calibrated-observer",
+        "targetEligibility": "not-established"
       }
     },
     {
@@ -2868,6 +3582,20 @@
       "l3": {
         "result": "not-run",
         "reason": "not-selected-for-guest-sample"
+      },
+      "continuation": {
+        "l2": [
+          {
+            "procedure": "pcx86-abi3-real-firmware-v1",
+            "evidenceSha256": "b175e8bc2afdc3b5c3e398be30290d7691117163d570305f5f56914f469c76e0",
+            "revision": 1,
+            "result": "inconclusive",
+            "reason": "decoded-text-without-calibrated-firmware-milestone",
+            "milestone": null
+          }
+        ],
+        "priorL2Limitation": "harness-limitation-no-calibrated-observer",
+        "targetEligibility": "not-established"
       }
     },
     {
@@ -2899,6 +3627,40 @@
         "result": "failed",
         "reason": "runtime-guest-date-prompt-failed",
         "revision": 1
+      },
+      "continuation": {
+        "l2": [
+          {
+            "procedure": "pcx86-abi3-real-firmware-v1",
+            "evidenceSha256": "0543dfcc16f04ef0e6e8e93ddf4d87ebd46448b26bc4ff865dd974dd51ae2e67",
+            "revision": 1,
+            "result": "inconclusive",
+            "reason": "decoded-text-without-calibrated-firmware-milestone",
+            "milestone": null
+          }
+        ],
+        "l2Focused": [
+          {
+            "procedure": "pcx86-abi3-real-firmware-v1",
+            "evidenceSha256": "12565968bad9248c7e5f5dc7e9fbaf7a02f06777ef26e449f435cfa755fd7ae5",
+            "revision": 1,
+            "result": "inconclusive",
+            "reason": "diagnostic-without-confirmed-keyboard-response",
+            "milestone": "diagnostic"
+          }
+        ],
+        "l3": [
+          {
+            "procedure": "pcx86-abi3-pc-dos-workbench-v1",
+            "evidenceSha256": "efa1f9adf86baf0eb5515eb92a509b0e6e812c4b8bfcb0b20a2e669e770eb081",
+            "revision": 1,
+            "result": "passed",
+            "reason": "read-only floppy, FDISK, FORMAT, marker readback after cold capture, gallery and disposal"
+          }
+        ],
+        "priorL2Limitation": "unresolved-cause",
+        "eligibilityCandidate": "validated-review",
+        "targetEligibility": "not-established"
       }
     },
     {
@@ -2958,6 +3720,20 @@
       "l3": {
         "result": "not-run",
         "reason": "not-selected-for-guest-sample"
+      },
+      "continuation": {
+        "l2": [
+          {
+            "procedure": "pcx86-abi3-real-firmware-v1",
+            "evidenceSha256": "bad91c90db27e27640db86ad1bbab4a3d0dab9bf49b3173e0acaa2d7c25f6847",
+            "revision": 1,
+            "result": "inconclusive",
+            "reason": "decoded-text-without-calibrated-firmware-milestone",
+            "milestone": null
+          }
+        ],
+        "priorL2Limitation": "harness-limitation-no-calibrated-observer",
+        "targetEligibility": "not-established"
       }
     },
     {
@@ -3017,6 +3793,20 @@
       "l3": {
         "result": "not-run",
         "reason": "not-selected-for-guest-sample"
+      },
+      "continuation": {
+        "l2": [
+          {
+            "procedure": "pcx86-abi3-real-firmware-v1",
+            "evidenceSha256": "f3736ab613137d47f0446e8e4a8f08f624649513aeb7c8f11dc18e64d9f3c54a",
+            "revision": 1,
+            "result": "inconclusive",
+            "reason": "no-decodable-firmware-text",
+            "milestone": null
+          }
+        ],
+        "priorL2Limitation": "harness-limitation-no-calibrated-observer",
+        "targetEligibility": "not-established"
       }
     },
     {
@@ -3047,6 +3837,20 @@
       "l3": {
         "result": "not-run",
         "reason": "not-selected-for-guest-sample"
+      },
+      "continuation": {
+        "l2": [
+          {
+            "procedure": "pcx86-abi3-real-firmware-v1",
+            "evidenceSha256": "722b704f2c623436e4750c9949a7856673efb681ca9d2c0847819a67fafcf8b7",
+            "revision": 1,
+            "result": "inconclusive",
+            "reason": "decoded-text-without-calibrated-firmware-milestone",
+            "milestone": null
+          }
+        ],
+        "priorL2Limitation": "harness-limitation-no-calibrated-observer",
+        "targetEligibility": "not-established"
       }
     },
     {
@@ -3077,6 +3881,20 @@
       "l3": {
         "result": "not-run",
         "reason": "not-selected-for-guest-sample"
+      },
+      "continuation": {
+        "l2": [
+          {
+            "procedure": "pcx86-abi3-real-firmware-v1",
+            "evidenceSha256": "2366858803e9b523e0d8c7d0fc96aa3e6c0ba85654e07caf47615e810d66ed59",
+            "revision": 1,
+            "result": "inconclusive",
+            "reason": "no-decodable-firmware-text",
+            "milestone": null
+          }
+        ],
+        "priorL2Limitation": "harness-limitation-no-calibrated-observer",
+        "targetEligibility": "not-established"
       }
     },
     {
@@ -3170,6 +3988,20 @@
       "l3": {
         "result": "not-run",
         "reason": "not-selected-for-guest-sample"
+      },
+      "continuation": {
+        "l2": [
+          {
+            "procedure": "pcx86-abi3-real-firmware-v1",
+            "evidenceSha256": "2effcd9d101862effd18d12e7c07e0cee1c6ebf71b5c2e615da45c1a8905a130",
+            "revision": 1,
+            "result": "inconclusive",
+            "reason": "decoded-text-without-calibrated-firmware-milestone",
+            "milestone": null
+          }
+        ],
+        "priorL2Limitation": "harness-limitation-no-calibrated-observer",
+        "targetEligibility": "not-established"
       }
     },
     {
@@ -3200,6 +4032,20 @@
       "l3": {
         "result": "not-run",
         "reason": "not-selected-for-guest-sample"
+      },
+      "continuation": {
+        "l2": [
+          {
+            "procedure": "pcx86-abi3-real-firmware-v1",
+            "evidenceSha256": "f01d5fcd9bef1a57f9083c53f976e420e30a7b638d541fd2e3a95d656a779d73",
+            "revision": 1,
+            "result": "inconclusive",
+            "reason": "decoded-text-without-calibrated-firmware-milestone",
+            "milestone": null
+          }
+        ],
+        "priorL2Limitation": "harness-limitation-no-calibrated-observer",
+        "targetEligibility": "not-established"
       }
     },
     {
@@ -3230,6 +4076,40 @@
       "l3": {
         "result": "not-run",
         "reason": "not-selected-for-guest-sample"
+      },
+      "continuation": {
+        "l2": [
+          {
+            "procedure": "pcx86-abi3-real-firmware-v1",
+            "evidenceSha256": "c442bb82a25d51b1dc2a60ac35c7f91d152f9b8f7783dc35516ccb36cbfb1dc5",
+            "revision": 1,
+            "result": "inconclusive",
+            "reason": "no-decodable-firmware-text",
+            "milestone": null
+          }
+        ],
+        "l2Focused": [
+          {
+            "procedure": "pcx86-abi3-real-firmware-v1",
+            "evidenceSha256": "e6c14c0c8c8136d03147bb1e46cb01a73604d6163b49410a2015a11e524e898d",
+            "revision": 1,
+            "result": "inconclusive",
+            "reason": "no-decodable-firmware-text",
+            "milestone": null
+          }
+        ],
+        "l3": [
+          {
+            "procedure": "pcx86-abi3-pc-dos-workbench-v1",
+            "evidenceSha256": "11c9878c30fd96f93f409fe8f83585711b71ad5071d9a6c20fd50019f2b31288",
+            "revision": 1,
+            "result": "passed",
+            "reason": "read-only floppy, FDISK, FORMAT, marker readback after cold capture, gallery and disposal"
+          }
+        ],
+        "priorL2Limitation": "harness-limitation-no-calibrated-observer",
+        "eligibilityCandidate": "validated-review",
+        "targetEligibility": "not-established"
       }
     },
     {
@@ -3260,6 +4140,21 @@
       "l3": {
         "result": "not-run",
         "reason": "not-selected-for-guest-sample"
+      },
+      "continuation": {
+        "l2": [
+          {
+            "procedure": "pcx86-abi3-real-firmware-v1",
+            "evidenceSha256": "ac63ade417635ab601cd11a775f571fece0724fd661fe31759933d4019de9a12",
+            "revision": 1,
+            "result": "passed",
+            "reason": "rom-basic-and-observable-keyboard-response",
+            "milestone": "rom-basic"
+          }
+        ],
+        "priorL2Limitation": "harness-limitation-no-calibrated-observer",
+        "eligibilityCandidate": "experimental-review",
+        "targetEligibility": "not-established"
       }
     },
     {
@@ -3348,6 +4243,20 @@
       "l3": {
         "result": "not-run",
         "reason": "not-selected-for-guest-sample"
+      },
+      "continuation": {
+        "l2": [
+          {
+            "procedure": "pcx86-abi3-real-firmware-v1",
+            "evidenceSha256": "f2661404d4b7a01247ad1540b5984f187c7149c05450948c7f1623861c775847",
+            "revision": 1,
+            "result": "inconclusive",
+            "reason": "decoded-text-without-calibrated-firmware-milestone",
+            "milestone": null
+          }
+        ],
+        "priorL2Limitation": "harness-limitation-no-calibrated-observer",
+        "targetEligibility": "not-established"
       }
     },
     {
@@ -3407,6 +4316,20 @@
       "l3": {
         "result": "not-run",
         "reason": "not-selected-for-guest-sample"
+      },
+      "continuation": {
+        "l2": [
+          {
+            "procedure": "pcx86-abi3-real-firmware-v1",
+            "evidenceSha256": "c44f63c56324f20239615063eea8f756607ffcb2e6d293eda37e12be0d1d4e5f",
+            "revision": 1,
+            "result": "inconclusive",
+            "reason": "decoded-text-without-calibrated-firmware-milestone",
+            "milestone": null
+          }
+        ],
+        "priorL2Limitation": "harness-limitation-no-calibrated-observer",
+        "targetEligibility": "not-established"
       }
     },
     {
@@ -3437,6 +4360,21 @@
       "l3": {
         "result": "not-run",
         "reason": "not-selected-for-guest-sample"
+      },
+      "continuation": {
+        "l2": [
+          {
+            "procedure": "pcx86-abi3-real-firmware-v1",
+            "evidenceSha256": "278ed1008704f9c4ff9bd07e28a5fa47ba7774a6563d3fbe98af485962bd793a",
+            "revision": 1,
+            "result": "passed",
+            "reason": "rom-basic-and-observable-keyboard-response",
+            "milestone": "rom-basic"
+          }
+        ],
+        "priorL2Limitation": "harness-limitation-no-calibrated-observer",
+        "eligibilityCandidate": "experimental-review",
+        "targetEligibility": "not-established"
       }
     },
     {
@@ -3467,6 +4405,20 @@
       "l3": {
         "result": "not-run",
         "reason": "not-selected-for-guest-sample"
+      },
+      "continuation": {
+        "l2": [
+          {
+            "procedure": "pcx86-abi3-real-firmware-v1",
+            "evidenceSha256": "eaabd2847d6a9c72e237f7daaeb7d34ffc3db9c286f85ce1fd1c9be5f2273503",
+            "revision": 1,
+            "result": "inconclusive",
+            "reason": "no-decodable-firmware-text",
+            "milestone": null
+          }
+        ],
+        "priorL2Limitation": "harness-limitation-no-calibrated-observer",
+        "targetEligibility": "not-established"
       }
     },
     {
@@ -3560,6 +4512,20 @@
       "l3": {
         "result": "not-run",
         "reason": "not-selected-for-guest-sample"
+      },
+      "continuation": {
+        "l2": [
+          {
+            "procedure": "pcx86-abi3-real-firmware-v1",
+            "evidenceSha256": "c5a3d1cc56099cc7e59b50bdd6851b0b7d31523a4108cf8de0de34b9860653e2",
+            "revision": 1,
+            "result": "inconclusive",
+            "reason": "decoded-text-without-calibrated-firmware-milestone",
+            "milestone": null
+          }
+        ],
+        "priorL2Limitation": "harness-limitation-no-calibrated-observer",
+        "targetEligibility": "not-established"
       }
     },
     {
@@ -3590,6 +4556,21 @@
       "l3": {
         "result": "not-run",
         "reason": "not-selected-for-guest-sample"
+      },
+      "continuation": {
+        "l2": [
+          {
+            "procedure": "pcx86-abi3-real-firmware-v1",
+            "evidenceSha256": "78e68d8a4dafad1298dc386bcdddf6349dcb8ba58d23a781a70825c33a54e8d4",
+            "revision": 1,
+            "result": "passed",
+            "reason": "rom-basic-and-observable-keyboard-response",
+            "milestone": "rom-basic"
+          }
+        ],
+        "priorL2Limitation": "harness-limitation-no-calibrated-observer",
+        "eligibilityCandidate": "experimental-review",
+        "targetEligibility": "not-established"
       }
     },
     {
@@ -3707,6 +4688,21 @@
       "l3": {
         "result": "not-run",
         "reason": "not-selected-for-guest-sample"
+      },
+      "continuation": {
+        "l2": [
+          {
+            "procedure": "pcx86-abi3-real-firmware-v1",
+            "evidenceSha256": "283674dfaa9487e1ccc5f258652b2ed0685b3de5eddfb318940a2c1c0212fb5b",
+            "revision": 1,
+            "result": "passed",
+            "reason": "rom-basic-and-observable-keyboard-response",
+            "milestone": "rom-basic"
+          }
+        ],
+        "priorL2Limitation": "harness-limitation-no-calibrated-observer",
+        "eligibilityCandidate": "experimental-review",
+        "targetEligibility": "not-established"
       }
     },
     {
@@ -3766,6 +4762,20 @@
       "l3": {
         "result": "not-run",
         "reason": "not-selected-for-guest-sample"
+      },
+      "continuation": {
+        "l2": [
+          {
+            "procedure": "pcx86-abi3-real-firmware-v1",
+            "evidenceSha256": "6225477c0cb88426890b31e6501a7b85caf94f666fc03f6408f3edd3d6fe451b",
+            "revision": 1,
+            "result": "inconclusive",
+            "reason": "decoded-text-without-calibrated-firmware-milestone",
+            "milestone": null
+          }
+        ],
+        "priorL2Limitation": "harness-limitation-no-calibrated-observer",
+        "targetEligibility": "not-established"
       }
     },
     {
@@ -3796,6 +4806,20 @@
       "l3": {
         "result": "not-run",
         "reason": "not-selected-for-guest-sample"
+      },
+      "continuation": {
+        "l2": [
+          {
+            "procedure": "pcx86-abi3-real-firmware-v1",
+            "evidenceSha256": "c6d6f80dac0aaed8d5b46724bf0fb908f02ee3353341b6bc4a37de87a34f7e4b",
+            "revision": 1,
+            "result": "inconclusive",
+            "reason": "no-decodable-firmware-text",
+            "milestone": null
+          }
+        ],
+        "priorL2Limitation": "harness-limitation-no-calibrated-observer",
+        "targetEligibility": "not-established"
       }
     },
     {
@@ -3913,6 +4937,20 @@
       "l3": {
         "result": "not-run",
         "reason": "not-selected-for-guest-sample"
+      },
+      "continuation": {
+        "l2": [
+          {
+            "procedure": "pcx86-abi3-real-firmware-v1",
+            "evidenceSha256": "abdfca8694606e5ced972b363f2b18d00581a427c324cc1b25d9c43ae455a96f",
+            "revision": 1,
+            "result": "inconclusive",
+            "reason": "no-decodable-firmware-text",
+            "milestone": null
+          }
+        ],
+        "priorL2Limitation": "harness-limitation-no-calibrated-observer",
+        "targetEligibility": "not-established"
       }
     },
     {
@@ -4031,6 +5069,20 @@
       "l3": {
         "result": "not-run",
         "reason": "not-selected-for-guest-sample"
+      },
+      "continuation": {
+        "l2": [
+          {
+            "procedure": "pcx86-abi3-real-firmware-v1",
+            "evidenceSha256": "40026a58ba6d12ee9c0b0242257be25609132a401450eeea5cc94f975f292d63",
+            "revision": 1,
+            "result": "inconclusive",
+            "reason": "no-decodable-firmware-text",
+            "milestone": null
+          }
+        ],
+        "priorL2Limitation": "harness-limitation-no-calibrated-observer",
+        "targetEligibility": "not-established"
       }
     },
     {
@@ -4061,6 +5113,20 @@
       "l3": {
         "result": "not-run",
         "reason": "not-selected-for-guest-sample"
+      },
+      "continuation": {
+        "l2": [
+          {
+            "procedure": "pcx86-abi3-real-firmware-v1",
+            "evidenceSha256": "3fb3bfd4706d6db58dddd32a5483bba45cf764ffd109f68983898772916b78cf",
+            "revision": 1,
+            "result": "inconclusive",
+            "reason": "no-decodable-firmware-text",
+            "milestone": null
+          }
+        ],
+        "priorL2Limitation": "harness-limitation-no-calibrated-observer",
+        "targetEligibility": "not-established"
       }
     },
     {
@@ -4091,6 +5157,20 @@
       "l3": {
         "result": "not-run",
         "reason": "not-selected-for-guest-sample"
+      },
+      "continuation": {
+        "l2": [
+          {
+            "procedure": "pcx86-abi3-real-firmware-v1",
+            "evidenceSha256": "118a9413fad17ac6dffc17e6a636f9b8c037a8ff56795dbb490636bb99ec8e86",
+            "revision": 1,
+            "result": "inconclusive",
+            "reason": "decoded-text-without-calibrated-firmware-milestone",
+            "milestone": null
+          }
+        ],
+        "priorL2Limitation": "harness-limitation-no-calibrated-observer",
+        "targetEligibility": "not-established"
       }
     },
     {
@@ -4121,6 +5201,20 @@
       "l3": {
         "result": "not-run",
         "reason": "not-selected-for-guest-sample"
+      },
+      "continuation": {
+        "l2": [
+          {
+            "procedure": "pcx86-abi3-real-firmware-v1",
+            "evidenceSha256": "4eeaf2c453f7aedf45abe62078daedc94cdda13ad368caa7b23704ee3e92e388",
+            "revision": 1,
+            "result": "inconclusive",
+            "reason": "no-decodable-firmware-text",
+            "milestone": null
+          }
+        ],
+        "priorL2Limitation": "harness-limitation-no-calibrated-observer",
+        "targetEligibility": "not-established"
       }
     },
     {
@@ -4151,6 +5245,20 @@
       "l3": {
         "result": "not-run",
         "reason": "not-selected-for-guest-sample"
+      },
+      "continuation": {
+        "l2": [
+          {
+            "procedure": "pcx86-abi3-real-firmware-v1",
+            "evidenceSha256": "439ba780ea76f1f74bd85a3eb35dd4ed103105a5b8e25f9affb81f4a9c58292c",
+            "revision": 1,
+            "result": "inconclusive",
+            "reason": "decoded-text-without-calibrated-firmware-milestone",
+            "milestone": null
+          }
+        ],
+        "priorL2Limitation": "unresolved-cause",
+        "targetEligibility": "not-established"
       }
     },
     {
@@ -4210,6 +5318,20 @@
       "l3": {
         "result": "not-run",
         "reason": "not-selected-for-guest-sample"
+      },
+      "continuation": {
+        "l2": [
+          {
+            "procedure": "pcx86-abi3-real-firmware-v1",
+            "evidenceSha256": "58c3d93be7c459b4a2e82981ae7268e080bf56be4aad2b127854946e996a23ac",
+            "revision": 1,
+            "result": "inconclusive",
+            "reason": "decoded-text-without-calibrated-firmware-milestone",
+            "milestone": null
+          }
+        ],
+        "priorL2Limitation": "harness-limitation-no-calibrated-observer",
+        "targetEligibility": "not-established"
       }
     },
     {
@@ -4240,6 +5362,20 @@
       "l3": {
         "result": "not-run",
         "reason": "not-selected-for-guest-sample"
+      },
+      "continuation": {
+        "l2": [
+          {
+            "procedure": "pcx86-abi3-real-firmware-v1",
+            "evidenceSha256": "75d6f945b6ef65e26ab8b8b5ae2c73b37841578ed3ecb61874c79893e8d203b4",
+            "revision": 1,
+            "result": "inconclusive",
+            "reason": "no-decodable-firmware-text",
+            "milestone": null
+          }
+        ],
+        "priorL2Limitation": "harness-limitation-no-calibrated-observer",
+        "targetEligibility": "not-established"
       }
     },
     {
@@ -4328,6 +5464,20 @@
       "l3": {
         "result": "not-run",
         "reason": "not-selected-for-guest-sample"
+      },
+      "continuation": {
+        "l2": [
+          {
+            "procedure": "pcx86-abi3-real-firmware-v1",
+            "evidenceSha256": "2836beeadf58d6ab56821e34681c9f8286eb37620151ccb0ab8ad11171c2c0ce",
+            "revision": 1,
+            "result": "inconclusive",
+            "reason": "decoded-text-without-calibrated-firmware-milestone",
+            "milestone": null
+          }
+        ],
+        "priorL2Limitation": "harness-limitation-no-calibrated-observer",
+        "targetEligibility": "not-established"
       }
     },
     {
@@ -4387,6 +5537,20 @@
       "l3": {
         "result": "not-run",
         "reason": "not-selected-for-guest-sample"
+      },
+      "continuation": {
+        "l2": [
+          {
+            "procedure": "pcx86-abi3-real-firmware-v1",
+            "evidenceSha256": "620f6dfede0ce02e307d172d833dcc5c3ec802efc25d22c7796f2295eeabd0f7",
+            "revision": 1,
+            "result": "inconclusive",
+            "reason": "decoded-text-without-calibrated-firmware-milestone",
+            "milestone": null
+          }
+        ],
+        "priorL2Limitation": "harness-limitation-no-calibrated-observer",
+        "targetEligibility": "not-established"
       }
     },
     {
@@ -4417,6 +5581,20 @@
       "l3": {
         "result": "not-run",
         "reason": "not-selected-for-guest-sample"
+      },
+      "continuation": {
+        "l2": [
+          {
+            "procedure": "pcx86-abi3-real-firmware-v1",
+            "evidenceSha256": "f350e6648e5fd551f1336498ca2d7ac83ba2ba9d80d1f82a960e52a4911cd96b",
+            "revision": 1,
+            "result": "inconclusive",
+            "reason": "no-decodable-firmware-text",
+            "milestone": null
+          }
+        ],
+        "priorL2Limitation": "harness-limitation-no-calibrated-observer",
+        "targetEligibility": "not-established"
       }
     },
     {
@@ -4476,6 +5654,30 @@
       "l3": {
         "result": "not-run",
         "reason": "not-selected-for-guest-sample"
+      },
+      "continuation": {
+        "l2": [
+          {
+            "procedure": "pcx86-abi3-real-firmware-v1",
+            "evidenceSha256": "d4dc5872031a076ceaa2c45e0b308691622bd9b25c2143bc7acf75e8ffa6df3c",
+            "revision": 1,
+            "result": "inconclusive",
+            "reason": "decoded-text-without-calibrated-firmware-milestone",
+            "milestone": null
+          }
+        ],
+        "l3": [
+          {
+            "procedure": "pcx86-abi3-pc-dos-workbench-v1",
+            "evidenceSha256": "9d6e442e197c47f235cdef13fe1a9edfc8be1ac9d92b9288bbc0769c73999e08",
+            "revision": 1,
+            "result": "passed",
+            "reason": "read-only floppy, FDISK, FORMAT, marker readback after cold capture, gallery and disposal"
+          }
+        ],
+        "priorL2Limitation": "unresolved-cause",
+        "eligibilityCandidate": "validated-review",
+        "targetEligibility": "not-established"
       }
     },
     {
@@ -4506,6 +5708,20 @@
       "l3": {
         "result": "not-run",
         "reason": "not-selected-for-guest-sample"
+      },
+      "continuation": {
+        "l2": [
+          {
+            "procedure": "pcx86-abi3-real-firmware-v1",
+            "evidenceSha256": "23eca3c767ef302d517c5d6689fe897c87109989b83269eeac9eadaab51b96bf",
+            "revision": 1,
+            "result": "inconclusive",
+            "reason": "no-decodable-firmware-text",
+            "milestone": null
+          }
+        ],
+        "priorL2Limitation": "harness-limitation-no-calibrated-observer",
+        "targetEligibility": "not-established"
       }
     },
     {
@@ -4536,6 +5752,20 @@
       "l3": {
         "result": "not-run",
         "reason": "not-selected-for-guest-sample"
+      },
+      "continuation": {
+        "l2": [
+          {
+            "procedure": "pcx86-abi3-real-firmware-v1",
+            "evidenceSha256": "0b8767ad0db9addd3d776a0c6f50d8a8aa0ea0d7e1b9c95571e1ff8e14997959",
+            "revision": 1,
+            "result": "inconclusive",
+            "reason": "decoded-text-without-calibrated-firmware-milestone",
+            "milestone": null
+          }
+        ],
+        "priorL2Limitation": "unresolved-cause",
+        "targetEligibility": "not-established"
       }
     },
     {
@@ -4566,6 +5796,20 @@
       "l3": {
         "result": "not-run",
         "reason": "not-selected-for-guest-sample"
+      },
+      "continuation": {
+        "l2": [
+          {
+            "procedure": "pcx86-abi3-real-firmware-v1",
+            "evidenceSha256": "ff43862ee76d79acfa8f9049d14e68509c15b0f2722421553dfb386ae03af5a1",
+            "revision": 1,
+            "result": "inconclusive",
+            "reason": "no-decodable-firmware-text",
+            "milestone": null
+          }
+        ],
+        "priorL2Limitation": "harness-limitation-no-calibrated-observer",
+        "targetEligibility": "not-established"
       }
     },
     {
@@ -4683,6 +5927,20 @@
       "l3": {
         "result": "not-run",
         "reason": "not-selected-for-guest-sample"
+      },
+      "continuation": {
+        "l2": [
+          {
+            "procedure": "pcx86-abi3-real-firmware-v1",
+            "evidenceSha256": "43c992815ec3b882598d39371db84bfd0eb8e2ba928630d580f0eeccc541705d",
+            "revision": 1,
+            "result": "inconclusive",
+            "reason": "decoded-text-without-calibrated-firmware-milestone",
+            "milestone": null
+          }
+        ],
+        "priorL2Limitation": "harness-limitation-no-calibrated-observer",
+        "targetEligibility": "not-established"
       }
     },
     {
@@ -4747,6 +6005,20 @@
       "l3": {
         "result": "not-run",
         "reason": "not-selected-for-guest-sample"
+      },
+      "continuation": {
+        "l2": [
+          {
+            "procedure": "pcx86-abi3-real-firmware-v1",
+            "evidenceSha256": "d45902fbec726cff91e399f333979b1d87688888cc0bdf69e47f120a316093c1",
+            "revision": 1,
+            "result": "inconclusive",
+            "reason": "decoded-text-without-calibrated-firmware-milestone",
+            "milestone": null
+          }
+        ],
+        "priorL2Limitation": "harness-limitation-no-calibrated-observer",
+        "targetEligibility": "not-established"
       }
     },
     {
@@ -4777,6 +6049,20 @@
       "l3": {
         "result": "not-run",
         "reason": "not-selected-for-guest-sample"
+      },
+      "continuation": {
+        "l2": [
+          {
+            "procedure": "pcx86-abi3-real-firmware-v1",
+            "evidenceSha256": "dc56eb71da012c2868d4c2c5909db9811c841e49c5660c565491a2ff539f53da",
+            "revision": 1,
+            "result": "inconclusive",
+            "reason": "decoded-text-without-calibrated-firmware-milestone",
+            "milestone": null
+          }
+        ],
+        "priorL2Limitation": "harness-limitation-no-calibrated-observer",
+        "targetEligibility": "not-established"
       }
     },
     {
@@ -4836,6 +6122,20 @@
       "l3": {
         "result": "not-run",
         "reason": "not-selected-for-guest-sample"
+      },
+      "continuation": {
+        "l2": [
+          {
+            "procedure": "pcx86-abi3-real-firmware-v1",
+            "evidenceSha256": "ac0f53992014a177f9a72538b1c67757105374da436eea79da64e5f77f09b8f0",
+            "revision": 1,
+            "result": "inconclusive",
+            "reason": "no-decodable-firmware-text",
+            "milestone": null
+          }
+        ],
+        "priorL2Limitation": "harness-limitation-no-calibrated-observer",
+        "targetEligibility": "not-established"
       }
     },
     {
@@ -4866,7 +6166,47 @@
       "l3": {
         "result": "not-run",
         "reason": "not-selected-for-guest-sample"
+      },
+      "continuation": {
+        "l2": [
+          {
+            "procedure": "pcx86-abi3-real-firmware-v1",
+            "evidenceSha256": "d374b05cc10d6a3e4c1c6ef54b7a07f699cec2f396091f230fda133e49cd356c",
+            "revision": 1,
+            "result": "inconclusive",
+            "reason": "no-decodable-firmware-text",
+            "milestone": null
+          }
+        ],
+        "priorL2Limitation": "harness-limitation-no-calibrated-observer",
+        "targetEligibility": "not-established"
       }
     }
-  ]
+  ],
+  "continuation": {
+    "nativeXmlRoots": 109,
+    "constructionDefinitions": 88,
+    "historicalTuples": 130,
+    "exactHistoricalMemberships": 85,
+    "l1ExactLocalScopePasses": 85,
+    "l2FullCampaign": {
+      "passed": 8,
+      "failed": 0,
+      "inconclusive": 77
+    },
+    "l2FocusedReruns": {
+      "passed": 0,
+      "failed": 0,
+      "inconclusive": 7
+    },
+    "l3FullPassedScopes": 4,
+    "l3FullPassingRuns": 5,
+    "l3InitialPartialScopes": 1,
+    "l3InitialFailedScopes": 1,
+    "candidateExactScopes": {
+      "experimentalReview": 8,
+      "validatedReview": 4
+    },
+    "newOperationalEligibility": 0
+  }
 }

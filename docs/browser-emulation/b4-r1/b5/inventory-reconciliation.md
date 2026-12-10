@@ -43,3 +43,27 @@ verify the actual original/decoded storage files on a candidate media root. A lo
 historical rehearsal is not target evidence: take a fresh managed target export and review
 every conflict, unsupported, missing, or multiple match before import. The importer
 rechecks the revision census and bytes and refuses stale or conflicting proposals.
+
+## Three historical revision ambiguities
+
+The exact historical memberships below exist in both revisions 1 and 2. A published or
+newer revision is not, by itself, evidence that it is the intended association.
+
+| XML root relative to `machines/pcx86`  | Historical tuple              |
+| -------------------------------------- | ----------------------------- |
+| `ibm/5150/cga/256kb/machine.xml`       | `config-9fbbe8a61850c1a18cd8` |
+| `ibm/5160/cga/640kb/machine.xml`       | `config-82fd7b5061557fcf79ef` |
+| `ibm/5170/cga/1024kb/rev3/machine.xml` | `config-f8611ecfdd546471bc08` |
+
+When authorized, the owner can supply only the read-only target census from a healthy
+release with B5 export tooling:
+
+```bash
+umask 077
+sudo /opt/emucat/tooling/bin/emucatctl export-browser-construction > mars-construction-census.json
+```
+
+The offline `reconcile-inventory` command automatically rechecks exact membership with
+that file. If both exact memberships remain, the tool must continue to refuse automatic
+selection; an exact target-specific reviewed membership would be needed. Do not retire a
+revision, remap a VM, or block the other exact associations to get a unique result.

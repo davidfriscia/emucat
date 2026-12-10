@@ -54,10 +54,9 @@ sudo "$CTL" export-browser-construction > after-import.json
 
 7. Verify the output census, import receipt, immutable old bindings, and media. Compare
    with the proposal; where snapshots diverge, regenerate and review instead of forcing
-   an update. The importer does not persist L2/L3 evidence or enable launch. There is
-   **no bulk evidence import command**; record only independently reviewed outcomes through
-   the existing authorized admin flow. Leave ABI 3 unavailable until the evidence,
-   explicit publication and eligibility approval are complete.
+   an update. The importer does not persist L2/L3 evidence or enable launch. Prepare and
+   inspect the [exact-scope review package](qualification-batch.md). Leave ABI 3 unavailable
+   until evidence, explicit publication and eligibility approval are complete.
 
 ## Enable the released runtime, then approve exact scopes
 
@@ -73,12 +72,15 @@ sudo "$CTL" export-browser-construction > after-import.json
    unsuitable. It must differ from app/legacy ports. Configure the separate ingress
    following [the topology decision](runtime-topology.md). Pin acquisition and verification
    occur during `emucatctl update`; do not manually point at a preview or arbitrary tar.
+   This is a three-origin deployment: `PUBLIC_ORIGIN`, existing `BROWSER_RUNTIME_ORIGIN`,
+   and distinct `BROWSER_CONSTRUCTION_RUNTIME_ORIGIN`. Only the application origin serves API
+   or credentials. Keep the two runtime vhosts on independent exact-digest routes.
 10. Use `check`, then `update --expect` for the approved activation release. Verify
     `status`, app `/ready` through host HTTP and HTTPS, both exact runtime digest URLs,
     CSP, cookies, and a wrong digest refusal. Run the [owner checklist](mars-acceptance-checklist.md).
-    Then apply only approved exact-scope publication and eligibility using the existing
-    Hardware Library admin route/UI, respecting Experimental vs Validated and the
-    legacy bindings. Do not publish or qualify a whole definition family as a shortcut.
+    Dry-run and explicitly approve the reviewed qualification batch on the same-origin admin API.
+    Publish only the individually reviewed Hardware Library revisions and inspect exact eligibility,
+    respecting Experimental vs Validated and the legacy bindings. Do not qualify a whole family.
 
 On backup, migration, import, qualification or readiness failure, stop before opening
 to users. Do not substitute a pin, downgrade a binding or edit the database manually.

@@ -5,12 +5,16 @@ candidate, populated inventory rehearsal, and real-media campaign are separate e
 None changes launch eligibility. No PCjs release, production pin, or remote deployment
 was made.
 
+The [B5.1 continuation report](continuation-report.md) and [firmware root-cause audit](firmware-root-cause.md)
+record the new real-media evidence, resumed acceptance gates and remaining blockers.
+
 | Workstream                       | Evidence                                                                                                                           |
 | -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
 | B5.1 and integrated verification | [Completion report](completion-report.md) and [acceptance matrix](acceptance-matrix.md)                                            |
 | B5.2                             | [Runtime candidate, exact recipe and digests](runtime-release.md)                                                                  |
 | B5.3                             | [Inventory reconciliation](inventory-reconciliation.md) and [per-row coverage](coverage.json)                                      |
 | B5.4–B5.5                        | [Qualification framework](qualification-framework.md) and [campaign results](qualification-results.md)                             |
+| Qualification governance         | [Exact-scope batch review](qualification-batch.md)                                                                                 |
 | B5.6                             | [Runtime topology](runtime-topology.md)                                                                                            |
 | B5.7                             | [MARS runbook](mars-deployment-runbook.md), [owner acceptance](mars-acceptance-checklist.md), [recovery](recovery-and-rollback.md) |
 

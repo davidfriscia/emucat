@@ -1,5 +1,35 @@
 # Qualification results
 
+The [B5.1 continuation report](continuation-report.md) updates the results below without
+changing the initial observations. Current per-scope evidence is in [coverage](coverage.json).
+
+## B5.1 firmware results
+
+The 85-scope follow-up on the same Windows artifact recorded eight L2 passes, zero
+executed-test failures, and 77 inconclusive outcomes. All passes were IBM PC 5150 scopes:
+two CGA and six MDA active displays with the decoded ROM BASIC banner and new key echo.
+The confirmed B5 pass is included in those eight. Of the unresolved scopes, 40 produced
+text without a calibrated milestone and 37 did not yield decodable firmware text in
+the bounded observation. Tests of EGA, VGA, VDU and other firmware families do not
+constitute L2 acceptance. Seven exact focused follow-ups yielded three observed
+diagnostics, three undecoded displays and one uncalibrated decoded display; the
+seven are not additional scopes. See [the root-cause audit](firmware-root-cause.md).
+
+## B5.1 real guest storage results
+
+| Exact historical XML root (relative to `machines/pcx86`) | Primary HDD                     | Full L3                                                                                                                                                                                                         |
+| -------------------------------------------------------- | ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ibm/5170/cga/640kb/rev3/machine.xml`                    | AT type 2, `[615,4,17,512]`     | PASS; repeated through the protected batch-review fixture.                                                                                                                                                      |
+| `ibm/5160/cga/640kb/debugger/machine.xml`                | XT type 3, `[306,4,17,512]`     | PASS.                                                                                                                                                                                                           |
+| `ibm/5160/cga/256kb/machine.xml`                         | XT type 3, `[306,4,17,512]`     | PASS with the exact HDD. An isolated floppy-only repeat without the HDD reproduced firmware diagnostic `1701` and the displayed resume prompt; that observation remains a separate failed floppy-only scenario. |
+| `compaq/deskpro386/cga/640kb/machine.xml`                | COMPAQ type 5, `[940,6,17,512]` | PASS after recognizing the displayed `162` setup state and taking its F1 resume path; the first no-resume run timed out waiting for the DOS date prompt.                                                        |
+
+Each pass observed real floppy boot, applicable FDISK and FORMAT, write protection,
+unique marker creation and readback after cold capture, native screenshot gallery and
+disposal. Evidence is for the stated primary disk and PC-DOS fixture, not generic POST on
+an empty controller, a mouse driver, a second HDD, or arbitrary other storage. The four
+passes are candidates for explicit exact-scope review, not active production eligibility.
+
 ## L1: exact candidate assessment
 
 All 88 projected definitions passed schema/canonical identity and production profile

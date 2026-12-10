@@ -4,6 +4,27 @@ This matrix carries forward the PARTIAL, DEFERRED and automation gaps in
 [B4.2 acceptance](../b42/acceptance-matrix.md). PASS is scoped to the indicated evidence;
 it never turns an unavailable production configuration into an eligible one.
 
+## B5.1 continuation decisions
+
+The baseline table below is retained as evidence from the accepted intermediate delivery.
+These decisions supersede its status only for the scopes actually rechecked.
+
+| Gate                                     | Current status         | Evidence or blocker                                                                                                                                                                                                                             |
+| ---------------------------------------- | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Legacy ABI 2 private DOS                 | PASS                   | Published ABI 2 runtime through the real app; reference and Creator PC, XT and AT cases complete the applicable guest, storage, gallery and disposal checks. The earlier loss of observation was not reproduced.                                |
+| Real import interruption                 | PASS locally           | Actual CLI terminated while waiting in an open transaction after writes; unchanged census and empty construction tables, then successful import and exact retry.                                                                                |
+| Family-aware L2                          | PARTIAL                | Rerun on all 85 exact local candidates: eight passed, 77 inconclusive, zero execution failures. Positive firmware evidence is still limited to the tested IBM PC CGA/MDA scopes.                                                                |
+| Real guest storage                       | PASS for tested scopes | IBM AT AT-PIO, two IBM XT XT-DMA scopes, and DeskPro 386 COMPAQ geometry. No inference to other scopes. Serial mouse driver and broader samples remain open.                                                                                    |
+| Batch evidence governance                | PASS locally           | Verification and normalization, protected dry run, explicit atomic approval, exact retry, stale/conflict refusal, administrator attribution, and unchanged global tuple state. No reviews were applied to MARS.                                 |
+| Authorization and live adapter negatives | PARTIAL                | Session expiration with a running frame, non-admin and origin denial, plus live floppy write protection now covered. Remaining injected adapter/cancellation and admin UI breadth are not claimed.                                              |
+| Exact ABI 3 update/rollback pairing      | PARTIAL                | Managed test uses the actual production candidate, real verifier and digest cache; host clients simulated. The earlier real populated SQL/media restore remains valid, but no full managed populated release update and rollback was exercised. |
+| Release, target census and activation    | BLOCKED                | Candidate not published. No final download verification, live target census, production pin update or deployment. Three historical memberships remain ambiguous without approved target evidence.                                               |
+
+See [the continuation report](continuation-report.md) and [qualification results](qualification-results.md)
+for the current quantitative L1/L2/L3 census.
+
+## Initial B5 delivery
+
 | Gate                                 | B4.2 baseline                                                                 | B5 action and evidence                                                                                                                                     | Final status / residual                                                                                                                             |
 | ------------------------------------ | ----------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
 | B5.1 Compose host ingress            | Container readiness only; host ingress failed.                                | Fixed Windows curl output; actual Docker Compose host HTTP, `/ready`, proxy/auth and Agent WebSocket checks passed 49/49.                                  | PASS on Windows; no claim on the earlier cloud host or MARS.                                                                                        |

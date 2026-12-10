@@ -1,5 +1,8 @@
 # B5 completion report — partial
 
+This report records the initial delivery at `6c46cdb`. See the
+[B5.1 continuation report](continuation-report.md) for later results and current gaps.
+
 **Do not publish, activate, or deploy this candidate.** B5 verified a reproducible Windows
 ABI 3 artifact, a historical B3 population and tooling, and actual local cross-origin
 execution. It did not establish production eligibility, a full real-guest regression,

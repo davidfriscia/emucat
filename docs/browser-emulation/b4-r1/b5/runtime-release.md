@@ -45,3 +45,21 @@ deployable release reference. Once the qualification gates pass, publish a new v
 PCjs release at the verified source revision with this archive and sidecar. Download it
 back, recheck length/hash and run the EmuCat verifier before adopting its HTTPS URL in a
 trusted pin. Never replace an existing tag, asset, or cache entry; keep the legacy pin.
+
+After the remaining acceptance gates pass, the release operator can publish from the
+approved, unchanged PCjs revision using the candidate release ID as the tag:
+
+```powershell
+$Tag = 'pcx86-emucat-abi3-b41'
+$Source = '2aecac98c856c9de56567b8a1e8ffee1f9bcf906'
+gh release view $Tag --repo davidfriscia/pcjs
+# Proceed only after confirming this tag/release is unused; use the verified candidate files.
+gh release create $Tag $Archive $Sidecar --repo davidfriscia/pcjs --target $Source --title $Tag --notes-file $ReviewedReleaseNotes
+gh release download $Tag --repo davidfriscia/pcjs --pattern 'pcx86-emucat-abi3-b41.tar' --dir $FreshDownloadDirectory
+Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $FreshDownloadDirectory 'pcx86-emucat-abi3-b41.tar')
+```
+
+Verify the downloaded length, digest and manifest against the table before adopting the pin;
+then verify actual managed acquisition into a new immutable cache and run the paired rollback
+rehearsal. Publication and these final download checks were **not** performed. Do not treat the
+private candidate pin or the disposable managed rehearsal as production release evidence.
