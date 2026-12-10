@@ -1,0 +1,48 @@
+# Qualification procedure
+
+**L1** proves structural/operational compatibility of the exact candidate: definition
+schema and canonical digest, profile admission, exact tuple and membership, original and
+decoded firmware integrity, topology and media geometry, and runtime budgets. It does not
+prove CPU execution or POST. `reconcile-inventory`, `audit-inventory-firmware`, the runtime
+verifier, and the importer's transactional guards produce separate evidence.
+
+**L2** runs the actual production artifact in Chromium, on an isolated local HTTPS Nginx
+origin, through the same ABI 3 frontend transport the app uses. Each case starts in a fresh
+page with verified firmware and no guest medium. Initialization must report the exact
+expected topology, the native display and keyboard are exercised, and the session must
+dispose cleanly. For calibrated single-CGA IBM PC/XT ROM BASIC, a decoded ROM BASIC banner
+followed by a new key echo is the positive firmware milestone. A canvas, successful power
+on, or acknowledged keyboard command does not prove POST. Missing calibrated milestones,
+including expected setup or boot-media prompts that cannot be distinguished automatically,
+remain inconclusive. Uncalibrated display/family results require review, not auto-promotion.
+
+**L3** is a separate run for each exact selected configuration and media identity. The
+implemented IBM CGA floppy slice checks the date and time prompts, read-only PC-DOS floppy,
+guest keyboard, observable `VER`, eject, and disposal. Even a successful slice is partial:
+it does not establish HDD installation/boot, readback after Stop and cold start, serial mouse,
+or persistence in the application gallery. An idle controller does not imply a guest OS
+cache flush. L3 results never apply to a different firmware, topology, artifact or tuple.
+
+Run `pnpm --filter @emucat/api test:e2e e2e/browser-qualification.e2e.test.ts --maxWorkers=1`
+with `EMUCAT_B5_QUALIFICATION_PACKAGE` (verified review proposal),
+`EMUCAT_HARDWARE_TEST_PACKAGE` (original private B3), `EMUCAT_ABI3_PRODUCTION_ARCHIVE` and
+`EMUCAT_ABI3_PRODUCTION_PIN` (exact candidate), `EMUCAT_E2E_TLS_CERT` and `EMUCAT_E2E_TLS_KEY`
+(local TLS), `EMUCAT_BROWSER_PATH` and a fresh private `EMUCAT_B5_QUALIFICATION_OUTPUT`.
+The Chromium launcher restricts trust to the local certificate's SPKI. `EMUCAT_B5_ONLY`
+accepts a comma-separated set of exact definition digests for selective retry.
+`EMUCAT_B5_DOS_FLOPPY` additionally requires the accepted 360 KiB PC-DOS image and an
+explicit supported selection.
+
+Generate local-only TLS material with OpenSSL; do not copy private or production keys:
+
+```powershell
+openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=localhost' -addext 'subjectAltName=DNS:localhost,IP:127.0.0.1' -keyout $env:EMUCAT_E2E_TLS_KEY -out $env:EMUCAT_E2E_TLS_CERT
+```
+
+The test emits versioned JSON per definition with exact membership, firmware and data
+identities, timestamp/environment, scope, state, reason and private PNG reference/digest
+when available. The offline process never writes qualification records. Admin scope and
+origin authorization remain as in [B4.2](../b42/implementation.md#runtime-and-compatibility).
+No bulk qualification-evidence importer exists in this delivery; do not replay test
+output into the admin route. An independent review and explicit eligibility decision are
+required, retaining the Experimental/Validated distinction from ADR 0072.

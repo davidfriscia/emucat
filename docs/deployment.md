@@ -15,6 +15,10 @@ configurable.
 Nothing here has been run on MARS or MOON yet. The steps were exercised against disposable hosts and
 containers only (see [Testing](#testing-this-tooling)).
 
+For optional browser construction on MARS, see the [B5 release and acceptance gates](browser-emulation/b4-r1/b5/mars-deployment-runbook.md).
+`emucatctl export-browser-construction` writes a private, read-only reconciliation census from the
+running API. Import and runtime availability do not qualify a VM.
+
 **The GitHub side is set up by hand.** This repository contains no workflow, runner or webhook, and the
 tooling never creates a repository, a branch or a remote. Before installing, create the GitHub repository,
 push `main`, create `develop`, and add a **read-only deploy key** for each server. There is no GitHub

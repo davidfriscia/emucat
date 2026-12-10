@@ -1,0 +1,4872 @@
+{
+  "format": "emucat.pcx86.b5-coverage",
+  "version": 1,
+  "environment": "local historical MariaDB and Windows Chromium; not a MARS snapshot",
+  "sourceRevision": "7461b71afee6af4ff997d65602ef33b9d9ad28f4",
+  "historicalSha256": "84d5a66f55d34b58f03eeff946f68d636610b0d7740b7ee2db8220b17cbee080",
+  "constructionSha256": "659ad1ddb33e894ffa9beb1bb7dcddaf174fe8adc83b9166ff5deaa72989d2ef",
+  "proposalSha256": "b7b6032011415ab592b0ef7ec8cd1c5ee7e229fce6060a7e6cb207dab87c756b",
+  "profileSha256": "d93512f30266fdce4af71865965d63ad5b8f09251d9d79be9e8e26915575bbed",
+  "runtimeArchiveSha256": "f31da9d0b3590088cca104ab41b07178b9064c8f8ab4cf71ea56944ba301e7ad",
+  "roots": [
+    {
+      "root": "machines/pcx86/att/6300/cga/640kb/debugger/machine.xml",
+      "digest": "1616aa977fef603a44baa974eae20c06c49c5a0ac6110786c938e0b83b755d38",
+      "projection": "fully-projected",
+      "runtimeAdmission": "admitted",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/att/6300/cga/640kb/machine.xml",
+      "digest": "a61bf05cb04275bbd200c426899a6665097355b6425853b4494984f4b0cc1884",
+      "projection": "fully-projected",
+      "runtimeAdmission": "admitted",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/cdp/mpc1600/cga/640kb/debugger/machine.xml",
+      "digest": "4777452dbbd88fe705370c426ea4aaa20e9f64787f912032a0d01277da1180cd",
+      "projection": "fully-projected",
+      "runtimeAdmission": "admitted",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/cdp/mpc1600/cga/640kb/machine.xml",
+      "digest": "717c5d4baf8f6965390b98f336ddac899c1b7422a20ad44b1a2b3ffb94a709a8",
+      "projection": "fully-projected",
+      "runtimeAdmission": "admitted",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/compaq/deskpro386/cga/640kb/debugger/machine.xml",
+      "digest": "ccaad016feb9d973e0ea85e8dd3a58fb9aa295d520e90916694d7da67876d0d5",
+      "projection": "fully-projected",
+      "runtimeAdmission": "admitted",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/compaq/deskpro386/cga/640kb/machine.xml",
+      "digest": "b9dab88ea3768d788dbac6feaa95b29f1610291742b0fc7e8fdcab99cdb46b2f",
+      "projection": "fully-projected",
+      "runtimeAdmission": "admitted",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/compaq/deskpro386/ega/2048kb/debugger/machine.xml",
+      "digest": "7b41586d5add3b2e42c1a2ba6deb9c1528c9fc6b467be12c2bed229900348f3d",
+      "projection": "fully-projected",
+      "runtimeAdmission": "admitted",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/compaq/deskpro386/ega/2048kb/debugger/uncompiled/machine.xml",
+      "digest": "2cad78ec5e0f8ed83b0d0d167c1effc42463cf1cdefff9113713d8107f598cfd",
+      "projection": "fully-projected",
+      "runtimeAdmission": "admitted",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/compaq/deskpro386/ega/2048kb/machine.xml",
+      "digest": "c1000f818e7e34de3edd2b9d5ed916e247cf170f58e8d3150aab5d26d8ecdcd5",
+      "projection": "fully-projected",
+      "runtimeAdmission": "admitted",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/compaq/deskpro386/ega/4096kb/debugger/machine.xml",
+      "digest": "37b8aaf18962a8808d5a8616467ff5bd38327c20501aef444b3daca253b50da2",
+      "projection": "fully-projected",
+      "runtimeAdmission": "admitted",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/compaq/deskpro386/ega/4096kb/machine.xml",
+      "digest": "78f3b62d7b56ed28c5a7c0aeff60cab37ecbb1b9618e9360e0e109ddc9553c9d",
+      "projection": "fully-projected",
+      "runtimeAdmission": "admitted",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/compaq/deskpro386/other/2048kb/debugger/machine.xml",
+      "digest": "540f06ce02cbe4b6d58914693fa1c71a9b77bbbb7723c2e8a281337f679424a5",
+      "projection": "fully-projected",
+      "runtimeAdmission": "admitted",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/compaq/deskpro386/other/2048kb/debugger/visual/machine.xml",
+      "digest": "2b67cf89a26ee2d49b60dffab454b419d9dbbae97bdc5ac77816865c5324711e",
+      "projection": "fully-projected",
+      "runtimeAdmission": "admitted",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/compaq/deskpro386/vga/2048kb/debugger/machine.xml",
+      "digest": "98f03782462be2906c1de28f3928adc39c002cc3245dedbf023d6650965a2356",
+      "projection": "fully-projected",
+      "runtimeAdmission": "admitted",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/compaq/deskpro386/vga/2048kb/debugger/uncompiled/machine.xml",
+      "digest": "f5ca81d155b2f6f8a71c2fea63ed5635cfebd6361a963bc8c9c3e8b83720ef79",
+      "projection": "fully-projected",
+      "runtimeAdmission": "admitted",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/compaq/deskpro386/vga/2048kb/debugger/visual/machine.xml",
+      "digest": "c6f7f73ec4abbe47b3deba7cc5c7f972eac3ccdc68698aa80eb9cd660c4c6110",
+      "projection": "fully-projected",
+      "runtimeAdmission": "admitted",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/compaq/deskpro386/vga/2048kb/machine.xml",
+      "digest": "c59cfba5209e0eed94033b85d96aa9a5206cb7342bd3c406f0a6e14bdeb5ce26",
+      "projection": "fully-projected",
+      "runtimeAdmission": "admitted",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/compaq/deskpro386/vga/2048kb/soundblaster/debugger/machine.xml",
+      "digest": null,
+      "projection": "unsupported-component",
+      "runtimeAdmission": "not-evaluated",
+      "association": "unsupported-construction",
+      "reasons": ["unsupported-component"],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/compaq/deskpro386/vga/2048kb/soundblaster/machine.xml",
+      "digest": null,
+      "projection": "unsupported-component",
+      "runtimeAdmission": "not-evaluated",
+      "association": "unsupported-construction",
+      "reasons": ["unsupported-component"],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/compaq/deskpro386/vga/4096kb/debugger/machine.xml",
+      "digest": "36581d5a1da4bc160625e6e706e46eb44d7be5073bb60124de962c4c4c759c9f",
+      "projection": "fully-projected",
+      "runtimeAdmission": "admitted",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/compaq/deskpro386/vga/4096kb/debugger/uncompiled/machine.xml",
+      "digest": "7e9345e8fa8327cc74c9f59a5e3dfd295904811fd8cbc0606016088119c36916",
+      "projection": "fully-projected",
+      "runtimeAdmission": "admitted",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/compaq/deskpro386/vga/4096kb/debugger/visual/machine.xml",
+      "digest": "acd4ac7f885bc18d1cbc80396438450d08edc7ffde3eea873edcbe2374ded555",
+      "projection": "fully-projected",
+      "runtimeAdmission": "admitted",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/compaq/deskpro386/vga/4096kb/machine.xml",
+      "digest": "6941f2ccaf62252c2e571d6f73350b06f78dc149b9aa00ef0e3359394ef20af8",
+      "projection": "fully-projected",
+      "runtimeAdmission": "admitted",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/compaq/deskpro386/vga/4096kb/soundblaster/debugger/machine.xml",
+      "digest": null,
+      "projection": "unsupported-component",
+      "runtimeAdmission": "not-evaluated",
+      "association": "unsupported-construction",
+      "reasons": ["unsupported-component"],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/compaq/deskpro386/vga/4096kb/soundblaster/machine.xml",
+      "digest": null,
+      "projection": "unsupported-component",
+      "runtimeAdmission": "not-evaluated",
+      "association": "unsupported-construction",
+      "reasons": ["unsupported-component"],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/compaq/lte286/cga/debugger/machine.xml",
+      "digest": "d34bf1c68b75ed20dcc631021a89f0ca54abed5264b5525ff1df2eab7c53ffc8",
+      "projection": "fully-projected",
+      "runtimeAdmission": "admitted",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/compaq/lte286/cga/debugger/uncompiled/machine.xml",
+      "digest": "0a342f05b8e0c02aabe54ce596314b202e5fa14c4ed6b39a93da137bb20604a3",
+      "projection": "fully-projected",
+      "runtimeAdmission": "admitted",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/compaq/lte286/cga/machine.xml",
+      "digest": "35a4e420bb3afeaf83a2c8e29214153d1dc6be3565c6b590851b3a23a19bacae",
+      "projection": "fully-projected",
+      "runtimeAdmission": "admitted",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/compaq/portable/vdu/128kb/debugger/machine.xml",
+      "digest": "b0c6793f1d3e1a89b80dcc497908ae649ce19f8a48c310e974b1f816a169e760",
+      "projection": "fully-projected",
+      "runtimeAdmission": "admitted",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/compaq/portable/vdu/128kb/machine.xml",
+      "digest": "95be5f2538a9b9a229a446ab6c81129768fe161d4e4a4c7ed86387fd2402571e",
+      "projection": "fully-projected",
+      "runtimeAdmission": "admitted",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/ibm/4860/cga/64kb/debugger/machine.xml",
+      "digest": null,
+      "projection": "unresolved-source",
+      "runtimeAdmission": "not-evaluated",
+      "association": "unresolved-dependency",
+      "reasons": ["unresolved-source"],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/ibm/5150/cga/256kb/debugger/machine.xml",
+      "digest": "172185272fbae89873fb5953e8c849c8390701dd02359d6ffaf1c025bfcf8068",
+      "projection": "fully-projected",
+      "runtimeAdmission": "admitted",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/ibm/5150/cga/256kb/machine.xml",
+      "digest": "823d389dd7fd23a7bdd0c03cd8c377d8f644498a4f40d93a96ab7e3ef72e61de",
+      "projection": "fully-projected",
+      "runtimeAdmission": "admitted",
+      "association": "multiple-matches",
+      "reasons": ["multiple-exact-revision-memberships"],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/ibm/5150/cga/384kb/debugger/machine.xml",
+      "digest": "a640a8d4683fe7ff5029814f48e59285b0f1f54595bc60ad67ced9404bc7c0b8",
+      "projection": "fully-projected",
+      "runtimeAdmission": "admitted",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/ibm/5150/cga/64kb/debugger/machine.xml",
+      "digest": "18c0c2741992ae6910da698d71a274f6dee42290b9352b5e4908dcde23fbb905",
+      "projection": "fully-projected",
+      "runtimeAdmission": "admitted",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/ibm/5150/cga/64kb/machine.xml",
+      "digest": "5c52f0ece88625a83d866c1afed1ba3de8f1bfecc91893464645e9c9e5793255",
+      "projection": "fully-projected",
+      "runtimeAdmission": "admitted",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/ibm/5150/custom/machine.xml",
+      "digest": null,
+      "projection": "unsupported-source-construct",
+      "runtimeAdmission": "not-evaluated",
+      "association": "unsupported-construction",
+      "reasons": ["unsupported-source-construct"],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/ibm/5150/dual/64kb/machine.xml",
+      "digest": "c9f07315638395b6f70c46e1ba9707cd51b270e2d334c3deb089340912765ea5",
+      "projection": "fully-projected",
+      "runtimeAdmission": "admitted",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/ibm/5150/mda/256kb/debugger/machine.xml",
+      "digest": "46addfdaf1e69b7b7dc2f240e84d2f5c65af6fbe52d1a493e98b016d9fdd0b30",
+      "projection": "fully-projected",
+      "runtimeAdmission": "admitted",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/ibm/5150/mda/256kb/machine.xml",
+      "digest": "7089dbbd6cf349500aef44fbc79a2bec8da18ac726c70cdd181ce95485dc1a59",
+      "projection": "fully-projected",
+      "runtimeAdmission": "admitted",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/ibm/5150/mda/256kb/rev3/debugger/machine.xml",
+      "digest": "9776f7418ab6c4589ff65888e0624ce5d6ede26fccaa375c0f36a7482ebd8b19",
+      "projection": "fully-projected",
+      "runtimeAdmission": "admitted",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/ibm/5150/mda/256kb/rev3/machine.xml",
+      "digest": "518b5f4115a80b9925619d36cb08b7f1464b8f6cfb96a550e9f1241ae9666c01",
+      "projection": "fully-projected",
+      "runtimeAdmission": "admitted",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/ibm/5150/mda/64kb/debugger/machine.xml",
+      "digest": null,
+      "projection": "unsupported-component",
+      "runtimeAdmission": "not-evaluated",
+      "association": "unsupported-construction",
+      "reasons": ["unsupported-component"],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/ibm/5150/mda/64kb/machine.xml",
+      "digest": "f325fa128cfcbe63febcbfe1fa70c98063139f884eef34bc9ff4daf231dfc65a",
+      "projection": "fully-projected",
+      "runtimeAdmission": "admitted",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/ibm/5160/cga/256kb/array/machine.xml",
+      "digest": "d36360faab9f1ff320aa0c298aa8ddc16f3ab61cd71937ceabb23159ae7e4537",
+      "projection": "fully-projected",
+      "runtimeAdmission": "admitted",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/ibm/5160/cga/256kb/debugger/machine.xml",
+      "digest": "2651668654fc7415fe896f462fdc9c3786b2cedbb76e914c68f53f9d4f6df08e",
+      "projection": "fully-projected",
+      "runtimeAdmission": "admitted",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/ibm/5160/cga/256kb/machine.xml",
+      "digest": "a0cb93898e8721b1ae26fd4b7d0127321949102ad6885109e9bb1018a8bff231",
+      "projection": "fully-projected",
+      "runtimeAdmission": "admitted",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/ibm/5160/cga/512kb/debugger/machine.xml",
+      "digest": null,
+      "projection": "unsupported-component",
+      "runtimeAdmission": "not-evaluated",
+      "association": "unsupported-construction",
+      "reasons": ["unsupported-component"],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/ibm/5160/cga/512kb/machine.xml",
+      "digest": null,
+      "projection": "unsupported-component",
+      "runtimeAdmission": "not-evaluated",
+      "association": "unsupported-construction",
+      "reasons": ["unsupported-component"],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/ibm/5160/cga/640kb/debugger/machine.xml",
+      "digest": "9fd9a5d9f6635adaa291cbf8113d017f1f4869a80ed578a9d033bc8abdc8d993",
+      "projection": "fully-projected",
+      "runtimeAdmission": "admitted",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/ibm/5160/cga/640kb/machine.xml",
+      "digest": "9235a7a417241c93fa207316be5096fb0e5a4e4edf28e638764b96743101fa60",
+      "projection": "fully-projected",
+      "runtimeAdmission": "admitted",
+      "association": "multiple-matches",
+      "reasons": ["multiple-exact-revision-memberships"],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/ibm/5160/cga/640kb/mouse/debugger/machine.xml",
+      "digest": "85fc22e46efaa48fb822e7aa7bac552e420cce245cbdec6cef77d09d4e8b717c",
+      "projection": "fully-projected",
+      "runtimeAdmission": "admitted",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/ibm/5160/cga/640kb/mouse/machine.xml",
+      "digest": "2a91f1cb72229dc60e72a121e00deeb8489c97cef886bc0210c196f7c403813a",
+      "projection": "fully-projected",
+      "runtimeAdmission": "admitted",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/ibm/5160/ega/256kb/color/debugger/machine.xml",
+      "digest": "cfdd97706e645b89570715349b27763e210aebf55dbde0366529ddd7e562ea08",
+      "projection": "fully-projected",
+      "runtimeAdmission": "admitted",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/ibm/5160/ega/256kb/color/machine.xml",
+      "digest": "fe3cbf6f8054b5766c9d94db12d85d63cc0e2d6409bd848391906449c394f990",
+      "projection": "fully-projected",
+      "runtimeAdmission": "admitted",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/ibm/5160/ega/256kb/debugger/machine.xml",
+      "digest": "cdcc3cd563aa3915f74f0e3d9f7f845687c3d428e13887eabe82bf507ca2ef8e",
+      "projection": "fully-projected",
+      "runtimeAdmission": "admitted",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/ibm/5160/ega/256kb/machine.xml",
+      "digest": "3ff7fed4cf5c63d63d54741fc4d928772b7b1e55cdb215159e9d76b16352c59b",
+      "projection": "fully-projected",
+      "runtimeAdmission": "admitted",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/ibm/5160/ega/256kb/mono/debugger/machine.xml",
+      "digest": null,
+      "projection": "ambiguous-semantics",
+      "runtimeAdmission": "not-evaluated",
+      "association": "incomplete-source",
+      "reasons": ["ambiguous-semantics"],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/ibm/5160/ega/256kb/mono/machine.xml",
+      "digest": null,
+      "projection": "ambiguous-semantics",
+      "runtimeAdmission": "not-evaluated",
+      "association": "incomplete-source",
+      "reasons": ["ambiguous-semantics"],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/ibm/5160/ega/512kb/debugger/machine.xml",
+      "digest": null,
+      "projection": "unsupported-component",
+      "runtimeAdmission": "not-evaluated",
+      "association": "unsupported-construction",
+      "reasons": ["unsupported-component"],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/ibm/5160/ega/512kb/machine.xml",
+      "digest": null,
+      "projection": "unsupported-component",
+      "runtimeAdmission": "not-evaluated",
+      "association": "unsupported-construction",
+      "reasons": ["unsupported-component"],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/ibm/5160/ega/512kb/pcsig/debugger/machine.xml",
+      "digest": "9e56c92cb24450ae01621e621fdb5bae2aed4697c50f86bdb9f2ede6143b5e9e",
+      "projection": "fully-projected",
+      "runtimeAdmission": "admitted",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/ibm/5160/ega/512kb/pcsig/machine.xml",
+      "digest": "6974447aa56ca78af24eee2ec353c4ab215555212d8b490f9a35bed8b4241638",
+      "projection": "fully-projected",
+      "runtimeAdmission": "admitted",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/ibm/5160/ega/640kb/array/machine.xml",
+      "digest": "2971b5499ff6865f61151cb96753087e5de2934ff81a51d431d347237afb7f51",
+      "projection": "fully-projected",
+      "runtimeAdmission": "admitted",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/ibm/5160/ega/640kb/debugger/machine.xml",
+      "digest": "181c5cadbfa97e04f7e12771ad877bafbc63ce7d8b5280241f3327be484675a5",
+      "projection": "fully-projected",
+      "runtimeAdmission": "admitted",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/ibm/5160/ega/640kb/machine.xml",
+      "digest": "b401ac2891507ea4729db36ea0a634c4a6a1f7f4a3a5b67a86590d1b0cbc08e9",
+      "projection": "fully-projected",
+      "runtimeAdmission": "admitted",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/ibm/5160/mda/256kb/debugger/machine.xml",
+      "digest": "06a4975dfe155e35bfb4f65b99f56a730144afaa2dd7651613ba391bdf575ed5",
+      "projection": "fully-projected",
+      "runtimeAdmission": "admitted",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/ibm/5160/mda/256kb/fake188/debugger/machine.xml",
+      "digest": "3ba12517b6ca9aa792f03417bee144a9ce05dcdeeb23237ac2d8674f4a6c3444",
+      "projection": "fully-projected",
+      "runtimeAdmission": "admitted",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/ibm/5160/mda/256kb/fake188/machine.xml",
+      "digest": "73d207b89c199016ed1657f94f80bb5aad1b9bcea3069f70ef99fa51b32b0e08",
+      "projection": "fully-projected",
+      "runtimeAdmission": "admitted",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/ibm/5160/mda/256kb/machine.xml",
+      "digest": "c7a268b510f75ab9d294f9ca45dc809d733a1162b098c6475bc1667383fb8566",
+      "projection": "fully-projected",
+      "runtimeAdmission": "admitted",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/ibm/5160/mda/64kb/debugger/machine.xml",
+      "digest": "b5a93d0a030b3289fe69d09bd316e71f8afde5f98694d8565dccbb5dcaa63611",
+      "projection": "fully-projected",
+      "runtimeAdmission": "admitted",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/ibm/5160/vga/640kb/debugger/machine.xml",
+      "digest": "acd372f6595f9ce041f885da910b88e9d8f3cece56144399373bfb939a22408b",
+      "projection": "fully-projected",
+      "runtimeAdmission": "admitted",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/ibm/5160/vga/640kb/machine.xml",
+      "digest": "a527cf4e183f21d221af0edf14ba24558c28a90ef74de41482314873f4ceb4b3",
+      "projection": "fully-projected",
+      "runtimeAdmission": "admitted",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/ibm/5170/cga/1024kb/rev3/debugger/machine.xml",
+      "digest": "1d8920bd7b769cf9a75ba37452506c6d4cb9a33a075f5244a3f6369d35edc681",
+      "projection": "fully-projected",
+      "runtimeAdmission": "admitted",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/ibm/5170/cga/1024kb/rev3/machine.xml",
+      "digest": "a3a265ebd19e5268cb8b6c753821faee212658490b215fd20b869015c91aa856",
+      "projection": "fully-projected",
+      "runtimeAdmission": "admitted",
+      "association": "multiple-matches",
+      "reasons": ["multiple-exact-revision-memberships"],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/ibm/5170/cga/640kb/rev3/debugger/machine.xml",
+      "digest": "ddad7d125025906c2d2975baabf7853dbf59939b88b199591d75a1ab74dc6d14",
+      "projection": "fully-projected",
+      "runtimeAdmission": "admitted",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/ibm/5170/cga/640kb/rev3/machine.xml",
+      "digest": "ccef5f4323bb5d3f77800af5fa0df98bf801d1c5ab51d9c89c0bdb7c02e1d398",
+      "projection": "fully-projected",
+      "runtimeAdmission": "admitted",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/ibm/5170/ega/1024kb/rev1/debugger/machine.xml",
+      "digest": "0c007a2dbb6825266d9a4f9cf715fee45d69a7ae19e1b1822aedc87dae279023",
+      "projection": "fully-projected",
+      "runtimeAdmission": "admitted",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/ibm/5170/ega/1024kb/rev1/machine.xml",
+      "digest": "54fb6ef6aaddffa7a09e6ff60192af4e06a95c62ea0115aa08310959718152d2",
+      "projection": "fully-projected",
+      "runtimeAdmission": "admitted",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/ibm/5170/ega/1024kb/rev3/debugger/machine.xml",
+      "digest": "d012c92569e1e493715e8fa00ed03bed98f1140b7636f65bf3f9d025e3c29f05",
+      "projection": "fully-projected",
+      "runtimeAdmission": "admitted",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/ibm/5170/ega/1024kb/rev3/debugger/visual/machine.xml",
+      "digest": "61d792246c541a583273bda9cea2508db381db719c543433211fa9187056e3d4",
+      "projection": "fully-projected",
+      "runtimeAdmission": "admitted",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/ibm/5170/ega/1024kb/rev3/machine.xml",
+      "digest": "ae0966bc909802742d417f043a26fae7a074b119388d2556c5578d35d02fbccd",
+      "projection": "fully-projected",
+      "runtimeAdmission": "admitted",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/ibm/5170/ega/2048kb/rev3/debugger/machine.xml",
+      "digest": "637639d2ce83e918b37169b497a044cabfdea598a70ff96510a154984dd69f90",
+      "projection": "fully-projected",
+      "runtimeAdmission": "admitted",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/ibm/5170/ega/2048kb/rev3/debugger/visual/machine.xml",
+      "digest": "5427808114bed81c0a44d8601a08d11f0ef01fe33373bfd4faab3982f05f8ff5",
+      "projection": "fully-projected",
+      "runtimeAdmission": "admitted",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/ibm/5170/ega/2048kb/rev3/debugger/vt100/machine.xml",
+      "digest": "4d9a6969c6f8699ed6643ec0ec679d52eae5454bde71a46ffb6c79239fdfd900",
+      "projection": "fully-projected",
+      "runtimeAdmission": "admitted",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/ibm/5170/ega/2048kb/rev3/machine.xml",
+      "digest": "60179e66c3f3c8d6f61cf93ba28176e4bd4a9ce37f0c0458c1658e89d0a28683",
+      "projection": "fully-projected",
+      "runtimeAdmission": "admitted",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/ibm/5170/ega/640kb/rev1/color/debugger/machine.xml",
+      "digest": null,
+      "projection": "unsupported-component",
+      "runtimeAdmission": "not-evaluated",
+      "association": "unsupported-construction",
+      "reasons": ["unsupported-component"],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/ibm/5170/ega/640kb/rev1/color/machine.xml",
+      "digest": "a5d7a68a1ced87b52c3510d965063b5349d11029901e44399fb865949ea492a4",
+      "projection": "fully-projected",
+      "runtimeAdmission": "admitted",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/ibm/5170/ega/640kb/rev1/debugger/machine.xml",
+      "digest": null,
+      "projection": "unsupported-component",
+      "runtimeAdmission": "not-evaluated",
+      "association": "unsupported-construction",
+      "reasons": ["unsupported-component"],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/ibm/5170/ega/640kb/rev1/enhanced/debugger/machine.xml",
+      "digest": null,
+      "projection": "unsupported-component",
+      "runtimeAdmission": "not-evaluated",
+      "association": "unsupported-construction",
+      "reasons": ["unsupported-component"],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/ibm/5170/ega/640kb/rev1/enhanced/machine.xml",
+      "digest": "2078a53f48d7482f09ce0adddf1a5cf3dbcb646bbb2dd22e759054ba772ddc4e",
+      "projection": "fully-projected",
+      "runtimeAdmission": "admitted",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/ibm/5170/ega/640kb/rev1/machine.xml",
+      "digest": "9f985225ba1c235e03209138a52fc1251223c1bc9e563744d92e9ddf4a2793c8",
+      "projection": "fully-projected",
+      "runtimeAdmission": "admitted",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/ibm/5170/ega/640kb/rev1/mono/debugger/machine.xml",
+      "digest": null,
+      "projection": "unsupported-component",
+      "runtimeAdmission": "not-evaluated",
+      "association": "unsupported-construction",
+      "reasons": ["unsupported-component"],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/ibm/5170/ega/640kb/rev1/mono/machine.xml",
+      "digest": "95a45d44aa85663ff87893362912e2ef5e5e60c3ac0c5f20b91163c7a6768162",
+      "projection": "fully-projected",
+      "runtimeAdmission": "admitted",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/ibm/5170/ega/640kb/rev1/testmon/machine.xml",
+      "digest": null,
+      "projection": "unsupported-component",
+      "runtimeAdmission": "not-evaluated",
+      "association": "unsupported-construction",
+      "reasons": ["unsupported-component"],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/ibm/5170/ega/640kb/rev3/debugger/machine.xml",
+      "digest": null,
+      "projection": "unsupported-component",
+      "runtimeAdmission": "not-evaluated",
+      "association": "unsupported-construction",
+      "reasons": ["unsupported-component"],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/ibm/5170/ega/640kb/rev3/machine.xml",
+      "digest": "c0edf5ec975cba5e09bdab67c5021351b408573da492da8dd9ad7a21e6c25ffb",
+      "projection": "fully-projected",
+      "runtimeAdmission": "admitted",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/ibm/5170/mda/640kb/rev3/debugger/machine.xml",
+      "digest": "bcc02c25fa0b0cbcc034b696c28046714cdf56937ba488375a9ba051cb45e440",
+      "projection": "fully-projected",
+      "runtimeAdmission": "admitted",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/ibm/5170/mda/640kb/rev3/machine.xml",
+      "digest": "2f530f74c6426d2a1daed51a641a037ff714abfe7d1c04ae10c71bc65d887e7f",
+      "projection": "fully-projected",
+      "runtimeAdmission": "admitted",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/ibm/5170/vga/2048kb/cdrom/debugger/machine.xml",
+      "digest": null,
+      "projection": "unsupported-component",
+      "runtimeAdmission": "not-evaluated",
+      "association": "unsupported-construction",
+      "reasons": ["unsupported-component"],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/ibm/5170/vga/2048kb/cdrom/machine.xml",
+      "digest": null,
+      "projection": "unsupported-component",
+      "runtimeAdmission": "not-evaluated",
+      "association": "unsupported-construction",
+      "reasons": ["unsupported-component"],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/ibm/5170/vga/2048kb/debugger/machine.xml",
+      "digest": "67deac515b46b09836e9513ab7239d7149544bd89972278ea3f3f371e5ea193f",
+      "projection": "fully-projected",
+      "runtimeAdmission": "admitted",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/ibm/5170/vga/2048kb/machine.xml",
+      "digest": "7fb8199fd8b070ebc222fa2cb7bda8f27a7f28f35fad5395adcc4f556e46b7eb",
+      "projection": "fully-projected",
+      "runtimeAdmission": "admitted",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/ibm/5170/vga/4096kb/debugger/machine.xml",
+      "digest": "5c17e488a7a34515ed30f31fe8ac96549dbe2bab90799e4a97beeac4edd7891a",
+      "projection": "fully-projected",
+      "runtimeAdmission": "admitted",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/ibm/5170/vga/4096kb/machine.xml",
+      "digest": "243bc44d8b4e394118e13b77ff72f5e6d1f2ec7b490be66e823f09e70c92b9eb",
+      "projection": "fully-projected",
+      "runtimeAdmission": "admitted",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/progressive/pro386/ega/2048kb/debugger/machine.xml",
+      "digest": "96ac6e021373f064ed4ebde7e6945529cf80d615f0cf0faa2ee4314bb1ccc0f9",
+      "projection": "fully-projected",
+      "runtimeAdmission": "admitted",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/progressive/pro386/ega/2048kb/machine.xml",
+      "digest": "ba00e42bedb8c0c8b5abc1fb2718347b3de06f8441be463a8a2f108946a96181",
+      "projection": "fully-projected",
+      "runtimeAdmission": "admitted",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/zenith/z150/cga/640kb/debugger/machine.xml",
+      "digest": "65b1374d2eef35b9c2ae3bc5c8f6af35778176169c41c9dbb5185c8a957dec5b",
+      "projection": "fully-projected",
+      "runtimeAdmission": "admitted",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "abi3LaunchEligibility": "not-established"
+    },
+    {
+      "root": "machines/pcx86/zenith/z150/cga/640kb/machine.xml",
+      "digest": "b490b8c5e8181699db5f7c481292b048aa520b5769c5791cac422f377d856df6",
+      "projection": "fully-projected",
+      "runtimeAdmission": "admitted",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "abi3LaunchEligibility": "not-established"
+    }
+  ],
+  "configurations": [
+    {
+      "tupleId": "config-02178cbdb4baeee6fb05",
+      "profileId": "profile-14b4c8f34354dbff6805",
+      "sourceRoot": "machines/pcx86/ibm/5170/vga/4096kb/machine.xml",
+      "definitionDigest": "243bc44d8b4e394118e13b77ff72f5e6d1f2ec7b490be66e823f09e70c92b9eb",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "admitted",
+      "firmwareAudit": {
+        "verified": 2
+      },
+      "l1": "verified-exact-local-candidate",
+      "l2": {
+        "result": "inconclusive",
+        "reason": "manual-review-no-calibrated-firmware-milestone",
+        "revision": 1
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "not-selected-for-guest-sample"
+      }
+    },
+    {
+      "tupleId": "config-033f0a9c398a3355bbba",
+      "profileId": "profile-d5e49982692087f370bf",
+      "sourceRoot": "machines/pcx86/ibm/5150/cga/256kb/debugger/machine.xml",
+      "definitionDigest": "172185272fbae89873fb5953e8c849c8390701dd02359d6ffaf1c025bfcf8068",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "admitted",
+      "firmwareAudit": {
+        "verified": 3
+      },
+      "l1": "verified-exact-local-candidate",
+      "l2": {
+        "result": "inconclusive",
+        "reason": "rom-basic-key-echo-not-confirmed",
+        "revision": 1,
+        "observedMilestone": "ibm-rom-basic-banner"
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "not-selected-for-guest-sample"
+      }
+    },
+    {
+      "tupleId": "config-04deceac6e24b8ee9271",
+      "profileId": "profile-294a97a13fed0a2d5df7",
+      "sourceRoot": "machines/pcx86/ibm/5160/ega/256kb/machine.xml",
+      "definitionDigest": "3ff7fed4cf5c63d63d54741fc4d928772b7b1e55cdb215159e9d76b16352c59b",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "admitted",
+      "firmwareAudit": {
+        "verified": 4
+      },
+      "l1": "verified-exact-local-candidate",
+      "l2": {
+        "result": "inconclusive",
+        "reason": "manual-review-no-calibrated-firmware-milestone",
+        "revision": 1
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "not-selected-for-guest-sample"
+      }
+    },
+    {
+      "tupleId": "config-07348f28e61fdc64ce82",
+      "profileId": "profile-243a061bedffa352dca8",
+      "sourceRoot": "machines/pcx86/ibm/5170/ega/1024kb/rev3/debugger/visual/machine.xml",
+      "definitionDigest": "61d792246c541a583273bda9cea2508db381db719c543433211fa9187056e3d4",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "admitted",
+      "firmwareAudit": {
+        "verified": 2
+      },
+      "l1": "verified-exact-local-candidate",
+      "l2": {
+        "result": "inconclusive",
+        "reason": "manual-review-no-calibrated-firmware-milestone",
+        "revision": 1
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "not-selected-for-guest-sample"
+      }
+    },
+    {
+      "tupleId": "config-07a4a6da08a7818126cf",
+      "profileId": "profile-d5e49982692087f370bf",
+      "sourceRoot": "machines/pcx86/ibm/5150/cga/64kb/machine.xml",
+      "definitionDigest": "5c52f0ece88625a83d866c1afed1ba3de8f1bfecc91893464645e9c9e5793255",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "admitted",
+      "firmwareAudit": {
+        "verified": 3
+      },
+      "l1": "verified-exact-local-candidate",
+      "l2": {
+        "result": "inconclusive",
+        "reason": "calibrated-ibm-rom-basic-banner-not-observed",
+        "revision": 1
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "not-selected-for-guest-sample"
+      }
+    },
+    {
+      "tupleId": "config-09135a75406d907526fb",
+      "profileId": "profile-aa7ebbb2aa9f11ce2f98",
+      "sourceRoot": "machines/pcx86/ibm/5170/ega/1024kb/rev1/machine.xml",
+      "definitionDigest": "54fb6ef6aaddffa7a09e6ff60192af4e06a95c62ea0115aa08310959718152d2",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "admitted",
+      "firmwareAudit": {
+        "verified": 2
+      },
+      "l1": "verified-exact-local-candidate",
+      "l2": {
+        "result": "inconclusive",
+        "reason": "manual-review-no-calibrated-firmware-milestone",
+        "revision": 1
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "not-selected-for-guest-sample"
+      }
+    },
+    {
+      "tupleId": "config-0a9c22d99c887f08c521",
+      "profileId": "profile-66b7656e4ef34c6683fb",
+      "sourceRoot": "machines/pcx86/compaq/deskpro386/ega/2048kb/machine.xml",
+      "definitionDigest": "c1000f818e7e34de3edd2b9d5ed916e247cf170f58e8d3150aab5d26d8ecdcd5",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "admitted",
+      "firmwareAudit": {
+        "verified": 2
+      },
+      "l1": "verified-exact-local-candidate",
+      "l2": {
+        "result": "inconclusive",
+        "reason": "manual-review-no-calibrated-firmware-milestone",
+        "revision": 1
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "not-selected-for-guest-sample"
+      }
+    },
+    {
+      "tupleId": "config-0b597541156816cb6098",
+      "profileId": "profile-9caed4d8f48bbfec785b",
+      "sourceRoot": "machines/pcx86/ibm/5170/ega/640kb/rev1/enhanced/debugger/machine.xml",
+      "definitionDigest": null,
+      "association": "unsupported-construction",
+      "reasons": ["unsupported-component"],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "not-evaluated",
+      "firmwareAudit": {
+        "verified": 2
+      },
+      "l1": "not-established",
+      "l2": {
+        "result": "not-run",
+        "reason": "unsupported-component"
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "unsupported-component"
+      }
+    },
+    {
+      "tupleId": "config-0c645c30ac8691116a6b",
+      "profileId": "profile-e3a9a638c840383c4961",
+      "sourceRoot": "machines/pcx86/ibm/5160/cga/256kb/machine.json",
+      "definitionDigest": null,
+      "association": "no-match",
+      "reasons": ["legacy-json-source-not-an-xml-root"],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "not-evaluated",
+      "firmwareAudit": {
+        "verified": 4
+      },
+      "l1": "not-established",
+      "l2": {
+        "result": "not-run",
+        "reason": "legacy-json-source-not-an-xml-root"
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "legacy-json-source-not-an-xml-root"
+      }
+    },
+    {
+      "tupleId": "config-101d919a705298bcd257",
+      "profileId": "profile-92a6e2c5bfb9eb3660a1",
+      "sourceRoot": "machines/pcx86/ibm/5150/dual/64kb/machine.json",
+      "definitionDigest": null,
+      "association": "no-match",
+      "reasons": ["legacy-json-source-not-an-xml-root"],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "not-evaluated",
+      "firmwareAudit": {
+        "verified": 4
+      },
+      "l1": "not-established",
+      "l2": {
+        "result": "not-run",
+        "reason": "legacy-json-source-not-an-xml-root"
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "legacy-json-source-not-an-xml-root"
+      }
+    },
+    {
+      "tupleId": "config-135b264deab642dc07e8",
+      "profileId": "profile-30b53a279aa20d57cfd9",
+      "sourceRoot": "machines/pcx86/ibm/5160/cga/512kb/debugger/machine.xml",
+      "definitionDigest": null,
+      "association": "unsupported-construction",
+      "reasons": ["unsupported-component"],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "not-evaluated",
+      "firmwareAudit": {
+        "verified": 4
+      },
+      "l1": "not-established",
+      "l2": {
+        "result": "not-run",
+        "reason": "unsupported-component"
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "unsupported-component"
+      }
+    },
+    {
+      "tupleId": "config-14d03701a341bf94152a",
+      "profileId": "profile-d142d3a9896e3fdd5dcc",
+      "sourceRoot": "machines/pcx86/compaq/deskpro386/ega/2048kb/debugger/uncompiled/machine.xml",
+      "definitionDigest": "2cad78ec5e0f8ed83b0d0d167c1effc42463cf1cdefff9113713d8107f598cfd",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "admitted",
+      "firmwareAudit": {
+        "verified": 2
+      },
+      "l1": "verified-exact-local-candidate",
+      "l2": {
+        "result": "inconclusive",
+        "reason": "manual-review-no-calibrated-firmware-milestone",
+        "revision": 1
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "not-selected-for-guest-sample"
+      }
+    },
+    {
+      "tupleId": "config-15d576b31fc164196808",
+      "profileId": "profile-3b4f0b8e4bd3bb610abe",
+      "sourceRoot": "machines/pcx86/ibm/5160/ega/640kb/debugger/machine.xml",
+      "definitionDigest": "181c5cadbfa97e04f7e12771ad877bafbc63ce7d8b5280241f3327be484675a5",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "admitted",
+      "firmwareAudit": {
+        "verified": 4
+      },
+      "l1": "verified-exact-local-candidate",
+      "l2": {
+        "result": "inconclusive",
+        "reason": "manual-review-no-calibrated-firmware-milestone",
+        "revision": 1
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "not-selected-for-guest-sample"
+      }
+    },
+    {
+      "tupleId": "config-16398a07041cb8072173",
+      "profileId": "profile-cd3964fdd51327b40af6",
+      "sourceRoot": "machines/pcx86/ibm/5170/ega/640kb/rev1/mono/machine.xml",
+      "definitionDigest": "95a45d44aa85663ff87893362912e2ef5e5e60c3ac0c5f20b91163c7a6768162",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "admitted",
+      "firmwareAudit": {
+        "verified": 2
+      },
+      "l1": "verified-exact-local-candidate",
+      "l2": {
+        "result": "inconclusive",
+        "reason": "manual-review-no-calibrated-firmware-milestone",
+        "revision": 1
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "not-selected-for-guest-sample"
+      }
+    },
+    {
+      "tupleId": "config-169704bb3b955d94b9c0",
+      "profileId": "profile-09071b6562ce94223989",
+      "sourceRoot": "machines/pcx86/ibm/5170/ega/640kb/rev1/color/machine.xml",
+      "definitionDigest": "a5d7a68a1ced87b52c3510d965063b5349d11029901e44399fb865949ea492a4",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "admitted",
+      "firmwareAudit": {
+        "verified": 2
+      },
+      "l1": "verified-exact-local-candidate",
+      "l2": {
+        "result": "inconclusive",
+        "reason": "manual-review-no-calibrated-firmware-milestone",
+        "revision": 1
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "not-selected-for-guest-sample"
+      }
+    },
+    {
+      "tupleId": "config-177eda04695d768dd858",
+      "profileId": "profile-b7c41a0b0cf4063d66d0",
+      "sourceRoot": "machines/pcx86/ibm/5160/cga/256kb/debugger/machine.xml",
+      "definitionDigest": "2651668654fc7415fe896f462fdc9c3786b2cedbb76e914c68f53f9d4f6df08e",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "admitted",
+      "firmwareAudit": {
+        "verified": 4
+      },
+      "l1": "verified-exact-local-candidate",
+      "l2": {
+        "result": "inconclusive",
+        "reason": "calibrated-ibm-rom-basic-banner-not-observed",
+        "revision": 1
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "not-selected-for-guest-sample"
+      }
+    },
+    {
+      "tupleId": "config-1850c0d1cd8512314d06",
+      "profileId": "profile-ede560a1397a534cf4c3",
+      "sourceRoot": "machines/pcx86/progressive/pro386/ega/2048kb/machine.xml",
+      "definitionDigest": "ba00e42bedb8c0c8b5abc1fb2718347b3de06f8441be463a8a2f108946a96181",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "admitted",
+      "firmwareAudit": {
+        "verified": 2
+      },
+      "l1": "verified-exact-local-candidate",
+      "l2": {
+        "result": "inconclusive",
+        "reason": "manual-review-no-calibrated-firmware-milestone",
+        "revision": 1
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "not-selected-for-guest-sample"
+      }
+    },
+    {
+      "tupleId": "config-188c89cb9f4edec727b4",
+      "profileId": "profile-2784c334ee1a24a57f9b",
+      "sourceRoot": "machines/pcx86/att/6300/cga/640kb/machine.xml",
+      "definitionDigest": "a61bf05cb04275bbd200c426899a6665097355b6425853b4494984f4b0cc1884",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "admitted",
+      "firmwareAudit": {
+        "verified": 2
+      },
+      "l1": "verified-exact-local-candidate",
+      "l2": {
+        "result": "inconclusive",
+        "reason": "manual-review-no-calibrated-firmware-milestone",
+        "revision": 1
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "not-selected-for-guest-sample"
+      }
+    },
+    {
+      "tupleId": "config-1a3621eb0a72fa51ee74",
+      "profileId": "profile-1c8ec0b0db38611d75ed",
+      "sourceRoot": "machines/pcx86/ibm/5170/ega/640kb/rev1/testmon/machine.xml",
+      "definitionDigest": null,
+      "association": "unsupported-construction",
+      "reasons": ["unsupported-component"],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "not-evaluated",
+      "firmwareAudit": {
+        "verified": 2
+      },
+      "l1": "not-established",
+      "l2": {
+        "result": "not-run",
+        "reason": "unsupported-component"
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "unsupported-component"
+      }
+    },
+    {
+      "tupleId": "config-1a49e68a7e0ad6a432bc",
+      "profileId": "profile-8f7fd98db9da3c4af5a1",
+      "sourceRoot": "machines/pcx86/compaq/deskpro386/other/2048kb/debugger/visual/machine.xml",
+      "definitionDigest": "2b67cf89a26ee2d49b60dffab454b419d9dbbae97bdc5ac77816865c5324711e",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "admitted",
+      "firmwareAudit": {
+        "verified": 2
+      },
+      "l1": "verified-exact-local-candidate",
+      "l2": {
+        "result": "inconclusive",
+        "reason": "manual-review-no-calibrated-firmware-milestone",
+        "revision": 1
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "not-selected-for-guest-sample"
+      }
+    },
+    {
+      "tupleId": "config-1c0a52b8a24d17e6d5db",
+      "profileId": "profile-f6d111a396811a5823f9",
+      "sourceRoot": "machines/pcx86/ibm/5170/ega/640kb/rev3/debugger/machine.xml",
+      "definitionDigest": null,
+      "association": "unsupported-construction",
+      "reasons": ["unsupported-component"],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "not-evaluated",
+      "firmwareAudit": {
+        "verified": 2
+      },
+      "l1": "not-established",
+      "l2": {
+        "result": "not-run",
+        "reason": "unsupported-component"
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "unsupported-component"
+      }
+    },
+    {
+      "tupleId": "config-20e377221ec0201f8ede",
+      "profileId": "profile-263eda5e02f983be497d",
+      "sourceRoot": "machines/pcx86/ibm/5170/vga/2048kb/debugger/machine.xml",
+      "definitionDigest": "67deac515b46b09836e9513ab7239d7149544bd89972278ea3f3f371e5ea193f",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "admitted",
+      "firmwareAudit": {
+        "verified": 2
+      },
+      "l1": "verified-exact-local-candidate",
+      "l2": {
+        "result": "inconclusive",
+        "reason": "manual-review-no-calibrated-firmware-milestone",
+        "revision": 1
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "not-selected-for-guest-sample"
+      }
+    },
+    {
+      "tupleId": "config-22a43d2cea843f2e59a6",
+      "profileId": "profile-9a8bbe07407515d473c3",
+      "sourceRoot": "machines/pcx86/zenith/z150/cga/640kb/machine.xml",
+      "definitionDigest": "b490b8c5e8181699db5f7c481292b048aa520b5769c5791cac422f377d856df6",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "admitted",
+      "firmwareAudit": {
+        "verified": 2
+      },
+      "l1": "verified-exact-local-candidate",
+      "l2": {
+        "result": "inconclusive",
+        "reason": "manual-review-no-calibrated-firmware-milestone",
+        "revision": 1
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "not-selected-for-guest-sample"
+      }
+    },
+    {
+      "tupleId": "config-26e0b51e3e891c15bdef",
+      "profileId": "profile-78fa76950fd12b309734",
+      "sourceRoot": "machines/pcx86/compaq/portable/vdu/128kb/machine.xml",
+      "definitionDigest": "95be5f2538a9b9a229a446ab6c81129768fe161d4e4a4c7ed86387fd2402571e",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "admitted",
+      "firmwareAudit": {
+        "verified": 2
+      },
+      "l1": "verified-exact-local-candidate",
+      "l2": {
+        "result": "inconclusive",
+        "reason": "manual-review-no-calibrated-firmware-milestone",
+        "revision": 1
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "not-selected-for-guest-sample"
+      }
+    },
+    {
+      "tupleId": "config-2730e7987b84d797a5f1",
+      "profileId": "profile-263eda5e02f983be497d",
+      "sourceRoot": "machines/pcx86/ibm/5170/vga/4096kb/debugger/machine.xml",
+      "definitionDigest": "5c17e488a7a34515ed30f31fe8ac96549dbe2bab90799e4a97beeac4edd7891a",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "admitted",
+      "firmwareAudit": {
+        "verified": 2
+      },
+      "l1": "verified-exact-local-candidate",
+      "l2": {
+        "result": "inconclusive",
+        "reason": "manual-review-no-calibrated-firmware-milestone",
+        "revision": 1
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "not-selected-for-guest-sample"
+      }
+    },
+    {
+      "tupleId": "config-2c5129225b15abdc9bba",
+      "profileId": "profile-d5e49982692087f370bf",
+      "sourceRoot": "machines/pcx86/ibm/5150/cga/64kb/debugger/machine.xml",
+      "definitionDigest": "18c0c2741992ae6910da698d71a274f6dee42290b9352b5e4908dcde23fbb905",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "admitted",
+      "firmwareAudit": {
+        "verified": 3
+      },
+      "l1": "verified-exact-local-candidate",
+      "l2": {
+        "result": "inconclusive",
+        "reason": "calibrated-ibm-rom-basic-banner-not-observed",
+        "revision": 1
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "not-selected-for-guest-sample"
+      }
+    },
+    {
+      "tupleId": "config-2c5cee7caf9ccba53b90",
+      "profileId": "profile-ce95281dd762a6589323",
+      "sourceRoot": "machines/pcx86/compaq/lte286/cga/machine.xml",
+      "definitionDigest": "35a4e420bb3afeaf83a2c8e29214153d1dc6be3565c6b590851b3a23a19bacae",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "admitted",
+      "firmwareAudit": {
+        "verified": 2
+      },
+      "l1": "verified-exact-local-candidate",
+      "l2": {
+        "result": "inconclusive",
+        "reason": "manual-review-no-calibrated-firmware-milestone",
+        "revision": 1
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "not-selected-for-guest-sample"
+      }
+    },
+    {
+      "tupleId": "config-2f8f133948bbcd6d4d4f",
+      "profileId": "profile-b060a07d54d4782e6427",
+      "sourceRoot": "machines/pcx86/ibm/5160/mda/256kb/fake188/debugger/machine.xml",
+      "definitionDigest": "3ba12517b6ca9aa792f03417bee144a9ce05dcdeeb23237ac2d8674f4a6c3444",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "admitted",
+      "firmwareAudit": {
+        "verified": 4
+      },
+      "l1": "verified-exact-local-candidate",
+      "l2": {
+        "result": "inconclusive",
+        "reason": "manual-review-no-calibrated-firmware-milestone",
+        "revision": 1
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "not-selected-for-guest-sample"
+      }
+    },
+    {
+      "tupleId": "config-315cdf050a5ca2416c07",
+      "profileId": "profile-641a52f588d82d26d898",
+      "sourceRoot": "machines/pcx86/ibm/5150/vga/64kb/debugger/machine.json",
+      "definitionDigest": null,
+      "association": "no-match",
+      "reasons": ["legacy-json-source-not-an-xml-root"],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "not-evaluated",
+      "firmwareAudit": {
+        "verified": 3
+      },
+      "l1": "not-established",
+      "l2": {
+        "result": "not-run",
+        "reason": "legacy-json-source-not-an-xml-root"
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "legacy-json-source-not-an-xml-root"
+      }
+    },
+    {
+      "tupleId": "config-31f34b5fc173c6e03aab",
+      "profileId": "profile-9e732762ba64de33cac6",
+      "sourceRoot": "machines/pcx86/compaq/deskpro386/vga/2048kb/soundblaster/machine.xml",
+      "definitionDigest": null,
+      "association": "unsupported-construction",
+      "reasons": ["unsupported-component"],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "not-evaluated",
+      "firmwareAudit": {
+        "verified": 2
+      },
+      "l1": "not-established",
+      "l2": {
+        "result": "not-run",
+        "reason": "unsupported-component"
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "unsupported-component"
+      }
+    },
+    {
+      "tupleId": "config-3222d7f14dbc065dc676",
+      "profileId": "profile-e963e98551c2a4523ad2",
+      "sourceRoot": "machines/pcx86/ibm/5170/ega/2048kb/rev3/machine.xml",
+      "definitionDigest": "60179e66c3f3c8d6f61cf93ba28176e4bd4a9ce37f0c0458c1658e89d0a28683",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "admitted",
+      "firmwareAudit": {
+        "verified": 2
+      },
+      "l1": "verified-exact-local-candidate",
+      "l2": {
+        "result": "inconclusive",
+        "reason": "manual-review-no-calibrated-firmware-milestone",
+        "revision": 1
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "not-selected-for-guest-sample"
+      }
+    },
+    {
+      "tupleId": "config-34a9b0c3c90167c7100c",
+      "profileId": "profile-109e9b2d3c837e50624b",
+      "sourceRoot": "machines/pcx86/ibm/5160/ega/256kb/color/machine.xml",
+      "definitionDigest": "fe3cbf6f8054b5766c9d94db12d85d63cc0e2d6409bd848391906449c394f990",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "admitted",
+      "firmwareAudit": {
+        "verified": 4
+      },
+      "l1": "verified-exact-local-candidate",
+      "l2": {
+        "result": "inconclusive",
+        "reason": "manual-review-no-calibrated-firmware-milestone",
+        "revision": 1
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "not-selected-for-guest-sample"
+      }
+    },
+    {
+      "tupleId": "config-3693b5e5bee5d41b791b",
+      "profileId": "profile-0c05a25c09dab4628f0d",
+      "sourceRoot": "machines/pcx86/ibm/5160/ega/256kb/debugger/machine.json",
+      "definitionDigest": null,
+      "association": "no-match",
+      "reasons": ["legacy-json-source-not-an-xml-root"],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "not-evaluated",
+      "firmwareAudit": {
+        "verified": 4
+      },
+      "l1": "not-established",
+      "l2": {
+        "result": "not-run",
+        "reason": "legacy-json-source-not-an-xml-root"
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "legacy-json-source-not-an-xml-root"
+      }
+    },
+    {
+      "tupleId": "config-36a2f961fa0ad35a9d83",
+      "profileId": "profile-e2db14b758f9026c4338",
+      "sourceRoot": "machines/pcx86/ibm/5170/ega/2048kb/rev3/debugger/visual/machine.xml",
+      "definitionDigest": "5427808114bed81c0a44d8601a08d11f0ef01fe33373bfd4faab3982f05f8ff5",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "admitted",
+      "firmwareAudit": {
+        "verified": 2
+      },
+      "l1": "verified-exact-local-candidate",
+      "l2": {
+        "result": "inconclusive",
+        "reason": "manual-review-no-calibrated-firmware-milestone",
+        "revision": 1
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "not-selected-for-guest-sample"
+      }
+    },
+    {
+      "tupleId": "config-3efdc61d5e41fcffc810",
+      "profileId": "profile-6e30bfc7a7200f48fe8d",
+      "sourceRoot": "machines/pcx86/ibm/5170/ega/1024kb/rev3/machine.xml",
+      "definitionDigest": "ae0966bc909802742d417f043a26fae7a074b119388d2556c5578d35d02fbccd",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "admitted",
+      "firmwareAudit": {
+        "verified": 2
+      },
+      "l1": "verified-exact-local-candidate",
+      "l2": {
+        "result": "inconclusive",
+        "reason": "manual-review-no-calibrated-firmware-milestone",
+        "revision": 1
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "not-selected-for-guest-sample"
+      }
+    },
+    {
+      "tupleId": "config-3fdddce9d9c4b4595e93",
+      "profileId": "profile-18bb591f2093be3d74fa",
+      "sourceRoot": "machines/pcx86/ibm/5150/mda/64kb/machine.xml",
+      "definitionDigest": "f325fa128cfcbe63febcbfe1fa70c98063139f884eef34bc9ff4daf231dfc65a",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "admitted",
+      "firmwareAudit": {
+        "verified": 3
+      },
+      "l1": "verified-exact-local-candidate",
+      "l2": {
+        "result": "inconclusive",
+        "reason": "manual-review-no-calibrated-firmware-milestone",
+        "revision": 1
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "not-selected-for-guest-sample"
+      }
+    },
+    {
+      "tupleId": "config-404b6f834bff76f1b8a8",
+      "profileId": "profile-ce95281dd762a6589323",
+      "sourceRoot": "machines/pcx86/compaq/lte286/cga/debugger/uncompiled/machine.xml",
+      "definitionDigest": "0a342f05b8e0c02aabe54ce596314b202e5fa14c4ed6b39a93da137bb20604a3",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "admitted",
+      "firmwareAudit": {
+        "verified": 2
+      },
+      "l1": "verified-exact-local-candidate",
+      "l2": {
+        "result": "inconclusive",
+        "reason": "manual-review-no-calibrated-firmware-milestone",
+        "revision": 1
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "not-selected-for-guest-sample"
+      }
+    },
+    {
+      "tupleId": "config-40e5efc4d356b2c6a968",
+      "profileId": "profile-3b4f0b8e4bd3bb610abe",
+      "sourceRoot": "machines/pcx86/ibm/5160/ega/512kb/pcsig/debugger/machine.xml",
+      "definitionDigest": "9e56c92cb24450ae01621e621fdb5bae2aed4697c50f86bdb9f2ede6143b5e9e",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "admitted",
+      "firmwareAudit": {
+        "verified": 4
+      },
+      "l1": "verified-exact-local-candidate",
+      "l2": {
+        "result": "inconclusive",
+        "reason": "manual-review-no-calibrated-firmware-milestone",
+        "revision": 1
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "not-selected-for-guest-sample"
+      }
+    },
+    {
+      "tupleId": "config-44c2e41b6ae37f49d31d",
+      "profileId": "profile-0c05a25c09dab4628f0d",
+      "sourceRoot": "machines/pcx86/ibm/5160/ega/256kb/machine.json",
+      "definitionDigest": null,
+      "association": "no-match",
+      "reasons": ["legacy-json-source-not-an-xml-root"],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "not-evaluated",
+      "firmwareAudit": {
+        "verified": 4
+      },
+      "l1": "not-established",
+      "l2": {
+        "result": "not-run",
+        "reason": "legacy-json-source-not-an-xml-root"
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "legacy-json-source-not-an-xml-root"
+      }
+    },
+    {
+      "tupleId": "config-4ac0fb8a790e80df0718",
+      "profileId": "profile-99c608ce4773ea5b9e2e",
+      "sourceRoot": "machines/pcx86/ibm/5160/cga/256kb/array/machine.xml",
+      "definitionDigest": "d36360faab9f1ff320aa0c298aa8ddc16f3ab61cd71937ceabb23159ae7e4537",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "admitted",
+      "firmwareAudit": {
+        "verified": 4
+      },
+      "l1": "verified-exact-local-candidate",
+      "l2": {
+        "result": "inconclusive",
+        "reason": "calibrated-ibm-rom-basic-banner-not-observed",
+        "revision": 1
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "not-selected-for-guest-sample"
+      }
+    },
+    {
+      "tupleId": "config-4afccfe25c54965b61e5",
+      "profileId": "profile-e3a9a638c840383c4961",
+      "sourceRoot": "machines/pcx86/ibm/5160/cga/256kb/debugger/machine.json",
+      "definitionDigest": null,
+      "association": "no-match",
+      "reasons": ["legacy-json-source-not-an-xml-root"],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "not-evaluated",
+      "firmwareAudit": {
+        "verified": 4
+      },
+      "l1": "not-established",
+      "l2": {
+        "result": "not-run",
+        "reason": "legacy-json-source-not-an-xml-root"
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "legacy-json-source-not-an-xml-root"
+      }
+    },
+    {
+      "tupleId": "config-4e0877e5a2382016f57c",
+      "profileId": "profile-448512a212b8332bb9c0",
+      "sourceRoot": "tools/pc/ibm5160.json",
+      "definitionDigest": null,
+      "association": "no-match",
+      "reasons": ["legacy-json-source-not-an-xml-root"],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "not-evaluated",
+      "firmwareAudit": {
+        "verified": 4
+      },
+      "l1": "not-established",
+      "l2": {
+        "result": "not-run",
+        "reason": "legacy-json-source-not-an-xml-root"
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "legacy-json-source-not-an-xml-root"
+      }
+    },
+    {
+      "tupleId": "config-506c3174aa7d10890f83",
+      "profileId": "profile-758f3cb14304e90df57d",
+      "sourceRoot": "machines/pcx86/ibm/5160/vga/640kb/machine.xml",
+      "definitionDigest": "a527cf4e183f21d221af0edf14ba24558c28a90ef74de41482314873f4ceb4b3",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "admitted",
+      "firmwareAudit": {
+        "verified": 4
+      },
+      "l1": "verified-exact-local-candidate",
+      "l2": {
+        "result": "inconclusive",
+        "reason": "manual-review-no-calibrated-firmware-milestone",
+        "revision": 1
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "not-selected-for-guest-sample"
+      }
+    },
+    {
+      "tupleId": "config-5217d17f25c2aa1ab9d9",
+      "profileId": "profile-e963e98551c2a4523ad2",
+      "sourceRoot": "machines/pcx86/ibm/5170/ega/2048kb/rev3/debugger/vt100/machine.xml",
+      "definitionDigest": "4d9a6969c6f8699ed6643ec0ec679d52eae5454bde71a46ffb6c79239fdfd900",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "admitted",
+      "firmwareAudit": {
+        "verified": 2
+      },
+      "l1": "verified-exact-local-candidate",
+      "l2": {
+        "result": "inconclusive",
+        "reason": "manual-review-no-calibrated-firmware-milestone",
+        "revision": 1
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "not-selected-for-guest-sample"
+      }
+    },
+    {
+      "tupleId": "config-53a385be401fccc1ff6d",
+      "profileId": "profile-da693ea976f2f3914298",
+      "sourceRoot": "machines/pcx86/ibm/5160/ega/640kb/array/machine.xml",
+      "definitionDigest": "2971b5499ff6865f61151cb96753087e5de2934ff81a51d431d347237afb7f51",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "admitted",
+      "firmwareAudit": {
+        "verified": 4
+      },
+      "l1": "verified-exact-local-candidate",
+      "l2": {
+        "result": "inconclusive",
+        "reason": "manual-review-no-calibrated-firmware-milestone",
+        "revision": 1
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "not-selected-for-guest-sample"
+      }
+    },
+    {
+      "tupleId": "config-5554fcf6f3a04609d34e",
+      "profileId": "profile-e2db14b758f9026c4338",
+      "sourceRoot": "machines/pcx86/ibm/5170/ega/2048kb/rev3/debugger/machine.xml",
+      "definitionDigest": "637639d2ce83e918b37169b497a044cabfdea598a70ff96510a154984dd69f90",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "admitted",
+      "firmwareAudit": {
+        "verified": 2
+      },
+      "l1": "verified-exact-local-candidate",
+      "l2": {
+        "result": "inconclusive",
+        "reason": "manual-review-no-calibrated-firmware-milestone",
+        "revision": 1
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "not-selected-for-guest-sample"
+      }
+    },
+    {
+      "tupleId": "config-560ca3204b5ada028de4",
+      "profileId": "profile-763913d1e3131b0119bc",
+      "sourceRoot": "machines/pcx86/ibm/5150/mda/64kb/debugger/machine.json",
+      "definitionDigest": null,
+      "association": "no-match",
+      "reasons": ["legacy-json-source-not-an-xml-root"],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "not-evaluated",
+      "firmwareAudit": {
+        "verified": 3
+      },
+      "l1": "not-established",
+      "l2": {
+        "result": "not-run",
+        "reason": "legacy-json-source-not-an-xml-root"
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "legacy-json-source-not-an-xml-root"
+      }
+    },
+    {
+      "tupleId": "config-5a2e2e047c85384d3669",
+      "profileId": "profile-6164601f9f3fc04e21cd",
+      "sourceRoot": "machines/pcx86/ibm/5170/cga/640kb/rev3/machine.xml",
+      "definitionDigest": "ccef5f4323bb5d3f77800af5fa0df98bf801d1c5ab51d9c89c0bdb7c02e1d398",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "admitted",
+      "firmwareAudit": {
+        "verified": 2
+      },
+      "l1": "verified-exact-local-candidate",
+      "l2": {
+        "result": "inconclusive",
+        "reason": "manual-review-no-calibrated-firmware-milestone",
+        "revision": 1
+      },
+      "l3": {
+        "result": "partial",
+        "reason": "floppy-boot-keyboard-version-and-eject-only",
+        "revision": 1
+      }
+    },
+    {
+      "tupleId": "config-5db1eb1e1b1d2e83841c",
+      "profileId": "profile-641a52f588d82d26d898",
+      "sourceRoot": "machines/pcx86/ibm/5150/vga/64kb/machine.json",
+      "definitionDigest": null,
+      "association": "no-match",
+      "reasons": ["legacy-json-source-not-an-xml-root"],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "not-evaluated",
+      "firmwareAudit": {
+        "verified": 3
+      },
+      "l1": "not-established",
+      "l2": {
+        "result": "not-run",
+        "reason": "legacy-json-source-not-an-xml-root"
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "legacy-json-source-not-an-xml-root"
+      }
+    },
+    {
+      "tupleId": "config-5f2596bab2b53ecb9629",
+      "profileId": "profile-f3012bb1d2cb82a4cc1d",
+      "sourceRoot": "machines/pcx86/ibm/5150/custom/machine.xml",
+      "definitionDigest": null,
+      "association": "unsupported-construction",
+      "reasons": ["unsupported-source-construct"],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "not-evaluated",
+      "firmwareAudit": {
+        "verified": 3
+      },
+      "l1": "not-established",
+      "l2": {
+        "result": "not-run",
+        "reason": "unsupported-source-construct"
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "unsupported-source-construct"
+      }
+    },
+    {
+      "tupleId": "config-5f2723bd562ad56d029c",
+      "profileId": "profile-77ae5800d2d3a3830fc6",
+      "sourceRoot": "machines/pcx86/ibm/5150/mda/256kb/rev3/machine.xml",
+      "definitionDigest": "518b5f4115a80b9925619d36cb08b7f1464b8f6cfb96a550e9f1241ae9666c01",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "admitted",
+      "firmwareAudit": {
+        "verified": 3
+      },
+      "l1": "verified-exact-local-candidate",
+      "l2": {
+        "result": "inconclusive",
+        "reason": "manual-review-no-calibrated-firmware-milestone",
+        "revision": 1
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "not-selected-for-guest-sample"
+      }
+    },
+    {
+      "tupleId": "config-5f49b1e7fc9bba22cc7a",
+      "profileId": "profile-d5e49982692087f370bf",
+      "sourceRoot": "machines/pcx86/ibm/5150/cga/384kb/debugger/machine.xml",
+      "definitionDigest": "a640a8d4683fe7ff5029814f48e59285b0f1f54595bc60ad67ced9404bc7c0b8",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "admitted",
+      "firmwareAudit": {
+        "verified": 3
+      },
+      "l1": "verified-exact-local-candidate",
+      "l2": {
+        "result": "passed",
+        "reason": "rom-basic-banner-and-key-echo",
+        "revision": 1,
+        "observedMilestone": "ibm-rom-basic-banner",
+        "independentlyRepeated": true
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "not-selected-for-guest-sample"
+      }
+    },
+    {
+      "tupleId": "config-60ff6bbf1dec6928907a",
+      "profileId": "profile-babf26575c3b3e8cb093",
+      "sourceRoot": "machines/pcx86/compaq/deskpro386/vga/4096kb/debugger/uncompiled/machine.xml",
+      "definitionDigest": "7e9345e8fa8327cc74c9f59a5e3dfd295904811fd8cbc0606016088119c36916",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "admitted",
+      "firmwareAudit": {
+        "verified": 2
+      },
+      "l1": "verified-exact-local-candidate",
+      "l2": {
+        "result": "inconclusive",
+        "reason": "manual-review-no-calibrated-firmware-milestone",
+        "revision": 1
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "not-selected-for-guest-sample"
+      }
+    },
+    {
+      "tupleId": "config-61ef1906a2896255e5fd",
+      "profileId": "profile-a8fbcebddda23f7ea551",
+      "sourceRoot": "machines/pcx86/ibm/5160/mda/256kb/debugger/machine.xml",
+      "definitionDigest": "06a4975dfe155e35bfb4f65b99f56a730144afaa2dd7651613ba391bdf575ed5",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "admitted",
+      "firmwareAudit": {
+        "verified": 4
+      },
+      "l1": "verified-exact-local-candidate",
+      "l2": {
+        "result": "inconclusive",
+        "reason": "manual-review-no-calibrated-firmware-milestone",
+        "revision": 1
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "not-selected-for-guest-sample"
+      }
+    },
+    {
+      "tupleId": "config-653ae428d34a7d2f767e",
+      "profileId": "profile-6e05531f31f6f76c4a12",
+      "sourceRoot": "machines/pcx86/ibm/5170/ega/1024kb/rev3/debugger/machine.xml",
+      "definitionDigest": "d012c92569e1e493715e8fa00ed03bed98f1140b7636f65bf3f9d025e3c29f05",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "admitted",
+      "firmwareAudit": {
+        "verified": 2
+      },
+      "l1": "verified-exact-local-candidate",
+      "l2": {
+        "result": "inconclusive",
+        "reason": "manual-review-no-calibrated-firmware-milestone",
+        "revision": 1
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "not-selected-for-guest-sample"
+      }
+    },
+    {
+      "tupleId": "config-664ac0bf58897b24aee6",
+      "profileId": "profile-294a97a13fed0a2d5df7",
+      "sourceRoot": "machines/pcx86/ibm/5160/ega/256kb/debugger/machine.xml",
+      "definitionDigest": "cdcc3cd563aa3915f74f0e3d9f7f845687c3d428e13887eabe82bf507ca2ef8e",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "admitted",
+      "firmwareAudit": {
+        "verified": 4
+      },
+      "l1": "verified-exact-local-candidate",
+      "l2": {
+        "result": "inconclusive",
+        "reason": "manual-review-no-calibrated-firmware-milestone",
+        "revision": 1
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "not-selected-for-guest-sample"
+      }
+    },
+    {
+      "tupleId": "config-69567c73b6cf521d547f",
+      "profileId": "profile-27f08fa4880680c89bbc",
+      "sourceRoot": "machines/pcx86/compaq/deskpro386/cga/640kb/debugger/machine.xml",
+      "definitionDigest": "ccaad016feb9d973e0ea85e8dd3a58fb9aa295d520e90916694d7da67876d0d5",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "admitted",
+      "firmwareAudit": {
+        "verified": 2
+      },
+      "l1": "verified-exact-local-candidate",
+      "l2": {
+        "result": "inconclusive",
+        "reason": "manual-review-no-calibrated-firmware-milestone",
+        "revision": 1
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "not-selected-for-guest-sample"
+      }
+    },
+    {
+      "tupleId": "config-6c11d56a8494ebf01572",
+      "profileId": "profile-3b4f0b8e4bd3bb610abe",
+      "sourceRoot": "machines/pcx86/ibm/5160/ega/640kb/machine.xml",
+      "definitionDigest": "b401ac2891507ea4729db36ea0a634c4a6a1f7f4a3a5b67a86590d1b0cbc08e9",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "admitted",
+      "firmwareAudit": {
+        "verified": 4
+      },
+      "l1": "verified-exact-local-candidate",
+      "l2": {
+        "result": "inconclusive",
+        "reason": "manual-review-no-calibrated-firmware-milestone",
+        "revision": 1
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "not-selected-for-guest-sample"
+      }
+    },
+    {
+      "tupleId": "config-6c22d734887b24448f35",
+      "profileId": "profile-e2012c756fd1cfed29e6",
+      "sourceRoot": "machines/pcx86/compaq/deskpro386/vga/4096kb/debugger/machine.xml",
+      "definitionDigest": "36581d5a1da4bc160625e6e706e46eb44d7be5073bb60124de962c4c4c759c9f",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "admitted",
+      "firmwareAudit": {
+        "verified": 2
+      },
+      "l1": "verified-exact-local-candidate",
+      "l2": {
+        "result": "inconclusive",
+        "reason": "manual-review-no-calibrated-firmware-milestone",
+        "revision": 1
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "not-selected-for-guest-sample"
+      }
+    },
+    {
+      "tupleId": "config-7095900497d343f2a420",
+      "profileId": "profile-8f522536ab989c834b4d",
+      "sourceRoot": "machines/pcx86/compaq/deskpro386/vga/2048kb/debugger/visual/machine.xml",
+      "definitionDigest": "c6f7f73ec4abbe47b3deba7cc5c7f972eac3ccdc68698aa80eb9cd660c4c6110",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "admitted",
+      "firmwareAudit": {
+        "verified": 2
+      },
+      "l1": "verified-exact-local-candidate",
+      "l2": {
+        "result": "inconclusive",
+        "reason": "manual-review-no-calibrated-firmware-milestone",
+        "revision": 1
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "not-selected-for-guest-sample"
+      }
+    },
+    {
+      "tupleId": "config-7257c3e4fc095c29b6de",
+      "profileId": "profile-e2012c756fd1cfed29e6",
+      "sourceRoot": "machines/pcx86/compaq/deskpro386/vga/4096kb/debugger/visual/machine.xml",
+      "definitionDigest": "acd4ac7f885bc18d1cbc80396438450d08edc7ffde3eea873edcbe2374ded555",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "admitted",
+      "firmwareAudit": {
+        "verified": 2
+      },
+      "l1": "verified-exact-local-candidate",
+      "l2": {
+        "result": "inconclusive",
+        "reason": "manual-review-no-calibrated-firmware-milestone",
+        "revision": 1
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "not-selected-for-guest-sample"
+      }
+    },
+    {
+      "tupleId": "config-74d41c1030b1cfffca17",
+      "profileId": "profile-9e732762ba64de33cac6",
+      "sourceRoot": "machines/pcx86/compaq/deskpro386/vga/2048kb/soundblaster/debugger/machine.xml",
+      "definitionDigest": null,
+      "association": "unsupported-construction",
+      "reasons": ["unsupported-component"],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "not-evaluated",
+      "firmwareAudit": {
+        "verified": 2
+      },
+      "l1": "not-established",
+      "l2": {
+        "result": "not-run",
+        "reason": "unsupported-component"
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "unsupported-component"
+      }
+    },
+    {
+      "tupleId": "config-7511443a1a610675f208",
+      "profileId": "profile-ea1ab0c5779dcc65580e",
+      "sourceRoot": "machines/pcx86/cdp/mpc1600/cga/640kb/machine.xml",
+      "definitionDigest": "717c5d4baf8f6965390b98f336ddac899c1b7422a20ad44b1a2b3ffb94a709a8",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "admitted",
+      "firmwareAudit": {
+        "verified": 2
+      },
+      "l1": "verified-exact-local-candidate",
+      "l2": {
+        "result": "inconclusive",
+        "reason": "manual-review-no-calibrated-firmware-milestone",
+        "revision": 1
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "not-selected-for-guest-sample"
+      }
+    },
+    {
+      "tupleId": "config-751309fcea71e47f947a",
+      "profileId": "profile-b7c41a0b0cf4063d66d0",
+      "sourceRoot": "machines/pcx86/ibm/5160/cga/256kb/machine.xml",
+      "definitionDigest": "a0cb93898e8721b1ae26fd4b7d0127321949102ad6885109e9bb1018a8bff231",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "admitted",
+      "firmwareAudit": {
+        "verified": 4
+      },
+      "l1": "verified-exact-local-candidate",
+      "l2": {
+        "result": "inconclusive",
+        "reason": "calibrated-ibm-rom-basic-banner-not-observed",
+        "revision": 1
+      },
+      "l3": {
+        "result": "failed",
+        "reason": "runtime-guest-date-prompt-failed",
+        "revision": 1
+      }
+    },
+    {
+      "tupleId": "config-7535dd3f3025bd741e11",
+      "profileId": "profile-cb5a618f542b10c61d1f",
+      "sourceRoot": "tools/pc/ibm5170.xml",
+      "definitionDigest": null,
+      "association": "no-match",
+      "reasons": ["no-inventory-root"],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "not-evaluated",
+      "firmwareAudit": {
+        "verified": 2
+      },
+      "l1": "not-established",
+      "l2": {
+        "result": "not-run",
+        "reason": "no-inventory-root"
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "no-inventory-root"
+      }
+    },
+    {
+      "tupleId": "config-756b4b12029561539bc6",
+      "profileId": "profile-645054353c2162344199",
+      "sourceRoot": "machines/pcx86/ibm/5170/mda/640kb/rev3/machine.xml",
+      "definitionDigest": "2f530f74c6426d2a1daed51a641a037ff714abfe7d1c04ae10c71bc65d887e7f",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "admitted",
+      "firmwareAudit": {
+        "verified": 2
+      },
+      "l1": "verified-exact-local-candidate",
+      "l2": {
+        "result": "inconclusive",
+        "reason": "manual-review-no-calibrated-firmware-milestone",
+        "revision": 1
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "not-selected-for-guest-sample"
+      }
+    },
+    {
+      "tupleId": "config-770dca6887dfef42d3c3",
+      "profileId": "profile-c9cd9d0dd9224c31508a",
+      "sourceRoot": "machines/pcx86/ibm/5170/vga/2048kb/cdrom/debugger/machine.xml",
+      "definitionDigest": null,
+      "association": "unsupported-construction",
+      "reasons": ["unsupported-component"],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "not-evaluated",
+      "firmwareAudit": {
+        "verified": 2
+      },
+      "l1": "not-established",
+      "l2": {
+        "result": "not-run",
+        "reason": "unsupported-component"
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "unsupported-component"
+      }
+    },
+    {
+      "tupleId": "config-782225b933cf131598e4",
+      "profileId": "profile-9c5976f7f4c399f51c1a",
+      "sourceRoot": "machines/pcx86/progressive/pro386/ega/2048kb/debugger/machine.xml",
+      "definitionDigest": "96ac6e021373f064ed4ebde7e6945529cf80d615f0cf0faa2ee4314bb1ccc0f9",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "admitted",
+      "firmwareAudit": {
+        "verified": 2
+      },
+      "l1": "verified-exact-local-candidate",
+      "l2": {
+        "result": "inconclusive",
+        "reason": "manual-review-no-calibrated-firmware-milestone",
+        "revision": 1
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "not-selected-for-guest-sample"
+      }
+    },
+    {
+      "tupleId": "config-78a6a64067eaa44039a5",
+      "profileId": "profile-ea1ab0c5779dcc65580e",
+      "sourceRoot": "machines/pcx86/cdp/mpc1600/cga/640kb/debugger/machine.xml",
+      "definitionDigest": "4777452dbbd88fe705370c426ea4aaa20e9f64787f912032a0d01277da1180cd",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "admitted",
+      "firmwareAudit": {
+        "verified": 2
+      },
+      "l1": "verified-exact-local-candidate",
+      "l2": {
+        "result": "inconclusive",
+        "reason": "manual-review-no-calibrated-firmware-milestone",
+        "revision": 1
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "not-selected-for-guest-sample"
+      }
+    },
+    {
+      "tupleId": "config-82def29b63e1c8ff14ed",
+      "profileId": "profile-d142d3a9896e3fdd5dcc",
+      "sourceRoot": "machines/pcx86/compaq/deskpro386/ega/2048kb/debugger/machine.xml",
+      "definitionDigest": "7b41586d5add3b2e42c1a2ba6deb9c1528c9fc6b467be12c2bed229900348f3d",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "admitted",
+      "firmwareAudit": {
+        "verified": 2
+      },
+      "l1": "verified-exact-local-candidate",
+      "l2": {
+        "result": "inconclusive",
+        "reason": "manual-review-no-calibrated-firmware-milestone",
+        "revision": 1
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "not-selected-for-guest-sample"
+      }
+    },
+    {
+      "tupleId": "config-82fd7b5061557fcf79ef",
+      "profileId": "profile-211262136c2282682169",
+      "sourceRoot": "machines/pcx86/ibm/5160/cga/640kb/machine.xml",
+      "definitionDigest": "9235a7a417241c93fa207316be5096fb0e5a4e4edf28e638764b96743101fa60",
+      "association": "multiple-matches",
+      "reasons": ["multiple-exact-revision-memberships"],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        },
+        {
+          "revision": 2,
+          "state": "published",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "admitted",
+      "firmwareAudit": {
+        "verified": 4
+      },
+      "l1": "not-established",
+      "l2": {
+        "result": "not-run",
+        "reason": "multiple-exact-revision-memberships"
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "multiple-exact-revision-memberships"
+      }
+    },
+    {
+      "tupleId": "config-892878a540bd80432814",
+      "profileId": "profile-224053adc470576451a6",
+      "sourceRoot": "machines/pcx86/ibm/5150/mda/64kb/debugger/v3/machine.json",
+      "definitionDigest": null,
+      "association": "no-match",
+      "reasons": ["legacy-json-source-not-an-xml-root"],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "not-evaluated",
+      "firmwareAudit": {
+        "verified": 3
+      },
+      "l1": "not-established",
+      "l2": {
+        "result": "not-run",
+        "reason": "legacy-json-source-not-an-xml-root"
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "legacy-json-source-not-an-xml-root"
+      }
+    },
+    {
+      "tupleId": "config-8b503b32cacfb01fdc5e",
+      "profileId": "profile-5ffd8ada024c2e7fd985",
+      "sourceRoot": "machines/pcx86/ibm/5170/mda/640kb/rev3/debugger/machine.xml",
+      "definitionDigest": "bcc02c25fa0b0cbcc034b696c28046714cdf56937ba488375a9ba051cb45e440",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "admitted",
+      "firmwareAudit": {
+        "verified": 2
+      },
+      "l1": "verified-exact-local-candidate",
+      "l2": {
+        "result": "inconclusive",
+        "reason": "manual-review-no-calibrated-firmware-milestone",
+        "revision": 1
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "not-selected-for-guest-sample"
+      }
+    },
+    {
+      "tupleId": "config-8be8de6b6123378b54e0",
+      "profileId": "profile-2784c334ee1a24a57f9b",
+      "sourceRoot": "machines/pcx86/att/6300/cga/640kb/debugger/machine.xml",
+      "definitionDigest": "1616aa977fef603a44baa974eae20c06c49c5a0ac6110786c938e0b83b755d38",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "admitted",
+      "firmwareAudit": {
+        "verified": 2
+      },
+      "l1": "verified-exact-local-candidate",
+      "l2": {
+        "result": "inconclusive",
+        "reason": "manual-review-no-calibrated-firmware-milestone",
+        "revision": 1
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "not-selected-for-guest-sample"
+      }
+    },
+    {
+      "tupleId": "config-9079d37a7a78cdae6827",
+      "profileId": "profile-27f08fa4880680c89bbc",
+      "sourceRoot": "machines/pcx86/compaq/deskpro386/cga/640kb/machine.xml",
+      "definitionDigest": "b9dab88ea3768d788dbac6feaa95b29f1610291742b0fc7e8fdcab99cdb46b2f",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "admitted",
+      "firmwareAudit": {
+        "verified": 2
+      },
+      "l1": "verified-exact-local-candidate",
+      "l2": {
+        "result": "inconclusive",
+        "reason": "manual-review-no-calibrated-firmware-milestone",
+        "revision": 1
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "not-selected-for-guest-sample"
+      }
+    },
+    {
+      "tupleId": "config-94eab104f7ae64dcd381",
+      "profileId": "profile-18bb591f2093be3d74fa",
+      "sourceRoot": "machines/pcx86/ibm/5150/mda/256kb/machine.xml",
+      "definitionDigest": "7089dbbd6cf349500aef44fbc79a2bec8da18ac726c70cdd181ce95485dc1a59",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "admitted",
+      "firmwareAudit": {
+        "verified": 3
+      },
+      "l1": "verified-exact-local-candidate",
+      "l2": {
+        "result": "inconclusive",
+        "reason": "manual-review-no-calibrated-firmware-milestone",
+        "revision": 1
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "not-selected-for-guest-sample"
+      }
+    },
+    {
+      "tupleId": "config-96db1749f17c4f968822",
+      "profileId": "profile-0d09e572bafec8ce8c2e",
+      "sourceRoot": "machines/pcx86/ibm/5170/ega/640kb/rev1/color/debugger/machine.xml",
+      "definitionDigest": null,
+      "association": "unsupported-construction",
+      "reasons": ["unsupported-component"],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "not-evaluated",
+      "firmwareAudit": {
+        "verified": 2
+      },
+      "l1": "not-established",
+      "l2": {
+        "result": "not-run",
+        "reason": "unsupported-component"
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "unsupported-component"
+      }
+    },
+    {
+      "tupleId": "config-9728d785d362c40e3a53",
+      "profileId": "profile-c9cd9d0dd9224c31508a",
+      "sourceRoot": "machines/pcx86/ibm/5170/vga/2048kb/cdrom/machine.xml",
+      "definitionDigest": null,
+      "association": "unsupported-construction",
+      "reasons": ["unsupported-component"],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "not-evaluated",
+      "firmwareAudit": {
+        "verified": 2
+      },
+      "l1": "not-established",
+      "l2": {
+        "result": "not-run",
+        "reason": "unsupported-component"
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "unsupported-component"
+      }
+    },
+    {
+      "tupleId": "config-98bdbdfb99f21ce196b7",
+      "profileId": "profile-758f3cb14304e90df57d",
+      "sourceRoot": "machines/pcx86/ibm/5160/vga/640kb/debugger/machine.xml",
+      "definitionDigest": "acd372f6595f9ce041f885da910b88e9d8f3cece56144399373bfb939a22408b",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "admitted",
+      "firmwareAudit": {
+        "verified": 4
+      },
+      "l1": "verified-exact-local-candidate",
+      "l2": {
+        "result": "inconclusive",
+        "reason": "manual-review-no-calibrated-firmware-milestone",
+        "revision": 1
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "not-selected-for-guest-sample"
+      }
+    },
+    {
+      "tupleId": "config-98fe8c70d0c142e7c7f2",
+      "profileId": "profile-940334c837dcfb84c599",
+      "sourceRoot": "machines/pcx86/compaq/deskpro386/vga/4096kb/soundblaster/machine.xml",
+      "definitionDigest": null,
+      "association": "unsupported-construction",
+      "reasons": ["unsupported-component"],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "not-evaluated",
+      "firmwareAudit": {
+        "verified": 2
+      },
+      "l1": "not-established",
+      "l2": {
+        "result": "not-run",
+        "reason": "unsupported-component"
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "unsupported-component"
+      }
+    },
+    {
+      "tupleId": "config-991e21eee24e2ef86a05",
+      "profileId": "profile-109e9b2d3c837e50624b",
+      "sourceRoot": "machines/pcx86/ibm/5160/ega/256kb/color/debugger/machine.xml",
+      "definitionDigest": "cfdd97706e645b89570715349b27763e210aebf55dbde0366529ddd7e562ea08",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "admitted",
+      "firmwareAudit": {
+        "verified": 4
+      },
+      "l1": "verified-exact-local-candidate",
+      "l2": {
+        "result": "inconclusive",
+        "reason": "manual-review-no-calibrated-firmware-milestone",
+        "revision": 1
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "not-selected-for-guest-sample"
+      }
+    },
+    {
+      "tupleId": "config-99b8c7ee949f557f67a3",
+      "profileId": "profile-77ae5800d2d3a3830fc6",
+      "sourceRoot": "machines/pcx86/ibm/5150/mda/256kb/rev3/debugger/machine.xml",
+      "definitionDigest": "9776f7418ab6c4589ff65888e0624ce5d6ede26fccaa375c0f36a7482ebd8b19",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "admitted",
+      "firmwareAudit": {
+        "verified": 3
+      },
+      "l1": "verified-exact-local-candidate",
+      "l2": {
+        "result": "inconclusive",
+        "reason": "manual-review-no-calibrated-firmware-milestone",
+        "revision": 1
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "not-selected-for-guest-sample"
+      }
+    },
+    {
+      "tupleId": "config-9a0ae2bc1b7e47cab38d",
+      "profileId": "profile-6035f0f34b14e396c98a",
+      "sourceRoot": "machines/pcx86/compaq/deskpro386/ega/4096kb/machine.xml",
+      "definitionDigest": "78f3b62d7b56ed28c5a7c0aeff60cab37ecbb1b9618e9360e0e109ddc9553c9d",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "admitted",
+      "firmwareAudit": {
+        "verified": 2
+      },
+      "l1": "verified-exact-local-candidate",
+      "l2": {
+        "result": "inconclusive",
+        "reason": "manual-review-no-calibrated-firmware-milestone",
+        "revision": 1
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "not-selected-for-guest-sample"
+      }
+    },
+    {
+      "tupleId": "config-9fbbe8a61850c1a18cd8",
+      "profileId": "profile-d5e49982692087f370bf",
+      "sourceRoot": "machines/pcx86/ibm/5150/cga/256kb/machine.xml",
+      "definitionDigest": "823d389dd7fd23a7bdd0c03cd8c377d8f644498a4f40d93a96ab7e3ef72e61de",
+      "association": "multiple-matches",
+      "reasons": ["multiple-exact-revision-memberships"],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        },
+        {
+          "revision": 2,
+          "state": "published",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "admitted",
+      "firmwareAudit": {
+        "verified": 3
+      },
+      "l1": "not-established",
+      "l2": {
+        "result": "not-run",
+        "reason": "multiple-exact-revision-memberships"
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "multiple-exact-revision-memberships"
+      }
+    },
+    {
+      "tupleId": "config-a0abca98c2efd5f9dcba",
+      "profileId": "profile-9b9d67633472d333fd22",
+      "sourceRoot": "machines/pcx86/ibm/5160/ega/256kb/mono/debugger/machine.xml",
+      "definitionDigest": null,
+      "association": "incomplete-source",
+      "reasons": ["ambiguous-semantics"],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "not-evaluated",
+      "firmwareAudit": {
+        "verified": 4
+      },
+      "l1": "not-established",
+      "l2": {
+        "result": "not-run",
+        "reason": "ambiguous-semantics"
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "ambiguous-semantics"
+      }
+    },
+    {
+      "tupleId": "config-a2289a2c1e6d82ca84cb",
+      "profileId": "profile-3b4f0b8e4bd3bb610abe",
+      "sourceRoot": "machines/pcx86/ibm/5160/ega/512kb/pcsig/machine.xml",
+      "definitionDigest": "6974447aa56ca78af24eee2ec353c4ab215555212d8b490f9a35bed8b4241638",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "admitted",
+      "firmwareAudit": {
+        "verified": 4
+      },
+      "l1": "verified-exact-local-candidate",
+      "l2": {
+        "result": "inconclusive",
+        "reason": "manual-review-no-calibrated-firmware-milestone",
+        "revision": 1
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "not-selected-for-guest-sample"
+      }
+    },
+    {
+      "tupleId": "config-a49bf133f75605cf091f",
+      "profileId": "profile-18bb591f2093be3d74fa",
+      "sourceRoot": "machines/pcx86/ibm/5150/mda/256kb/debugger/machine.xml",
+      "definitionDigest": "46addfdaf1e69b7b7dc2f240e84d2f5c65af6fbe52d1a493e98b016d9fdd0b30",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "admitted",
+      "firmwareAudit": {
+        "verified": 3
+      },
+      "l1": "verified-exact-local-candidate",
+      "l2": {
+        "result": "inconclusive",
+        "reason": "manual-review-no-calibrated-firmware-milestone",
+        "revision": 1
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "not-selected-for-guest-sample"
+      }
+    },
+    {
+      "tupleId": "config-a75798fab127378f104c",
+      "profileId": "profile-f286a659096feacb8d28",
+      "sourceRoot": "machines/pcx86/ibm/5170/ega/640kb/rev1/mono/debugger/machine.xml",
+      "definitionDigest": null,
+      "association": "unsupported-construction",
+      "reasons": ["unsupported-component"],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "not-evaluated",
+      "firmwareAudit": {
+        "verified": 2
+      },
+      "l1": "not-established",
+      "l2": {
+        "result": "not-run",
+        "reason": "unsupported-component"
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "unsupported-component"
+      }
+    },
+    {
+      "tupleId": "config-a7f4f8be8796f1fd0ef7",
+      "profileId": "profile-89a2fa0cda60020198e1",
+      "sourceRoot": "machines/pcx86/ibm/5170/ega/640kb/rev1/debugger/machine.xml",
+      "definitionDigest": null,
+      "association": "unsupported-construction",
+      "reasons": ["unsupported-component"],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "not-evaluated",
+      "firmwareAudit": {
+        "verified": 2
+      },
+      "l1": "not-established",
+      "l2": {
+        "result": "not-run",
+        "reason": "unsupported-component"
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "unsupported-component"
+      }
+    },
+    {
+      "tupleId": "config-a82c024d168f0ecb0412",
+      "profileId": "profile-30b53a279aa20d57cfd9",
+      "sourceRoot": "machines/pcx86/ibm/5160/cga/512kb/machine.xml",
+      "definitionDigest": null,
+      "association": "unsupported-construction",
+      "reasons": ["unsupported-component"],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "not-evaluated",
+      "firmwareAudit": {
+        "verified": 4
+      },
+      "l1": "not-established",
+      "l2": {
+        "result": "not-run",
+        "reason": "unsupported-component"
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "unsupported-component"
+      }
+    },
+    {
+      "tupleId": "config-a9c60523a12703883045",
+      "profileId": "profile-67c3d6f15642aa248996",
+      "sourceRoot": "machines/pcx86/ibm/5150/dual/64kb/machine.xml",
+      "definitionDigest": "c9f07315638395b6f70c46e1ba9707cd51b270e2d334c3deb089340912765ea5",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "admitted",
+      "firmwareAudit": {
+        "verified": 4
+      },
+      "l1": "verified-exact-local-candidate",
+      "l2": {
+        "result": "inconclusive",
+        "reason": "manual-review-no-calibrated-firmware-milestone",
+        "revision": 1
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "not-selected-for-guest-sample"
+      }
+    },
+    {
+      "tupleId": "config-aafe23d2e89235f61724",
+      "profileId": "profile-22c5e4d2c3fc4a9542f2",
+      "sourceRoot": "machines/pcx86/ibm/5160/mda/256kb/machine.json",
+      "definitionDigest": null,
+      "association": "no-match",
+      "reasons": ["legacy-json-source-not-an-xml-root"],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "not-evaluated",
+      "firmwareAudit": {
+        "verified": 4
+      },
+      "l1": "not-established",
+      "l2": {
+        "result": "not-run",
+        "reason": "legacy-json-source-not-an-xml-root"
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "legacy-json-source-not-an-xml-root"
+      }
+    },
+    {
+      "tupleId": "config-ae940b3183e5c244acb7",
+      "profileId": "profile-e0919bd0ac80c6e22d3d",
+      "sourceRoot": "machines/pcx86/ibm/5170/ega/640kb/rev1/machine.xml",
+      "definitionDigest": "9f985225ba1c235e03209138a52fc1251223c1bc9e563744d92e9ddf4a2793c8",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "admitted",
+      "firmwareAudit": {
+        "verified": 2
+      },
+      "l1": "verified-exact-local-candidate",
+      "l2": {
+        "result": "inconclusive",
+        "reason": "manual-review-no-calibrated-firmware-milestone",
+        "revision": 1
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "not-selected-for-guest-sample"
+      }
+    },
+    {
+      "tupleId": "config-b2d8fe534dbf274e52ee",
+      "profileId": "profile-8f522536ab989c834b4d",
+      "sourceRoot": "machines/pcx86/compaq/deskpro386/vga/2048kb/machine.xml",
+      "definitionDigest": "c59cfba5209e0eed94033b85d96aa9a5206cb7342bd3c406f0a6e14bdeb5ce26",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "admitted",
+      "firmwareAudit": {
+        "verified": 2
+      },
+      "l1": "verified-exact-local-candidate",
+      "l2": {
+        "result": "inconclusive",
+        "reason": "manual-review-no-calibrated-firmware-milestone",
+        "revision": 1
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "not-selected-for-guest-sample"
+      }
+    },
+    {
+      "tupleId": "config-b5195a51bb6c0e27b3a2",
+      "profileId": "profile-853acce5d8c82f8b45e4",
+      "sourceRoot": "tools/pc/scp.json",
+      "definitionDigest": null,
+      "association": "no-match",
+      "reasons": ["legacy-json-source-not-an-xml-root"],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "not-evaluated",
+      "firmwareAudit": {
+        "verified": 1
+      },
+      "l1": "not-established",
+      "l2": {
+        "result": "not-run",
+        "reason": "legacy-json-source-not-an-xml-root"
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "legacy-json-source-not-an-xml-root"
+      }
+    },
+    {
+      "tupleId": "config-b6317beb4e3d119cdff1",
+      "profileId": "profile-763913d1e3131b0119bc",
+      "sourceRoot": "machines/pcx86/ibm/5150/mda/64kb/machine.json",
+      "definitionDigest": null,
+      "association": "no-match",
+      "reasons": ["legacy-json-source-not-an-xml-root"],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "not-evaluated",
+      "firmwareAudit": {
+        "verified": 3
+      },
+      "l1": "not-established",
+      "l2": {
+        "result": "not-run",
+        "reason": "legacy-json-source-not-an-xml-root"
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "legacy-json-source-not-an-xml-root"
+      }
+    },
+    {
+      "tupleId": "config-b8933d8fb3877e24b9a4",
+      "profileId": "profile-69d3ba0c300739b71b0f",
+      "sourceRoot": "tools/pc/ibm5150.json",
+      "definitionDigest": null,
+      "association": "no-match",
+      "reasons": ["legacy-json-source-not-an-xml-root"],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "not-evaluated",
+      "firmwareAudit": {
+        "verified": 3
+      },
+      "l1": "not-established",
+      "l2": {
+        "result": "not-run",
+        "reason": "legacy-json-source-not-an-xml-root"
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "legacy-json-source-not-an-xml-root"
+      }
+    },
+    {
+      "tupleId": "config-b8c2ff5a1dbe180efe90",
+      "profileId": "profile-34833ed23611b8e757bc",
+      "sourceRoot": "machines/pcx86/ibm/5170/cga/1024kb/rev3/debugger/machine.xml",
+      "definitionDigest": "1d8920bd7b769cf9a75ba37452506c6d4cb9a33a075f5244a3f6369d35edc681",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "admitted",
+      "firmwareAudit": {
+        "verified": 2
+      },
+      "l1": "verified-exact-local-candidate",
+      "l2": {
+        "result": "inconclusive",
+        "reason": "manual-review-no-calibrated-firmware-milestone",
+        "revision": 1
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "not-selected-for-guest-sample"
+      }
+    },
+    {
+      "tupleId": "config-b96597aa08590818b7a0",
+      "profileId": "profile-a689ce94f1d2a215b898",
+      "sourceRoot": "machines/pcx86/ibm/4860/cga/64kb/debugger/machine.xml",
+      "definitionDigest": null,
+      "association": "unresolved-dependency",
+      "reasons": ["unresolved-source"],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "not-evaluated",
+      "firmwareAudit": {
+        "unverified": 1,
+        "verified": 1
+      },
+      "l1": "not-established",
+      "l2": {
+        "result": "not-run",
+        "reason": "unresolved-source"
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "unresolved-source"
+      }
+    },
+    {
+      "tupleId": "config-baeef805775626ecb594",
+      "profileId": "profile-22c5e4d2c3fc4a9542f2",
+      "sourceRoot": "machines/pcx86/ibm/5160/mda/256kb/debugger/machine.json",
+      "definitionDigest": null,
+      "association": "no-match",
+      "reasons": ["legacy-json-source-not-an-xml-root"],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "not-evaluated",
+      "firmwareAudit": {
+        "verified": 4
+      },
+      "l1": "not-established",
+      "l2": {
+        "result": "not-run",
+        "reason": "legacy-json-source-not-an-xml-root"
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "legacy-json-source-not-an-xml-root"
+      }
+    },
+    {
+      "tupleId": "config-bd3ffa1456dbd7fb6c6a",
+      "profileId": "profile-9b9d67633472d333fd22",
+      "sourceRoot": "machines/pcx86/ibm/5160/ega/256kb/mono/machine.xml",
+      "definitionDigest": null,
+      "association": "incomplete-source",
+      "reasons": ["ambiguous-semantics"],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "not-evaluated",
+      "firmwareAudit": {
+        "verified": 4
+      },
+      "l1": "not-established",
+      "l2": {
+        "result": "not-run",
+        "reason": "ambiguous-semantics"
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "ambiguous-semantics"
+      }
+    },
+    {
+      "tupleId": "config-c1e6270d9b661ec29bd6",
+      "profileId": "profile-78fa76950fd12b309734",
+      "sourceRoot": "machines/pcx86/compaq/portable/vdu/128kb/debugger/machine.xml",
+      "definitionDigest": "b0c6793f1d3e1a89b80dcc497908ae649ce19f8a48c310e974b1f816a169e760",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "admitted",
+      "firmwareAudit": {
+        "verified": 2
+      },
+      "l1": "verified-exact-local-candidate",
+      "l2": {
+        "result": "inconclusive",
+        "reason": "manual-review-no-calibrated-firmware-milestone",
+        "revision": 1
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "not-selected-for-guest-sample"
+      }
+    },
+    {
+      "tupleId": "config-c292bd1331af9e85f1a9",
+      "profileId": "profile-ce95281dd762a6589323",
+      "sourceRoot": "machines/pcx86/compaq/lte286/cga/debugger/machine.xml",
+      "definitionDigest": "d34bf1c68b75ed20dcc631021a89f0ca54abed5264b5525ff1df2eab7c53ffc8",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "admitted",
+      "firmwareAudit": {
+        "verified": 2
+      },
+      "l1": "verified-exact-local-candidate",
+      "l2": {
+        "result": "inconclusive",
+        "reason": "manual-review-no-calibrated-firmware-milestone",
+        "revision": 1
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "not-selected-for-guest-sample"
+      }
+    },
+    {
+      "tupleId": "config-c6ccf782677c8cca72f2",
+      "profileId": "profile-cb5a618f542b10c61d1f",
+      "sourceRoot": "machines/pcx86/ibm/5170/cga/640kb/rev3/debugger/machine.xml",
+      "definitionDigest": "ddad7d125025906c2d2975baabf7853dbf59939b88b199591d75a1ab74dc6d14",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "admitted",
+      "firmwareAudit": {
+        "verified": 2
+      },
+      "l1": "verified-exact-local-candidate",
+      "l2": {
+        "result": "inconclusive",
+        "reason": "manual-review-no-calibrated-firmware-milestone",
+        "revision": 1
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "not-selected-for-guest-sample"
+      }
+    },
+    {
+      "tupleId": "config-c76dc7fc3c82e2871e39",
+      "profileId": "profile-e2012c756fd1cfed29e6",
+      "sourceRoot": "machines/pcx86/compaq/deskpro386/vga/4096kb/machine.xml",
+      "definitionDigest": "6941f2ccaf62252c2e571d6f73350b06f78dc149b9aa00ef0e3359394ef20af8",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "admitted",
+      "firmwareAudit": {
+        "verified": 2
+      },
+      "l1": "verified-exact-local-candidate",
+      "l2": {
+        "result": "inconclusive",
+        "reason": "manual-review-no-calibrated-firmware-milestone",
+        "revision": 1
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "not-selected-for-guest-sample"
+      }
+    },
+    {
+      "tupleId": "config-cba1bead996d2c603da6",
+      "profileId": "profile-b7c41a0b0cf4063d66d0",
+      "sourceRoot": "machines/pcx86/ibm/5160/cga/640kb/mouse/debugger/machine.xml",
+      "definitionDigest": "85fc22e46efaa48fb822e7aa7bac552e420cce245cbdec6cef77d09d4e8b717c",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "admitted",
+      "firmwareAudit": {
+        "verified": 4
+      },
+      "l1": "verified-exact-local-candidate",
+      "l2": {
+        "result": "inconclusive",
+        "reason": "calibrated-ibm-rom-basic-banner-not-observed",
+        "revision": 1
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "not-selected-for-guest-sample"
+      }
+    },
+    {
+      "tupleId": "config-cca61f26f2e4f04670c8",
+      "profileId": "profile-ce4383eece5a7c1cec69",
+      "sourceRoot": "machines/pcx86/ibm/5160/ega/512kb/debugger/machine.xml",
+      "definitionDigest": null,
+      "association": "unsupported-construction",
+      "reasons": ["unsupported-component"],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "not-evaluated",
+      "firmwareAudit": {
+        "verified": 4
+      },
+      "l1": "not-established",
+      "l2": {
+        "result": "not-run",
+        "reason": "unsupported-component"
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "unsupported-component"
+      }
+    },
+    {
+      "tupleId": "config-cd1844ea971da88783bb",
+      "profileId": "profile-a8fbcebddda23f7ea551",
+      "sourceRoot": "machines/pcx86/ibm/5160/mda/256kb/machine.xml",
+      "definitionDigest": "c7a268b510f75ab9d294f9ca45dc809d733a1162b098c6475bc1667383fb8566",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "admitted",
+      "firmwareAudit": {
+        "verified": 4
+      },
+      "l1": "verified-exact-local-candidate",
+      "l2": {
+        "result": "inconclusive",
+        "reason": "manual-review-no-calibrated-firmware-milestone",
+        "revision": 1
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "not-selected-for-guest-sample"
+      }
+    },
+    {
+      "tupleId": "config-cefca3b85ffc0adc43ce",
+      "profileId": "profile-14b4c8f34354dbff6805",
+      "sourceRoot": "machines/pcx86/ibm/5170/vga/2048kb/machine.xml",
+      "definitionDigest": "7fb8199fd8b070ebc222fa2cb7bda8f27a7f28f35fad5395adcc4f556e46b7eb",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "admitted",
+      "firmwareAudit": {
+        "verified": 2
+      },
+      "l1": "verified-exact-local-candidate",
+      "l2": {
+        "result": "inconclusive",
+        "reason": "manual-review-no-calibrated-firmware-milestone",
+        "revision": 1
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "not-selected-for-guest-sample"
+      }
+    },
+    {
+      "tupleId": "config-d125251c030ed82583e9",
+      "profileId": "profile-b1fcde314a937e2c7a1e",
+      "sourceRoot": "machines/pcx86/ibm/5150/cga/64kb/debugger/machine.json",
+      "definitionDigest": null,
+      "association": "no-match",
+      "reasons": ["legacy-json-source-not-an-xml-root"],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "not-evaluated",
+      "firmwareAudit": {
+        "verified": 3
+      },
+      "l1": "not-established",
+      "l2": {
+        "result": "not-run",
+        "reason": "legacy-json-source-not-an-xml-root"
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "legacy-json-source-not-an-xml-root"
+      }
+    },
+    {
+      "tupleId": "config-d132e1369e83d2b31a62",
+      "profileId": "profile-940334c837dcfb84c599",
+      "sourceRoot": "machines/pcx86/compaq/deskpro386/vga/4096kb/soundblaster/debugger/machine.xml",
+      "definitionDigest": null,
+      "association": "unsupported-construction",
+      "reasons": ["unsupported-component"],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "not-evaluated",
+      "firmwareAudit": {
+        "verified": 2
+      },
+      "l1": "not-established",
+      "l2": {
+        "result": "not-run",
+        "reason": "unsupported-component"
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "unsupported-component"
+      }
+    },
+    {
+      "tupleId": "config-d1ce957e9d4fc0caaf0a",
+      "profileId": "profile-e220b5ec6dd81b68f24c",
+      "sourceRoot": "machines/pcx86/zenith/z150/cga/640kb/debugger/machine.xml",
+      "definitionDigest": "65b1374d2eef35b9c2ae3bc5c8f6af35778176169c41c9dbb5185c8a957dec5b",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "admitted",
+      "firmwareAudit": {
+        "verified": 2
+      },
+      "l1": "verified-exact-local-candidate",
+      "l2": {
+        "result": "inconclusive",
+        "reason": "manual-review-no-calibrated-firmware-milestone",
+        "revision": 1
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "not-selected-for-guest-sample"
+      }
+    },
+    {
+      "tupleId": "config-ddbd057474d5e8c5c7eb",
+      "profileId": "profile-ce4383eece5a7c1cec69",
+      "sourceRoot": "machines/pcx86/ibm/5160/ega/512kb/machine.xml",
+      "definitionDigest": null,
+      "association": "unsupported-construction",
+      "reasons": ["unsupported-component"],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "not-evaluated",
+      "firmwareAudit": {
+        "verified": 4
+      },
+      "l1": "not-established",
+      "l2": {
+        "result": "not-run",
+        "reason": "unsupported-component"
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "unsupported-component"
+      }
+    },
+    {
+      "tupleId": "config-e183e99f728b4a1a91cb",
+      "profileId": "profile-b060a07d54d4782e6427",
+      "sourceRoot": "machines/pcx86/ibm/5160/mda/256kb/fake188/machine.xml",
+      "definitionDigest": "73d207b89c199016ed1657f94f80bb5aad1b9bcea3069f70ef99fa51b32b0e08",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "admitted",
+      "firmwareAudit": {
+        "verified": 4
+      },
+      "l1": "verified-exact-local-candidate",
+      "l2": {
+        "result": "inconclusive",
+        "reason": "manual-review-no-calibrated-firmware-milestone",
+        "revision": 1
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "not-selected-for-guest-sample"
+      }
+    },
+    {
+      "tupleId": "config-e189ab47049b854f46cc",
+      "profileId": "profile-dc663f56022c617a6492",
+      "sourceRoot": "machines/pcx86/ibm/5170/ega/640kb/rev1/enhanced/machine.xml",
+      "definitionDigest": "2078a53f48d7482f09ce0adddf1a5cf3dbcb646bbb2dd22e759054ba772ddc4e",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "admitted",
+      "firmwareAudit": {
+        "verified": 2
+      },
+      "l1": "verified-exact-local-candidate",
+      "l2": {
+        "result": "inconclusive",
+        "reason": "manual-review-no-calibrated-firmware-milestone",
+        "revision": 1
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "not-selected-for-guest-sample"
+      }
+    },
+    {
+      "tupleId": "config-e1b4a060da7c02781968",
+      "profileId": "profile-bbeb940177db10c8dfd7",
+      "sourceRoot": "tools/pc/compaq386.json",
+      "definitionDigest": null,
+      "association": "no-match",
+      "reasons": ["legacy-json-source-not-an-xml-root"],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "not-evaluated",
+      "firmwareAudit": {
+        "verified": 2
+      },
+      "l1": "not-established",
+      "l2": {
+        "result": "not-run",
+        "reason": "legacy-json-source-not-an-xml-root"
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "legacy-json-source-not-an-xml-root"
+      }
+    },
+    {
+      "tupleId": "config-e39dd56afe9aff40c023",
+      "profileId": "profile-211262136c2282682169",
+      "sourceRoot": "machines/pcx86/ibm/5160/cga/640kb/debugger/machine.xml",
+      "definitionDigest": "9fd9a5d9f6635adaa291cbf8113d017f1f4869a80ed578a9d033bc8abdc8d993",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "admitted",
+      "firmwareAudit": {
+        "verified": 4
+      },
+      "l1": "verified-exact-local-candidate",
+      "l2": {
+        "result": "inconclusive",
+        "reason": "calibrated-ibm-rom-basic-banner-not-observed",
+        "revision": 1
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "not-selected-for-guest-sample"
+      }
+    },
+    {
+      "tupleId": "config-e6e29d7f53ed5bdafe08",
+      "profileId": "profile-6f35249c268da0646159",
+      "sourceRoot": "machines/pcx86/ibm/5170/ega/640kb/rev3/machine.xml",
+      "definitionDigest": "c0edf5ec975cba5e09bdab67c5021351b408573da492da8dd9ad7a21e6c25ffb",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "admitted",
+      "firmwareAudit": {
+        "verified": 2
+      },
+      "l1": "verified-exact-local-candidate",
+      "l2": {
+        "result": "inconclusive",
+        "reason": "manual-review-no-calibrated-firmware-milestone",
+        "revision": 1
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "not-selected-for-guest-sample"
+      }
+    },
+    {
+      "tupleId": "config-eaa09b0b1b703fdbe476",
+      "profileId": "profile-b7c41a0b0cf4063d66d0",
+      "sourceRoot": "machines/pcx86/ibm/5160/cga/640kb/mouse/machine.xml",
+      "definitionDigest": "2a91f1cb72229dc60e72a121e00deeb8489c97cef886bc0210c196f7c403813a",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "admitted",
+      "firmwareAudit": {
+        "verified": 4
+      },
+      "l1": "verified-exact-local-candidate",
+      "l2": {
+        "result": "inconclusive",
+        "reason": "calibrated-ibm-rom-basic-banner-not-observed",
+        "revision": 1
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "not-selected-for-guest-sample"
+      }
+    },
+    {
+      "tupleId": "config-ee71ccf54cb5bef5a26b",
+      "profileId": "profile-8f522536ab989c834b4d",
+      "sourceRoot": "machines/pcx86/compaq/deskpro386/vga/2048kb/debugger/machine.xml",
+      "definitionDigest": "98f03782462be2906c1de28f3928adc39c002cc3245dedbf023d6650965a2356",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "admitted",
+      "firmwareAudit": {
+        "verified": 2
+      },
+      "l1": "verified-exact-local-candidate",
+      "l2": {
+        "result": "inconclusive",
+        "reason": "manual-review-no-calibrated-firmware-milestone",
+        "revision": 1
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "not-selected-for-guest-sample"
+      }
+    },
+    {
+      "tupleId": "config-f208cb619a2171185218",
+      "profileId": "profile-21f6cb422029a017e0c8",
+      "sourceRoot": "tools/pc/test386.json",
+      "definitionDigest": null,
+      "association": "no-match",
+      "reasons": ["legacy-json-source-not-an-xml-root"],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "not-evaluated",
+      "firmwareAudit": {
+        "verified": 2
+      },
+      "l1": "not-established",
+      "l2": {
+        "result": "not-run",
+        "reason": "legacy-json-source-not-an-xml-root"
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "legacy-json-source-not-an-xml-root"
+      }
+    },
+    {
+      "tupleId": "config-f288cbe71ea8a1717e18",
+      "profileId": "profile-92a6e2c5bfb9eb3660a1",
+      "sourceRoot": "machines/pcx86/ibm/5150/dual/64kb/debugger/machine.json",
+      "definitionDigest": null,
+      "association": "no-match",
+      "reasons": ["legacy-json-source-not-an-xml-root"],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "not-evaluated",
+      "firmwareAudit": {
+        "verified": 4
+      },
+      "l1": "not-established",
+      "l2": {
+        "result": "not-run",
+        "reason": "legacy-json-source-not-an-xml-root"
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "legacy-json-source-not-an-xml-root"
+      }
+    },
+    {
+      "tupleId": "config-f2ca01adf221b4588f1c",
+      "profileId": "profile-b1fcde314a937e2c7a1e",
+      "sourceRoot": "machines/pcx86/ibm/5150/cga/64kb/machine.json",
+      "definitionDigest": null,
+      "association": "no-match",
+      "reasons": ["legacy-json-source-not-an-xml-root"],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "not-evaluated",
+      "firmwareAudit": {
+        "verified": 3
+      },
+      "l1": "not-established",
+      "l2": {
+        "result": "not-run",
+        "reason": "legacy-json-source-not-an-xml-root"
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "legacy-json-source-not-an-xml-root"
+      }
+    },
+    {
+      "tupleId": "config-f6aa4f3e186000c5d91f",
+      "profileId": "profile-8f7fd98db9da3c4af5a1",
+      "sourceRoot": "machines/pcx86/compaq/deskpro386/other/2048kb/debugger/machine.xml",
+      "definitionDigest": "540f06ce02cbe4b6d58914693fa1c71a9b77bbbb7723c2e8a281337f679424a5",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "admitted",
+      "firmwareAudit": {
+        "verified": 2
+      },
+      "l1": "verified-exact-local-candidate",
+      "l2": {
+        "result": "inconclusive",
+        "reason": "manual-review-no-calibrated-firmware-milestone",
+        "revision": 1
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "not-selected-for-guest-sample"
+      }
+    },
+    {
+      "tupleId": "config-f8611ecfdd546471bc08",
+      "profileId": "profile-4d5f82a107deaefa1a1a",
+      "sourceRoot": "machines/pcx86/ibm/5170/cga/1024kb/rev3/machine.xml",
+      "definitionDigest": "a3a265ebd19e5268cb8b6c753821faee212658490b215fd20b869015c91aa856",
+      "association": "multiple-matches",
+      "reasons": ["multiple-exact-revision-memberships"],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        },
+        {
+          "revision": 2,
+          "state": "published",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "admitted",
+      "firmwareAudit": {
+        "verified": 2
+      },
+      "l1": "not-established",
+      "l2": {
+        "result": "not-run",
+        "reason": "multiple-exact-revision-memberships"
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "multiple-exact-revision-memberships"
+      }
+    },
+    {
+      "tupleId": "config-f8f04323fcb226577dde",
+      "profileId": "profile-8439c6be0758b4c9dd2c",
+      "sourceRoot": "machines/pcx86/ibm/5160/mda/64kb/debugger/machine.xml",
+      "definitionDigest": "b5a93d0a030b3289fe69d09bd316e71f8afde5f98694d8565dccbb5dcaa63611",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "admitted",
+      "firmwareAudit": {
+        "verified": 4
+      },
+      "l1": "verified-exact-local-candidate",
+      "l2": {
+        "result": "inconclusive",
+        "reason": "manual-review-no-calibrated-firmware-milestone",
+        "revision": 1
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "not-selected-for-guest-sample"
+      }
+    },
+    {
+      "tupleId": "config-fa4604a5a888c8a8c093",
+      "profileId": "profile-8098dd7f4801682c33a7",
+      "sourceRoot": "machines/pcx86/ibm/5170/ega/1024kb/rev1/debugger/machine.xml",
+      "definitionDigest": "0c007a2dbb6825266d9a4f9cf715fee45d69a7ae19e1b1822aedc87dae279023",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "admitted",
+      "firmwareAudit": {
+        "verified": 2
+      },
+      "l1": "verified-exact-local-candidate",
+      "l2": {
+        "result": "inconclusive",
+        "reason": "manual-review-no-calibrated-firmware-milestone",
+        "revision": 1
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "not-selected-for-guest-sample"
+      }
+    },
+    {
+      "tupleId": "config-fbeb81ad9d4e7548555b",
+      "profileId": "profile-189e1776197f55bdc369",
+      "sourceRoot": "machines/pcx86/ibm/5150/mda/64kb/debugger/machine.xml",
+      "definitionDigest": null,
+      "association": "unsupported-construction",
+      "reasons": ["unsupported-component"],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "not-evaluated",
+      "firmwareAudit": {
+        "verified": 3
+      },
+      "l1": "not-established",
+      "l2": {
+        "result": "not-run",
+        "reason": "unsupported-component"
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "unsupported-component"
+      }
+    },
+    {
+      "tupleId": "config-fdd821025a6a2909f9af",
+      "profileId": "profile-bb74409ecfeb1903a165",
+      "sourceRoot": "machines/pcx86/compaq/deskpro386/ega/4096kb/debugger/machine.xml",
+      "definitionDigest": "37b8aaf18962a8808d5a8616467ff5bd38327c20501aef444b3daca253b50da2",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "admitted",
+      "firmwareAudit": {
+        "verified": 2
+      },
+      "l1": "verified-exact-local-candidate",
+      "l2": {
+        "result": "inconclusive",
+        "reason": "manual-review-no-calibrated-firmware-milestone",
+        "revision": 1
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "not-selected-for-guest-sample"
+      }
+    },
+    {
+      "tupleId": "config-ff1bfeb67fd4fea67db2",
+      "profileId": "profile-3062f1d9a19e6b32a3a3",
+      "sourceRoot": "machines/pcx86/compaq/deskpro386/vga/2048kb/debugger/uncompiled/machine.xml",
+      "definitionDigest": "f5ca81d155b2f6f8a71c2fea63ed5635cfebd6361a963bc8c9c3e8b83720ef79",
+      "association": "unique-exact-match",
+      "reasons": [],
+      "memberships": [
+        {
+          "revision": 1,
+          "state": "draft",
+          "attachedDigest": null
+        }
+      ],
+      "abi3LaunchEligibility": "not-established",
+      "runtimeAdmission": "admitted",
+      "firmwareAudit": {
+        "verified": 2
+      },
+      "l1": "verified-exact-local-candidate",
+      "l2": {
+        "result": "inconclusive",
+        "reason": "manual-review-no-calibrated-firmware-milestone",
+        "revision": 1
+      },
+      "l3": {
+        "result": "not-run",
+        "reason": "not-selected-for-guest-sample"
+      }
+    }
+  ]
+}

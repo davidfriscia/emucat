@@ -43,6 +43,12 @@ Workbench use `apps/api/src/browser-workbench/construction-resolution.ts` and
 `apps/web/src/workbench/pcx86-abi3-adapter.ts` for verified, qualified ABI 3 bindings. An attachment
 or the Linux preview alone does not enable production launch or change qualification.
 
+[B4-R1-B5](browser-emulation/b4-r1/b5/README.md) adds a bounded read-only census
+(`emucatctl export-browser-construction`), exact offline reconciliation and firmware audit,
+and an opt-in production-artifact Chromium campaign. It adds no schema migration and does
+not publish or activate ABI 3. Use the B5 evidence and runbook rather than inferring
+target readiness from the historical import or synthetic runtime checks.
+
 The authorized [B2 Workbench](browser-emulation/b2-completion-report.md) adds owner-only execution of the
 existing IBM AT reference VM (`apps/web/src/workbench`, `apps/api/src/routes/browser-workbench.ts`),
 with migration `0023_browser_reference_workbench` and managed import in `apps/api/src/browser-workbench`.
