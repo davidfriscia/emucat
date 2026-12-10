@@ -1,11 +1,11 @@
 # MARS deployment runbook
 
-**Hold pending target evidence and final artifact acquisition.** The populated local
-update and matched rollback passed with the B5.2 verifier-image fix. The B5.3 local
-proposal contains up to 20 exact scopes, not approved target eligibility. No final
-production download or current MARS census has been verified.
-Use the [final review](final-qualification-review.md) and [acceptance gates](acceptance-matrix.md)
-before any explicitly authorized deployment.
+**Hold pending live preflight and final artifact acquisition.** The populated local
+update and matched rollback passed with the B5.2 verifier-image fix. The actual
+[MARS backup census](mars-offline-reconciliation.md) matches all 20 proposed scopes;
+it is not current live eligibility. Confirm current inventory, actual firmware and all
+three HTTPS origins before operational publication. No final release download is verified.
+Use the [acceptance gates](acceptance-matrix.md) before any explicitly authorized deployment.
 
 ## Preflight and matched backup
 
@@ -132,9 +132,9 @@ the originating backup's date; a backup snapshot is not the current MARS census.
 ## Final sequence after the release gates
 
 4. Reconcile the read-only target census or offline snapshot before making changes.
-   Build the reviewed target package from its exact associations; select only those
-   qualification scopes that still match. The 20 local proposals are an upper bound
-   for the first rollout, not evidence that all are already on MARS.
+   The [B5.4 report](mars-offline-reconciliation.md#private-output-and-readiness) lists
+   the prepared private packages and checksums for the 20 backup-confirmed scopes.
+   They are an upper bound for the rollout, not already published reviews.
 5. After the owner approves the verified subset and target TLS plan, enable immutable
    releases in the PCjs repository, publish the staged runtime and download-verify it
    in a fresh cache ([release instructions](runtime-release.md)). Obtain the approved
@@ -170,6 +170,9 @@ sudo "$CTL" export-browser-construction > after-import.json
 8. Confirm the receipt, unchanged old bindings, exact attachments and firmware. Dry-run
    the reviewed qualification package on the same-origin admin API, inspect the exact
    review digest, and explicitly publish only the approved reviews and eligible revisions.
+   The live construction import checks the actual firmware bytes for its attachments;
+   the B5.4 historical fixture check cannot substitute for it. At backup time all 20
+   matched scopes were in draft memberships across 11 profile/revision pairs.
    Verify both Experimental and Validated behavior with the
    [owner checklist](mars-acceptance-checklist.md); confirm all other new scopes stay
    unavailable. No new migration or Agent upgrade is required by B5.3: a B4 target may

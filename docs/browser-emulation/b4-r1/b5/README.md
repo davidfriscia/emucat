@@ -11,6 +11,8 @@ The [B5.2 strategy continuation](strategy-continuation-report.md) records the no
 bootstrap campaign, native controls and the current controlled release recommendation.
 The [B5.3 final review](final-qualification-review.md) records the exact 20-scope local
 proposal and remaining publication and rollout gates.
+The [B5.4 MARS backup reconciliation](mars-offline-reconciliation.md) confirms all 20
+against the actual offline target catalogue and records the prepared private packages.
 
 | Workstream                       | Evidence                                                                                                                           |
 | -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |

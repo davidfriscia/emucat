@@ -4,6 +4,17 @@ This matrix carries forward the PARTIAL, DEFERRED and automation gaps in
 [B4.2 acceptance](../b42/acceptance-matrix.md). PASS is scoped to the indicated evidence;
 it never turns an unavailable production configuration into an eligible one.
 
+## B5.4 target backup gates
+
+| Gate                                     | Current status        | Boundary                                                                                                                                                                         |
+| ---------------------------------------- | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| MARS inventory and proposals             | PASS against backup   | 85 exact attachments and 20 exact qualification scopes (16 Experimental, 4 Validated). Three dual-revision ambiguities remain excluded.                                          |
+| Definition import and legacy bindings    | PASS on isolated copy | Actual import attached 85, exact retry was a no-op, all existing VM and legacy/reference binding digests stayed unchanged.                                                       |
+| Qualification evidence dry run           | PASS on isolated copy | All 20 draft scopes ready for approval; no reviews written. Live review approval and revision publication remain required.                                                       |
+| Live storage, publication and activation | HOLD                  | Compare a fresh census, verify actual firmware on MARS, confirm the three HTTPS origins and enable immutable releases, then verify the published download before pin activation. |
+
+See [the B5.4 report](mars-offline-reconciliation.md) for results and package checksums.
+
 ## B5.3 final qualification review
 
 | Gate                                               | Current status | Boundary                                                                                                                                                                            |

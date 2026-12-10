@@ -67,3 +67,7 @@ The offline `reconcile-inventory` command automatically rechecks exact membershi
 that file. If both exact memberships remain, the tool must continue to refuse automatic
 selection; an exact target-specific reviewed membership would be needed. Do not retire a
 revision, remap a VM, or block the other exact associations to get a unique result.
+
+The [B5.4 MARS backup census](mars-offline-reconciliation.md#actual-backup-census-and-matches)
+confirmed both memberships still exist for all three tuples: draft revision 1 and
+published revision 2. They remain excluded, independently of the 20 qualification scopes.
