@@ -350,6 +350,9 @@ prepare_construction_runtime() {
     rm -f -- "$dir/browser-construction-runtime-pin.json"
     return 0
   fi
+  if [[ ! -e $pin && ! -L $pin ]]; then
+    pin=$source/deploy/browser-construction-runtime-pin.json
+  fi
   [[ $origin =~ $origin_re && $origin != "$app_origin" && $origin != "$legacy_origin" &&
     -f $pin && ! -L $pin ]] && construction_runtime_port_available ||
     fail configuration_invalid "ABI 3 requires a separate HTTPS origin, a separate port and a trusted production pin"

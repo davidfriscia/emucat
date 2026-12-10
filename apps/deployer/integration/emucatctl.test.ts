@@ -8,6 +8,7 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  rmSync,
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
@@ -65,7 +66,7 @@ function update(h: Host, ...args: string[]) {
 const builds = (h: Host) => h.calls().filter((call) => call.startsWith('docker build'));
 const sha256 = (bytes: Buffer | string) => createHash('sha256').update(bytes).digest('hex');
 
-function runtimeRelease(h: Host, release: string, protocol: 1 | 3 = 1) {
+function runtimeRelease(h: Host, release: string, protocol: 1 | 3 = 1, useReleasePin = false) {
   const cache = join(h.root, 'state/browser-runtimes');
   const installed = join(h.root, 'tooling/bin');
   const fixture = join(h.dir, release);
@@ -184,7 +185,10 @@ function runtimeRelease(h: Host, release: string, protocol: 1 | 3 = 1) {
   const archivePath = join(fixture, `${release}.tar`);
   const pinPath =
     protocol === 3
-      ? join(h.configDir, 'browser-construction-runtime-pin.json')
+      ? join(
+          useReleasePin ? join(h.work, 'deploy') : h.configDir,
+          'browser-construction-runtime-pin.json',
+        )
       : join(h.work, 'deploy/browser-runtime-pin.json');
   writeFileSync(archivePath, archive);
   writeFileSync(
@@ -401,16 +405,28 @@ describe('update', () => {
     const h = host();
     const legacy = runtimeRelease(h, 'legacy-only');
     assert.equal(update(h, '--expect', legacy.commit).done, 'succeeded');
+    const construction = runtimeRelease(h, 'pcx86-emucat-abi3-test', 3, true);
     const next = runtimeRelease(h, 'legacy-next');
-    const construction = runtimeRelease(h, 'pcx86-emucat-abi3-test', 3);
     const env = join(h.configDir, 'app.env');
     appendFileSync(
       env,
       'BROWSER_CONSTRUCTION_RUNTIME_ORIGIN=https://construction.example.invalid\n',
     );
-    const installed = update(h, '--expect', next.commit);
+    const localPin = join(h.configDir, 'browser-construction-runtime-pin.json');
+    writeFileSync(localPin, '{}');
+    assert.equal(update(h, '--expect', next.commit).error, 'configuration_invalid');
+    assert.equal(h.running(), legacy.commit);
+    // An invalid explicit override must not fall back to the release pin.
+    writeFileSync(
+      localPin,
+      readFileSync(join(h.work, 'deploy/browser-construction-runtime-pin.json')),
+    );
+    assert.equal(update(h, '--expect', next.commit).done, 'succeeded');
+    const repoOnly = h.commit('develop', 'Use the committed ABI 3 pin');
+    rmSync(localPin);
+    const installed = update(h, '--expect', repoOnly);
     assert.equal(installed.result.status, 0, installed.result.stderr + installed.result.stdout);
-    const release = join(h.root, 'releases', next.commit);
+    const release = join(h.root, 'releases', repoOnly);
     assert.match(
       readFileSync(join(release, 'browser-frame.conf'), 'utf8'),
       /frame-src https:\/\/runtime\.example\.invalid https:\/\/construction\.example\.invalid"/,
