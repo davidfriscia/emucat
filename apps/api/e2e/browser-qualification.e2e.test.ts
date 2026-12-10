@@ -1,0 +1,498 @@
+import { createHash } from 'node:crypto';
+import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:https';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import {
+  validatePcx86Abi3Initialization,
+  type ConstructionBrowserLaunch,
+  type Pcx86Abi3Command,
+} from '@emucat/contracts';
+import { expect, it } from 'vitest';
+import {
+  MAX_CONSTRUCTION_PACKAGE,
+  reviewConstructionAssociation,
+  verifyConstructionPackage,
+} from '../src/browser-construction/import-package.js';
+import {
+  MAX_PACKAGE_BYTES,
+  verifyHardwarePackage,
+} from '../src/browser-library/hardware/package.js';
+import { verifyConstructionRuntime } from '../src/browser-workbench/construction-runtime.js';
+import { decodeRom, readBoundedFile } from '../src/browser-workbench/reference-package.js';
+import { decodeTextScreen } from './reference-dos.js';
+import {
+  bundleAbi3Transport,
+  launchChromium,
+  readLocalRuntimeTls,
+  startRuntimeOrigin,
+} from './runtime-origin.js';
+
+interface Transport {
+  request(
+    command: Pcx86Abi3Command,
+    payload: unknown,
+    validate: (value: unknown) => unknown,
+  ): Promise<unknown>;
+  cancel(): void;
+}
+
+declare const previewTransport: {
+  Abi3Transport: new (
+    container: typeof document.body,
+    identity: ConstructionBrowserLaunch['runtime'] & { profileSha256: string },
+    onFault: () => void,
+  ) => Transport;
+};
+declare const document: { body: { querySelector(tag: 'iframe'): unknown } };
+
+const sha256 = (value: Uint8Array) => createHash('sha256').update(value).digest('hex');
+const productionArchive = process.env.EMUCAT_ABI3_PRODUCTION_ARCHIVE;
+const campaignPackage = process.env.EMUCAT_B5_QUALIFICATION_PACKAGE;
+type Attempt = {
+  level: 'L2' | 'L3';
+  result: 'passed' | 'partial' | 'inconclusive' | 'failed';
+  reason: string;
+  stage: string;
+  screenshotSha256: string | null;
+  observedMilestone: string | null;
+};
+
+it.skipIf(!campaignPackage)(
+  'observes real firmware on the exact production artifact without changing qualification records',
+  async () => {
+    const pinPath = process.env.EMUCAT_ABI3_PRODUCTION_PIN;
+    const originalPath = process.env.EMUCAT_HARDWARE_TEST_PACKAGE;
+    const output = process.env.EMUCAT_B5_QUALIFICATION_OUTPUT;
+    if (!productionArchive || !pinPath || !originalPath || !output || !campaignPackage)
+      throw new Error('Supply the private B5 qualification inputs and evidence path');
+    const data = await verifyConstructionPackage(
+      JSON.parse(
+        (await readBoundedFile(campaignPackage, MAX_CONSTRUCTION_PACKAGE)).toString('utf8'),
+      ),
+    );
+    const baseline = verifyHardwarePackage(await readBoundedFile(originalPath, MAX_PACKAGE_BYTES));
+    const selected = new Set(process.env.EMUCAT_B5_ONLY?.split(',').filter(Boolean) ?? []);
+    const floppyPath = process.env.EMUCAT_B5_DOS_FLOPPY;
+    const guest = floppyPath ? await readBoundedFile(floppyPath, 368_640) : null;
+    const floppyDigest = guest && sha256(guest);
+    if (
+      guest &&
+      (!selected.size ||
+        guest.length !== 368_640 ||
+        floppyDigest !== '402efc0f1a4895215cdfdbf851ec678a539a6a929a9c729c43b433970536b432')
+    )
+      throw new Error(
+        'Guest evidence requires exact selected definitions and the pinned PC-DOS floppy',
+      );
+    const definitions = new Map(
+      data.definitions.map((definition) => [definition.digest, definition]),
+    );
+    const reviews = (data.crosswalk ?? []).filter(
+      ({ definitionDigest, attach }) =>
+        attach && (!selected.size || selected.has(definitionDigest)),
+    );
+    expect(reviews.length).toBeGreaterThan(0);
+    if (selected.size) expect(reviews.length).toBe(selected.size);
+    const tls = await readLocalRuntimeTls();
+    const work = await mkdtemp(join(tmpdir(), 'emucat-b5-qualification-'));
+    let sourceJs: Buffer;
+    const app = createServer({ cert: tls.cert, key: tls.key }, (request, response) => {
+      if (request.url === '/transport.js') {
+        response.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+        response.end(sourceJs);
+      } else if (request.url === '/') {
+        response.setHeader('Content-Type', 'text/html; charset=utf-8');
+        response.end(
+          '<!doctype html><title>Local ABI 3 qualification</title><script defer src="/transport.js"></script>',
+        );
+      } else response.writeHead(404).end();
+    });
+    let runtime: Awaited<ReturnType<typeof startRuntimeOrigin>> | undefined;
+    let browser: Awaited<ReturnType<typeof launchChromium>> | undefined;
+    try {
+      const appReady = new Promise<void>((resolve, reject) => {
+        app.once('error', reject);
+        app.listen(0, 'localhost', resolve);
+      });
+      sourceJs = await bundleAbi3Transport(work);
+      await appReady;
+      const address = app.address();
+      if (!address || typeof address === 'string') throw new Error('Missing local HTTPS listener');
+      const origin = `https://localhost:${address.port}`;
+      const bundle = await readBoundedFile(productionArchive, 8 * 1024 * 1024);
+      const pin: unknown = JSON.parse((await readBoundedFile(pinPath, 16_384)).toString('utf8'));
+      const verifier = new URL('../../../deploy/bin/browser-runtime.mjs', import.meta.url);
+      const {
+        validatePin,
+        verifyBundle,
+      }: {
+        validatePin(value: unknown): { archiveSha256: string };
+        verifyBundle(bytes: Buffer, pin: unknown): Map<string, Buffer>;
+      } = await import(verifier.href);
+      const { archiveSha256 } = validatePin(pin);
+      const staticDir = join(work, 'static');
+      await mkdir(staticDir, { mode: 0o755 });
+      for (const [name, bytes] of verifyBundle(bundle, pin))
+        await writeFile(join(staticDir, name), bytes, { mode: 0o644 });
+      runtime = await startRuntimeOrigin(staticDir, origin, archiveSha256, 3, tls);
+      const { identity, profile } = await verifyConstructionRuntime(
+        bundle,
+        pin,
+        runtime.url,
+        origin,
+        'production',
+      );
+      browser = await launchChromium(tls);
+      const attempts = [];
+      const environment = {
+        platform: process.platform,
+        arch: process.arch,
+        node: process.version,
+        browser: browser.version(),
+      };
+      for (const review of reviews) {
+        const definition = definitions.get(review.definitionDigest);
+        if (!definition || !(await reviewConstructionAssociation(definition, review)).attachable)
+          throw new Error('A proposed configuration lacks an exact crosswalk');
+        const firmware = definition.firmware.map((use) => {
+          const asset = review.assets.find(({ binding }) => binding === use.id);
+          const original = asset?.originalSha256 && baseline.originals.get(asset.originalSha256);
+          if (!asset?.originalSha256 || !original)
+            throw new Error('Campaign firmware is not present in the verified B3 package');
+          const decoded =
+            use.format === 'bin' || use.format === 'rom'
+              ? original
+              : decodeRom(original, asset.decoded.bytes);
+          if (decoded.length !== asset.decoded.bytes || sha256(decoded) !== asset.decoded.sha256)
+            throw new Error('Campaign firmware does not match its decoded identity');
+          return {
+            use: use.id,
+            assetId: asset.assetId,
+            consumer: use.consumer,
+            format: use.format,
+            role: use.role,
+            sourcePath: use.sourcePath,
+            sourceRevision: asset.revision,
+            originalSha256: asset.originalSha256,
+            decoded: asset.decoded,
+            data: decoded.toString('base64'),
+          };
+        });
+        const fdc = definition.components.find((part) => part.type === 'fdc');
+        const hdc = definition.components.find((part) => part.type === 'hdc');
+        const board = definition.components.find((part) => part.type === 'chipset');
+        const displays = definition.components.filter((part) => part.type === 'video');
+        if (!fdc || !displays.length) throw new Error('Missing bound display or floppy topology');
+        const display = displays[0]!;
+        const font = firmware.find(
+          (use) => use.consumer === display.id && use.role === 'video-font',
+        );
+        const ibmCga =
+          ['5150', '5160', '5170'].includes(board?.model ?? '') &&
+          display.model === 'cga' &&
+          displays.length === 1 &&
+          font?.sourcePath === 'machines/pcx86/ibm/video/cga/IBM-CGA.json5';
+        const floppy: ConstructionBrowserLaunch['media']['floppy']['slots'][number]['selected'] =
+          floppyDigest
+            ? { id: 'b5-pc-dos-330', chs: [40, 2, 9, 512], sha256: floppyDigest, readOnly: true }
+            : null;
+        if (floppy && (!ibmCga || fdc.slots[0]?.id !== 'A' || fdc.slots[0].capacityKiB < 360))
+          throw new Error(
+            'Selected definition does not support the calibrated IBM CGA DOS fixture',
+          );
+        const media: ConstructionBrowserLaunch['media'] = {
+          floppy: {
+            controller: fdc.id,
+            slots: fdc.slots.map(({ id, capacityKiB }, index) => ({
+              id,
+              capacityKiB,
+              selected: index === 0 ? floppy : null,
+              supportedGeometries: [],
+            })),
+          },
+          hardDisk: hdc
+            ? {
+                controller: hdc.id,
+                model: hdc.model,
+                interface: hdc.interface,
+                table: hdc.table,
+                slots: hdc.slots.flatMap(({ index, constraint }) =>
+                  index === 0 || index === 1
+                    ? [{ index, constraint, selected: null, selectable: false }]
+                    : [],
+                ),
+              }
+            : null,
+        };
+        for (const slot of media.floppy.slots) {
+          for (const size of profile.parameters.floppy.mediaKiB) {
+            const shape = profile.parameters.floppy.shapes[size];
+            if (size <= slot.capacityKiB && shape) slot.supportedGeometries.push(shape);
+          }
+        }
+        const attempt: Attempt = {
+          level: guest ? 'L3' : 'L2',
+          result: 'failed',
+          reason: 'setup',
+          stage: 'setup',
+          screenshotSha256: null,
+          observedMilestone: null,
+        };
+        const startedAt = new Date().toISOString();
+        const page = await browser.newPage();
+        const call = (command: Pcx86Abi3Command, payload: unknown = null) =>
+          page.evaluate(
+            ({ command, payload }) => {
+              const port = Reflect.get(globalThis, 'qualificationPort') as Transport;
+              return port.request(command, payload, async (value) => {
+                if (command !== 'screenshot') return value;
+                if (
+                  !value ||
+                  typeof value !== 'object' ||
+                  !('png' in value) ||
+                  !(value.png instanceof Blob)
+                )
+                  throw new Error('Missing native PNG screenshot');
+                return Array.from(new Uint8Array(await value.png.arrayBuffer()));
+              });
+            },
+            { command, payload },
+          );
+        async function press(scan: number) {
+          await call('scan', [scan]);
+          await new Promise<void>((resolve) => setTimeout(resolve, 75));
+          await call('scan', [scan | 0x80]);
+        }
+        async function screenshot(display: string): Promise<Buffer> {
+          const result = await call('screenshot', { display });
+          if (!Array.isArray(result) || !result.length)
+            throw new Error('Missing native display evidence');
+          return Buffer.from(result);
+        }
+        async function findText(
+          glyphs: Buffer,
+          matches: (text: string) => boolean,
+          duration: number,
+        ) {
+          const deadline = Date.now() + duration;
+          do {
+            const png = await screenshot(display.id);
+            const text = await decodeTextScreen(png, glyphs, 80);
+            if (matches(text)) return { png, text };
+            await new Promise<void>((resolve) => setTimeout(resolve, 250));
+          } while (Date.now() < deadline);
+          return null;
+        }
+        let connected = false;
+        try {
+          await page.goto(origin, { timeout: 10_000 });
+          await page.evaluate((identity) => {
+            const port = new previewTransport.Abi3Transport(
+              document.body,
+              {
+                ...identity,
+                profileSha256: identity.profile.sha256,
+              },
+              () => undefined,
+            );
+            Reflect.set(globalThis, 'qualificationPort', port);
+          }, identity);
+          connected = true;
+          attempt.stage = 'initialize';
+          const initialization = await page.evaluate(
+            ({ definition, firmware, slots, disks, floppy, floppyData, controller }) => {
+              const port = Reflect.get(globalThis, 'qualificationPort') as Transport;
+              const floppies: unknown[] = Array(slots).fill(null);
+              if (floppy && floppyData)
+                floppies[0] = {
+                  id: floppy.id,
+                  chs: floppy.chs,
+                  readOnly: true,
+                  controller,
+                  slot: 'A',
+                  capacityKiB: 360,
+                  bytes: Uint8Array.from(atob(floppyData), (char) => char.charCodeAt(0)).buffer,
+                };
+              return port.request(
+                'initialize',
+                {
+                  definition,
+                  firmware: firmware.map(({ data, ...use }) => ({
+                    ...use,
+                    buffer: Uint8Array.from(atob(data), (char) => char.charCodeAt(0)).buffer,
+                  })),
+                  media: { floppies, hardDisks: Array(disks).fill(null) },
+                },
+                (value) => value,
+              );
+            },
+            {
+              definition,
+              firmware,
+              slots: fdc.slots.length,
+              disks: hdc?.slots.length ?? 0,
+              floppy,
+              floppyData: guest?.toString('base64'),
+              controller: fdc.id,
+            },
+          );
+          validatePcx86Abi3Initialization(initialization, { definition, media });
+          attempt.stage = 'start';
+          expect(await call('start')).toMatchObject({ state: 'running' });
+          attempt.stage = 'display';
+          await call('display', { display: display.id });
+          const ibmCgaBasic =
+            ibmCga &&
+            ['5150', '5160'].includes(board?.model ?? '') &&
+            definition.firmware.some(({ role }) => role === 'basic');
+          let png: Buffer;
+          if (guest && font) {
+            const glyphs = Buffer.from(font.data, 'base64');
+            const expectText = async (pattern: RegExp) => {
+              const observed = await findText(glyphs, (text) => pattern.test(text), 30_000);
+              if (!observed) throw new Error('Guest did not reach its expected text milestone');
+              return observed;
+            };
+            attempt.stage = 'guest-date-prompt';
+            await expectText(/Enter new date/i);
+            await press(0x1c);
+            attempt.stage = 'guest-time-prompt';
+            await expectText(/Enter new time/i);
+            await press(0x1c);
+            attempt.stage = 'guest-version';
+            await expectText(/^A>\s*$/im);
+            for (const scan of [0x2f, 0x12, 0x13]) await press(scan);
+            await expectText(/^A>ver\s*$/im);
+            await press(0x1c);
+            png = (await expectText(/DOS Version\s+3[.,]30/i)).png;
+            await call('releaseAll');
+            await call('exchange', { controller: fdc.id, slot: 'A', medium: null });
+            attempt.observedMilestone = 'pc-dos-3.30-floppy-boot-and-keyboard';
+            attempt.result = 'partial';
+            attempt.reason = 'floppy-boot-keyboard-version-and-eject-only';
+          } else if (ibmCgaBasic && font) {
+            attempt.stage = 'post-milestone';
+            const glyphs = Buffer.from(font.data, 'base64');
+            const banner = await findText(
+              glyphs,
+              (text) => /IBM Personal Computer\s+Basic/i.test(text),
+              15_000,
+            );
+            png = banner?.png ?? (await screenshot(display.id));
+            if (banner) {
+              attempt.observedMilestone = 'ibm-rom-basic-banner';
+              attempt.stage = 'keyboard';
+              await press(0x1e);
+              await call('releaseAll');
+              const after =
+                !/^a\s*$/im.test(banner.text) &&
+                (await findText(glyphs, (text) => /^a\s*$/im.test(text), 2_000));
+              attempt.result = after ? 'passed' : 'inconclusive';
+              attempt.reason = after
+                ? 'rom-basic-banner-and-key-echo'
+                : 'rom-basic-key-echo-not-confirmed';
+            } else {
+              attempt.result = 'inconclusive';
+              attempt.reason = 'calibrated-ibm-rom-basic-banner-not-observed';
+            }
+          } else {
+            attempt.stage = 'display-evidence';
+            png = await screenshot(display.id);
+            attempt.stage = 'keyboard';
+            await press(0x2a);
+            await call('releaseAll');
+            attempt.result = 'inconclusive';
+            attempt.reason = 'manual-review-no-calibrated-firmware-milestone';
+          }
+          attempt.stage = 'write-evidence';
+          await writeFile(join(output, `${definition.digest}.png`), png, {
+            flag: 'wx',
+            mode: 0o600,
+          });
+          attempt.screenshotSha256 = sha256(png);
+          attempt.stage = 'observed';
+        } catch {
+          attempt.result = 'failed';
+          attempt.reason = `runtime-${attempt.stage}-failed`;
+        } finally {
+          try {
+            if (connected) {
+              expect(await call('dispose')).toEqual({ state: 'disposed' });
+              expect(
+                await page.evaluate(() => document.body.querySelector('iframe') === null),
+              ).toBe(true);
+            }
+          } catch {
+            if (attempt.result !== 'failed') attempt.reason = 'runtime-disposal-failed';
+            attempt.result = 'failed';
+          } finally {
+            await page.close();
+          }
+        }
+        attempts.push({
+          ...attempt,
+          startedAt,
+          finishedAt: new Date().toISOString(),
+          membership: review.attach,
+          definitionDigest: definition.digest,
+          sourceRoot: definition.source.root,
+          firmware: firmware.map(
+            ({
+              use,
+              assetId,
+              consumer,
+              format,
+              role,
+              sourcePath,
+              sourceRevision,
+              originalSha256,
+              decoded,
+            }) => ({
+              use,
+              assetId,
+              consumer,
+              format,
+              role,
+              sourcePath,
+              sourceRevision,
+              originalSha256,
+              decoded,
+            }),
+          ),
+          media: floppy ? [floppy] : [],
+          screenshot: attempt.screenshotSha256 ? `${definition.digest}.png` : null,
+        });
+        await writeFile(
+          join(output, `${definition.digest}.json`),
+          JSON.stringify({
+            version: 1,
+            procedure: guest ? 'pcx86-abi3-pc-dos-floppy-v1' : 'pcx86-abi3-real-firmware-v1',
+            environment,
+            runtime: {
+              archiveSha256,
+              profileSha256: profile.sha256,
+              sourceRevision: identity.sourceRevision,
+            },
+            packageSha256: data.packageSha256,
+            attempt: attempts.at(-1),
+          }),
+          { flag: 'wx', mode: 0o600 },
+        );
+      }
+      expect(attempts).toHaveLength(reviews.length);
+    } finally {
+      try {
+        await browser?.close();
+      } finally {
+        try {
+          await runtime?.close();
+        } finally {
+          app.close();
+          await rm(work, { recursive: true, force: true });
+        }
+      }
+    }
+  },
+  15 * 60_000,
+);

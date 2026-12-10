@@ -29,12 +29,13 @@ import {
   TestClient,
   type BrowserTestContext,
 } from '../test/browser-app.js';
-import { launchChromium, startRuntimeOrigin } from './runtime-origin.js';
+import { launchChromium, readLocalRuntimeTls, startRuntimeOrigin } from './runtime-origin.js';
 import { writeAtSector } from './synthetic-pcx86.js';
 
 const sha256 = (value: string | Buffer) => createHash('sha256').update(value).digest('hex');
 const web = fileURLToPath(new URL('../../web/', import.meta.url));
-const archive = process.env.EMUCAT_ABI3_PREVIEW_ARCHIVE;
+const productionArchive = process.env.EMUCAT_ABI3_PRODUCTION_ARCHIVE;
+const archive = productionArchive ?? process.env.EMUCAT_ABI3_PREVIEW_ARCHIVE;
 const inventory = process.env.EMUCAT_CONSTRUCTION_TEST_PACKAGE;
 
 type InputReply = { command: string; payload: unknown; ok: boolean };
@@ -330,7 +331,7 @@ async function seedSoftware(admin: TestClient) {
 }
 
 it.skipIf(!archive || !inventory)(
-  'qualifies an exact preview fixture and uses the authenticated Creator and Workbench without a B4 selector',
+  `uses the authenticated Creator and Workbench with exact ${productionArchive ? 'production' : 'preview'} runtime bytes and synthetic fixtures`,
   async () => {
     const work = await mkdtemp(join(tmpdir(), 'emucat-abi3-app-'));
     const gateway = createServer((request, response) => {
@@ -378,36 +379,56 @@ it.skipIf(!archive || !inventory)(
       const mediaRoot = join(work, 'media');
       await Promise.all([mkdir(staticDir), mkdir(mediaRoot)]);
       await chmod(staticDir, 0o755);
-      const { archive: asset, manifest, runtimeOrigin, ...pin } = preview;
+      const { archive: asset, manifest, runtimeOrigin, ...previewPin } = preview;
       expect(manifest).toBe('./manifest.example.json');
       expect(runtimeOrigin).toBe('https://runtime.example.invalid');
-      const outer = { ...pin, asset, engine: 'pcx86' };
+      const previewOuter = { ...previewPin, asset, engine: 'pcx86' };
+      const productionPinPath = process.env.EMUCAT_ABI3_PRODUCTION_PIN;
+      if (productionArchive && !productionPinPath)
+        throw new Error('Supply the independently pinned production artifact');
+      const outer: unknown =
+        productionPinPath && productionArchive
+          ? JSON.parse(await readFile(productionPinPath, 'utf8'))
+          : previewOuter;
       const build = await readFile(archive!);
       const verifier = new URL('../../../deploy/bin/browser-runtime.mjs', import.meta.url);
       const {
+        validatePin,
+        verifyBundle,
         verifyPreviewBundle,
       }: {
+        validatePin: (data: unknown) => { archiveSha256: string };
+        verifyBundle: (bytes: Buffer, pin: unknown) => Map<string, Buffer>;
         verifyPreviewBundle: (bytes: Buffer, pin: unknown) => Map<string, Buffer>;
       } = await import(verifier.href);
-      for (const [file, bytes] of verifyPreviewBundle(build, outer))
+      const bundle = productionArchive
+        ? verifyBundle(build, outer)
+        : verifyPreviewBundle(build, outer);
+      for (const [file, bytes] of bundle)
         await writeFile(join(staticDir, file), bytes, { mode: 0o644 });
-      runtime = await startRuntimeOrigin(staticDir, appOrigin, pin.archiveSha256, 3);
+      const digest = productionArchive
+        ? validatePin(outer).archiveSha256
+        : previewPin.archiveSha256;
+      const tls = productionArchive ? await readLocalRuntimeTls() : undefined;
+      runtime = await startRuntimeOrigin(staticDir, appOrigin, digest, 3, tls);
       const verified = await verifyConstructionRuntime(
         build,
         outer,
         runtime.url,
         appOrigin,
-        'integration-test',
+        productionArchive ? 'production' : 'integration-test',
       );
-      await expect(
-        verifyConstructionRuntime(
-          build,
-          outer,
-          `https://runtime.example.test/${pin.archiveSha256}/runtime.html`,
-          appOrigin,
-          'production',
-        ),
-      ).rejects.toThrow(/unsupported.*pin/i);
+      const pin = verified.identity;
+      if (!productionArchive)
+        await expect(
+          verifyConstructionRuntime(
+            build,
+            outer,
+            `https://runtime.example.test/${pin.archiveSha256}/runtime.html`,
+            appOrigin,
+            'production',
+          ),
+        ).rejects.toThrow(/unsupported.*pin/i);
       context = await startBrowserApp({
         browserEmulationEnabled: true,
         browserLibraryMediaRoot: mediaRoot,
@@ -454,7 +475,7 @@ it.skipIf(!archive || !inventory)(
             profileSha256: pin.profile.sha256,
             qualification,
             evidenceKind: 'automated',
-            evidence: 'Test-only synthetic ROM and preview. Not production evidence.',
+            evidence: 'Test-only synthetic ROM. Not production qualification evidence.',
           },
         });
       const approveDual = (archiveSha256: string, qualification?: string) =>
@@ -482,7 +503,7 @@ it.skipIf(!archive || !inventory)(
         ],
       });
 
-      browser = await launchChromium();
+      browser = await launchChromium(tls);
       const page = await browser.newPage();
       const { takeInputReplies, diskSignatures } = await observeRuntime(page);
       const login = await page.request.post(`${appOrigin}/api/v1/auth/login`, {

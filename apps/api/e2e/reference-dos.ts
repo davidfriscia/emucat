@@ -41,7 +41,11 @@ export async function readLocalDosReference(): Promise<VerifiedReference> {
   return verified;
 }
 
-async function decodeTextScreen(png: Buffer, font: Buffer, columns: number): Promise<string> {
+export async function decodeTextScreen(
+  png: Buffer,
+  font: Buffer,
+  columns: number,
+): Promise<string> {
   const { data, info } = await sharp(png).removeAlpha().raw().toBuffer({ resolveWithObject: true });
   const glyphs = new Map<string, string>();
   for (let char = 126; char >= 32; char--) {
@@ -89,25 +93,34 @@ export async function installAndBootReferenceDos(
   const state = page.getByLabel('Machine state');
   const press = (key: string) => page.keyboard.press(key, { delay: 75 });
   async function waitForScreen(label: string, pattern: RegExp, timeout = 35_000) {
-    return vi.waitFor(
-      async () => {
-        const image = await screen.evaluate(
-          (canvas) => {
-            const png: unknown = Reflect.apply(Reflect.get(canvas, 'toDataURL'), canvas, [
-              'image/png',
-            ]);
-            return typeof png === 'string' ? png.split(',')[1] : undefined;
-          },
-          undefined,
-          { timeout: 3_000 },
-        );
-        if (!image) throw new Error('No guest framebuffer');
-        const text = await decodeTextScreen(Buffer.from(image, 'base64'), font, columns);
-        if (!pattern.test(text)) throw new Error(`Guest did not reach ${label}: ${text}`);
-        return text;
-      },
-      { timeout, interval: 400 },
-    );
+    return vi
+      .waitFor(
+        async () => {
+          const image = await screen.evaluate(
+            (canvas) => {
+              const png: unknown = Reflect.apply(Reflect.get(canvas, 'toDataURL'), canvas, [
+                'image/png',
+              ]);
+              return typeof png === 'string' ? png.split(',')[1] : undefined;
+            },
+            undefined,
+            { timeout: 3_000 },
+          );
+          if (!image) throw new Error('No guest framebuffer');
+          const text = await decodeTextScreen(Buffer.from(image, 'base64'), font, columns);
+          if (!pattern.test(text)) throw new Error(`Guest did not reach ${label}`);
+          return text;
+        },
+        { timeout, interval: 400 },
+      )
+      .catch(async (cause: unknown) => {
+        const current = page.isClosed()
+          ? 'page closed'
+          : (await state.allTextContents())[0]?.trim() || 'state readout absent';
+        throw new Error(`Reference DOS ${machine}: ${label} (Workbench: ${current})`, {
+          cause,
+        });
+      });
   }
   async function keys(value: string) {
     for (const key of value) {

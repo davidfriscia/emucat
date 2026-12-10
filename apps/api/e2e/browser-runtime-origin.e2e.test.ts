@@ -1,10 +1,7 @@
-import { execFile } from 'node:child_process';
 import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { promisify } from 'node:util';
 import {
   pcx86ConstructionSchema,
   validatePcx86Abi3Initialization,
@@ -15,7 +12,7 @@ import wire from '../../../deploy/test/fixtures/pcx86-abi3/fixtures.json' with {
 import expectedInitialization from '../../../deploy/test/fixtures/pcx86-abi3/effective.example.json' with { type: 'json' };
 import examplePin from '../../../deploy/test/fixtures/pcx86-abi3/preview-pin.example.json' with { type: 'json' };
 import definition from '../../../packages/contracts/fixtures/pcx86-construction/ibm-pc-5150.json' with { type: 'json' };
-import { launchChromium, startRuntimeOrigin } from './runtime-origin.js';
+import { bundleAbi3Transport, launchChromium, startRuntimeOrigin } from './runtime-origin.js';
 
 interface PreviewTransport {
   request<T>(
@@ -55,34 +52,6 @@ async function listen(server: Server): Promise<number> {
   return address.port;
 }
 
-async function bundlePreviewTransport(outDir: string) {
-  await promisify(execFile)(
-    process.execPath,
-    [
-      '--input-type=module',
-      '--eval',
-      `import { build } from 'vite';
-       await build({
-         configFile: false,
-         logLevel: 'error',
-         build: {
-           lib: {
-             entry: 'src/workbench/pcx86-abi3-transport.ts',
-             name: 'previewTransport',
-             formats: ['iife'],
-             fileName: () => 'transport.js',
-           },
-           outDir: process.argv[1],
-           emptyOutDir: false,
-         },
-       });`,
-      outDir,
-    ],
-    { cwd: fileURLToPath(new URL('../../web/', import.meta.url)), timeout: 30_000 },
-  );
-  return readFile(join(outDir, 'transport.js'));
-}
-
 const previewArchive = process.env.EMUCAT_ABI3_PREVIEW_ARCHIVE;
 it.skipIf(!previewArchive)(
   'constructs a native synthetic machine using the frontend transport and verified ABI 3 Nginx origin',
@@ -104,7 +73,7 @@ it.skipIf(!previewArchive)(
     let runtime: Awaited<ReturnType<typeof startRuntimeOrigin>> | undefined;
     let browser: Awaited<ReturnType<typeof launchChromium>> | undefined;
     try {
-      transportModule = await bundlePreviewTransport(transportDir);
+      transportModule = await bundleAbi3Transport(transportDir);
       const verifierPath = new URL('../../../deploy/bin/browser-runtime.mjs', import.meta.url);
       const {
         verifyPreviewBundle,

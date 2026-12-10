@@ -1,8 +1,11 @@
-import { execFileSync } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { execFile, execFileSync } from 'node:child_process';
+import { createHash, randomUUID, X509Certificate } from 'node:crypto';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { get } from 'node:https';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import { chromium } from 'playwright-core';
 import { expect, vi } from 'vitest';
 
@@ -12,23 +15,67 @@ const configTemplate = new URL(
   import.meta.url,
 );
 
+export async function bundleAbi3Transport(outDir: string) {
+  await promisify(execFile)(
+    process.execPath,
+    [
+      '--input-type=module',
+      '--eval',
+      `import { build } from 'vite';
+       await build({
+         configFile: false,
+         logLevel: 'error',
+         build: {
+           lib: {
+             entry: 'src/workbench/pcx86-abi3-transport.ts',
+             name: 'previewTransport',
+             formats: ['iife'],
+             fileName: () => 'transport.js',
+           },
+           outDir: process.argv[1],
+           emptyOutDir: false,
+         },
+       });`,
+      outDir,
+    ],
+    { cwd: fileURLToPath(new URL('../../web/', import.meta.url)), timeout: 30_000 },
+  );
+  return readFile(join(outDir, 'transport.js'));
+}
+
+export async function readLocalRuntimeTls() {
+  const certPath = process.env.EMUCAT_E2E_TLS_CERT;
+  const keyPath = process.env.EMUCAT_E2E_TLS_KEY;
+  if (!certPath || !keyPath) throw new Error('Supply the local test TLS certificate and key');
+  const cert = await readFile(certPath);
+  const key = await readFile(keyPath);
+  const spki = new X509Certificate(cert).publicKey.export({ type: 'spki', format: 'der' });
+  return { certPath, keyPath, cert, key, spki: createHash('sha256').update(spki).digest('base64') };
+}
+
+type LocalRuntimeTls = Awaited<ReturnType<typeof readLocalRuntimeTls>>;
+
 function docker(...args: string[]): string {
   return execFileSync('docker', args, { encoding: 'utf8', timeout: 30_000 }).trim();
 }
 
-export function launchChromium() {
+export function launchChromium(tls?: LocalRuntimeTls) {
   const executablePath = process.env.EMUCAT_BROWSER_PATH;
+  const args = tls ? [`--ignore-certificate-errors-spki-list=${tls.spki}`] : undefined;
   return executablePath
-    ? chromium.launch({ executablePath })
-    : chromium.launch({ channel: 'msedge' }).catch(() => chromium.launch({ channel: 'chrome' }));
+    ? chromium.launch({ executablePath, args })
+    : chromium
+        .launch({ channel: 'msedge', args })
+        .catch(() => chromium.launch({ channel: 'chrome', args }));
 }
 
-/** Use the deployment nginx configuration with distinct loopback hostnames and no external TLS proxy. */
+/** Use the deployed allowlist and CSP on a dedicated loopback hostname. */
 export async function startRuntimeOrigin(
   staticDir: string,
   appOrigin: string,
   digest: string,
   protocol: 1 | 2 | 3 = 1,
+  tls?: LocalRuntimeTls,
 ) {
   const host = '127.0.0.1';
   const container = `emucat-runtime-origin-${randomUUID()}`;
@@ -42,11 +89,18 @@ export async function startRuntimeOrigin(
     }
   };
   try {
-    const config = (await readFile(configTemplate, 'utf8'))
+    let config = (await readFile(configTemplate, 'utf8'))
       .replaceAll('@RUNTIME_HOST@', host)
       .replaceAll('@APP_ORIGIN@', appOrigin)
       .replaceAll('@LEGACY_RUNTIME_MODULE@', protocol === 3 ? '' : '|runtime\\.mjs')
       .replaceAll('@DIGEST@', digest);
+    if (tls)
+      config = config
+        .replace(
+          'http {',
+          'http {\n ssl_certificate /run/runtime-cert.pem;\n ssl_certificate_key /run/runtime-key.pem;',
+        )
+        .replaceAll('listen 8080;', 'listen 8080 ssl;');
     const configPath = join(work, 'runtime.conf');
     await writeFile(configPath, config);
     docker(
@@ -69,6 +123,14 @@ export async function startRuntimeOrigin(
       `type=bind,source=${configPath},target=/etc/nginx/browser-runtime.conf,readonly`,
       '--mount',
       `type=bind,source=${staticDir},target=/runtime,readonly`,
+      ...(tls
+        ? [
+            '--mount',
+            `type=bind,source=${tls.certPath},target=/run/runtime-cert.pem,readonly`,
+            '--mount',
+            `type=bind,source=${tls.keyPath},target=/run/runtime-key.pem,readonly`,
+          ]
+        : []),
       '--entrypoint',
       'nginx',
       image,
@@ -80,10 +142,23 @@ export async function startRuntimeOrigin(
     started = true;
     const mapping = docker('port', container, '8080/tcp');
     expect(mapping).toMatch(/^127\.0\.0\.1:\d+$/);
-    const origin = `http://${mapping}`;
+    const origin = `${tls ? 'https' : 'http'}://${mapping}`;
     const url = `${origin}/${digest}/runtime.html`;
     await vi.waitFor(
       async () => {
+        if (tls) {
+          const status = await new Promise<number | undefined>((resolve, reject) => {
+            const request = get(url, { ca: tls.cert, timeout: 3_000 }, (response) => {
+              response.on('error', reject);
+              response.on('end', () => resolve(response.statusCode));
+              response.resume();
+            });
+            request.on('error', reject);
+            request.on('timeout', () => request.destroy(new Error('Runtime readiness timeout')));
+          });
+          expect(status).toBe(200);
+          return;
+        }
         const response = await fetch(url);
         expect(response.status).toBe(200);
         await response.arrayBuffer();
