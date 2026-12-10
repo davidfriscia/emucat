@@ -603,30 +603,37 @@ export async function transitionRevision(
   revision: number,
   action: 'publish' | 'retire',
 ): Promise<void> {
-  await withTransaction(pool, async (db) => {
-    const [rows] = await db.execute<RevisionRow[]>(
-      'SELECT state FROM browser_hardware_revisions WHERE profile_id = ? AND revision = ? FOR UPDATE',
-      [profileId, revision],
+  await withTransaction(pool, (db) => transitionHardwareRevision(db, profileId, revision, action));
+}
+
+export async function transitionHardwareRevision(
+  db: PoolConnection,
+  profileId: string,
+  revision: number,
+  action: 'publish' | 'retire',
+): Promise<void> {
+  const [rows] = await db.execute<RevisionRow[]>(
+    'SELECT state FROM browser_hardware_revisions WHERE profile_id = ? AND revision = ? FOR UPDATE',
+    [profileId, revision],
+  );
+  const row = rows[0];
+  if (!row) throw hardwareNotFound();
+  const next = action === 'publish' ? 'published' : 'retired';
+  if (row.state === next) return;
+  if (
+    (action === 'publish' && row.state !== 'draft') ||
+    (action === 'retire' && row.state !== 'published')
+  ) {
+    throw new ApiError(
+      409,
+      'hardware_revision_conflict',
+      'Hardware revision cannot make that transition',
     );
-    const row = rows[0];
-    if (!row) throw hardwareNotFound();
-    const next = action === 'publish' ? 'published' : 'retired';
-    if (row.state === next) return;
-    if (
-      (action === 'publish' && row.state !== 'draft') ||
-      (action === 'retire' && row.state !== 'published')
-    ) {
-      throw new ApiError(
-        409,
-        'hardware_revision_conflict',
-        'Hardware revision cannot make that transition',
-      );
-    }
-    await db.execute(
-      'UPDATE browser_hardware_revisions SET state = ? WHERE profile_id = ? AND revision = ?',
-      [next, profileId, revision],
-    );
-  });
+  }
+  await db.execute(
+    'UPDATE browser_hardware_revisions SET state = ? WHERE profile_id = ? AND revision = ?',
+    [next, profileId, revision],
+  );
 }
 
 interface FirmwareRow extends RowDataPacket {

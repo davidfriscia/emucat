@@ -55,6 +55,9 @@ existing qualification ledger and leave revision publication and launch checks s
 The [B5.2 continuation](browser-emulation/b4-r1/b5/strategy-continuation-report.md) adds
 an opt-in non-OCR bootstrap fixture and verifies managed populated update and rollback
 after fixing the production image's ABI 3 verifier directory permissions.
+The [B5.6 qualification workflow](browser-emulation/b4-r1/b5/qualification-management.md)
+adds exact batch review and publication to the Hardware Library and `emucatctl`, and
+the Creator uses the complete eligible inventory for its dependent selectors.
 
 The authorized [B2 Workbench](browser-emulation/b2-completion-report.md) adds owner-only execution of the
 existing IBM AT reference VM (`apps/web/src/workbench`, `apps/api/src/routes/browser-workbench.ts`),

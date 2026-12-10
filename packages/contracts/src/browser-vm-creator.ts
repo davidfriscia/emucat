@@ -53,6 +53,7 @@ export type BrowserHardwareReason = z.infer<typeof browserHardwareReasonSchema>;
 
 export const browserCreatorConfigurationSchema = hardwareSelectionSchema.extend({
   family: z.string(),
+  familyTitle: z.string().optional(),
   profileTitle: z.string(),
   title: z.string(),
   cpu: positiveInteger.nullable(),

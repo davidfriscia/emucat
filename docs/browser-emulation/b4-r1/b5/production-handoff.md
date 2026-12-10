@@ -217,7 +217,11 @@ node -e '
 ' "$STAGE/live-before.json" "$STAGE/live-after.json" "$STAGE/mars-construction-proposal.json"
 ```
 
-## 5. Windows — protected review and explicit publication
+## 5. Protected review and explicit publication
+
+On B5.6 or later use [Qualification Management or `emucatctl`](qualification-management.md).
+The PowerShell calls below are a diagnostic reference for the B5.5 low-level API. Do not
+repeat import or publication on an already completed MARS B5.5 rollout.
 
 From the same PowerShell as step 1 (or set `$Qualification` again):
 
@@ -256,7 +260,9 @@ $Revisions = @($Dry.entries | ForEach-Object { ($_.scope -split '/')[0..1] -join
 if ($Revisions.Count -ne 11) { throw 'Unexpected revision count; stop' }
 foreach ($Pair in $Revisions) {
   $Profile, $Revision = $Pair -split '/'
-  Invoke-RestMethod "$Hardware/profiles/$Profile/revisions/$Revision/publish" -Method Post -WebSession $AdminSession -Headers $Headers
+  Invoke-RestMethod "$Hardware/profiles/$Profile/revisions/$Revision/publish" `
+    -Method Post -WebSession $AdminSession -Headers $Headers `
+    -ContentType 'application/json' -Body '{}'
 }
 $Confirmed = Invoke-RestMethod "$Root/dry-run" -Method Post -WebSession $AdminSession -Headers $Headers -ContentType 'application/json' -Body $Evidence
 if (@($Confirmed.entries | Where-Object { $_.action -eq 'unchanged' -and $_.revisionState -eq 'published' }).Count -ne 20) { throw 'Review and revision state not confirmed' }

@@ -18,6 +18,8 @@ runtime and verified pin. Use the [owner production handoff](production-handoff.
 the authorized MARS rollout.
 For the deployed firmware-audit failure and exact restart procedure, see the
 [B5.5 Production Packaging Fix](production-packaging-fix.md).
+For the separately authorized B5.6 corrective delivery, see [Qualification Management](qualification-management.md)
+and the [Creator and administrative operations completion report](b56-completion-report.md).
 
 | Workstream                       | Evidence                                                                                                                           |
 | -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |

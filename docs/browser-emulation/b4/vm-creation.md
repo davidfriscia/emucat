@@ -6,9 +6,11 @@ alone does not enable VM creation. Where an [ABI 3 runtime is configured](../b4-
 and the exact scope is qualified, the Creator offers that choice alongside eligible legacy choices.
 
 Sign in as the account that will own the VM. In **Catalog**, select **Create browser VM**.
-Enter a unique VM name and optional display name or description. Search for the family,
-select a published profile revision, then choose an exact configuration. Inspect the fixed
-hardware and any availability reason before creating. The revision and hardware binding
+Enter a unique VM name and optional display name or description. Select a hardware family
+by name, select a profile, then choose an exact configuration and compatible storage, if
+offered. Search is optional and filters all results, not just one page. Configuration
+labels distinguish the revision, qualification and Legacy/ABI 3 variants. Inspect the
+fixed hardware and any availability reason before creating. The revision and hardware binding
 cannot be edited afterward; changing the hardware means creating another VM.
 
 For an approved ABI 3 configuration, choose its explicit ABI 3 entry rather than the legacy
@@ -17,11 +19,11 @@ with a CGA/MDA display selector. Those [examples](../b4-r1/b42/acceptance-matrix
 demonstrate the interface, not production availability. The walkthroughs below describe
 the historical B4 (ABI 2) guest workflow.
 
-| Machine     | Search and select                                                         | Storage and first boot                                                                                                                                         |
-| ----------- | ------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| IBM PC 5150 | Search `ibm/5150`; select the 8088, 256 KiB CGA tuple with Rev 1 BIOS.    | No hard disk controller. Insert a bootable 360 KiB floppy into A and select **Start**.                                                                         |
-| IBM XT 5160 | Search `ibm/5160`; select the 8088, 640 KiB CGA tuple with Xebec adapter. | Choose XT type 3 for a blank hard disk, or leave the slot empty. With no disk attached, POST reports `1701`; press F1 to continue to the bootable floppy in A. |
-| IBM AT 5170 | Search `ibm/5170`; select the 8 MHz 286, 1 MiB CGA Rev 3 tuple.           | Choose AT type 2 for a blank disk or leave it empty. The drives accept supported 360 or 1,200 KiB floppies.                                                    |
+| Machine        | Select                                                 | Storage and first boot                                                                                                                                         |
+| -------------- | ------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| IBM PC 5150    | Select the 8088, 256 KiB CGA tuple with Rev 1 BIOS.    | No hard disk controller. Insert a bootable 360 KiB floppy into A and select **Start**.                                                                         |
+| IBM PC XT 5160 | Select the 8088, 640 KiB CGA tuple with Xebec adapter. | Choose XT type 3 for a blank hard disk, or leave the slot empty. With no disk attached, POST reports `1701`; press F1 to continue to the bootable floppy in A. |
+| IBM PC AT 5170 | Select the 8 MHz 286, 1 MiB CGA Rev 3 tuple.           | Choose AT type 2 for a blank disk or leave it empty. The drives accept supported 360 or 1,200 KiB floppies.                                                    |
 
 On the new detail page, choose **Open Workbench**. Use **Media Bay → Browse Media**, select an
 eligible image from a collection or **Image List**, choose **Drive A**, and **Insert**.

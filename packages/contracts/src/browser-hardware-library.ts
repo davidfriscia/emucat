@@ -70,6 +70,7 @@ const hardwareTuple = z.object({
           'qualification_pending',
           'eligibility_requires_asset_checks',
         ]),
+        revisionState: z.enum(['draft', 'published', 'retired']).optional(),
         qualificationScope: z
           .strictObject({
             archiveSha256: sha256HexSchema,

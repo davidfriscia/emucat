@@ -370,9 +370,12 @@ it.skipIf(!localDos && !process.env.EMUCAT_B2_RUNTIME_ARCHIVE)(
             await page.getByLabel('VM name', { exact: true }).fill(name);
             await page.getByLabel('Search families, profiles and configurations').fill(family);
             await page.getByLabel('Hardware family', { exact: true }).selectOption(family);
-            await page.getByLabel('Hardware profile and revision').selectOption(`${profile}/2`);
+            await page.getByLabel('Hardware profile').selectOption(profile);
             await page.getByLabel('Configuration', { exact: true }).selectOption({ index: 1 });
-            if (diskTemplate) await page.getByLabel(/Hard disk slot C/).selectOption(diskTemplate);
+            if (diskTemplate)
+              await page
+                .getByLabel(/Compatible storage configuration · slot C/)
+                .selectOption(diskTemplate);
             await button('Create private VM').click();
             await page.getByRole('link', { name: 'Open Workbench', exact: true }).click();
             await button('Media Bay').click();

@@ -77,6 +77,8 @@ const tupleSelect = `SELECT p.id AS profileId, p.family, r.revision, r.title AS 
 
 const observedEvidence = z.object({
   display_name: z.string(),
+  manufacturer: z.string().nullable().optional(),
+  model: z.string().nullable().optional(),
   cpu: z.number().int().positive().nullable().optional(),
   cpu_hz: z.number().int().positive().nullable().optional(),
   conventional_bytes: z.number().int().nonnegative().nullable().optional(),
@@ -143,7 +145,11 @@ async function resolve(
     conventionalBytes: machine?.conventionalBytes ?? evidence.conventional_bytes ?? null,
     extendedBytes: machine?.extendedBytes ?? evidence.extended_bytes ?? null,
     video: machine?.video ?? video,
-    qualification: row.qualification,
+    qualification:
+      construction && row.qualification !== 'unsupported' ? 'inventoried' : row.qualification,
+    ...(evidence.manufacturer && evidence.model
+      ? { familyTitle: `${evidence.manufacturer} ${evidence.model}` }
+      : {}),
     reasons,
     floppyBays: machine?.floppyBays ?? [],
     diskSlots: machine?.disk
@@ -322,7 +328,7 @@ export async function listCreatorConfigurations(
        SELECT MAX(member.revision) FROM browser_hardware_revision_tuples member
        WHERE member.profile_id = rt.profile_id AND member.tuple_id = rt.tuple_id
      )) AND (LOCATE(?, p.family) OR LOCATE(?, r.title) OR LOCATE(?, JSON_VALUE(t.evidence, '$.display_name')))
-     ORDER BY p.family, r.title, r.revision DESC, t.id LIMIT ? OFFSET ?`,
+     ORDER BY p.family, r.title, r.revision DESC, t.id, p.id LIMIT ? OFFSET ?`,
     [q ?? '', q ?? '', q ?? '', limit + 1, offset],
   );
   const items = [];

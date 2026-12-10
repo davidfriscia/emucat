@@ -738,6 +738,8 @@ Usage: emucatctl <command> [options]
   import-browser-library [--expect SHA256] < PACKAGE
                           Validate and import a private hardware and firmware library package.
   import-browser-construction --expect SHA256 < PACKAGE
+  qualify-browser-construction dry-run USER < PASSWORD-LINE-THEN-PACKAGE
+  qualify-browser-construction publish USER --approve SHA256 --impact SHA256 < PASSWORD-LINE-THEN-PACKAGE
                           Import reviewed definitions and attachments without changing launch eligibility.
   export-browser-construction
                           Write a read-only construction reconciliation snapshot to stdout.
@@ -1022,6 +1024,19 @@ cmd_export_browser_construction() {
     abort "the deployed API does not support construction inventory export"
   compose_for "$current" exec -T api node dist/browser-construction/inventory-export-cli.js </dev/null ||
     abort "construction inventory export failed; discard the output"
+}
+
+cmd_qualify_browser_construction() {
+  [[ ! -t 0 ]] || abort "send the administrator password line followed by the evidence package on stdin"
+  acquire_lock || { say "An update is in progress." >&2; exit $EXIT_BUSY; }
+  local current
+  current=$(current_commit)
+  [[ -n $current ]] && ingress_ready &&
+    [[ $(running_revision api "$current") == "$current" ]] ||
+    abort "the current application must be healthy before qualification"
+  compose_for "$current" exec -T api test -f dist/browser-workbench/qualification-cli.js </dev/null ||
+    abort "the deployed API does not support qualification management"
+  compose_for "$current" exec -T api node dist/browser-workbench/qualification-cli.js "$@"
 }
 
 cmd_rollback() {
@@ -1572,6 +1587,7 @@ main() {
     import-browser-reference) drop_privileges import-browser-reference "$@"; cmd_import_browser_reference "$@" ;;
     import-browser-library) drop_privileges import-browser-library "$@"; cmd_import_browser_library "$@" ;;
     import-browser-construction) drop_privileges import-browser-construction "$@"; cmd_import_browser_construction "$@" ;;
+    qualify-browser-construction) drop_privileges qualify-browser-construction "$@"; cmd_qualify_browser_construction "$@" ;;
     export-browser-construction) drop_privileges export-browser-construction "$@"; cmd_export_browser_construction "$@" ;;
     rollback-app) drop_privileges rollback-app "$@"; cmd_rollback "$@" ;;
     logs) drop_privileges logs "$@"; cmd_logs "$@" ;;

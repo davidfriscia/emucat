@@ -1,5 +1,9 @@
 # Review qualification evidence in batches
 
+Use [Qualification Management or `emucatctl`](qualification-management.md) on B5.6
+for review and publication. Package preparation below is unchanged; the REST calls
+are a reference for the original qualification-only endpoints.
+
 This procedure records explicit, exact-scope reviews. It does not publish Hardware Library
 revisions or bypass the Creator/Workbench resolver. A draft membership stays unavailable;
 existing qualification, firmware, capability, ownership and runtime checks still apply.

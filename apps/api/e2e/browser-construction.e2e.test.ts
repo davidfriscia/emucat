@@ -4,21 +4,27 @@ import { once } from 'node:events';
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
+import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Page } from 'playwright-core';
 import {
   authenticatedSessionSchema,
   browserHardwareProfileDetailSchema,
+  browserCreatorConfigurationsSchema,
   browserVmDetailSchema,
   browserSoftwareRecordSchema,
   canonicalPcx86Json,
   constructionBrowserLaunchSchema,
+  constructionQualificationReportSchema,
   pcx86FontRoutes,
+  verifyPcx86Construction,
+  type ConstructionQualificationBatch,
   type BrowserSoftwareImport,
   type Pcx86ConstructionDefinition,
   type SaveBrowserSoftwareRecord,
 } from '@emucat/contracts';
+import type { RowDataPacket } from 'mysql2/promise';
 import { expect, it, vi } from 'vitest';
 import preview from '../../../deploy/test/fixtures/pcx86-abi3/preview-pin.example.json' with { type: 'json' };
 import { importConstructionPackage } from '../src/browser-construction/import-store.js';
@@ -82,6 +88,351 @@ const dosScenarios = {
 } as const;
 const dosMachine = process.env.EMUCAT_B5_DOS_MACHINE ?? 'at';
 const dosScenario = Object.entries(dosScenarios).find(([key]) => key === dosMachine)?.[1];
+
+it.skipIf(!productionArchive)(
+  'publishes and recovers an exact administrative batch on real MariaDB',
+  async () => {
+    const pinPath = process.env.EMUCAT_ABI3_PRODUCTION_PIN;
+    if (!productionArchive || !pinPath)
+      throw new Error('Supply the pinned production archive and pin');
+    const pin = JSON.parse(await readFile(pinPath, 'utf8')) as { archiveSha256: string };
+    const runtime = await verifyConstructionRuntime(
+      await readFile(productionArchive),
+      pin,
+      `https://fixture-runtime.example.test/${pin.archiveSha256}/runtime.html`,
+      'http://emucat.test',
+      'production',
+    );
+    const work = await mkdtemp(join(tmpdir(), 'emucat-b56-qualification-'));
+    const context = await startBrowserApp({
+      browserEmulationEnabled: true,
+      browserLibraryMediaRoot: work,
+      browserConstructionRuntime: runtime,
+    });
+    try {
+      const seed = await verifyPcx86Construction(
+        JSON.parse(
+          await readFile(
+            new URL(
+              '../../../packages/contracts/fixtures/pcx86-construction/ibm-pc-5150.json',
+              import.meta.url,
+            ),
+            'utf8',
+          ),
+        ),
+      );
+      if (!seed.ok) throw new Error('Expected the checked-in synthetic test definition');
+      const sample = await attach(context, work, seed.definition, 'B5.6 firmware fixture');
+      const definitionDigest = seed.definition.digest;
+      const { pool } = context;
+      type BatchEntry = ConstructionQualificationBatch['entries'][number];
+      const [firmware] = await pool.execute<(RowDataPacket & BatchEntry['firmware'][number])[]>(
+        `SELECT use_id AS \`use\`, firmware_id AS assetId, LOWER(HEX(original_sha256)) AS originalSha256,
+         LOWER(HEX(decoded_sha256)) AS decodedSha256 FROM browser_hardware_construction_asset_uses`,
+      );
+      const families = [
+        'att/6300',
+        'cdp/mpc1600',
+        'compaq/deskpro386',
+        'compaq/portable',
+        'ibm/5150',
+        'ibm/5160',
+        'ibm/5170',
+      ];
+      const scopeKey = (n: number) => n.toString(16).padStart(20, '0');
+      const entries: BatchEntry[] = [];
+      const excluded = new Set<number>();
+      for (let group = 0; group < 11; group++) {
+        const family = families[Math.min(group, families.length - 1)]!;
+        const profileId = `profile-${scopeKey(group)}`;
+        const n = 12;
+        const title = `${family} fixture ${group}`;
+        await pool.execute(
+          'INSERT INTO browser_hardware_profiles (id, package_sha256, family, evidence) SELECT ?, package_sha256, ?, evidence FROM browser_hardware_profiles WHERE id = ?',
+          [profileId, family, sample.profileId],
+        );
+        for (let i = 0; i < n; i++) {
+          const tupleId = `config-${scopeKey(group * n + i)}`;
+          const keys = [profileId, 1, tupleId];
+          await pool.execute(
+            "INSERT INTO browser_hardware_tuples (id, profile_id, qualification, evidence) VALUES (?, ?, 'inventoried', ?)",
+            [tupleId, profileId, JSON.stringify({ display_name: `${title} variant ${i + 1}` })],
+          );
+          if (i === 0)
+            await pool.execute(
+              'INSERT INTO browser_hardware_revisions (profile_id, revision, default_tuple_id, title) VALUES (?, ?, ?, ?)',
+              [...keys, title],
+            );
+          await pool.execute('INSERT INTO browser_hardware_revision_tuples VALUES (?, ?, ?)', keys);
+          const approved = i === 0 || (i === 1 && group < 9);
+          if (!approved && i !== 2) continue;
+          await pool.execute(
+            'INSERT INTO browser_hardware_tuple_firmware SELECT ?, firmware_id, ordinal FROM browser_hardware_tuple_firmware WHERE tuple_id = ?',
+            [tupleId, sample.tupleId],
+          );
+          await pool.execute(
+            `INSERT INTO browser_hardware_membership_construction
+           SELECT ?, 1, ?, definition_digest, package_digest FROM browser_hardware_membership_construction
+           WHERE profile_id = ? AND tuple_id = ?`,
+            [profileId, tupleId, sample.profileId, sample.tupleId],
+          );
+          await pool.execute(
+            `INSERT INTO browser_hardware_construction_asset_uses
+           SELECT ?, 1, ?, definition_digest, use_id, firmware_id, original_sha256, decoded_sha256, decoded_bytes
+           FROM browser_hardware_construction_asset_uses WHERE profile_id = ? AND tuple_id = ?`,
+            [profileId, tupleId, sample.profileId, sample.tupleId],
+          );
+          if (!approved) continue;
+          entries.push({
+            profileId,
+            revision: 1,
+            tupleId,
+            definitionDigest,
+            firmware,
+            level:
+              group >= 7 && entries.filter(({ level }) => level === 'L3').length < 4 ? 'L3' : 'L2',
+            result: 'passed',
+            evidenceSha256: sha256(tupleId),
+            evidenceReference: 'Synthetic B5.6 acceptance',
+            expectedReview: null,
+            diskTemplateId: null,
+          });
+        }
+        excluded.add(group * n + 2);
+      }
+      const evidence = {
+        format: 'emucat.pcx86.qualification-review',
+        version: 1,
+        archiveSha256: runtime.identity.archiveSha256,
+        profileSha256: runtime.identity.profile.sha256,
+        entries,
+      } satisfies ConstructionQualificationBatch;
+      const owner = new TestClient(context.app);
+      expect((await owner.setup()).statusCode).toBe(201);
+      const adminId = (await owner.get('/auth/session')).json<{
+        session: { user: { id: string } };
+      }>().session.user.id;
+      const viewer = new TestClient(context.app);
+      const password = 'fixture-other-account-password';
+      await pool.execute(
+        "INSERT INTO users (id, username, display_name, role, password_hash) VALUES (?, 'viewer', 'Viewer', 'user', ?)",
+        [randomUUID(), await context.dependencies.passwords.hash(password)],
+      );
+      expect((await viewer.login('viewer', password)).statusCode).toBe(200);
+      const base = '/admin/browser-library/hardware/construction-qualification';
+      const post = (path: string, payload: object, client = owner, csrf = true) =>
+        client.request({ method: 'POST', url: `${base}/${path}`, payload, csrf });
+      expect((await post('batch/dry-run', evidence, new TestClient(context.app))).statusCode).toBe(
+        401,
+      );
+      expect((await post('batch/dry-run', evidence, viewer)).statusCode).toBe(403);
+      expect((await post('batch/dry-run', evidence, owner, false)).statusCode).toBe(403);
+      expect((await post('batch/dry-run', { ...evidence, entries: [] })).statusCode).toBe(400);
+
+      const count = async () => {
+        const [rows] = await pool.query(`SELECT
+        (SELECT COUNT(*) FROM browser_construction_qualification_reviews) AS reviews,
+        (SELECT COUNT(*) FROM browser_hardware_revisions WHERE state = 'published') AS published`);
+        return rows;
+      };
+      const dryRun = async () => {
+        const response = await post('batch/dry-run', evidence);
+        expect(response.statusCode, response.body).toBe(200);
+        return constructionQualificationReportSchema.parse(response.json());
+      };
+      const plan = await dryRun();
+      expect(plan).toMatchObject({ canPublish: true, verified: false, conflicts: [] });
+      expect(plan.entries).toHaveLength(20);
+      expect(
+        plan.entries.filter(({ qualification }) => qualification === 'validated'),
+      ).toHaveLength(4);
+      expect(plan.revisions).toHaveLength(11);
+      expect(
+        plan.revisions.every(
+          ({ state, otherConfigurations }) => state === 'draft' && otherConfigurations >= 10,
+        ),
+      ).toBe(true);
+      expect(await count()).toEqual([{ reviews: 0, published: 1 }]);
+
+      const approval = {
+        evidence,
+        approveSha256: plan.packageSha256,
+        revisionImpactSha256: plan.revisionImpactSha256,
+      };
+      const publish = () => post('batch/publish', approval);
+      await context.app.listen({ host: '127.0.0.1', port: 0 });
+      const cli = async (...args: string[]) => {
+        const child = spawn(
+          process.execPath,
+          ['--import', 'tsx', 'src/browser-workbench/qualification-cli.ts', ...args],
+          {
+            stdio: ['pipe', 'pipe', 'pipe'],
+            env: {
+              ...process.env,
+              PUBLIC_ORIGIN: '',
+              API_PORT: String((context.app.server.address() as AddressInfo).port),
+            },
+          },
+        );
+        let output = '';
+        child.stdout.setEncoding('utf8').on('data', (text: string) => {
+          output += text;
+        });
+        const closed = once(child, 'close');
+        child.stdin.end(`${ADMIN_PASSWORD}\n${JSON.stringify(evidence)}`);
+        const [code] = await closed;
+        return { code, report: JSON.parse(output) as unknown };
+      };
+      expect(await cli('dry-run', 'admin')).toMatchObject({ code: 0, report: plan });
+      expect((await post('batch/publish', approval, viewer)).statusCode).toBe(403);
+      const different = {
+        ...evidence,
+        entries: entries.map((item) => ({ ...item, evidenceSha256: 'e'.repeat(64) })),
+      };
+      expect((await post('batch/publish', { ...approval, evidence: different })).statusCode).toBe(
+        422,
+      );
+      const changedRevision = plan.revisions[0]!;
+      const extraTuple = `config-${'e'.repeat(20)}`;
+      await pool.execute(
+        "INSERT INTO browser_hardware_tuples (id, profile_id, qualification, evidence) VALUES (?, ?, 'inventoried', ?)",
+        [extraTuple, changedRevision.profileId, '{"display_name":"Extra unreviewed variant"}'],
+      );
+      await pool.execute('INSERT INTO browser_hardware_revision_tuples VALUES (?, ?, ?)', [
+        changedRevision.profileId,
+        1,
+        extraTuple,
+      ]);
+      expect((await publish()).json()).toMatchObject({
+        error: { code: 'construction_revision_impact_changed' },
+      });
+      await pool.execute(
+        'DELETE FROM browser_hardware_revision_tuples WHERE profile_id = ? AND revision = ? AND tuple_id = ?',
+        [changedRevision.profileId, 1, extraTuple],
+      );
+      const invalid = {
+        ...evidence,
+        entries: entries.map((item, index) =>
+          index > 1
+            ? item
+            : {
+                ...item,
+                firmware: item.firmware.map((use) => ({ ...use, decodedSha256: 'f'.repeat(64) })),
+              },
+        ),
+      };
+      expect(
+        constructionQualificationReportSchema.parse((await post('batch/dry-run', invalid)).json()),
+      ).toMatchObject({
+        canPublish: false,
+        conflicts: [
+          expect.objectContaining({ message: expect.stringContaining('Firmware') }),
+          expect.objectContaining({ message: expect.stringContaining('Firmware') }),
+        ],
+      });
+
+      await pool.execute(
+        "INSERT INTO virtual_machines (emulator_type, vm_name, execution_model) VALUES (?, ?, 'browser')",
+        ['pcjs', 'Already bound'],
+      );
+      await pool.execute(
+        'INSERT INTO browser_vms (emulator_type, vm_name, owner_user_id) VALUES (?, ?, ?)',
+        ['pcjs', 'Already bound', adminId],
+      );
+      await pool.execute(
+        'INSERT INTO browser_vm_hardware (emulator_type, vm_name, profile_id, revision, tuple_id, creation_sha256) VALUES (?, ?, ?, ?, ?, ?)',
+        ['pcjs', 'Already bound', sample.profileId, 1, sample.tupleId, sha256('Already bound')],
+      );
+      await pool.execute(
+        'INSERT INTO browser_vm_construction_binding VALUES (?, ?, ?, ?, ?, UNHEX(?))',
+        ['pcjs', 'Already bound', sample.profileId, 1, sample.tupleId, definitionDigest],
+      );
+      const snapshot = () => pool.query('SELECT * FROM browser_vm_construction_binding');
+      const before = (await snapshot())[0];
+
+      const failRevision = plan.revisions.at(-1)!;
+      await pool.query(`CREATE TRIGGER test_fail_qualification BEFORE UPDATE ON browser_hardware_revisions FOR EACH ROW
+      BEGIN
+        IF NEW.profile_id = '${failRevision.profileId}' AND NEW.state = 'published' THEN
+          SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Synthetic publication interruption';
+        END IF;
+      END`);
+      expect((await publish()).statusCode).toBe(500);
+      expect(await count()).toEqual([{ reviews: 0, published: 1 }]);
+      await pool.query('DROP TRIGGER test_fail_qualification');
+
+      const first = plan.revisions[0]!;
+      expect(
+        (await post('publish', { evidence, approveSha256: plan.packageSha256 })).statusCode,
+      ).toBe(200);
+      expect(
+        (
+          await owner.request({
+            method: 'POST',
+            url: `/admin/browser-library/hardware/profiles/${first.profileId}/revisions/1/publish`,
+            payload: {},
+          })
+        ).statusCode,
+      ).toBe(204);
+      const partial = await dryRun();
+      expect(partial.canPublish).toBe(true);
+      expect(partial.entries.every(({ action }) => action === 'unchanged')).toBe(true);
+      expect(partial.revisions.filter(({ action }) => action === 'publish')).toHaveLength(10);
+      expect(partial.revisionImpactSha256).toBe(plan.revisionImpactSha256);
+      const result = await cli(
+        'publish',
+        'admin',
+        '--approve',
+        plan.packageSha256,
+        '--impact',
+        plan.revisionImpactSha256,
+      );
+      expect(result.code, JSON.stringify(result.report)).toBe(0);
+      expect(constructionQualificationReportSchema.parse(result.report)).toMatchObject({
+        verified: true,
+        canPublish: false,
+      });
+      expect((await dryRun()).verified).toBe(true);
+      expect(
+        constructionQualificationReportSchema
+          .parse((await publish()).json())
+          .revisions.every(({ action }) => action === 'unchanged'),
+      ).toBe(true);
+      expect(await count()).toEqual([{ reviews: 20, published: 12 }]);
+      expect((await snapshot())[0]).toEqual(before);
+      const all = [];
+      let offset: number | null = 0;
+      while (offset !== null) {
+        const response = await owner.get(`/browser/configurations?offset=${offset}`);
+        expect(response.statusCode, response.body).toBe(200);
+        const page = browserCreatorConfigurationsSchema.parse(response.json());
+        all.push(...page.items);
+        offset = page.nextOffset;
+      }
+      expect(all).toHaveLength(133);
+      expect(
+        all.slice(0, 50).some(({ family }) => family === 'ibm/5160' || family === 'ibm/5170'),
+      ).toBe(false);
+      const available = all.filter(({ reasons }) => !reasons.length);
+      expect(new Set(available.map(({ family }) => family))).toEqual(new Set(families));
+      expect(
+        available.filter(({ qualification }) => qualification === 'experimental'),
+      ).toHaveLength(16);
+      expect(available.filter(({ qualification }) => qualification === 'validated')).toHaveLength(
+        4,
+      );
+      for (const n of excluded)
+        expect(all.find(({ tupleId }) => tupleId === `config-${scopeKey(n)}`)).toMatchObject({
+          qualification: 'inventoried',
+          reasons: ['qualification_pending'],
+        });
+    } finally {
+      await context.close();
+      await rm(work, { recursive: true, force: true });
+    }
+  },
+  120_000,
+);
 
 type InputReply = { command: string; payload: unknown; ok: boolean };
 
@@ -825,9 +1176,7 @@ it.skipIf(!realDos && (!archive || !inventory))(
         await page.goto(`${appOrigin}/browser-vms/new`);
         await page.getByLabel('VM name').fill(name);
         await page.getByLabel('Hardware family').selectOption('fixture/construction');
-        await page
-          .getByLabel('Hardware profile and revision')
-          .selectOption(`${membership.profileId}/${membership.revision}`);
+        await page.getByLabel('Hardware profile').selectOption(membership.profileId);
         await page
           .getByLabel('Configuration', { exact: true })
           .selectOption(

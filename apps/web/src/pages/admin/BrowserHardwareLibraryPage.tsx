@@ -20,7 +20,9 @@ import {
   updateBrowserHardwareDraft,
 } from '../../api';
 import { EmptyState, ErrorState, FormError, LoadingState } from '../../components/States';
+import { hardwareFamilyLabel, qualificationLabel } from '../../browser-hardware-labels';
 import { useAsync } from '../../useAsync';
+import { QualificationManagement } from './QualificationManagement';
 
 type Section = 'profiles' | 'firmware' | 'disk-templates';
 const labels: Record<Section, string> = {
@@ -98,7 +100,7 @@ function ProfileEditor({
     <>
       <h2 className="h5">{profile.title}</h2>
       <p>
-        {profile.family} · {text(profile.classification)}
+        {hardwareFamilyLabel(profile.family)} · {text(profile.classification)}
       </p>
       <FormError error={error} />
       <section className="mb-3">
@@ -274,8 +276,26 @@ function ProfileEditor({
               aria-expanded={expanded === tuple.id}
               onClick={() => expand(expanded === tuple.id ? null : tuple.id)}
             >
-              {tuple.title} · {tuple.qualification}
+              {tuple.title}
             </button>
+            <p className="mb-1 mt-2">
+              <strong>Legacy catalog: {qualificationLabel(tuple.qualification)}</strong>
+              {' · '}
+              {tuple.availability.available ? 'Available' : 'Unavailable'}
+            </p>
+            {tuple.constructions?.map((construction) => (
+              <p className="mb-1" key={construction.revision}>
+                <strong>
+                  ABI 3 · Rev. {construction.revision}:{' '}
+                  {qualificationLabel(construction.qualificationReview?.qualification ?? null)}
+                </strong>
+                {construction.revisionState && ` · Revision ${construction.revisionState}`}
+                {' · '}
+                {construction.availability === 'eligibility_requires_asset_checks'
+                  ? 'Subject to launch checks'
+                  : `Unavailable (${text(construction.availability)})`}
+              </p>
+            ))}
             {expanded === tuple.id && (
               <>
                 <dl className="mt-2">
@@ -637,6 +657,7 @@ function LibraryDetail({
 
 export function BrowserHardwareLibraryPage() {
   const [section, setSection] = useState<Section>('profiles');
+  const [managingQualification, setManagingQualification] = useState(false);
   const [selected, select] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [offset, setOffset] = useState(0);
@@ -662,7 +683,7 @@ export function BrowserHardwareLibraryPage() {
           items: page.items.map((item) => ({
             id: item.id,
             label: item.title,
-            secondary: `${item.family} · ${item.state}`,
+            secondary: `${hardwareFamilyLabel(item.family)} · ${item.state}`,
           })),
         };
       }
@@ -713,155 +734,171 @@ export function BrowserHardwareLibraryPage() {
           <button
             className="btn btn-outline-primary"
             key={kind}
-            aria-pressed={kind === section}
-            onClick={() => inspect(kind, null)}
+            aria-pressed={!managingQualification && kind === section}
+            onClick={() => {
+              if (managingQualification) reload();
+              setManagingQualification(false);
+              inspect(kind, null);
+            }}
           >
             {labels[kind]}
           </button>
         ))}
+        <button
+          type="button"
+          className="btn btn-outline-primary"
+          aria-pressed={managingQualification}
+          onClick={() => setManagingQualification(true)}
+        >
+          Qualification Management
+        </button>
       </div>
-      <div className="row g-3">
-        <section className="col-lg-5" aria-label={labels[section]}>
-          <div className="d-flex flex-wrap gap-2 mb-2">
-            <label>
-              Search{' '}
-              <input
-                className="form-control"
-                value={query}
-                maxLength={100}
-                onChange={(event) => {
-                  setOffset(0);
-                  setQuery(event.target.value);
-                }}
-              />
-            </label>
-            {section === 'profiles' ? (
-              <>
+      {managingQualification ? (
+        <QualificationManagement />
+      ) : (
+        <div className="row g-3">
+          <section className="col-lg-5" aria-label={labels[section]}>
+            <div className="d-flex flex-wrap gap-2 mb-2">
+              <label>
+                Search{' '}
+                <input
+                  className="form-control"
+                  value={query}
+                  maxLength={100}
+                  onChange={(event) => {
+                    setOffset(0);
+                    setQuery(event.target.value);
+                  }}
+                />
+              </label>
+              {section === 'profiles' ? (
+                <>
+                  <label>
+                    Sort{' '}
+                    <select
+                      className="form-select"
+                      value={sort}
+                      onChange={(event) => {
+                        setOffset(0);
+                        const value = event.target.value;
+                        setSort(value === 'title' || value === 'recent' ? value : 'family');
+                      }}
+                    >
+                      <option value="family">Family</option>
+                      <option value="title">Title</option>
+                      <option value="recent">Recent revisions</option>
+                    </select>
+                  </label>
+                  <label>
+                    Qualification{' '}
+                    <select
+                      className="form-select"
+                      value={qualification}
+                      onChange={(event) => {
+                        setOffset(0);
+                        setQualification(event.target.value);
+                      }}
+                    >
+                      <option value="">All</option>
+                      <option>inventoried</option>
+                      <option>experimental</option>
+                      <option>validated</option>
+                      <option>unsupported</option>
+                    </select>
+                  </label>
+                  <label>
+                    Revision state{' '}
+                    <select
+                      className="form-select"
+                      value={lifecycle}
+                      onChange={(event) => {
+                        setOffset(0);
+                        setLifecycle(event.target.value);
+                      }}
+                    >
+                      <option value="">All</option>
+                      <option>draft</option>
+                      <option>published</option>
+                      <option>retired</option>
+                    </select>
+                  </label>
+                </>
+              ) : (
                 <label>
-                  Sort{' '}
+                  Availability{' '}
                   <select
                     className="form-select"
-                    value={sort}
+                    value={retired}
                     onChange={(event) => {
-                      setOffset(0);
                       const value = event.target.value;
-                      setSort(value === 'title' || value === 'recent' ? value : 'family');
-                    }}
-                  >
-                    <option value="family">Family</option>
-                    <option value="title">Title</option>
-                    <option value="recent">Recent revisions</option>
-                  </select>
-                </label>
-                <label>
-                  Qualification{' '}
-                  <select
-                    className="form-select"
-                    value={qualification}
-                    onChange={(event) => {
                       setOffset(0);
-                      setQualification(event.target.value);
+                      setRetired(value === 'true' || value === 'false' ? value : '');
                     }}
                   >
                     <option value="">All</option>
-                    <option>inventoried</option>
-                    <option>experimental</option>
-                    <option>validated</option>
-                    <option>unsupported</option>
+                    <option value="false">Not retired</option>
+                    <option value="true">Retired</option>
                   </select>
                 </label>
-                <label>
-                  Revision state{' '}
-                  <select
-                    className="form-select"
-                    value={lifecycle}
-                    onChange={(event) => {
-                      setOffset(0);
-                      setLifecycle(event.target.value);
-                    }}
+              )}
+            </div>
+            {state.status === 'loading' ? (
+              <LoadingState label="Loading library" />
+            ) : state.status === 'error' ? (
+              <ErrorState title="Could not load library" error={state.error} onRetry={reload} />
+            ) : state.data.items.length ? (
+              <>
+                <ul className="list-group">
+                  {state.data.items.map((entry) => (
+                    <li className="list-group-item" key={entry.id}>
+                      <button
+                        className="btn btn-link p-0 text-start text-break"
+                        aria-pressed={selected === entry.id}
+                        onClick={() => select(entry.id)}
+                      >
+                        {entry.label}
+                      </button>
+                      <div className="small text-body-secondary">{entry.secondary}</div>
+                    </li>
+                  ))}
+                </ul>
+                <div className="d-flex gap-2 mt-2">
+                  <button
+                    className="btn btn-outline-secondary"
+                    disabled={!offset}
+                    onClick={() => setOffset(Math.max(0, offset - 50))}
                   >
-                    <option value="">All</option>
-                    <option>draft</option>
-                    <option>published</option>
-                    <option>retired</option>
-                  </select>
-                </label>
+                    Previous page
+                  </button>
+                  <button
+                    className="btn btn-outline-secondary"
+                    disabled={state.data.nextOffset === null}
+                    onClick={() => setOffset(state.data.nextOffset ?? offset)}
+                  >
+                    Next page
+                  </button>
+                </div>
               </>
             ) : (
-              <label>
-                Availability{' '}
-                <select
-                  className="form-select"
-                  value={retired}
-                  onChange={(event) => {
-                    const value = event.target.value;
-                    setOffset(0);
-                    setRetired(value === 'true' || value === 'false' ? value : '');
-                  }}
-                >
-                  <option value="">All</option>
-                  <option value="false">Not retired</option>
-                  <option value="true">Retired</option>
-                </select>
-              </label>
+              <EmptyState title="No matching library entries">
+                Try changing the search or filters.
+              </EmptyState>
             )}
-          </div>
-          {state.status === 'loading' ? (
-            <LoadingState label="Loading library" />
-          ) : state.status === 'error' ? (
-            <ErrorState title="Could not load library" error={state.error} onRetry={reload} />
-          ) : state.data.items.length ? (
-            <>
-              <ul className="list-group">
-                {state.data.items.map((entry) => (
-                  <li className="list-group-item" key={entry.id}>
-                    <button
-                      className="btn btn-link p-0 text-start text-break"
-                      aria-pressed={selected === entry.id}
-                      onClick={() => select(entry.id)}
-                    >
-                      {entry.label}
-                    </button>
-                    <div className="small text-body-secondary">{entry.secondary}</div>
-                  </li>
-                ))}
-              </ul>
-              <div className="d-flex gap-2 mt-2">
-                <button
-                  className="btn btn-outline-secondary"
-                  disabled={!offset}
-                  onClick={() => setOffset(Math.max(0, offset - 50))}
-                >
-                  Previous page
-                </button>
-                <button
-                  className="btn btn-outline-secondary"
-                  disabled={state.data.nextOffset === null}
-                  onClick={() => setOffset(state.data.nextOffset ?? offset)}
-                >
-                  Next page
-                </button>
-              </div>
-            </>
-          ) : (
-            <EmptyState title="No matching library entries">
-              Try changing the search or filters.
-            </EmptyState>
-          )}
-        </section>
-        <section className="col-lg-7" aria-label="Library details">
-          {selected ? (
-            <LibraryDetail
-              key={`${section}:${selected}`}
-              section={section}
-              id={selected}
-              inspect={inspect}
-            />
-          ) : (
-            <p>Select a library entry to inspect it.</p>
-          )}
-        </section>
-      </div>
+          </section>
+          <section className="col-lg-7" aria-label="Library details">
+            {selected ? (
+              <LibraryDetail
+                key={`${section}:${selected}`}
+                section={section}
+                id={selected}
+                inspect={inspect}
+              />
+            ) : (
+              <p>Select a library entry to inspect it.</p>
+            )}
+          </section>
+        </div>
+      )}
     </>
   );
 }

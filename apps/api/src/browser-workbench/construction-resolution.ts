@@ -107,6 +107,10 @@ export async function resolveConstruction(
     evaluatePcx86Capability(definition, runtime.profile),
   ]);
   const qualification = reviews[0]?.qualification;
+  configuration.qualification =
+    configuration.qualification === 'unsupported'
+      ? 'unsupported'
+      : (qualification ?? 'inventoried');
   if (!admission.admitted) {
     const code = admission.reason.code;
     reasons.push(code === 'definition_invalid' ? 'construction_definition_invalid' : code);
@@ -116,7 +120,6 @@ export async function resolveConstruction(
     return;
   }
   if (reasons.length) return;
-  configuration.qualification = qualification;
   const { parameters, budgets } = runtime.profile;
   const fdc = definition.components.find((part) => part.type === 'fdc');
   const hdc = definition.components.find((part) => part.type === 'hdc');

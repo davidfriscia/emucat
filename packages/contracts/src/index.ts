@@ -39,5 +39,6 @@ export * from './browser-workbench.js';
 export * from './pcx86-abi3-wire.js';
 export * from './pcx86-abi3-initialization.js';
 export * from './browser-vm-creator.js';
+export * from './browser-qualification.js';
 export * from './browser-hardware-library.js';
 export * from './browser-software-library.js';

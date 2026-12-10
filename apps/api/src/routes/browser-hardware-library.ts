@@ -1,6 +1,9 @@
 import {
   browserHardwareConfigurationSchema,
   browserHardwareQualificationReviewSchema,
+  constructionQualificationBatchSchema,
+  publishConstructionQualificationBatchSchema,
+  publishConstructionQualificationReleaseSchema,
   type BrowserHardwareConfiguration,
   type BrowserHardwareQualificationReview,
 } from '@emucat/contracts';
@@ -37,8 +40,7 @@ import { resolveSelection } from '../browser-workbench/hardware-resolution.js';
 import { recordConstructionQualification } from '../browser-workbench/construction-resolution.js';
 import type { ConstructionRuntime } from '../browser-workbench/construction-runtime.js';
 import {
-  constructionQualificationBatchSchema,
-  publishConstructionQualificationBatchSchema,
+  publishConstructionQualificationRelease,
   reviewConstructionQualificationBatch,
 } from '../browser-workbench/qualification-batch.js';
 import { withTransaction } from '../db/pool.js';
@@ -532,6 +534,7 @@ export function registerBrowserHardwareLibraryRoutes(
                       qualification && evidenceKind && qualificationEvidence
                         ? { qualification, evidenceKind, evidence: qualificationEvidence }
                         : null,
+                    revisionState,
                     availability: retired
                       ? 'configuration_retired'
                       : !runtime
@@ -648,6 +651,31 @@ export function registerBrowserHardwareLibraryRoutes(
               sha256: request.body.approveSha256,
               reviewer: sessionOf(request).user.id,
             }),
+          ),
+      );
+      api.post<{ Body: z.infer<typeof constructionQualificationBatchSchema> }>(
+        '/construction-qualification/batch/dry-run',
+        { schema: { body: constructionQualificationBatchSchema } },
+        (request) =>
+          withTransaction(pool, (db) =>
+            publishConstructionQualificationRelease(db, request.body, constructionRuntime),
+          ),
+      );
+      api.post<{ Body: z.infer<typeof publishConstructionQualificationReleaseSchema> }>(
+        '/construction-qualification/batch/publish',
+        { schema: { body: publishConstructionQualificationReleaseSchema } },
+        (request) =>
+          withTransaction(pool, (db) =>
+            publishConstructionQualificationRelease(
+              db,
+              request.body.evidence,
+              constructionRuntime,
+              {
+                sha256: request.body.approveSha256,
+                revisionImpactSha256: request.body.revisionImpactSha256,
+                reviewer: sessionOf(request).user.id,
+              },
+            ),
           ),
       );
       api.get<{ Params: z.infer<typeof revisionKey> }>(

@@ -3,9 +3,10 @@ import {
   createBrowserVmSchema,
   type BrowserCreatorConfiguration,
 } from '@emucat/contracts';
-import { useCallback, useState, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { createBrowserVm, fetchCreatorConfigurations } from '../api';
+import { hardwareFamilyLabel, qualificationLabel } from '../browser-hardware-labels';
 import { ErrorState, FormError, LoadingState } from '../components/States';
 import { useAsync } from '../useAsync';
 
@@ -43,9 +44,8 @@ export function BrowserHardwareSummary({
     <>
       <p className="mb-2">
         <strong>
-          {construction && configuration.reasons.length > 0 ? 'Catalog status: ' : ''}
-          {qualification[0]?.toUpperCase()}
-          {qualification.slice(1)}
+          {configuration.bridgeProtocol === 3 ? 'ABI 3' : 'Legacy'} ·{' '}
+          {qualificationLabel(qualification)}
         </strong>
         {' · '}
         {configuration.reasons.length ? 'Unavailable' : 'Technically available'}
@@ -137,10 +137,19 @@ export function BrowserHardwareSummary({
 const keyOf = (item: BrowserCreatorConfiguration) =>
   `${item.profileId}/${item.revision}/${item.tupleId}${item.bridgeProtocol === 3 ? '/abi3' : ''}`;
 
+function configurationLabel(item: BrowserCreatorConfiguration) {
+  return [
+    item.title,
+    `Rev. ${item.revision}`,
+    item.bridgeProtocol === 3 ? 'ABI 3' : 'Legacy',
+    qualificationLabel(item.qualification),
+    ...(item.reasons.length ? ['Unavailable'] : []),
+  ].join(' · ');
+}
+
 export function BrowserVmCreatorPage() {
   const navigate = useNavigate();
   const [q, setQuery] = useState('');
-  const [offset, setOffset] = useState(0);
   const [family, setFamily] = useState('');
   const [profile, setProfile] = useState('');
   const [configurationId, setConfigurationId] = useState('');
@@ -151,24 +160,38 @@ export function BrowserVmCreatorPage() {
   const [description, setDescription] = useState('');
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
-  const load = useCallback(
-    (signal: AbortSignal) => fetchCreatorConfigurations(q, offset, signal),
-    [q, offset],
-  );
-  const { state, reload } = useAsync(load);
+  const { state, reload } = useAsync(fetchCreatorConfigurations);
+  const query = q.trim().toLowerCase();
   const items =
     state.status === 'success'
-      ? state.data.items.filter((item) => includeUnavailable || item.reasons.length === 0)
+      ? state.data.filter(
+          (item) =>
+            (includeUnavailable || item.reasons.length === 0) &&
+            [
+              hardwareFamilyLabel(item.family, item.familyTitle),
+              item.family,
+              item.profileTitle,
+              item.profileId,
+              configurationLabel(item),
+              item.tupleId,
+            ].some((value) => value.toLowerCase().includes(query)),
+        )
       : [];
-  const families = [...new Set(items.map((item) => item.family))];
-  const familyItems = items.filter((item) => item.family === family);
-  const profiles = new Map(
-    familyItems.map((item) => [
-      `${item.profileId}/${item.revision}`,
-      `${item.profileTitle} (revision ${item.revision})`,
-    ]),
+  const families = new Map(
+    items.map((item) => [item.family, hardwareFamilyLabel(item.family, item.familyTitle)]),
   );
-  const options = familyItems.filter((item) => `${item.profileId}/${item.revision}` === profile);
+  const familyItems = items.filter((item) => item.family === family);
+  const profiles = new Map<string, BrowserCreatorConfiguration>();
+  for (const item of familyItems) {
+    if (item.revision > (profiles.get(item.profileId)?.revision ?? 0))
+      profiles.set(item.profileId, item);
+  }
+  const options = familyItems.filter((item) => item.profileId === profile);
+  const labelCounts = new Map<string, number>();
+  for (const item of options) {
+    const label = configurationLabel(item);
+    labelCounts.set(label, (labelCounts.get(label) ?? 0) + 1);
+  }
   const selected = options.find((item) => keyOf(item) === configurationId);
   function resetSelection() {
     setFamily('');
@@ -267,7 +290,6 @@ export function BrowserVmCreatorPage() {
             value={q}
             onChange={(event) => {
               setQuery(event.target.value);
-              setOffset(0);
               resetSelection();
             }}
           />
@@ -279,7 +301,6 @@ export function BrowserVmCreatorPage() {
               checked={includeUnavailable}
               onChange={(event) => {
                 setIncludeUnavailable(event.target.checked);
-                setOffset(0);
                 resetSelection();
               }}
             />
@@ -298,37 +319,7 @@ export function BrowserVmCreatorPage() {
           {state.status === 'success' && (
             <>
               {items.length === 0 && (
-                <p>
-                  {includeUnavailable
-                    ? 'No configurations match.'
-                    : 'No available configurations on this page.'}
-                </p>
-              )}
-              {(offset > 0 || state.data.nextOffset !== null) && (
-                <div className="d-flex gap-2 mb-2">
-                  <button
-                    type="button"
-                    className="btn btn-outline-secondary"
-                    disabled={offset === 0}
-                    onClick={() => {
-                      setOffset(Math.max(0, offset - 50));
-                      resetSelection();
-                    }}
-                  >
-                    Previous results
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-outline-secondary"
-                    disabled={state.data.nextOffset === null}
-                    onClick={() => {
-                      setOffset(offset + 50);
-                      resetSelection();
-                    }}
-                  >
-                    Next results
-                  </button>
-                </div>
+                <p>No {includeUnavailable ? '' : 'available '}configurations match.</p>
               )}
               <label className="form-label" htmlFor="creator-family">
                 Hardware family
@@ -345,12 +336,16 @@ export function BrowserVmCreatorPage() {
                 }}
               >
                 <option value="">Select a family</option>
-                {families.map((item) => (
-                  <option key={item}>{item}</option>
-                ))}
+                {[...families]
+                  .sort((a, b) => a[1].localeCompare(b[1]))
+                  .map(([id, name]) => (
+                    <option key={id} value={id}>
+                      {name}
+                    </option>
+                  ))}
               </select>
               <label className="form-label" htmlFor="creator-profile">
-                Hardware profile and revision
+                Hardware profile
               </label>
               <select
                 id="creator-profile"
@@ -363,10 +358,15 @@ export function BrowserVmCreatorPage() {
                   setDisk('');
                 }}
               >
-                <option value="">Select a profile revision</option>
-                {[...profiles].map(([id, name]) => (
+                <option value="">Select a profile</option>
+                {[...profiles].map(([id, item]) => (
                   <option key={id} value={id}>
-                    {name}
+                    {item.profileTitle}
+                    {[...profiles.values()].filter(
+                      (other) => other.profileTitle === item.profileTitle,
+                    ).length > 1
+                      ? ` · ${id}`
+                      : ''}
                   </option>
                 ))}
               </select>
@@ -384,13 +384,15 @@ export function BrowserVmCreatorPage() {
                 }}
               >
                 <option value="">Select an exact configuration</option>
-                {options.map((item) => (
-                  <option key={keyOf(item)} value={keyOf(item)}>
-                    {item.title}
-                    {item.bridgeProtocol === 3 ? ' (ABI 3)' : ''} · {item.qualification}
-                    {item.reasons.length ? ' · unavailable' : ''}
-                  </option>
-                ))}
+                {options.map((item) => {
+                  const label = configurationLabel(item);
+                  return (
+                    <option key={keyOf(item)} value={keyOf(item)}>
+                      {label}
+                      {(labelCounts.get(label) ?? 0) > 1 ? ` · ${item.tupleId}` : ''}
+                    </option>
+                  );
+                })}
               </select>
             </>
           )}
@@ -401,7 +403,7 @@ export function BrowserVmCreatorPage() {
               {selected.diskSlots.map((slot) => (
                 <div key={slot.id}>
                   <label className="form-label" htmlFor="creator-disk">
-                    Hard disk slot {slot.id} ({slot.controller})
+                    Compatible storage configuration · slot {slot.id} ({slot.controller})
                   </label>
                   <select
                     id="creator-disk"

@@ -106,6 +106,19 @@ case ${1:-} in
           printf '%s\n' '{"version":1,"fixture":"construction-inventory"}'
           exit 0
         fi
+        if [[ $* == 'exec -T api test -f dist/browser-workbench/qualification-cli.js' ]]; then
+          [[ $fail != browser-qualification-unsupported ]]
+          exit
+        fi
+        if [[ $* == 'exec -T api node dist/browser-workbench/qualification-cli.js '* ]]; then
+          cat >"$fake/browser-qualification-stdin"
+          if [[ $fail == browser-qualification-unconfirmed ]]; then
+            printf '%s\n' '{"error":{"code":"publication_unconfirmed"}}'
+            exit 3
+          fi
+          printf '%s\n' '{"verified":true}'
+          exit 0
+        fi
         [[ ${2:-} == -T && ${3:-} == api && ${4:-} == sh && $* == *'/data/browser-media'* ]] || exit 64
         root=$(cd "$fake/../.." && pwd)
         cd "$root/data/browser-media" || exit 1

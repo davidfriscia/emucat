@@ -543,6 +543,43 @@ describe('update', () => {
     assert.deepEqual(readdirSync(h.backups), backups);
   });
 
+  it('forwards qualification input only to the healthy release and preserves an uncertain exit', () => {
+    const h = host();
+    const release = runtimeRelease(h, 'construction-qualification');
+    const password = 'synthetic-qualification-password';
+    const input = `${password}\n{"fixture":"qualification-evidence"}`;
+    const run = (...args: string[]) =>
+      spawnSync(CTL, ['qualify-browser-construction', ...args], {
+        env: h.env,
+        encoding: 'utf8',
+        input,
+        timeout: 60_000,
+      });
+    assert.match(run('dry-run', 'fixture-admin').stderr, /current application must be healthy/);
+    const deployed = update(h, '--expect', release.commit);
+    assert.equal(deployed.result.status, 0, deployed.result.stderr);
+    h.setFake('fail', 'browser-qualification-unsupported');
+    assert.match(run('dry-run', 'fixture-admin').stderr, /deployed API does not support/);
+    assert.equal(existsSync(join(h.fake, 'browser-qualification-stdin')), false);
+    h.setFake('fail', null);
+    const dryRun = run('dry-run', 'fixture-admin');
+    assert.equal(dryRun.status, 0, dryRun.stderr);
+    assert.deepEqual(JSON.parse(dryRun.stdout), { verified: true });
+    assert.equal(readFileSync(join(h.fake, 'browser-qualification-stdin'), 'utf8'), input);
+    h.setFake('fail', 'browser-qualification-unconfirmed');
+    const result = run(
+      'publish',
+      'fixture-admin',
+      '--approve',
+      'a'.repeat(64),
+      '--impact',
+      'b'.repeat(64),
+    );
+    assert.equal(result.status, 3, result.stderr);
+    assert.deepEqual(JSON.parse(result.stdout), { error: { code: 'publication_unconfirmed' } });
+    assert.ok(h.calls().every((call) => !call.includes(password)));
+  });
+
   for (const [fail, code] of [
     ['build', 'build_failed'],
     ['verify', 'test_failed'],

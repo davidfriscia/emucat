@@ -35,7 +35,7 @@ import { registerBrowserWorkbenchRoutes } from './browser-workbench.js';
 const mediaParams = z.strictObject({ mediaId: z.uuid(), variant: mediaVariantSchema });
 const configurationQuery = z.strictObject({
   q: z.string().trim().max(100).optional(),
-  offset: z.coerce.number().int().min(0).max(10_000).default(0),
+  offset: z.coerce.number().int().min(0).default(0),
   limit: z.coerce.number().int().min(1).max(100).default(50),
 });
 

@@ -1,12 +1,17 @@
 import { basename, dirname, join } from 'node:path';
-import { canonicalPcx86Json, pcx86Compare, pcx86Revision, pcx86Sha256 } from '@emucat/contracts';
+import {
+  canonicalPcx86Json,
+  constructionQualificationBatchSchema,
+  pcx86Compare,
+  pcx86Revision,
+  pcx86Sha256,
+} from '@emucat/contracts';
 import { z } from 'zod';
 import {
   diskIdSchema,
   profileIdSchema,
   tupleIdSchema,
 } from '../browser-library/hardware/package.js';
-import { constructionQualificationBatchSchema } from '../browser-workbench/qualification-batch.js';
 import type { ConstructionPackage } from './import-package.js';
 import { readBounded, sha256, SourceFailure } from './source.js';
 

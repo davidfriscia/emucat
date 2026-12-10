@@ -2,6 +2,10 @@ import {
   BROWSER_SCREENSHOT_MAX_BYTES,
   browserWorkbenchLaunchSchema,
   browserCreatorConfigurationsSchema,
+  constructionQualificationReportSchema,
+  type ConstructionQualificationBatch,
+  type ConstructionQualificationReport,
+  type BrowserCreatorConfiguration,
   browserVmIdentitySchema,
   type CreateBrowserVm,
   type DynamicBrowserAsset,
@@ -446,12 +450,21 @@ export function fetchBrowserLaunch(vm: BrowserVmIdentity, signal?: AbortSignal) 
   });
 }
 
-export function fetchCreatorConfigurations(q: string, offset: number, signal: AbortSignal) {
-  return requestJson(
-    `/browser/configurations${queryString({ q, offset })}`,
-    browserCreatorConfigurationsSchema,
-    { signal },
-  );
+export async function fetchCreatorConfigurations(signal: AbortSignal) {
+  const items: BrowserCreatorConfiguration[] = [];
+  let offset = 0;
+  for (;;) {
+    const page = await requestJson(
+      `/browser/configurations${offset ? queryString({ offset }) : ''}`,
+      browserCreatorConfigurationsSchema,
+      { signal },
+    );
+    items.push(...page.items);
+    if (page.nextOffset === null) return items;
+    if (page.nextOffset <= offset)
+      throw new Error('Hardware inventory pagination did not advance.');
+    offset = page.nextOffset;
+  }
 }
 
 export function createBrowserVm(input: CreateBrowserVm) {
@@ -625,6 +638,28 @@ export function saveBrowserSoftwareSetItems(setId: string, body: SaveBrowserSoft
 }
 
 const hardwarePath = '/admin/browser-library/hardware';
+const qualificationPath = `${hardwarePath}/construction-qualification/batch`;
+
+export function dryRunConstructionQualification(evidence: ConstructionQualificationBatch) {
+  return requestJson(`${qualificationPath}/dry-run`, constructionQualificationReportSchema, {
+    method: 'POST',
+    body: evidence,
+  });
+}
+
+export function publishConstructionQualification(
+  evidence: ConstructionQualificationBatch,
+  report: ConstructionQualificationReport,
+) {
+  return requestJson(`${qualificationPath}/publish`, constructionQualificationReportSchema, {
+    method: 'POST',
+    body: {
+      evidence,
+      approveSha256: report.packageSha256,
+      revisionImpactSha256: report.revisionImpactSha256,
+    },
+  });
+}
 type HardwareQuery = { q?: string; offset?: number; limit?: number; retired?: 'true' | 'false' };
 type HardwareProfileQuery = Omit<HardwareQuery, 'retired'> & {
   family?: string;
