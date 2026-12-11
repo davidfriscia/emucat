@@ -285,7 +285,9 @@ describe('migration runner', () => {
         await seedBrowserVm(db, owner);
         const vmSnapshot = () =>
           Promise.all([
-            db.query('SELECT * FROM browser_vms'),
+            db.query(
+              'SELECT emulator_type, vm_name, execution_model, owner_user_id FROM browser_vms',
+            ),
             db.query('SELECT * FROM virtual_machines'),
           ]).then((queries) => queries.map(([rows]) => rows));
         const before = await vmSnapshot();
@@ -298,8 +300,26 @@ describe('migration runner', () => {
           '0028_browser_hardware_qualification_reviews',
           '0029_browser_machine_construction',
           '0030_browser_construction_qualification',
+          '0031_browser_local_storage_identity',
         ]);
         expect(await vmSnapshot()).toEqual(before);
+        const [identity] = await db.query(
+          'SELECT storage_id AS vmId, id AS deploymentId FROM browser_vms CROSS JOIN browser_storage_namespace',
+        );
+        expect(identity).toEqual([
+          {
+            vmId: expect.stringMatching(/^[0-9a-f-]{36}$/),
+            deploymentId: expect.stringMatching(/^[0-9a-f-]{36}$/),
+          },
+        ]);
+        expect((await migrate(scratch.options)).applied).toEqual([]);
+        expect(
+          (
+            await db.query(
+              'SELECT storage_id AS vmId, id AS deploymentId FROM browser_vms CROSS JOIN browser_storage_namespace',
+            )
+          )[0],
+        ).toEqual(identity);
         expect((await db.query('SELECT * FROM browser_reference_bindings'))[0]).toEqual([]);
       } finally {
         await db.end();
@@ -326,9 +346,11 @@ describe('migration runner', () => {
         await db.execute(insert, [...binding, 'Historical declaration']);
         const snapshot = async () =>
           Promise.all(
-            ['browser_reference_bindings', 'browser_vms', 'virtual_machines'].map(
-              async (table) => (await db.query(`SELECT * FROM ${table}`))[0],
-            ),
+            [
+              'SELECT * FROM browser_reference_bindings',
+              'SELECT emulator_type, vm_name, execution_model, owner_user_id FROM browser_vms',
+              'SELECT * FROM virtual_machines',
+            ].map(async (statement) => (await db.query(statement))[0]),
           );
         const before = await snapshot();
         expect((await migrate(scratch.options)).applied).toEqual([
@@ -339,6 +361,7 @@ describe('migration runner', () => {
           '0028_browser_hardware_qualification_reviews',
           '0029_browser_machine_construction',
           '0030_browser_construction_qualification',
+          '0031_browser_local_storage_identity',
         ]);
         expect(await snapshot()).toEqual(before);
         await db.execute('DELETE FROM browser_reference_bindings WHERE vm_name = ?', [

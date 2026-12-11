@@ -2,7 +2,11 @@ import { createHash, randomUUID } from 'node:crypto';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { browserCreatorConfigurationsSchema, browserVmDetailSchema } from '@emucat/contracts';
+import {
+  browserCreatorConfigurationsSchema,
+  browserVmDetailSchema,
+  dynamicBrowserLaunchSchema,
+} from '@emucat/contracts';
 import { expect, it } from 'vitest';
 import { b3PackagePath, populateAndUpgradeB3, startB3App } from './browser-b4-fixture.js';
 import { verifyHardwarePackage } from '../src/browser-library/hardware/package.js';
@@ -190,7 +194,8 @@ it.skipIf(!b3PackagePath)(
         expect(detail.hardware?.disk?.id ?? null).toBe(template);
         const launched = await owner.get(`${url}/launch`);
         expect(launched.statusCode, launched.body).toBe(200);
-        const boot = launched.json();
+        const boot = dynamicBrowserLaunchSchema.parse(launched.json());
+        expect(boot.storageIdentity).toBeDefined();
         expect(boot.runtime.protocol).toBe(2);
         const bios = await owner.get(`${url}/runtime-assets/bios`);
         expect(bios.statusCode).toBe(200);
@@ -210,8 +215,21 @@ it.skipIf(!b3PackagePath)(
             .statusCode,
         ).toBe(204);
         expect((await owner.get(url)).json()).toMatchObject({ displayName: 'Edited' });
+        const renamed = dynamicBrowserLaunchSchema.parse((await owner.get(`${url}/launch`)).json());
+        expect(renamed.storageIdentity).toEqual(boot.storageIdentity);
         expect((await owner.request({ method: 'DELETE', url })).statusCode).toBe(204);
         expect((await owner.get(url)).statusCode).toBe(404);
+        if (template) {
+          expect((await post(owner)).statusCode).toBe(201);
+          const replacement = dynamicBrowserLaunchSchema.parse(
+            (await owner.get(`${url}/launch`)).json(),
+          );
+          expect(replacement.storageIdentity?.deploymentId).toBe(
+            boot.storageIdentity?.deploymentId,
+          );
+          expect(replacement.storageIdentity?.vmId).not.toBe(boot.storageIdentity?.vmId);
+          expect((await owner.request({ method: 'DELETE', url })).statusCode).toBe(204);
+        }
         return detail.hardware?.configuration.qualification;
       };
       expect(await create({ family: 'ibm/5150', vmName: 'Floppy PC', template: null })).toBe(

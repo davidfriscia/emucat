@@ -17,6 +17,7 @@ import {
   type MediaUploadResponse,
 } from '@emucat/contracts';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { RowDataPacket } from 'mysql2/promise';
 import { z } from 'zod';
 import { noStore, requireSameOrigin, requireSession, sessionOf } from '../auth/guards.js';
 import { verifyB2LibraryReconciliation } from '../browser-library/hardware/store.js';
@@ -182,7 +183,7 @@ export function registerBrowserWorkbenchRoutes(
           'Reference firmware binding does not match the library',
         );
     }
-    return { machine, firmware, configuration, disk, reference };
+    return { machine, firmware, configuration, disk, reference, binding };
   }
 
   void parent.register(
@@ -198,7 +199,20 @@ export function registerBrowserWorkbenchRoutes(
         '/vms/:emulatorType/:vmName/launch',
         { schema: { params: browserVmIdentitySchema } },
         async (request): Promise<BrowserWorkbenchLaunch> => {
-          const owned = await findOwnedVmBinding(pool, sessionOf(request).user.id, request.params);
+          const owner = sessionOf(request).user.id;
+          const owned = await findOwnedVmBinding(pool, owner, request.params);
+          const [storageRows] = await pool.execute<
+            (RowDataPacket & { deploymentId: string; vmId: string })[]
+          >(
+            `SELECT ns.id AS deploymentId, vm.storage_id AS vmId
+             FROM browser_vms vm CROSS JOIN browser_storage_namespace ns
+             WHERE ns.singleton = 1 AND vm.emulator_type = ? AND vm.vm_name = ? AND vm.owner_user_id = ?`,
+            [request.params.emulatorType, request.params.vmName, owner],
+          );
+          const row = storageRows[0];
+          if (!row || (owned && owned.storageId !== row.vmId))
+            throw new ApiError(404, 'vm_not_found', 'Virtual machine not found');
+          const storageIdentity = { deploymentId: row.deploymentId, vmId: row.vmId };
           if (owned?.constructionDigest) {
             await privateRead(request);
             const { construction, configuration, disk } = await constructionMachine(
@@ -229,6 +243,7 @@ export function registerBrowserWorkbenchRoutes(
             } = construction.runtime.profile.budgets;
             return constructionBrowserLaunchSchema.parse({
               kind: 'pcx86-construction',
+              storageIdentity,
               vm: { emulatorType: request.params.emulatorType, vmName: owned.vmName },
               binding: {
                 profileId: owned.profileId,
@@ -267,9 +282,13 @@ export function registerBrowserWorkbenchRoutes(
           if (!legacy) throw new ApiError(404, 'vm_not_found', 'Virtual machine not found');
           const { runtimeUrl } = legacy;
           if (protocol === 2) {
-            const { machine, configuration, disk, reference } = await dynamicMachine(request);
+            const { machine, configuration, disk, reference, binding } =
+              await dynamicMachine(request);
+            if (binding && binding.storageId !== storageIdentity.vmId)
+              throw new ApiError(404, 'vm_not_found', 'Virtual machine not found');
             if (reference) await assetBytes(request, 'install', reference.install_sha256);
             return dynamicBrowserLaunchSchema.parse({
+              storageIdentity,
               machine: machine.machine,
               engineVersion: '2.30',
               runtime: { url: runtimeUrl, protocol: 2, adapter: 2 },
@@ -318,6 +337,7 @@ export function registerBrowserWorkbenchRoutes(
           );
           return {
             profile: PCJS_REFERENCE_PROFILE,
+            storageIdentity,
             runtime: { url: runtimeUrl, protocol: 1, adapter: 1 },
             assets: {
               bios: { size: PCJS_REFERENCE_BYTES.bios, sha256: binding.bios_sha256 },

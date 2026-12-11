@@ -59,6 +59,11 @@ The [B5.6 qualification workflow](browser-emulation/b4-r1/b5/qualification-manag
 adds exact batch review and publication to the Hardware Library and `emucatctl`, and
 the Creator uses the complete eligible inventory for its dependent selectors.
 
+The [B5a local persistence candidate and evidence](browser-emulation/b4-r1/b5/b5a-completion-report.md)
+maps the Workbench's application-origin OPFS repository, personal floppy working copies and explicit
+Save Local. Migration `0031_browser_local_storage_identity` adds identity metadata only; the candidate
+introduces no server-side guest image writes, runtime upgrades, or native Agent changes.
+
 The authorized [B2 Workbench](browser-emulation/b2-completion-report.md) adds owner-only execution of the
 existing IBM AT reference VM (`apps/web/src/workbench`, `apps/api/src/routes/browser-workbench.ts`),
 with migration `0023_browser_reference_workbench` and managed import in `apps/api/src/browser-workbench`.

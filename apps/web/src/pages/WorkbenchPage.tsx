@@ -76,7 +76,7 @@ function libraryMember({
   };
 }
 
-function OwnedWorkbench({ vm }: { vm: BrowserVmIdentity }) {
+function OwnedWorkbench({ vm, accountId }: { vm: BrowserVmIdentity; accountId: string }) {
   const navigate = useNavigate();
   const load = useCallback(
     async (signal: AbortSignal) => {
@@ -170,6 +170,7 @@ function OwnedWorkbench({ vm }: { vm: BrowserVmIdentity }) {
   return (
     <Workbench
       vm={vm}
+      accountId={accountId}
       launch={state.data.launch}
       library={state.data.library}
       exit={() => {
@@ -186,5 +187,6 @@ export function WorkbenchPage() {
   if (state.status === 'unavailable')
     return <ErrorState title="The session could not be checked" error={null} onRetry={retry} />;
   if (!vm || state.status !== 'authenticated' || !browserEmulationEnabled) return <NotFoundPage />;
-  return <OwnedWorkbench key={`${state.session.user.id}/${vm.vmName}`} vm={vm} />;
+  const accountId = state.session.user.id;
+  return <OwnedWorkbench key={`${accountId}/${vm.vmName}`} vm={vm} accountId={accountId} />;
 }

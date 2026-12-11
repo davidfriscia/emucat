@@ -34,6 +34,7 @@ export function MediaBrowser({
   insert,
   canInsert,
   compatible = ({ disk }) => disk.capacity !== null,
+  clone,
   message,
 }: {
   members: readonly CollectionMember[];
@@ -46,6 +47,7 @@ export function MediaBrowser({
   insert: (disk: CollectionMember) => void;
   canInsert: (disk: CollectionMember) => boolean;
   compatible?: (disk: CollectionMember) => boolean;
+  clone?: (disk: CollectionMember) => void;
   message: string;
 }) {
   const [view, setView] = useState(preferredView);
@@ -328,6 +330,14 @@ export function MediaBrowser({
         >
           Insert
         </button>
+        {clone && (
+          <button
+            disabled={!selected || selected.disk.capacity === null}
+            onClick={() => selected && clone(selected)}
+          >
+            Create Writable Copy
+          </button>
+        )}
       </div>
       {message && <p role="status">{message}</p>}
     </div>

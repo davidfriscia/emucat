@@ -48,6 +48,7 @@ const productionArchive = process.env.EMUCAT_ABI3_PRODUCTION_ARCHIVE;
 const archive = productionArchive ?? process.env.EMUCAT_ABI3_PREVIEW_ARCHIVE;
 const inventory = process.env.EMUCAT_CONSTRUCTION_TEST_PACKAGE;
 const realDos = process.env.EMUCAT_B5_REAL_DOS_WORKBENCH === '1';
+const personalE2e = process.env.EMUCAT_B5A_PERSONAL_E2E === '1';
 const dosScenarios = {
   at: {
     root: 'machines/pcx86/ibm/5170/cga/640kb/rev3/machine.xml',
@@ -1011,7 +1012,7 @@ it.skipIf(!realDos && (!archive || !inventory))(
         const floppy = (await readLocalDosReference()).assets.install;
         await seedSoftware(admin, floppy);
         browser = await launchChromium(tls);
-        const page = await browser.newPage();
+        const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
         const login = await page.request.post(`${appOrigin}/api/v1/auth/login`, {
           data: { username: 'admin', password: ADMIN_PASSWORD },
         });
@@ -1035,6 +1036,8 @@ it.skipIf(!realDos && (!archive || !inventory))(
           abi3: true,
           marker,
           resumeSetup: dosMachine === 'deskpro',
+          saveLocal: dosMachine !== 'deskpro',
+          personalMedia: personalE2e && dosMachine === 'at',
         });
         await page.getByRole('button', { name: 'Capture Screenshot' }).click();
         await page.getByRole('button', { name: 'Save to Gallery' }).click();
@@ -1492,5 +1495,5 @@ it.skipIf(!realDos && (!archive || !inventory))(
       }
     }
   },
-  240_000,
+  personalE2e ? 420_000 : 240_000,
 );

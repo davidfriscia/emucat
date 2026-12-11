@@ -5,12 +5,13 @@ import {
   type LegacyBrowserWorkbenchLaunch,
 } from '@emucat/contracts';
 import { z } from 'zod';
-import type {
-  DriveIndex,
-  Floppy,
-  LegacyMachineInput,
-  WorkbenchAdapter,
-  WorkbenchStatus,
+import {
+  verifyFloppyExports,
+  type DriveIndex,
+  type Floppy,
+  type LegacyMachineInput,
+  type WorkbenchAdapter,
+  type WorkbenchStatus,
 } from './adapter';
 import { scanBytes } from './pcx86-input';
 
@@ -58,11 +59,16 @@ const response = z.discriminatedUnion('ok', [
     error: z.string().min(1).max(512),
   }),
 ]);
+const floppyExport = z.strictObject({
+  id: z.string().min(1).max(80),
+  image: z.instanceof(ArrayBuffer),
+});
 const capture = status.extend({
   image: z.instanceof(ArrayBuffer).optional(),
-  exports: z.tuple([]).optional(),
+  exports: z.array(floppyExport).max(2).optional(),
 });
-const exchanged = status.extend({ exports: z.tuple([]) });
+const exchanged = status.extend({ exports: z.array(floppyExport).max(1) });
+const toExport = ({ id, image }: z.infer<typeof floppyExport>) => ({ id, bytes: image });
 const pngResult = z.union([
   z.strictObject({ png: z.instanceof(Blob) }),
   status.extend({ png: z.instanceof(Blob) }),
@@ -86,12 +92,15 @@ export class PCx86Adapter implements WorkbenchAdapter {
   private receive: ((value: unknown) => void) | undefined;
   private readonly connected: Promise<void>;
   private diskSize = 0;
+  private bays: readonly (Floppy | null)[] = [];
+  private readonly writableFloppies: boolean;
 
   constructor(
     container: HTMLElement,
     runtime: LegacyBrowserWorkbenchLaunch['runtime'],
     onFault: (error: Error) => void,
   ) {
+    this.writableFloppies = runtime.protocol === 2;
     const url = new URL(runtime.url);
     if (url.origin === location.origin)
       throw new Error('The emulator requires a separate runtime origin');
@@ -235,6 +244,9 @@ export class PCx86Adapter implements WorkbenchAdapter {
   }
 
   initialize(input: LegacyMachineInput): Promise<WorkbenchStatus> {
+    if (!this.writableFloppies && input.bays.some((floppy) => floppy && !floppy.readOnly))
+      throw new WorkbenchRefusal('Personal floppy mounts are not enabled for ABI 1.');
+    this.bays = input.bays;
     const bays = input.bays.map(
       (floppy) =>
         floppy && {
@@ -307,24 +319,42 @@ export class PCx86Adapter implements WorkbenchAdapter {
     }
     return png;
   }
-  exchange(bay: DriveIndex, floppy: Floppy | null) {
-    if (bay > 1 || floppy?.capacity === 1440)
-      return Promise.reject(
-        new WorkbenchRefusal('The floppy selection is unavailable on this runtime'),
-      );
+  async exchange(bay: DriveIndex, floppy: Floppy | null) {
+    if (
+      (bay !== 0 && bay !== 1) ||
+      floppy?.capacity === 1440 ||
+      (floppy && !floppy.readOnly && !this.writableFloppies)
+    )
+      throw new WorkbenchRefusal('The floppy selection is unavailable on this runtime');
+    const outgoing = this.bays[bay];
+    const before = outgoing && !outgoing.readOnly ? (await this.status()).drives[bay] : null;
     const copy = floppy && {
       id: floppy.id,
       capacity: floppy.capacity,
       readOnly: floppy.readOnly,
       bytes: floppy.bytes.slice(0),
     };
-    return this.request('exchange', { bay, floppy: copy }, exchanged, copy ? [copy.bytes] : []);
+    const { exports, ...result } = await this.request(
+      'exchange',
+      { bay, floppy: copy },
+      exchanged,
+      copy ? [copy.bytes] : [],
+    );
+    const rows = exports.map(toExport);
+    verifyFloppyExports(rows, [outgoing], [before ?? null], true);
+    this.bays = this.bays.map((medium, index) => (index === bay ? floppy : medium));
+    return { ...result, ...(rows[0] ? { floppyExport: rows[0] } : {}) };
   }
 
   async captureStable() {
+    const paused = this.bays.some((floppy) => floppy && !floppy.readOnly)
+      ? await this.pause()
+      : undefined;
+    if (paused && (paused.aborted || paused.running || paused.state !== 'paused'))
+      throw new Error('The runtime did not pause for writable media capture.');
     const result = await this.request('capture', null, capture);
     if (!result.aborted && result.busy && !result.image && !result.exports)
-      return { busy: true } as const;
+      return { busy: true, ...(paused ? { paused } : {}) } as const;
     if (
       result.aborted ||
       result.busy ||
@@ -334,6 +364,10 @@ export class PCx86Adapter implements WorkbenchAdapter {
     ) {
       throw new Error('The runtime did not return a complete stopped disk image');
     }
-    return { busy: false, ...(result.image ? { image: result.image } : {}) } as const;
+    const floppies = result.exports.map(toExport);
+    verifyFloppyExports(floppies, this.bays, paused?.drives ?? []);
+    if (floppies.some(({ bytes }) => bytes === result.image))
+      throw new Error('The runtime returned aliased disk images.');
+    return { busy: false, floppies, ...(result.image ? { image: result.image } : {}) } as const;
   }
 }

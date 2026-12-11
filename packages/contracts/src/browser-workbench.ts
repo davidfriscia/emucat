@@ -47,7 +47,10 @@ export type BrowserAsset = z.infer<typeof browserAssetSchema>;
 const asset = (role: BrowserAsset) =>
   z.strictObject({ size: z.literal(PCJS_REFERENCE_BYTES[role]), sha256: sha256HexSchema });
 
+const browserStorageIdentity = z.strictObject({ deploymentId: z.uuid(), vmId: z.uuid() });
+
 export const browserLaunchSchema = z.strictObject({
+  storageIdentity: browserStorageIdentity.optional(),
   profile: z.literal(PCJS_REFERENCE_PROFILE),
   runtime: z.strictObject({
     url: browserRuntimeUrlSchema,
@@ -74,6 +77,7 @@ const runtimeAsset = z.strictObject({
   sha256: sha256HexSchema,
 });
 export const dynamicBrowserLaunchSchema = z.strictObject({
+  storageIdentity: browserStorageIdentity.optional(),
   machine: pcx86MachineSchema,
   engineVersion: z.literal('2.30'),
   runtime: z.strictObject({
@@ -192,6 +196,7 @@ const same = (a: unknown, b: unknown) => canonicalPcx86Json(a) === canonicalPcx8
 export const constructionBrowserLaunchSchema = z
   .strictObject({
     kind: z.literal('pcx86-construction'),
+    storageIdentity: browserStorageIdentity.optional(),
     vm: browserVmIdentitySchema,
     binding: hardwareSelectionSchema.extend({ definitionDigest: sha256HexSchema }),
     title: z.string().min(1).max(255),

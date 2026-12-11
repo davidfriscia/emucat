@@ -14,6 +14,7 @@ export interface LibraryDisk {
 export interface CollectionMember {
   id: string;
   disk: LibraryDisk;
+  personal?: PersonalFloppy;
   collection: {
     titleId: string;
     title: string;
@@ -58,3 +59,4 @@ export function adjacentDisk(
   );
 }
 import type { FloppyGeometry } from './adapter';
+import type { PersonalFloppy } from './local-media';

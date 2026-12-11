@@ -36,6 +36,7 @@ const verifier = new URL('../../../deploy/bin/browser-runtime.mjs', import.meta.
 const fixturePath = `/vms/pcjs/${encodeURIComponent(BROWSER_FIXTURE_NAME)}`;
 const apiPath = `/browser${fixturePath}`;
 const b4 = process.env.EMUCAT_B4_LOCAL_DOS_E2E === '1';
+const localPersistenceOnly = b4 && process.env.EMUCAT_B5A_ABI2_AT_ONLY === '1';
 const localDos = b4 || process.env.EMUCAT_B2_LOCAL_DOS_E2E === '1';
 const controllerBusy = !localDos && process.env.EMUCAT_B3_BUSY_E2E === '1';
 
@@ -124,13 +125,15 @@ async function seedSoftware(admin: TestClient) {
 }
 
 it.skipIf(!localDos && !process.env.EMUCAT_B2_RUNTIME_ARCHIVE)(
-  b4
-    ? 'creates PC, XT and AT machines in EmuCat and boots PC-DOS on each with the bridge 2 runtime'
-    : localDos
-      ? 'installs PC-DOS on the blank disk and cold-boots the installed guest through EmuCat'
-      : controllerBusy
-        ? 'refuses eject while a guest leaves the pinned floppy controller busy'
-        : 'runs the real PCx86 package in EmuCat and keeps launch, assets, and gallery owner-only',
+  localPersistenceOnly
+    ? 'saves and cold-boots the real IBM AT PC-DOS guest from Local on ABI 2'
+    : b4
+      ? 'creates PC, XT and AT machines in EmuCat and boots PC-DOS on each with the bridge 2 runtime'
+      : localDos
+        ? 'installs PC-DOS on the blank disk and cold-boots the installed guest through EmuCat'
+        : controllerBusy
+          ? 'refuses eject while a guest leaves the pinned floppy controller busy'
+          : 'runs the real PCx86 package in EmuCat and keeps launch, assets, and gallery owner-only',
   async () => {
     const archive = process.env.EMUCAT_B2_RUNTIME_ARCHIVE;
     const pin = process.env.EMUCAT_B2_RUNTIME_PIN;
@@ -341,8 +344,10 @@ it.skipIf(!localDos && !process.env.EMUCAT_B2_RUNTIME_ARCHIVE)(
       if (!frameRequest) throw new Error('Expected navigation to the pinned runtime frame');
       expect((await frameRequest.allHeaders()).cookie).toBeUndefined();
       if (dosReference) {
-        await installAndBootReferenceDos(page, dosReference.assets.cga);
-        if (b4) {
+        await installAndBootReferenceDos(page, dosReference.assets.cga, 'at', {
+          saveLocal: localPersistenceOnly,
+        });
+        if (b4 && !localPersistenceOnly) {
           const fixtureLibrary = (await owner.client.get(`${apiPath}/library`)).json();
           const label = fixtureLibrary.reference.item.label ?? fixtureLibrary.reference.image.name;
           for (const { family, name, diskTemplate, profile } of [
@@ -393,6 +398,7 @@ it.skipIf(!localDos && !process.env.EMUCAT_B2_RUNTIME_ARCHIVE)(
               page,
               dosReference.assets.cga,
               family === 'ibm/5150' ? 'pc' : family === 'ibm/5160' ? 'xt' : 'at',
+              { saveLocal: family !== 'ibm/5150' },
             );
             await control('Capture Screenshot').click();
             await control('Save to Gallery').click();

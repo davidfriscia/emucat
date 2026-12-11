@@ -9,6 +9,7 @@ import {
 import { z } from 'zod';
 import {
   geometryBytes,
+  verifyFloppyExports,
   type ConstructionMachineInput,
   type DriveIndex,
   type Floppy,
@@ -54,7 +55,7 @@ const activeStatus = z.object({
 });
 const captureExport = z.object({
   controller: z.string(),
-  slot: z.literal(0),
+  slot: z.union([z.literal(0), z.enum(['A', 'B', 'C', 'D'])]),
   id: z.string(),
   chs: pcx86GeometrySchema,
   bytes: z.instanceof(ArrayBuffer),
@@ -104,7 +105,7 @@ export class PCx86Abi3Adapter implements WorkbenchAdapter {
       slot: slot.id,
       capacityKiB: floppy.capacity,
       chs: floppy.chs,
-      readOnly: true,
+      readOnly: floppy.readOnly,
       bytes: floppy.bytes.slice(0),
     };
   }
@@ -131,12 +132,15 @@ export class PCx86Abi3Adapter implements WorkbenchAdapter {
     const slots = this.launch.media.floppy.slots;
     if (
       state.floppies.length !== slots.length ||
-      state.floppies.some(({ slot, selected, changed }, index) => {
+      state.floppies.some(({ slot, selected, changed, uncertain }, index) => {
         const medium = bays[index];
         return (
           slot !== slots[index]?.id ||
-          changed ||
-          !same(selected, medium ? { id: medium.id, chs: medium.chs, readOnly: true } : null)
+          ((!medium || medium.readOnly) && (changed || uncertain)) ||
+          !same(
+            selected,
+            medium ? { id: medium.id, chs: medium.chs, readOnly: medium.readOnly } : null,
+          )
         );
       })
     )
@@ -241,7 +245,7 @@ export class PCx86Abi3Adapter implements WorkbenchAdapter {
                     ? {
                         id: floppy.id,
                         chs: floppy.chs,
-                        readOnly: true,
+                        readOnly: floppy.readOnly,
                       }
                     : null,
                 };
@@ -381,12 +385,30 @@ export class PCx86Abi3Adapter implements WorkbenchAdapter {
         'exchange',
         { controller, slot: slot.id, medium: this.medium(slot, floppy) },
         (raw) => {
-          const reply = z.object({ status: z.unknown(), exports: z.tuple([]) }).parse(raw);
+          const reply = z
+            .object({ status: z.unknown(), exports: z.array(captureExport).max(1) })
+            .parse(raw);
           const status = this.verifyStatus(reply.status, next);
-          if (status.floppyStatus?.[index]?.uncertain) throw unexpected('floppy exchange');
+          const outgoing = this.bays[index];
+          const row = reply.exports[0];
+          if (
+            status.floppyStatus?.[index]?.uncertain ||
+            status.floppyStatus?.[index]?.changed ||
+            (row &&
+              (row.controller !== controller ||
+                row.slot !== slot.id ||
+                !same(row.chs, outgoing?.chs)))
+          )
+            throw unexpected('floppy exchange');
+          verifyFloppyExports(
+            reply.exports,
+            [outgoing],
+            [this.current?.drives[index] ?? null],
+            true,
+          );
           this.bays = next;
           this.current = status;
-          return status;
+          return { ...status, ...(row ? { floppyExport: { id: row.id, bytes: row.bytes } } : {}) };
         },
       );
     } catch (error) {
@@ -400,22 +422,39 @@ export class PCx86Abi3Adapter implements WorkbenchAdapter {
     const paused = await this.command('stop', null, 'paused');
     try {
       return await this.transport.request('capture', null, (raw) => {
-        const { exports } = z.object({ exports: z.array(captureExport).max(1) }).parse(raw);
+        const { exports } = z
+          .object({ state: z.literal('disposed'), exports: z.array(captureExport).max(5) })
+          .parse(raw);
         const disk = this.launch.media.hardDisk;
         const selected = disk?.slots[0]?.selected;
-        const row = exports[0];
+        const row = selected ? exports.at(-1) : undefined;
+        const floppies = selected ? exports.slice(0, -1) : exports;
+        let last = -1;
+        for (const floppy of floppies) {
+          const index = this.launch.media.floppy.slots.findIndex(({ id }) => id === floppy.slot);
+          if (
+            index <= last ||
+            floppy.controller !== this.launch.media.floppy.controller ||
+            !same(floppy.chs, this.bays[index]?.chs)
+          )
+            throw unexpected('captured floppy identity or geometry');
+          last = index;
+        }
+        verifyFloppyExports(floppies, this.bays, paused.drives);
         if (
-          selected
-            ? !row ||
+          (selected &&
+            (!row ||
+              row.slot !== 0 ||
               row.controller !== disk?.controller ||
               row.id !== selected.id ||
               !same(row.chs, selected.chs) ||
-              row.bytes.byteLength !== geometryBytes(selected.chs) ||
-              row.bytes.byteLength > this.launch.budgets.captureBytes
-            : !!row
+              row.bytes.byteLength !== geometryBytes(selected.chs))) ||
+          new Set(exports.map(({ bytes }) => bytes)).size !== exports.length ||
+          exports.reduce((size, medium) => size + medium.bytes.byteLength, 0) >
+            this.launch.budgets.captureBytes
         )
           throw unexpected('complete captured media');
-        return { busy: false as const, ...(row ? { image: row.bytes } : {}) };
+        return { busy: false as const, floppies, ...(row ? { image: row.bytes } : {}) };
       });
     } catch (error) {
       if (

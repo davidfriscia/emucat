@@ -98,7 +98,13 @@ export async function installAndBootReferenceDos(
   page: Page,
   font: Buffer,
   machine: 'pc' | 'xt' | 'at' = 'at',
-  options: { abi3?: boolean; marker?: string; resumeSetup?: boolean } = {},
+  options: {
+    abi3?: boolean;
+    marker?: string;
+    resumeSetup?: boolean;
+    saveLocal?: boolean;
+    personalMedia?: boolean;
+  } = {},
 ) {
   const display = page.getByRole('application', { name: 'Guest display' });
   const screen = page.frameLocator('iframe').locator('#guest canvas');
@@ -183,7 +189,7 @@ export async function installAndBootReferenceDos(
     await display.focus();
     await keys(value);
     const echo = value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    await waitForScreen(`command echo: ${value}`, new RegExp(`^[AC]>${echo}\\s*$`, 'im'));
+    await waitForScreen(`command echo: ${value}`, new RegExp(`(?:^|\\n)[AC]>${echo}\\s*$`, 'i'));
     await press('Enter');
   }
   async function boot(drive: string) {
@@ -214,6 +220,146 @@ export async function installAndBootReferenceDos(
       },
       { timeout: 12_000 },
     );
+  }
+  async function checkPersonalMedia() {
+    const frame = page.locator('iframe[title="PCx86 guest display"]');
+    const session = await frame.getAttribute('src');
+    const bay = page.getByRole('region', { name: 'Media Bay', exact: true });
+    const personal = page.getByRole('region', { name: 'Personal Floppy Library', exact: true });
+    const storage = page.getByRole('region', { name: 'Storage Manager', exact: true });
+    const tool = (name: string) => personal.getByRole('button', { name, exact: true });
+    const low = 'Ejected marker';
+    const high = 'Mounted marker';
+    const first = `${marker}a`;
+    const second = `${marker}b`;
+    const prompt = /(?:^|\n)C>\s*$/i;
+    const ready = () => waitForScreen('ready DOS command prompt', prompt);
+    async function openPersonal() {
+      await taskbar('Media Bay').click();
+      await bay.getByRole('button', { name: 'Personal Floppy Library', exact: true }).click();
+    }
+    async function createBlank(name: string, capacity: '360' | '1200', drive: '0' | '1') {
+      await openPersonal();
+      await tool('New Blank').click();
+      await personal.getByLabel('Name', { exact: true }).fill(name);
+      await personal.getByLabel('Format', { exact: true }).selectOption(capacity);
+      await tool('Create Local Copy').click();
+      await personal.getByText('Personal floppy saved locally.', { exact: true }).waitFor();
+      await personal.getByLabel('Drive', { exact: true }).selectOption(drive);
+      await tool('Insert').click();
+      await personal.getByText(new RegExp(`Mounted in ${drive === '0' ? 'A' : 'B'}`)).waitFor();
+    }
+    async function format(drive: 'A' | 'B') {
+      await command(`format ${drive}:${drive === 'A' ? ' /4' : ''}`);
+      const start = `(?:^|\\n)C>format ${drive}:${drive === 'A' ? ' /4' : ''}\\s*\\n`;
+      const afterCommand = (pattern: RegExp) =>
+        new RegExp(`${start}[\\s\\S]*?(?:${pattern.source})`, 'i');
+      const currentOutput = (screen: string) =>
+        screen.match(new RegExp(`${start}[\\s\\S]*$`, 'i'))?.[0] ?? '';
+      const greeting = await waitForScreen(
+        `FORMAT ${drive} confirmation`,
+        afterCommand(/(?:strike|press).*(?:enter|any key)|Invalid (?:parameter|switch)/),
+      );
+      if (/Invalid (?:parameter|switch)/i.test(currentOutput(greeting)))
+        throw new Error(`The fixture rejected the requested format for ${drive}.`);
+      await press('Enter');
+      let output = currentOutput(
+        await waitForScreen(
+          `FORMAT ${drive} result`,
+          afterCommand(/Volume label|Format another|format fail|invalid media|drive not ready/),
+          90_000,
+        ),
+      );
+      if (/format fail|invalid media|drive not ready/i.test(output))
+        throw new Error(`The guest could not format the blank ${drive} floppy.`);
+      if (/Volume label/i.test(output) && !/Format another/i.test(output)) {
+        await press('Enter');
+        output = currentOutput(
+          await waitForScreen(`format ${drive} continuation`, afterCommand(/Format another/)),
+        );
+      }
+      if (/Format another/i.test(output)) {
+        await press('n');
+        await press('Enter');
+      }
+      await ready();
+    }
+    async function record(drive: 'A' | 'B', value: string) {
+      await command(`echo ${value}>${drive}:\\b5a.txt`);
+      await ready();
+      await readFloppy(drive, value);
+    }
+    async function readFloppy(drive: 'A' | 'B', value: string) {
+      await command(`type ${drive}:\\b5a.txt`);
+      await waitForScreen(
+        `fresh marker read from ${drive}`,
+        new RegExp(
+          `(?:^|\\n)C>type ${drive}:\\\\b5a\\.txt\\s*\\n+\\s*${value}\\s*\\n+\\s*C>\\s*$`,
+          'i',
+        ),
+      );
+    }
+
+    await createBlank(low, '360', '0');
+    await format('A');
+    await record('A', first);
+    await taskbar('Personal Floppy Library').click();
+    await tool('Eject').click();
+    await personal.getByText(/Ejected working copy.*Modified/).waitFor();
+    expect(await frame.getAttribute('src')).toBe(session);
+    await tool('Insert').click();
+    await personal.getByText(/Mounted in A/).waitFor();
+    await readFloppy('A', first);
+    await taskbar('Personal Floppy Library').click();
+    await tool('Eject').click();
+    await personal.getByText(/Ejected working copy.*Modified/).waitFor();
+
+    await createBlank(high, '1200', '1');
+    await format('B');
+    await record('B', second);
+    await command(`echo ${marker}mixed>mixed.txt`);
+    await ready();
+    await taskbar('Machine Control').click();
+    await control('Stop').click();
+    await vi.waitFor(async () => expect(await state.textContent()).toBe('Stopped'));
+    await control('Storage Manager').click();
+    const row = (name: string) => storage.getByRole('row').filter({ hasText: name });
+    await row(low)
+      .getByText(/Modified/)
+      .waitFor();
+    await row(high)
+      .getByText(/Modified/)
+      .waitFor();
+    await row('Hard disk')
+      .getByText(/Modified/)
+      .waitFor();
+    await storage.getByRole('checkbox', { name: `Select ${high}` }).uncheck();
+    await storage.getByRole('checkbox', { name: 'Select hard disk' }).uncheck();
+    await storage.getByRole('button', { name: 'Save Local', exact: true }).click();
+    await row(low).getByText('Saved locally', { exact: true }).waitFor();
+    await row(high)
+      .getByText(/Modified/)
+      .waitFor();
+    await row('Hard disk')
+      .getByText(/Modified/)
+      .waitFor();
+
+    const confirmReload = (dialog: import('playwright-core').Dialog) =>
+      dialog.type() === 'beforeunload' ? dialog.accept() : dialog.dismiss();
+    page.on('dialog', confirmReload);
+    try {
+      await page.reload();
+    } finally {
+      page.off('dialog', confirmReload);
+    }
+    await control('Start').click();
+    await boot('C');
+    await openPersonal();
+    await personal.getByRole('button', { name: new RegExp(`^${low} ·`) }).click();
+    await personal.getByLabel('Drive', { exact: true }).selectOption('1');
+    await tool('Insert').click();
+    await personal.getByText(/Mounted in B/).waitFor();
+    await readFloppy('B', first);
   }
   try {
     await boot('A');
@@ -261,6 +407,13 @@ export async function installAndBootReferenceDos(
     );
     await command('copy A:\\fdisk.com C:\\fdisk.com');
     await waitForScreen('FDISK copy', /1\s+File\(s\)\s+copied/i);
+    if (options.personalMedia) {
+      await command('copy A:\\format.com C:\\format.com');
+      await waitForScreen(
+        'FORMAT copy',
+        /^A>copy A:\\format\.com C:\\format\.com[\s\S]*1\s+File\(s\)\s+copied[\s\S]*A>\s*$/im,
+      );
+    }
     await command('copy C:\\fdisk.com A:\\b3probe.com');
     await waitForScreen('write-protected library floppy', /write.protect[\s\S]*drive A/i);
     await press('a');
@@ -285,13 +438,31 @@ export async function installAndBootReferenceDos(
     await waitForScreen('guest marker', new RegExp(`^\\s*${marker}\\s*$`, 'im'));
     await control('Stop').click();
     await vi.waitFor(async () => expect(await state.textContent()).toBe('Stopped'));
+    if (options.saveLocal) {
+      await control('Storage Manager').click();
+      const storage = page.getByRole('region', { name: 'Storage Manager', exact: true });
+      await storage.getByRole('button', { name: 'Save Local', exact: true }).click();
+      await storage.getByText('Saved locally', { exact: true }).waitFor();
+      await page.reload();
+      await vi.waitFor(async () => expect(await state.textContent()).toBe('Ready'));
+      const ejectInstall = page
+        .getByRole('region', { name: 'Media Bay', exact: true })
+        .getByRole('button', { name: 'Eject A', exact: true });
+      if (await ejectInstall.isEnabled()) {
+        await ejectInstall.click();
+        await vi.waitFor(async () => expect(await ejectInstall.isEnabled()).toBe(false));
+      }
+    }
     await control('Start').click();
     await boot('C');
     await command('type b2.txt');
     await waitForScreen(
-      'guest marker after a second cold boot',
+      options.saveLocal
+        ? 'guest marker after Local save and full page reload'
+        : 'guest marker after a second cold boot',
       new RegExp(`^\\s*${marker}\\s*$`, 'im'),
     );
+    if (options.personalMedia) await checkPersonalMedia();
   } finally {
     page.off('framenavigated', navigated);
   }

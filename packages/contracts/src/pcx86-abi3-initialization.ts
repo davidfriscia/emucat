@@ -30,7 +30,11 @@ type Authorization = {
     floppy: {
       controller: string;
       slots: (Omit<Slot, 'selected'> & {
-        selected: Omit<NonNullable<Slot['selected']>, 'sha256'> | null;
+        selected:
+          | (Omit<NonNullable<Slot['selected']>, 'sha256' | 'readOnly'> & {
+              readOnly: boolean;
+            })
+          | null;
       })[];
     };
   };
@@ -175,7 +179,7 @@ export function validatePcx86Abi3Initialization(
       slots: floppy.slots.map(({ id, capacityKiB, selected }) => ({
         id,
         capacityKiB,
-        selected: selected && { id: selected.id, chs: selected.chs, readOnly: true },
+        selected: selected && { id: selected.id, chs: selected.chs, readOnly: selected.readOnly },
       })),
     },
     'floppy topology',

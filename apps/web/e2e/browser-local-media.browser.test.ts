@@ -1,0 +1,379 @@
+import { join } from 'node:path';
+import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import { chromium, type Browser, type Page } from 'playwright-core';
+import { afterAll, beforeAll, expect, it } from 'vitest';
+import type { LocalMediaRepository, PersonalFloppy } from '../src/workbench/local-media';
+import { startServer, type HarnessServer } from './server';
+import { runVite } from './vite-build';
+
+declare global {
+  interface Window {
+    LocalMediaRepository: typeof LocalMediaRepository;
+  }
+}
+
+const deploy = '980b250d-ade6-4f2c-9a3e-569607523ce2';
+const account = '20d02c31-7f38-41c5-98cd-dac02111d241';
+const otherAccount = '16eb6b71-51cd-4a05-95e3-f3cac46f0c93';
+const media: PersonalFloppy = {
+  kind: 'personal-floppy',
+  id: '98cbfdc8-b6ab-4b13-acdc-ff20612d010b',
+  label: 'Guest floppy',
+  chs: [40, 2, 9, 512],
+  provenance: { kind: 'blank' },
+};
+const fixture = { deploy, account, otherAccount, media };
+let host: HarnessServer;
+let browser: Browser;
+
+beforeAll(async () => {
+  runVite(['build', '--config', 'e2e/vite.config.ts', '--logLevel', 'warn']);
+  const root = fileURLToPath(new URL('.', import.meta.url));
+  host = await startServer(join(root, 'dist'));
+  const executablePath = process.env.EMUCAT_BROWSER_PATH;
+  browser = executablePath
+    ? await chromium.launch({ executablePath })
+    : await chromium
+        .launch({ channel: 'chrome' })
+        .catch(() => chromium.launch({ channel: 'msedge' }));
+}, 120_000);
+
+afterAll(async () => {
+  await browser?.close();
+  await host?.close();
+});
+
+async function open(page: Page) {
+  await page.goto(host.url);
+  await page.waitForFunction(() => !!window.LocalMediaRepository);
+}
+
+async function save(page: Page, marker: number, expected: string | null) {
+  return page.evaluate(
+    async ({ config, marker, expected }) => {
+      const repo = new window.LocalMediaRepository(config.deploy, config.account);
+      const bytes = new Uint8Array(368_640);
+      bytes[1000] = marker;
+      try {
+        return { revision: await repo.save(config.media, bytes.buffer, expected) };
+      } catch (error) {
+        return { error: Reflect.get(error as object, 'code') as string };
+      }
+    },
+    { config: fixture, marker, expected },
+  );
+}
+
+it('keeps OPFS revisions across reload, isolates accounts/profiles and arbitrates concurrent saves', async () => {
+  const context = await browser.newContext();
+  const independent = await browser.newContext();
+  try {
+    const [one, two, profile] = await Promise.all([
+      context.newPage(),
+      context.newPage(),
+      independent.newPage(),
+    ]);
+    await Promise.all([open(one), open(two), open(profile)]);
+    const first = await save(one, 11, null);
+    expect(first.revision).toBeDefined();
+    const results = await Promise.all([
+      save(one, 22, first.revision!),
+      save(two, 33, first.revision!),
+    ]);
+    expect(results.filter((item) => item.revision)).toHaveLength(1);
+    expect(results.filter((item) => item.error)).toEqual([{ error: 'conflict' }]);
+    await open(one);
+    const afterReload = await one.evaluate(async ({ deploy, account, otherAccount, media }) => {
+      const current = await new window.LocalMediaRepository(deploy, account).discover(media);
+      const other = await new window.LocalMediaRepository(deploy, otherAccount).discover(media);
+      return {
+        marker: current.state === 'available' ? new Uint8Array(current.bytes)[1000] : null,
+        revision: current.state === 'available' ? current.revision : null,
+        other: other.state,
+      };
+    }, fixture);
+    expect(afterReload).toEqual({
+      marker: results[0].revision ? 22 : 33,
+      revision: results.find((result) => result.revision)?.revision,
+      other: 'absent',
+    });
+    await one.evaluate(async ({ deploy, account, media }) => {
+      const controller = new AbortController();
+      await new window.LocalMediaRepository(deploy, account).holdPersonal(
+        media.id,
+        controller.signal,
+      );
+      Object.assign(window, { releaseTestMedia: () => controller.abort() });
+    }, fixture);
+    const concurrentAcquisition = await two.evaluate(async ({ deploy, account, media }) => {
+      const scope = new AbortController();
+      return new window.LocalMediaRepository(deploy, account)
+        .holdPersonal(media.id, scope.signal)
+        .then(
+          (release) => {
+            release();
+            return 'acquired';
+          },
+          (error: unknown) => Reflect.get(error as object, 'code'),
+        );
+    }, fixture);
+    expect(concurrentAcquisition).toBe('conflict');
+    await one.evaluate(() => (Reflect.get(window, 'releaseTestMedia') as () => void)());
+    expect(
+      await profile.evaluate(
+        async ({ deploy, account, media }) =>
+          (await new window.LocalMediaRepository(deploy, account).discover(media)).state,
+        fixture,
+      ),
+    ).toBe('absent');
+    const deleted = await one.evaluate(
+      async ({ deploy, account, media, revision }) => {
+        const repo = new window.LocalMediaRepository(deploy, account);
+        await repo.delete(media, revision);
+        return repo.discover(media);
+      },
+      { deploy, account, media, revision: afterReload.revision! },
+    );
+    expect(deleted).toMatchObject({ state: 'absent', revision: expect.any(String) });
+    expect(await save(two, 22, first.revision!)).toEqual({ error: 'conflict' });
+  } finally {
+    await Promise.all([context.close(), independent.close()]);
+  }
+});
+
+it('recovers a known interrupted write explicitly and reconciles a committed result after losing its acknowledgement', async () => {
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage();
+    await open(page);
+    const first = await save(page, 11, null);
+    const result = await page.evaluate(
+      async ({ deploy, account, media, revision }) => {
+        const repo = new window.LocalMediaRepository(deploy, account);
+        const bytes = new Uint8Array(368_640);
+        bytes[1000] = 22;
+        const original = FileSystemFileHandle.prototype.createWritable;
+        FileSystemFileHandle.prototype.createWritable = function () {
+          throw new DOMException('Injected quota failure', 'QuotaExceededError');
+        };
+        const refused = await repo
+          .save(media, bytes.buffer, revision)
+          .catch((error: unknown) => Reflect.get(error as object, 'code'));
+        FileSystemFileHandle.prototype.createWritable = original;
+        const interrupted = await repo.discover(media);
+        await repo.recover(media, revision);
+        const restored = await repo.discover(media);
+        FileSystemFileHandle.prototype.createWritable = async function (...args) {
+          const writer = await original.call(this, ...args);
+          if (this.name.endsWith('.json')) {
+            const close = writer.close.bind(writer);
+            writer.close = async () => {
+              await close();
+              throw new Error('Injected lost acknowledgement');
+            };
+          }
+          return writer;
+        };
+        const unconfirmed = await repo
+          .save(media, bytes.buffer, revision)
+          .catch((error: unknown) => Reflect.get(error as object, 'code'));
+        FileSystemFileHandle.prototype.createWritable = original;
+        return {
+          refused,
+          interrupted: interrupted.state,
+          restored: restored.state === 'available' ? new Uint8Array(restored.bytes)[1000] : null,
+          unconfirmed,
+        };
+      },
+      { deploy, account, media, revision: first.revision! },
+    );
+    expect(result).toEqual({
+      refused: 'quota',
+      interrupted: 'unavailable',
+      restored: 11,
+      unconfirmed: 'unknown',
+    });
+    await open(page);
+    const after = await page.evaluate(async ({ deploy, account, media }) => {
+      const repo = new window.LocalMediaRepository(deploy, account);
+      const current = await repo.discover(media);
+      return current.state === 'available' ? new Uint8Array(current.bytes)[1000] : null;
+    }, fixture);
+    expect(after).toBe(22);
+  } finally {
+    await context.close();
+  }
+});
+
+it('does not replace corrupt, deleted, lost or unsupported storage with an absent source', async () => {
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage();
+    await open(page);
+    expect((await save(page, 11, null)).revision).toBeDefined();
+    const states = await page.evaluate(async ({ deploy, account, media }) => {
+      const repo = new window.LocalMediaRepository(deploy, account);
+      const root = await navigator.storage.getDirectory();
+      const parent = await root.getDirectoryHandle('emucat-browser-media-v1');
+      const scoped = await parent.getDirectoryHandle(`${deploy}-${account}`);
+      const image = await scoped.getDirectoryHandle(`fd-${media.id}`);
+      const handle = await image.getFileHandle('a.raw');
+      const writer = await handle.createWritable();
+      await writer.write(new Uint8Array(368_640).fill(0xff));
+      await writer.close();
+      const corrupt = await repo.discover(media);
+      await scoped.removeEntry(`fd-${media.id}`, { recursive: true });
+      const lost = await repo.discover(media);
+      Object.defineProperty(navigator, 'locks', { value: undefined });
+      const unsupported = await repo.discover(media);
+      return { corrupt: corrupt.state, lost: lost.state, unsupported: unsupported.state };
+    }, fixture);
+    expect(states).toEqual({
+      corrupt: 'unavailable',
+      lost: 'unavailable',
+      unsupported: 'unavailable',
+    });
+  } finally {
+    await context.close();
+  }
+});
+
+it('preserves the previous revision when a real Chromium renderer crashes before publishing the manifest', async () => {
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage();
+    await open(page);
+    const first = await save(page, 11, null);
+    expect(first.revision).toBeDefined();
+    void page
+      .evaluate(
+        async ({ config, revision }) => {
+          const original = FileSystemFileHandle.prototype.createWritable;
+          FileSystemFileHandle.prototype.createWritable = function (...args) {
+            if (this.name.endsWith('.json')) {
+              Object.assign(window, { readyToCrash: true });
+              return new Promise(() => {});
+            }
+            return original.call(this, ...args);
+          };
+          const repo = new window.LocalMediaRepository(config.deploy, config.account);
+          const bytes = new Uint8Array(368_640);
+          bytes[1000] = 22;
+          await repo.save(config.media, bytes.buffer, revision);
+        },
+        { config: fixture, revision: first.revision! },
+      )
+      .catch(() => undefined);
+    await page.waitForFunction(() => Reflect.get(window, 'readyToCrash') === true);
+    const client = await context.newCDPSession(page);
+    const crashed = page.waitForEvent('crash');
+    void client.send('Page.crash').catch(() => undefined);
+    await crashed;
+
+    const replacement = await context.newPage();
+    await open(replacement);
+    expect(
+      await replacement.evaluate(
+        async ({ deploy, account, media, revision }) => {
+          const repo = new window.LocalMediaRepository(deploy, account);
+          const interrupted = await repo.discover(media);
+          if (interrupted.state !== 'unavailable' || interrupted.recoveryRevision !== revision)
+            throw new Error('Expected the interrupted operation to require explicit recovery.');
+          await repo.recover(media, revision);
+          const restored = await repo.discover(media);
+          return restored.state === 'available' ? new Uint8Array(restored.bytes)[1000] : null;
+        },
+        { deploy, account, media, revision: first.revision! },
+      ),
+    ).toBe(11);
+  } finally {
+    await context.close();
+  }
+});
+
+it('clones, renames, exports, imports and deletes a personal floppy without changing the catalog original', async () => {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  try {
+    const page = await context.newPage();
+    await page.goto(`${host.url}/?localMedia=1`);
+    const personal = page.getByRole('region', { name: 'Personal Floppy Library', exact: true });
+    await page.getByRole('button', { name: 'Browse Media', exact: true }).click();
+    const software = page.getByRole('region', { name: 'Media Browser', exact: true });
+    await software.getByRole('combobox', { name: 'View', exact: true }).selectOption('images');
+    await software.getByRole('button', { name: 'Synthetic original', exact: true }).click();
+    await software.getByRole('button', { name: 'Create Writable Copy', exact: true }).click();
+    const digest = () =>
+      page.evaluate(() => (Reflect.get(window, 'originalDigest') as () => Promise<string>)());
+    const before = await digest();
+    await personal.getByRole('button', { name: 'Create Local Copy', exact: true }).click();
+    const cloned = personal.getByRole('button', { name: /^Synthetic original copy · 360 KiB · / });
+    const identity = (await cloned.innerText()).split(' · ').at(-1);
+    await personal.getByRole('button', { name: 'Rename', exact: true }).click();
+    await personal.getByLabel('Name', { exact: true }).fill('Renamed copy');
+    await personal.getByRole('button', { name: 'Save Name', exact: true }).click();
+    const renamed = personal.getByRole('button', { name: /^Renamed copy · 360 KiB · / });
+    expect((await renamed.innerText()).split(' · ').at(-1)).toBe(identity);
+    const pending = page.waitForEvent('download');
+    await personal.getByRole('button', { name: 'Export Local Image', exact: true }).click();
+    const download = await pending;
+    const raw = await readFile(await download.path());
+    expect(raw.equals(Buffer.alloc(368_640, 0x31))).toBe(true);
+
+    await personal.getByRole('button', { name: 'Import RAW', exact: true }).click();
+    await personal.getByLabel('Name', { exact: true }).fill('Renamed copy');
+    const mislabeled = Buffer.from(raw);
+    mislabeled.writeUInt32BE(0x504b0304);
+    await personal.getByLabel('RAW floppy image', { exact: true }).setInputFiles({
+      name: 'not-raw.img',
+      mimeType: 'application/octet-stream',
+      buffer: mislabeled,
+    });
+    await personal.getByRole('button', { name: 'Create Local Copy', exact: true }).click();
+    await personal
+      .getByText('Select a RAW image, not a compressed image or disk container.')
+      .waitFor();
+    await personal.getByLabel('RAW floppy image', { exact: true }).setInputFiles({
+      name: 'round-trip.img',
+      mimeType: 'application/octet-stream',
+      buffer: raw,
+    });
+    await personal.getByRole('button', { name: 'Create Local Copy', exact: true }).click();
+    await expect.poll(() => renamed.count()).toBe(2);
+    page.once('dialog', (dialog) => dialog.accept());
+    await personal.getByRole('button', { name: 'Delete Local Copy', exact: true }).click();
+    await personal.getByText('The Local floppy was deleted.', { exact: true }).waitFor();
+    await expect.poll(() => renamed.count()).toBe(1);
+    expect(await digest()).toBe(before);
+
+    const east = await personal.locator('.wb-resize-e').boundingBox();
+    const originalWidth = (await personal.boundingBox())?.width;
+    if (!east || !originalWidth) throw new Error('Expected the resizable personal library window.');
+    await page.mouse.move(east.x + east.width / 2, east.y + east.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(east.x + east.width / 2 + 60, east.y + east.height / 2);
+    await page.mouse.up();
+    await expect.poll(async () => (await personal.boundingBox())?.width).toBe(originalWidth + 60);
+    await page.reload();
+    await page
+      .getByRole('region', { name: 'Media Bay', exact: true })
+      .getByRole('button', { name: 'Personal Floppy Library', exact: true })
+      .click();
+    await expect.poll(async () => (await personal.boundingBox())?.width).toBe(originalWidth + 60);
+
+    await page.goto(`${host.url}/?localMedia=other`);
+    const bay = page.getByRole('region', { name: 'Media Bay', exact: true });
+    await bay.getByRole('button', { name: 'Personal Floppy Library', exact: true }).click();
+    await renamed.click();
+    await personal.getByRole('combobox', { name: 'Drive', exact: true }).selectOption('1');
+    await personal.getByRole('button', { name: 'Insert', exact: true }).click();
+    await expect
+      .poll(() => bay.getByLabel('Drive B media').textContent())
+      .toContain('Renamed copy · personal');
+    expect(
+      await personal.getByRole('button', { name: 'Delete Local Copy', exact: true }).isDisabled(),
+    ).toBe(true);
+  } finally {
+    await context.close();
+  }
+});

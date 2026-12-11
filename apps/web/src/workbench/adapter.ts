@@ -34,7 +34,49 @@ export interface Floppy {
   bytes: ArrayBuffer;
   capacity: 360 | 1200 | 1440;
   chs?: FloppyGeometry;
-  readOnly: true;
+  readOnly: boolean;
+}
+
+export interface FloppyExport {
+  id: string;
+  bytes: ArrayBuffer;
+}
+
+export function verifyFloppyExports(
+  rows: readonly FloppyExport[],
+  bays: readonly (Floppy | null | undefined)[],
+  drives: WorkbenchStatus['drives'],
+  exchanging = false,
+) {
+  const expected = new Map(
+    bays.flatMap((medium, index) =>
+      medium && !medium.readOnly ? [[medium.id, { medium, status: drives[index] }] as const] : [],
+    ),
+  );
+  const seen = new Set<string>();
+  const byteBuffers = new Set<ArrayBuffer>();
+  for (const { id, bytes } of rows) {
+    const match = expected.get(id);
+    if (
+      !match ||
+      seen.has(id) ||
+      byteBuffers.has(bytes) ||
+      ('resizable' in bytes && bytes.resizable === true) ||
+      bytes.byteLength !== match.medium.bytes.byteLength ||
+      (!exchanging && !match.status?.changed)
+    )
+      throw new Error('The floppy export did not match the authorized writable media.');
+    seen.add(id);
+    byteBuffers.add(bytes);
+  }
+  for (const [id, { status }] of expected) {
+    if (
+      (!exchanging && status?.id !== id) ||
+      status?.uncertain ||
+      (status?.changed && !seen.has(id))
+    )
+      throw new Error('Capture did not retain every changed writable floppy.');
+  }
 }
 
 export type LegacyMachineInput = (
@@ -68,10 +110,13 @@ export interface WorkbenchAdapter {
   keyInput(code: string, down: boolean): Promise<void>;
   releaseAll(): Promise<void>;
   screenshot(): Promise<Blob>;
-  exchange(bay: DriveIndex, floppy: Floppy | null): Promise<WorkbenchStatus>;
+  exchange(
+    bay: DriveIndex,
+    floppy: Floppy | null,
+  ): Promise<WorkbenchStatus & { floppyExport?: FloppyExport }>;
   captureStable(): Promise<
     | { busy: true; paused?: WorkbenchStatus; message?: string }
-    | { busy: false; image?: ArrayBuffer }
+    | { busy: false; image?: ArrayBuffer; floppies?: readonly FloppyExport[] }
   >;
   selectDisplay?(id: string): Promise<WorkbenchStatus>;
   mouse?(dx: number, dy: number, buttons: number): Promise<void>;

@@ -58,6 +58,7 @@ interface DiskRow extends RowDataPacket {
 
 interface VmBinding extends RowDataPacket, HardwareSelection {
   vmName: string;
+  storageId: string;
   diskTemplateId: string | null;
   constructionDigest: string | null;
 }
@@ -366,7 +367,7 @@ export async function resolveSelection(
 
 export async function findOwnedVmBinding(pool: Pool, owner: string, vm: BrowserVmIdentity) {
   const [rows] = await pool.execute<VmBinding[]>(
-    `SELECT h.vm_name AS vmName, h.profile_id AS profileId, h.revision,
+    `SELECT h.vm_name AS vmName, b.storage_id AS storageId, h.profile_id AS profileId, h.revision,
        h.tuple_id AS tupleId, h.disk_template_id AS diskTemplateId,
        LOWER(HEX(c.definition_digest)) AS constructionDigest
      FROM browser_vm_hardware h JOIN browser_vms b USING (emulator_type, vm_name)

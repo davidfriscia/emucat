@@ -1,21 +1,24 @@
 import {
   useCallback,
+  useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type KeyboardEvent,
   type PointerEvent,
   type ReactNode,
 } from 'react';
-import {
-  canonicalPcx86Json,
-  type BrowserWorkbenchLaunch,
-  type BrowserVmIdentity,
-} from '@emucat/contracts';
+import type { BrowserWorkbenchLaunch, BrowserVmIdentity } from '@emucat/contracts';
+import { UNSAFE_DataRouterContext, useBlocker } from 'react-router';
 import { useAsync } from '../useAsync';
+import { ConfirmDialog } from '../components/Dialogs';
 import { Keyboard, keyboardWidths, type KeyboardSize } from './Keyboard';
 import { adjacentDisk, type CollectionMember, type WorkbenchLibrary } from './library-media';
 import { MediaBrowser } from './MediaBrowser';
+import { LocalMediaRepository } from './local-media';
+import { compatibleFloppy, personalFormats, type PersonalCapacity } from './personal-media';
+import { PersonalLibrary, SessionMediaPool, StorageManager } from './StorageTools';
 import { constructionScanBytes, scanBytes } from './pcx86-input';
 import { useWorkbenchSession } from './session';
 import { driveIndices, driveLabels, type DriveIndex } from './adapter';
@@ -27,16 +30,71 @@ const tools = {
   bay: 'Media Bay',
   keyboard: 'Virtual Keyboard',
   media: 'Media Browser',
+  library: 'Personal Floppy Library',
+  pool: 'Session Media Pool',
+  storage: 'Storage Manager',
 } as const;
 type Tool = keyof typeof tools;
 type Point = { x: number; y: number };
+const storageTools = ['library', 'pool', 'storage'] as const;
+type StorageTool = (typeof storageTools)[number];
+type Size = { width: number; height: number };
+type StorageBounds = Partial<Record<StorageTool, Point & Size>>;
+const resizeEdges = ['n', 'ne', 'e', 'se', 's', 'sw', 'w', 'nw'] as const;
+type ResizeEdge = (typeof resizeEdges)[number];
+const storageSizes: Record<StorageTool, Size> = {
+  library: { width: 690, height: 430 },
+  pool: { width: 620, height: 370 },
+  storage: { width: 850, height: 490 },
+};
+const isStorageTool = (tool: Tool): tool is StorageTool =>
+  tool === 'library' || tool === 'pool' || tool === 'storage';
 const defaults: Record<Tool, Point> = {
   display: { x: 16, y: 16 },
   control: { x: 856, y: 16 },
   bay: { x: 856, y: 320 },
   keyboard: { x: 16, y: 543 },
   media: { x: 70, y: 60 },
+  library: { x: 85, y: 80 },
+  pool: { x: 140, y: 110 },
+  storage: { x: 35, y: 65 },
 };
+
+function readStorageBounds(key: string | null): StorageBounds {
+  if (!key) return {};
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw || raw.length > 1024) return {};
+    const parsed: unknown = JSON.parse(raw);
+    const result: StorageBounds = {};
+    if (!parsed || typeof parsed !== 'object') return result;
+    for (const tool of storageTools) {
+      const bounds: unknown = Reflect.get(parsed, tool);
+      if (!bounds || typeof bounds !== 'object') continue;
+      const { x, y, width, height } = Object.fromEntries(
+        ['x', 'y', 'width', 'height'].map((field) => [
+          field,
+          Reflect.get(bounds, field) as unknown,
+        ]),
+      );
+      if (
+        typeof x === 'number' &&
+        typeof y === 'number' &&
+        typeof width === 'number' &&
+        typeof height === 'number' &&
+        [x, y, width, height].every(
+          (number) => Number.isFinite(number) && number >= 0 && number <= 10_000,
+        ) &&
+        width >= 120 &&
+        height >= 120
+      )
+        result[tool] = { x, y, width, height };
+    }
+    return result;
+  } catch {
+    return {};
+  }
+}
 
 function Menu({
   label,
@@ -106,9 +164,14 @@ function ToolWindow({
   active,
   shown,
   width,
+  height,
   focus,
   drag,
   hide,
+  onResize,
+  onMaximize,
+  onLower,
+  maximized,
   children,
 }: {
   tool: Tool;
@@ -117,9 +180,14 @@ function ToolWindow({
   active: boolean;
   shown: boolean;
   width: number;
+  height?: number;
   focus: () => void;
   drag: (event: PointerEvent<HTMLElement>) => void;
   hide: (closed: boolean) => void;
+  onResize?: (edge: ResizeEdge, event: PointerEvent<HTMLElement>) => void;
+  onMaximize?: () => void;
+  onLower?: () => void;
+  maximized?: boolean;
   children: ReactNode;
 }) {
   return (
@@ -129,24 +197,42 @@ function ToolWindow({
       data-active={active}
       hidden={!shown}
       aria-label={tools[tool]}
-      style={{ left: point.x, top: point.y, width, zIndex: layer }}
+      style={{ left: point.x, top: point.y, width, height, zIndex: layer }}
       onPointerDown={focus}
       onFocus={focus}
     >
-      <header className="wb-title" onPointerDown={drag}>
+      <header
+        className="wb-title"
+        onPointerDown={drag}
+        onDoubleClick={(event) => {
+          if (event.target instanceof Element && !event.target.closest('details')) onMaximize?.();
+        }}
+      >
         <Menu label={`${tools[tool]} system menu`}>
           <button onClick={() => hide(false)}>Minimize</button>
+          {onMaximize && <button onClick={onMaximize}>{maximized ? 'Restore' : 'Maximize'}</button>}
+          {onLower && <button onClick={onLower}>Lower</button>}
           <button onClick={() => hide(true)}>Close</button>
         </Menu>
         <strong>{tool === 'keyboard' ? 'Virtual Keyboard — US ANSI 101' : tools[tool]}</strong>
       </header>
       {children}
+      {!maximized &&
+        onResize &&
+        resizeEdges.map((edge) => (
+          <span
+            key={edge}
+            aria-hidden="true"
+            className={`wb-resize wb-resize-${edge}`}
+            onPointerDown={(event) => onResize(edge, event)}
+          />
+        ))}
     </section>
   );
 }
 
 type Visibility = 'open' | 'minimized' | 'closed';
-const windowSizes = { control: 540, bay: 540, media: 740 };
+const windowSizes = { control: 540, bay: 540, media: 740, library: 690, pool: 620, storage: 850 };
 const floor = (value: number) => Math.max(0, Math.floor(value));
 
 function useSetMembers(library: WorkbenchLibrary, setId: string | undefined) {
@@ -158,19 +244,72 @@ function useSetMembers(library: WorkbenchLibrary, setId: string | undefined) {
   return useAsync(load).state;
 }
 
+function LeaveGuard({
+  shouldBlock,
+  saving,
+  review,
+}: {
+  shouldBlock: () => boolean;
+  saving: boolean;
+  review: () => void;
+}) {
+  const blocker = useBlocker(
+    ({ currentLocation, nextLocation }) =>
+      currentLocation.pathname !== nextLocation.pathname && shouldBlock(),
+  );
+  if (blocker.state !== 'blocked') return null;
+  return (
+    <ConfirmDialog
+      title="Leave Workbench?"
+      action="Discard and Leave"
+      cancelLabel="Stay in Workbench"
+      danger
+      onClose={() => blocker.reset()}
+      onConfirm={async () => {
+        if (saving) throw new Error('Wait for the local operation to finish.');
+        blocker.proceed();
+      }}
+    >
+      <p>Leaving discards unsaved working media. Previously verified Local copies are kept.</p>
+      <button
+        onClick={() => {
+          blocker.reset();
+          review();
+        }}
+      >
+        Review in Storage Manager
+      </button>
+    </ConfirmDialog>
+  );
+}
+
 export function Workbench({
   vm,
+  accountId,
   launch,
   library,
   exit,
 }: {
   vm: BrowserVmIdentity;
+  accountId?: string;
   launch: BrowserWorkbenchLaunch;
   library: WorkbenchLibrary;
   exit: () => void;
 }) {
   const guestFrame = useRef<HTMLDivElement>(null);
-  const guest = useWorkbenchSession(vm, launch, guestFrame, library);
+  const deploymentId = launch.storageIdentity?.deploymentId;
+  const repository = useMemo(
+    () =>
+      deploymentId && accountId ? new LocalMediaRepository(deploymentId, accountId) : undefined,
+    [deploymentId, accountId],
+  );
+  const layoutKey =
+    launch.storageIdentity && accountId
+      ? `emucat.workbench.storage-tools.v1:${launch.storageIdentity.deploymentId}:${accountId}:${launch.storageIdentity.vmId}`
+      : null;
+  const guest = useWorkbenchSession(vm, launch, guestFrame, library, repository);
+  const router = useContext(UNSAFE_DataRouterContext);
+  const allowLeave = useRef(false);
   const dynamic = 'machine' in launch ? launch : null;
   const construction = 'kind' in launch ? launch : null;
   const parts = construction?.definition.components;
@@ -183,6 +322,11 @@ export function Workbench({
   const primary = disk?.slots[0];
   const slots = construction?.media.floppy.slots;
   const bays = slots ? driveIndices.slice(0, slots.length) : driveIndices.slice(0, 2);
+  const personalCapacities = ([360, 1200, 1440] satisfies PersonalCapacity[]).filter((capacity) =>
+    bays.some((index) =>
+      compatibleFloppy(launch, index, capacity, personalFormats[capacity], true),
+    ),
+  );
   const diskLabel = dynamic
     ? dynamic.disk
       ? `${dynamic.disk.controller} Type ${dynamic.disk.driveType} · ${dynamic.disk.chs.join(' × ')}`
@@ -190,15 +334,7 @@ export function Workbench({
     : 'AT Type 2 · 615 × 4 × 17';
   const compatible = (bay: DriveIndex, member: CollectionMember) =>
     member.disk.capacity !== null &&
-    (construction
-      ? !!member.disk.chs &&
-        !!slots?.[bay]?.supportedGeometries.some(
-          (geometry) => canonicalPcx86Json(geometry) === canonicalPcx86Json(member.disk.chs),
-        )
-      : (bay === 0 || bay === 1) &&
-        member.disk.capacity !== 1440 &&
-        (!dynamic ||
-          dynamic.floppyBays[bay].some((capacity) => capacity === member.disk.capacity)));
+    compatibleFloppy(launch, bay, member.disk.capacity, member.disk.chs, !!member.personal);
   const sets = [
     useSetMembers(library, guest.drives[0].last?.collection?.setId),
     useSetMembers(library, guest.drives[1].last?.collection?.setId),
@@ -211,14 +347,48 @@ export function Workbench({
   const captured = useRef(false);
   const heldPhysical = useRef(new Set<string>());
   const [area, setArea] = useState({ width: 1440, height: 840 });
-  const [positions, setPositions] = useState(defaults);
-  const [stack, setStack] = useState<Tool[]>(['media', 'keyboard', 'control', 'bay', 'display']);
+  const [storedBounds] = useState(() => readStorageBounds(layoutKey));
+  const [positions, setPositions] = useState({ ...defaults, ...storedBounds });
+  const [storageGeometry, setStorageGeometry] = useState({ ...storageSizes, ...storedBounds });
+  useEffect(() => {
+    if (!layoutKey) return;
+    try {
+      localStorage.setItem(
+        layoutKey,
+        JSON.stringify(
+          Object.fromEntries(
+            storageTools.map((tool) => {
+              const { x, y } = positions[tool];
+              const { width, height } = storageGeometry[tool];
+              return [tool, { x, y, width, height }];
+            }),
+          ),
+        ),
+      );
+    } catch {
+      console.warn('Workbench storage tool geometry could not be saved in this browser.');
+    }
+  }, [layoutKey, positions, storageGeometry]);
+  const [maximized, setMaximized] = useState<StorageTool | null>(null);
+  const [stack, setStack] = useState<Tool[]>([
+    'storage',
+    'pool',
+    'library',
+    'media',
+    'keyboard',
+    'control',
+    'bay',
+    'display',
+  ]);
   const [visibility, setVisibility] = useState<Record<Tool, Visibility>>({
     display: 'open',
     control: 'open',
     bay: 'open',
     keyboard: 'closed',
     media: 'closed',
+    library: 'closed',
+    pool: 'closed',
+    storage: 'closed',
   });
   const [physical, setPhysical] = useState(false);
   const [keyboardEpoch, setKeyboardEpoch] = useState(0);
@@ -228,6 +398,8 @@ export function Workbench({
   const [full, setFull] = useState(false);
   const previewDownload = useRef<HTMLAnchorElement>(null);
   const [drive, setDrive] = useState<DriveIndex>(0);
+  const [clone, setClone] = useState<CollectionMember | null>(null);
+  const draggedMedia = useRef<CollectionMember | null>(null);
   const [fullscreenError, setFullscreenError] = useState('');
   const active = guest.state === 'Running' && !guest.pending;
   const hasGuest = guest.state === 'Running' || guest.state === 'Paused';
@@ -276,7 +448,14 @@ export function Workbench({
     setKeyboardEpoch((value) => value + 1);
     releaseRef.current();
   }, []);
-  const hasVolatileSession = guest.state !== 'Ready' && guest.state !== 'Closed';
+  const untrackedFixedDisk =
+    !!(construction ? primary?.selected : dynamic ? dynamic.disk : true) &&
+    !guest.storageRows.some(({ media }) => media.kind === 'hard-disk');
+  const hasVolatileSession =
+    guest.pending ||
+    ['Starting', 'Running', 'Paused', 'Stopping', 'Faulted'].includes(guest.state) ||
+    (guest.state === 'Stopped' &&
+      (!repository || untrackedFixedDisk || guest.storageRows.some(({ dirty }) => dirty)));
 
   function changeDisk(bay: DriveIndex, next: CollectionMember | null) {
     const mounted = guest.drives[bay].mounted;
@@ -363,6 +542,7 @@ export function Workbench({
   function drag(tool: Tool, event: PointerEvent<HTMLElement>, origin: Point) {
     if (
       event.button !== 0 ||
+      tool === maximized ||
       !(event.target instanceof Element) ||
       event.target.closest('summary,button')
     )
@@ -387,12 +567,71 @@ export function Workbench({
       { once: true },
     );
   }
+  function resize(
+    tool: StorageTool,
+    edge: ResizeEdge,
+    event: PointerEvent<HTMLElement>,
+    origin: Point,
+    size: Size,
+  ) {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    const handle = event.currentTarget;
+    const { pointerId, clientX, clientY } = event;
+    handle.setPointerCapture(pointerId);
+    const minimumWidth = Math.min(tool === 'storage' ? 620 : 500, area.width - 8);
+    const minimumHeight = Math.min(320, area.height - 8);
+    const clamp = (value: number, min: number, max: number) =>
+      Math.min(Math.max(min, max), Math.max(min, value));
+    const move = (next: globalThis.PointerEvent) => {
+      if (next.pointerId !== pointerId) return;
+      const dx = next.clientX - clientX;
+      const dy = next.clientY - clientY;
+      const x = edge.includes('w')
+        ? clamp(origin.x + dx, 0, origin.x + size.width - minimumWidth)
+        : origin.x;
+      const y = edge.includes('n')
+        ? clamp(origin.y + dy, 0, origin.y + size.height - minimumHeight)
+        : origin.y;
+      const width = edge.includes('e')
+        ? clamp(size.width + dx, minimumWidth, area.width - origin.x)
+        : size.width + origin.x - x;
+      const height = edge.includes('s')
+        ? clamp(size.height + dy, minimumHeight, area.height - origin.y)
+        : size.height + origin.y - y;
+      setPositions((current) => ({ ...current, [tool]: { x, y } }));
+      setStorageGeometry((current) => ({ ...current, [tool]: { width, height } }));
+    };
+    const cancel = (next: globalThis.PointerEvent) => {
+      if (next.pointerId !== pointerId) return;
+      setPositions((current) => ({ ...current, [tool]: origin }));
+      setStorageGeometry((current) => ({ ...current, [tool]: size }));
+    };
+    handle.addEventListener('pointermove', move);
+    handle.addEventListener('pointercancel', cancel);
+    handle.addEventListener(
+      'lostpointercapture',
+      () => {
+        handle.removeEventListener('pointermove', move);
+        handle.removeEventListener('pointercancel', cancel);
+      },
+      { once: true },
+    );
+  }
   function closeSession() {
+    if (guest.pending) return;
+    const unsaved = guest.storageRows
+      .filter((row) => guest.mediaState(row) !== 'Unchanged')
+      .map(({ media }) => (media.kind === 'hard-disk' ? 'Hard disk' : media.label));
+    if (untrackedFixedDisk) unsaved.unshift('Hard disk (volatile)');
     if (
       hasVolatileSession &&
-      !window.confirm('Close Session? All volatile disk changes will be lost.')
+      !window.confirm(
+        `Close Session? Unsaved disk changes will be lost.${unsaved.length ? `\n\n${unsaved.join('\n')}` : ''}\n\nCancel to review Storage Manager.`,
+      )
     )
       return;
+    allowLeave.current = true;
     const closing = guest.close();
     if (closing)
       void closing.then((mounted) => {
@@ -401,13 +640,37 @@ export function Workbench({
     else exit();
   }
   function tool(tool: Tool, preferred: number, children: ReactNode) {
-    const actual = Math.min(preferred, Math.max(120, area.width - 24));
-    const location = point(tool, actual);
+    const resizable = isStorageTool(tool);
+    const isMaximized = maximized === tool;
+    const actual = isMaximized
+      ? area.width - 8
+      : Math.min(
+          resizable ? storageGeometry[tool].width : preferred,
+          Math.max(120, area.width - 24),
+        );
+    const height = resizable ? Math.min(storageGeometry[tool].height, area.height - 8) : undefined;
+    const normal = point(tool, actual);
+    const location = isMaximized
+      ? { x: 4, y: 4 }
+      : height
+        ? { ...normal, y: Math.min(normal.y, floor(area.height - height - 4)) }
+        : normal;
     return (
       <ToolWindow
         tool={tool}
         point={location}
         width={actual}
+        {...(resizable && height
+          ? {
+              height: isMaximized ? area.height - 8 : height,
+              onResize: (edge: ResizeEdge, event: PointerEvent<HTMLElement>) =>
+                resize(tool, edge, event, location, { width: actual, height }),
+              onMaximize: () => setMaximized(isMaximized ? null : tool),
+              onLower: () =>
+                setStack((current) => [tool, ...current.filter((other) => other !== tool)]),
+              maximized: isMaximized,
+            }
+          : {})}
         layer={stack.indexOf(tool) + 1}
         active={raised === tool}
         shown={visibility[tool] === 'open'}
@@ -422,20 +685,45 @@ export function Workbench({
       </ToolWindow>
     );
   }
-  const toolButtons = (Object.keys(tools) as Tool[]).map((key) => (
-    <button key={key} onClick={() => open(key)}>
-      {tools[key]}
-    </button>
-  ));
+  const toolKeys = Object.keys(tools) as Tool[];
+  const toolButtons = toolKeys
+    .filter((key) => repository || !['library', 'pool', 'storage'].includes(key))
+    .map((key) => (
+      <button key={key} onClick={() => open(key)}>
+        {tools[key]}
+      </button>
+    ));
   return (
     <main className="wb-shell">
+      {router && repository && (
+        <LeaveGuard
+          saving={guest.pending}
+          shouldBlock={() => hasVolatileSession && !allowLeave.current}
+          review={() => open('storage')}
+        />
+      )}
       <title>{vm.vmName} · Workbench · EmuCat</title>
       <nav className="wb-global" aria-label="Workbench menu">
         <strong>EmuCat Workbench</strong>
         <Menu label="Session">
-          <button onClick={closeSession}>Close Session</button>
+          <button disabled={guest.pending} onClick={closeSession}>
+            Close Session
+          </button>
         </Menu>
-        <Menu label="Window">{toolButtons}</Menu>
+        <Menu label="Window">
+          {toolButtons}
+          {repository && (
+            <button
+              onClick={() => {
+                setPositions(defaults);
+                setStorageGeometry(storageSizes);
+                setMaximized(null);
+              }}
+            >
+              Restore Default Geometry
+            </button>
+          )}
+        </Menu>
         <span>{vm.vmName}</span>
       </nav>
       <div className="wb-desktop" ref={desk}>
@@ -567,7 +855,7 @@ export function Workbench({
             <div className="wb-actions">
               <button
                 disabled={guest.pending || !['Ready', 'Stopped'].includes(guest.state)}
-                onClick={guest.start}
+                onClick={() => guest.start()}
               >
                 Start
               </button>
@@ -606,6 +894,7 @@ export function Workbench({
               </button>
             </div>
             <div className="wb-actions">
+              {repository && <button onClick={() => open('storage')}>Storage Manager</button>}
               <button
                 disabled={guest.pending || !hasGuest}
                 onClick={() => {
@@ -633,8 +922,8 @@ export function Workbench({
             {guest.fault && <p role="alert">{guest.fault}</p>}
             {guest.message && <p role="status">{guest.message}</p>}
             <p className="wb-note">
-              Closing or reloading discards disk changes. Stop captures controller-stable bytes, not
-              guest filesystem consistency.
+              Closing or reloading discards unsaved disk changes. Stop captures controller-stable
+              bytes, not guest filesystem consistency.
             </p>
           </div>,
         )}
@@ -651,13 +940,33 @@ export function Workbench({
               const previous = adjacentDisk(members, last, -1);
               const next = adjacentDisk(members, last, 1);
               return (
-                <div className="wb-drive" key={bay}>
+                <div
+                  className="wb-drive"
+                  key={bay}
+                  onDragOver={(event) => {
+                    if (
+                      exchangeAllowed &&
+                      draggedMedia.current &&
+                      compatible(bay, draggedMedia.current)
+                    )
+                      event.preventDefault();
+                  }}
+                  onDrop={(event) => {
+                    if (!exchangeAllowed || !draggedMedia.current) return;
+                    event.preventDefault();
+                    const member = draggedMedia.current;
+                    draggedMedia.current = null;
+                    changeDisk(bay, member);
+                  }}
+                >
                   <strong>
                     Drive {label}
                     {slots?.[bay] && ` · ${slots[bay].capacityKiB} KiB`}
                   </strong>
                   <span className="wb-readout" aria-label={`Drive ${label} media`}>
-                    {mounted ? `${mounted.disk.label} · write protected` : 'Empty'}
+                    {mounted
+                      ? `${mounted.disk.label} · ${mounted.personal ? 'personal' : 'write protected'}`
+                      : 'Empty'}
                     {status?.motor && ' · motor on'}
                     {status?.uncertain && ' · uncertain write'}
                     {status?.changed && ' · changed'}
@@ -716,6 +1025,7 @@ export function Workbench({
               </div>
             )}
             <button onClick={() => open('media')}>Browse Media</button>
+            {repository && <button onClick={() => open('library')}>Personal Floppy Library</button>}
             {guest.message && <p role="status">{guest.message}</p>}
           </div>,
         )}
@@ -743,6 +1053,14 @@ export function Workbench({
             drives={bays}
             onDrive={setDrive}
             insert={(member) => changeDisk(drive, member)}
+            {...(repository
+              ? {
+                  clone: (member: CollectionMember) => {
+                    setClone(member);
+                    open('library');
+                  },
+                }
+              : {})}
             compatible={(member) => compatible(drive, member)}
             canInsert={(member) =>
               exchangeAllowed &&
@@ -752,20 +1070,58 @@ export function Workbench({
             message={guest.message}
           />,
         )}
+        {repository &&
+          tool(
+            'library',
+            windowSizes.library,
+            <PersonalLibrary
+              repository={repository}
+              guest={guest}
+              library={library}
+              clone={clone}
+              setClone={setClone}
+              insert={(member) => changeDisk(drive, member)}
+              bays={bays}
+              bay={drive}
+              setBay={setDrive}
+              capacities={personalCapacities}
+              compatible={(member) => compatible(drive, member)}
+              onDrag={(member) => {
+                draggedMedia.current = member;
+              }}
+            />,
+          )}
+        {repository &&
+          tool(
+            'pool',
+            windowSizes.pool,
+            <SessionMediaPool guest={guest} insert={(member) => changeDisk(drive, member)} />,
+          )}
+        {repository && tool('storage', windowSizes.storage, <StorageManager guest={guest} />)}
       </div>
       <footer className="wb-taskbar">
         <Menu label="Tools" up>
           {toolButtons}
         </Menu>
-        {(['display', 'control', 'bay', 'keyboard', 'media'] as const)
+        {toolKeys
           .filter((key) => visibility[key] !== 'closed')
           .map((key) => (
             <button key={key} aria-pressed={raised === key} onClick={() => open(key)}>
               {tools[key]}
             </button>
           ))}
-        <span aria-label="Session status">{guest.state} · Volatile</span>
-        <button onClick={closeSession}>Close Session</button>
+        <span aria-label="Session status">
+          {guest.state} ·{' '}
+          {repository && guest.storageRows.some(({ dirty }) => dirty)
+            ? 'Unsaved media'
+            : 'Volatile'}
+        </span>
+        {repository && hasVolatileSession && (
+          <button onClick={() => open('storage')}>Review Unsaved Media</button>
+        )}
+        <button disabled={guest.pending} onClick={closeSession}>
+          Close Session
+        </button>
       </footer>
     </main>
   );
