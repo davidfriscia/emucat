@@ -209,6 +209,8 @@ setup=$(http --cookie-jar "$jar" -H 'content-type: application/json' -H "origin:
   -d "{\"setupToken\":\"$setup_token\",\"username\":\"admin\",\"displayName\":\"Smoke\",\"password\":\"smoke test password 1\"}" \
   "$base/api/v1/setup")
 check "setup and sign-in work behind the proxy" has "$setup" '"csrfToken"'
+check "Linux persistent-media publication and inventory run in the final API image" \
+  docker exec -i "$api" node --input-type=module - <"$repo/deploy/test/browser-persistence-smoke.mjs"
 version=$(http --cookie "$jar" "$base/api/v1/admin/system/version")
 check "the version endpoint reports the build commit" has "$version" "\"buildCommit\":\"$commit\""
 updates=$(http --cookie "$jar" "$base/api/v1/admin/system/updates")

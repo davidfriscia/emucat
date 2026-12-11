@@ -16,6 +16,11 @@
 
 These items are production gating conditions, not a request to resume standalone implementation. Owner-supplied media and previous tests must remain unchanged.
 
+For subsequent B5b evidence on Q2, Q3, Q7 and Q8, see the
+[implementation verification report](../b4-r1/b5/b5b-completion-report.md) and
+[HDD capacity assessment](../b4-r1/b5/b5b-hdd-capacity-assessment.md). Neither changes published hardware
+qualification or removes the public-path and owner-acceptance gates.
+
 ## B3 closeout
 
 **B3 accepted by the project owner based on automated qualification and sampled MARS acceptance.**

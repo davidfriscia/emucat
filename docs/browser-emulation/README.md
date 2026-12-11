@@ -29,5 +29,8 @@ qualification evidence and the current v1 package requirements are not changed b
 - **Offline construction:** [B4-R1-B1 completion and handoff](b4-r1/completion-report.md) links the PCx86 v2 contract, compiler, test vectors, inventory projection and dry-run crosswalk. It does not change runtime launch or qualification.
 - **Generic ABI 3 application integration:** [Implementation, import, and optional activation](b4-r1/b42/implementation.md), [runtime origin decision](b4-r1/b42/runtime-origins.md), [acceptance matrix](b4-r1/b42/acceptance-matrix.md), [verification report](b4-r1/b42/completion-report.md), [coverage data](b4-r1/b42/coverage.json), and [B5 Windows/MARS handoff](b4-r1/b42/reconciliation-handoff.md). Production activation and qualification are separate from integration evidence.
 - **ABI 3 B5 qualification and readiness:** [Candidate build, historical reconciliation, real-media evidence, and MARS gates](b4-r1/b5/README.md). This is a partial delivery, not production availability.
+- **B5b persistence:** [Storage model](b4-r1/b5/b5b-server-persistence.md),
+  [HDD capacity](b4-r1/b5/b5b-hdd-capacity-assessment.md), and
+  [verification and MARS runbook](b4-r1/b5/b5b-completion-report.md).
 
 Accepted ADRs: [0067 dual execution](../decisions/0067-dual-vm-execution-model.md), [0068 private first](../decisions/0068-private-first-browser-execution.md), [0069 explicit persistence](../decisions/0069-explicit-browser-media-persistence.md). **S** inspected source/artifact; **R** prior report/test (not rerun); **O** owner-verified; **P** approved design direction or proposed implementation detail, not an implemented result; **A** assumption; **U** unverified or missing. Historical paths are provenance, not runtime dependencies.

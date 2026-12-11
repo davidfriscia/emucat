@@ -8,6 +8,7 @@ import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Page } from 'playwright-core';
+import type { FastifyInstance } from 'fastify';
 import {
   authenticatedSessionSchema,
   browserHardwareProfileDetailSchema,
@@ -17,6 +18,8 @@ import {
   canonicalPcx86Json,
   constructionBrowserLaunchSchema,
   constructionQualificationReportSchema,
+  constructionQualificationBatchSchema,
+  personalServerListSchema,
   pcx86FontRoutes,
   verifyPcx86Construction,
   type ConstructionQualificationBatch,
@@ -39,6 +42,9 @@ import {
 } from '../test/browser-app.js';
 import { populateAndUpgradeB3, startB3App } from '../test/browser-b4-fixture.js';
 import { installAndBootReferenceDos, readLocalDosReference } from './reference-dos.js';
+import { restoreBrowserFixture } from './browser-persistence-restore.js';
+import { readBuiltBrowserRelease, serveFixtureFrontend } from './b5a-release-fixture.js';
+import { sampleBrowserStorage } from './browser-storage-measurements.js';
 import { launchChromium, readLocalRuntimeTls, startRuntimeOrigin } from './runtime-origin.js';
 import { writeAtSector } from './synthetic-pcx86.js';
 
@@ -49,6 +55,10 @@ const archive = productionArchive ?? process.env.EMUCAT_ABI3_PREVIEW_ARCHIVE;
 const inventory = process.env.EMUCAT_CONSTRUCTION_TEST_PACKAGE;
 const realDos = process.env.EMUCAT_B5_REAL_DOS_WORKBENCH === '1';
 const personalE2e = process.env.EMUCAT_B5A_PERSONAL_E2E === '1';
+const serverPersistenceE2e = process.env.EMUCAT_B5B_SERVER_E2E === '1';
+const hybridHdd = process.env.EMUCAT_B5B_HYBRID_HDD_E2E === '1';
+const crossVm = process.env.EMUCAT_B5B_CROSS_VM_E2E === '1';
+const upgradeBaseline = process.env.EMUCAT_B5B_UPGRADE_B5A_ROOT;
 const dosScenarios = {
   at: {
     root: 'machines/pcx86/ibm/5170/cga/640kb/rev3/machine.xml',
@@ -749,11 +759,27 @@ it.skipIf(!realDos && (!archive || !inventory))(
   async () => {
     if (realDos && !productionArchive)
       throw new Error('Real DOS requires the production candidate');
+    const baseline = upgradeBaseline ? await readBuiltBrowserRelease(upgradeBaseline) : undefined;
+    const builtCandidate = baseline
+      ? await readBuiltBrowserRelease(fileURLToPath(new URL('../../../', import.meta.url)))
+      : undefined;
+    if (baseline && (!realDos || dosMachine !== 'at' || !process.env.EMUCAT_B5B_BACKUP_CONTAINER))
+      throw new Error(
+        'The upgrade scenario requires the IBM AT baseline and a disposable backup container.',
+      );
     const work = await mkdtemp(join(tmpdir(), 'emucat-abi3-app-'));
+    let frontend: string | undefined = baseline?.web;
     const gateway = createServer((request, response) => {
-      if (context) context.app.routing(request, response);
+      if (frontend && !request.url?.startsWith('/api/')) {
+        void serveFixtureFrontend(frontend, request, response).catch((error: unknown) => {
+          console.error(error);
+          if (!response.headersSent) response.writeHead(500).end();
+          else response.destroy();
+        });
+      } else if (served) served.routing(request, response);
       else response.writeHead(503).end();
     });
+    let served: FastifyInstance | undefined;
     let context: BrowserTestContext | undefined;
     let server: ChildProcess | undefined;
     let runtime: Awaited<ReturnType<typeof startRuntimeOrigin>> | undefined;
@@ -764,33 +790,36 @@ it.skipIf(!realDos && (!archive || !inventory))(
       await ready;
       const address = gateway.address();
       if (!address || typeof address === 'string') throw new Error('Expected the API TCP listener');
-      server = spawn(
-        process.execPath,
-        [join(web, 'node_modules/vite/bin/vite.js'), '--host', 'localhost', '--port', '0'],
-        {
-          cwd: web,
-          env: {
-            ...process.env,
-            NO_COLOR: '1',
-            VITE_API_PROXY_TARGET: `http://127.0.0.1:${address.port}`,
+      if (!baseline)
+        server = spawn(
+          process.execPath,
+          [join(web, 'node_modules/vite/bin/vite.js'), '--host', 'localhost', '--port', '0'],
+          {
+            cwd: web,
+            env: {
+              ...process.env,
+              NO_COLOR: '1',
+              VITE_API_PROXY_TARGET: `http://127.0.0.1:${address.port}`,
+            },
           },
-        },
-      );
+        );
       let output = '';
-      server.stdout?.setEncoding('utf8').on('data', (chunk: string) => {
+      server?.stdout?.setEncoding('utf8').on('data', (chunk: string) => {
         output += chunk;
       });
-      server.stderr?.setEncoding('utf8').on('data', (chunk: string) => {
+      server?.stderr?.setEncoding('utf8').on('data', (chunk: string) => {
         output += chunk;
       });
-      const appOrigin = await vi.waitFor(
-        () => {
-          const origin = output.match(/Local:\s+(http:\/\/localhost:\d+)/)?.[1];
-          if (!origin) throw new Error(`Vite did not report its loopback port:\n${output}`);
-          return origin;
-        },
-        { timeout: 20_000 },
-      );
+      const appOrigin = baseline
+        ? `http://localhost:${address.port}`
+        : await vi.waitFor(
+            () => {
+              const origin = output.match(/Local:\s+(http:\/\/localhost:\d+)/)?.[1];
+              if (!origin) throw new Error(`Vite did not report its loopback port:\n${output}`);
+              return origin;
+            },
+            { timeout: 20_000 },
+          );
       const staticDir = join(work, 'static');
       const mediaRoot = join(work, 'media');
       await Promise.all([mkdir(staticDir), mkdir(mediaRoot)]);
@@ -848,11 +877,13 @@ it.skipIf(!realDos && (!archive || !inventory))(
       context = await (realDos ? startB3App : startBrowserApp)({
         browserEmulationEnabled: true,
         browserLibraryMediaRoot: mediaRoot,
+        browserServerPersistenceEnabled: serverPersistenceE2e,
         browserConstructionRuntime: verified,
         publicOrigin: appOrigin,
       });
-      if (realDos) await populateAndUpgradeB3(context, mediaRoot);
+      if (realDos) await populateAndUpgradeB3(context, mediaRoot, baseline?.migrations);
       await context.app.ready();
+      served = context.app;
       const admin = new TestClient(context.app);
       expect((await admin.setup()).statusCode).toBe(201);
       if (realDos) {
@@ -884,29 +915,59 @@ it.skipIf(!realDos && (!archive || !inventory))(
           chs: dosScenario.chs,
         });
         const batchPath = '/admin/browser-library/hardware/construction-qualification';
+        const existingReviewPath = process.env.EMUCAT_B5B_APPROVED_REVIEW;
+        if (hybridHdd && (!serverPersistenceE2e || !existingReviewPath))
+          throw new Error(
+            'Supply the existing approved qualification package for the hybrid HDD campaign',
+          );
+        const approved = existingReviewPath
+          ? constructionQualificationBatchSchema.parse(
+              JSON.parse(await readFile(existingReviewPath, 'utf8')),
+            )
+          : undefined;
+        const existing = approved?.entries.find(
+          (entry) =>
+            entry.profileId === profileId &&
+            entry.revision === revision &&
+            entry.tupleId === review.attach?.tupleId &&
+            entry.definitionDigest === definition.digest &&
+            entry.diskTemplateId === disk?.templateId,
+        );
+        if (
+          approved &&
+          (!existing ||
+            existing.level !== 'L3' ||
+            existing.result !== 'passed' ||
+            approved.archiveSha256 !== pin.archiveSha256 ||
+            approved.profileSha256 !== pin.profile.sha256)
+        )
+          throw new Error('The exact scope was not approved with this immutable runtime and disk');
         const evidence = {
           format: 'emucat.pcx86.qualification-review',
           version: 1,
           archiveSha256: pin.archiveSha256,
           profileSha256: pin.profile.sha256,
-          entries: [
-            {
-              ...review.attach,
-              definitionDigest: definition.digest,
-              firmware: review.assets.map(({ binding, assetId, originalSha256, decoded }) => ({
-                use: binding,
-                assetId,
-                originalSha256,
-                decodedSha256: decoded.sha256,
-              })),
-              level: 'L2',
-              result: 'passed',
-              evidenceSha256: sha256('Disposable integration fixture, not a production review'),
-              evidenceReference: 'Disposable integration fixture; authorizes no production launch.',
-              expectedReview: null,
-              diskTemplateId: disk!.templateId,
-            },
-          ],
+          entries: existing
+            ? [existing]
+            : [
+                {
+                  ...review.attach,
+                  definitionDigest: definition.digest,
+                  firmware: review.assets.map(({ binding, assetId, originalSha256, decoded }) => ({
+                    use: binding,
+                    assetId,
+                    originalSha256,
+                    decodedSha256: decoded.sha256,
+                  })),
+                  level: 'L2',
+                  result: 'passed',
+                  evidenceSha256: sha256('Disposable integration fixture, not a production review'),
+                  evidenceReference:
+                    'Disposable integration fixture; authorizes no production launch.',
+                  expectedReview: null,
+                  diskTemplateId: disk!.templateId,
+                },
+              ],
         };
         const post = (path: string, payload: object, client = admin) =>
           client.request({ method: 'POST', url: `${batchPath}/${path}`, payload });
@@ -1004,6 +1065,14 @@ it.skipIf(!realDos && (!archive || !inventory))(
           (await admin.get(`${apiPath}/launch`)).json(),
         );
         expect(launch.media.hardDisk?.slots[0]?.selected).toMatchObject({ chs: dosScenario.chs });
+        if (serverPersistenceE2e && !baseline) {
+          expect(launch.serverPersistence).toBe(true);
+          const initial = await admin.get(
+            `${apiPath}/server-media/${launch.storageIdentity!.vmId}`,
+          );
+          expect(initial.statusCode, initial.body).toBe(200);
+          expect(initial.json()).toEqual({ state: 'absent', revision: null });
+        }
         const video = launch.firmware.find(({ role }) => role === 'video-font');
         if (!video) throw new Error('Expected the exact CGA glyph ROM');
         const font = await admin.get(`${apiPath}/construction-assets/firmware/${video.use}`);
@@ -1011,6 +1080,16 @@ it.skipIf(!realDos && (!archive || !inventory))(
         expect(sha256(font.rawPayload)).toBe(video.decoded.sha256);
         const floppy = (await readLocalDosReference()).assets.install;
         await seedSoftware(admin, floppy);
+        if (baseline && builtCandidate) {
+          expect(await baseline.migrate(context.database.options)).toMatchObject({ applied: [] });
+          const original = await baseline.build({
+            readiness: async () => ({ database: 'ok', migrations: 'ok' }),
+            authenticateAgent: async () => null,
+            browser: context.dependencies,
+          });
+          await original.ready();
+          served = original;
+        }
         browser = await launchChromium(tls);
         const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
         const login = await page.request.post(`${appOrigin}/api/v1/auth/login`, {
@@ -1020,25 +1099,135 @@ it.skipIf(!realDos && (!archive || !inventory))(
         const sessionId = authenticatedSessionSchema.parse(await login.json()).sessionId;
         await page.goto(`${appOrigin}${vmPath}`);
         await page.getByRole('link', { name: 'Open Workbench', exact: true }).click();
-        await page.getByRole('button', { name: 'Browse Media' }).click();
-        await page.getByRole('combobox', { name: 'View', exact: true }).selectOption('images');
-        await page.getByRole('button', { name: 'B5 reference DOS floppy' }).click();
-        await page.getByRole('button', { name: 'Insert', exact: true }).click();
+        const bay = page.getByRole('region', { name: 'Media Bay', exact: true });
+        const mediaBrowser = page.getByRole('region', { name: 'Media Browser', exact: true });
+        await bay.getByRole('button', { name: 'Browse Media', exact: true }).click();
+        await mediaBrowser
+          .getByRole('combobox', { name: 'View', exact: true })
+          .selectOption('images');
+        await mediaBrowser.getByRole('button', { name: 'B5 reference DOS floppy' }).click();
+        await mediaBrowser.getByRole('button', { name: 'Insert', exact: true }).click();
         await page.getByText('B5 reference DOS floppy · write protected').waitFor();
         await page
           .locator('.wb-taskbar')
           .getByRole('button', { name: 'Machine Control', exact: true })
           .click();
+        const initializing = performance.now();
         await page.getByRole('button', { name: 'Start', exact: true }).click();
         const startedAt = new Date().toISOString();
         const marker = randomUUID().replaceAll('-', '').slice(0, 12);
+        const metrics: Record<string, number> = {};
+        await vi.waitFor(
+          async () => expect(await page.getByLabel('Machine state').textContent()).toBe('Running'),
+          { timeout: 60_000 },
+        );
+        metrics.startToRunningMs = Math.round(performance.now() - initializing);
         await installAndBootReferenceDos(page, font.rawPayload, dosScenario.dos, {
           abi3: true,
           marker,
           resumeSetup: dosMachine === 'deskpro',
-          saveLocal: dosMachine !== 'deskpro',
+          saveLocal: !!baseline || (!serverPersistenceE2e && dosMachine !== 'deskpro'),
+          saveServer: serverPersistenceE2e && !baseline,
+          hybridHdd,
           personalMedia: personalE2e && dosMachine === 'at',
+          crossVm,
+          metrics,
         });
+        if (baseline && builtCandidate) {
+          async function readLocalMarker() {
+            await page.goto(`${appOrigin}${vmPath}`);
+            await page.getByRole('link', { name: 'Open Workbench', exact: true }).click();
+            await page.getByRole('button', { name: 'Start', exact: true }).click();
+            await installAndBootReferenceDos(page, font.rawPayload, 'at', {
+              abi3: true,
+              marker,
+              readExisting: { personalFloppy: false },
+            });
+            page.once('dialog', (dialog) => dialog.accept());
+            await page.getByRole('button', { name: 'Close Session' }).click();
+            await page.waitForURL(`${appOrigin}${vmPath}`);
+          }
+          const original = served!;
+          page.once('dialog', (dialog) => dialog.accept());
+          await page.getByRole('button', { name: 'Close Session' }).click();
+          await page.waitForURL(`${appOrigin}${vmPath}`);
+          served = undefined;
+          await original.close();
+          const checkpoint = await restoreBrowserFixture(
+            process.env.EMUCAT_B5B_BACKUP_CONTAINER!,
+            context,
+            work,
+            mediaRoot,
+            true,
+          );
+          try {
+            const migration = await builtCandidate.migrate(context.database.options);
+            expect(migration.applied).toEqual(['0032_browser_server_media']);
+            await expect(baseline.migrate(context.database.options)).rejects.toThrow(
+              'Database has unknown migration 0032_browser_server_media',
+            );
+            const next = await builtCandidate.build({
+              readiness: async () => ({ database: 'ok', migrations: 'ok' }),
+              authenticateAgent: async () => null,
+              browser: context.dependencies,
+            });
+            served = next;
+            await next.ready();
+            const upgradedAdmin = new TestClient(next);
+            expect((await upgradedAdmin.login('admin', ADMIN_PASSWORD)).statusCode).toBe(200);
+            const upgraded = constructionBrowserLaunchSchema.parse(
+              (await upgradedAdmin.get(`${apiPath}/launch`)).json(),
+            );
+            expect(upgraded.storageIdentity).toEqual(launch.storageIdentity);
+            expect(upgraded.serverPersistence).toBe(true);
+            expect(
+              (
+                await upgradedAdmin.get(`${apiPath}/server-media/${upgraded.storageIdentity!.vmId}`)
+              ).json(),
+            ).toEqual({ state: 'absent', revision: null });
+            frontend = builtCandidate.web;
+            await readLocalMarker();
+            await next.close();
+            expect(await baseline.migrate(checkpoint.database.options)).toMatchObject({
+              applied: [],
+            });
+            const recovered = await baseline.build({
+              readiness: async () => ({ database: 'ok', migrations: 'ok' }),
+              authenticateAgent: async () => null,
+              browser: {
+                ...context.dependencies,
+                pool: checkpoint.pool,
+                browserLibraryMediaRoot: checkpoint.root,
+              },
+            });
+            served = recovered;
+            frontend = baseline.web;
+            await recovered.ready();
+            const recoveredAdmin = new TestClient(recovered);
+            expect((await recoveredAdmin.login('admin', ADMIN_PASSWORD)).statusCode).toBe(200);
+            const recoveredLaunch = constructionBrowserLaunchSchema.parse(
+              (await recoveredAdmin.get(`${apiPath}/launch`)).json(),
+            );
+            expect(recoveredLaunch.storageIdentity).toEqual(launch.storageIdentity);
+            expect(recoveredLaunch.serverPersistence).toBeUndefined();
+            await readLocalMarker();
+          } finally {
+            await served?.close();
+            served = undefined;
+            await checkpoint.close();
+          }
+          return;
+        }
+        if (serverPersistenceE2e) {
+          const diskPath = `${apiPath}/server-media/${launch.storageIdentity!.vmId}`;
+          const stored = await admin.get(diskPath);
+          expect(stored.statusCode, stored.body).toBe(200);
+          expect(stored.json()).toMatchObject({
+            state: 'available',
+            value: { size: dosScenario.chs.reduce<number>((size, value) => size * value, 1) },
+          });
+          Object.assign(metrics, await sampleBrowserStorage(browser, page));
+        }
         await page.getByRole('button', { name: 'Capture Screenshot' }).click();
         await page.getByRole('button', { name: 'Save to Gallery' }).click();
         await vi.waitFor(async () => {
@@ -1066,6 +1255,162 @@ it.skipIf(!realDos && (!archive || !inventory))(
         await page.getByRole('button', { name: 'Close Session' }).click();
         await page.waitForURL(`${appOrigin}${vmPath}`);
         expect(await page.locator('iframe[title="PCx86 guest display"]').count()).toBe(0);
+        if (crossVm) {
+          if (!serverPersistenceE2e || !personalE2e || hybridHdd || dosMachine !== 'at')
+            throw new Error(
+              'Cross-VM floppy verification requires the IBM AT personal-media scenario.',
+            );
+          async function floppyRevision() {
+            const list = await admin.get('/browser/personal-media');
+            expect(list.statusCode, list.body).toBe(200);
+            const row = personalServerListSchema
+              .parse(list.json())
+              .items.find(({ media }) => media.label === 'Ejected marker');
+            if (!row) throw new Error('The saved Server floppy was not found');
+            return row;
+          }
+          const before = await floppyRevision();
+          const secondVm = `${vmName} Second`;
+          const secondPath = `/vms/pcjs/${encodeURIComponent(secondVm)}`;
+          const target = await admin.request({
+            method: 'POST',
+            url: '/browser/vms',
+            payload: {
+              emulatorType: 'pcjs',
+              vmName: secondVm,
+              displayName: null,
+              description: null,
+              hardware: review.attach,
+              constructionDigest: definition.digest,
+              diskTemplateId: disk!.templateId,
+            },
+          });
+          expect(target.statusCode, target.body).toBe(201);
+          const secondLaunch = constructionBrowserLaunchSchema.parse(
+            (await admin.get(`/browser${secondPath}/launch`)).json(),
+          );
+          expect(secondLaunch.storageIdentity?.vmId).not.toBe(launch.storageIdentity!.vmId);
+          await page.goto(`${appOrigin}${secondPath}`);
+          await page.getByRole('link', { name: 'Open Workbench', exact: true }).click();
+          await page
+            .getByRole('region', { name: 'Media Bay', exact: true })
+            .getByRole('button', { name: 'Browse Media', exact: true })
+            .click();
+          const browserTool = page.getByRole('region', { name: 'Media Browser', exact: true });
+          await browserTool
+            .getByRole('combobox', { name: 'View', exact: true })
+            .selectOption('images');
+          await browserTool.getByRole('button', { name: 'B5 reference DOS floppy' }).click();
+          await browserTool.getByRole('button', { name: 'Insert', exact: true }).click();
+          await page.getByText('B5 reference DOS floppy · write protected').waitFor();
+          await page
+            .locator('.wb-taskbar')
+            .getByRole('button', { name: 'Machine Control', exact: true })
+            .click();
+          await page.getByRole('button', { name: 'Start', exact: true }).click();
+          await installAndBootReferenceDos(page, font.rawPayload, dosScenario.dos, {
+            abi3: true,
+            reuseFloppy: { original: `${marker}a`, updated: `${marker}x` },
+          });
+          const after = await floppyRevision();
+          expect(after.media).toEqual(before.media);
+          expect(after.revision).not.toBe(before.revision);
+          expect(after.sha256).not.toBe(before.sha256);
+          expect(
+            (
+              await viewer.get(
+                `/browser/personal-media/${after.media.id}/revision/${after.revision}`,
+              )
+            ).statusCode,
+          ).toBe(404);
+          await page.getByRole('button', { name: 'Close Session' }).click();
+          await page.waitForURL(`${appOrigin}${secondPath}`);
+          await page.goto(`${appOrigin}${vmPath}`);
+          await page.getByRole('link', { name: 'Open Workbench', exact: true }).click();
+          await page.getByRole('button', { name: 'Start', exact: true }).click();
+          await installAndBootReferenceDos(page, font.rawPayload, dosScenario.dos, {
+            abi3: true,
+            readExisting: { personalFloppy: false },
+            reuseFloppy: { original: `${marker}x` },
+          });
+          metrics.crossVmFloppyRoundTrip = 1;
+        }
+        const backupContainer = process.env.EMUCAT_B5B_BACKUP_CONTAINER;
+        if (hybridHdd) {
+          const otherProfile = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+          try {
+            const another = await otherProfile.newPage();
+            expect(
+              (
+                await another.request.post(`${appOrigin}/api/v1/auth/login`, {
+                  data: { username: 'admin', password: ADMIN_PASSWORD },
+                })
+              ).status(),
+            ).toBe(200);
+            await another.goto(`${appOrigin}${vmPath}`);
+            await another.getByRole('link', { name: 'Open Workbench', exact: true }).click();
+            const started = performance.now();
+            await another.getByRole('button', { name: 'Start', exact: true }).click();
+            await installAndBootReferenceDos(another, font.rawPayload, dosScenario.dos, {
+              abi3: true,
+              marker,
+              resumeSetup: dosMachine === 'deskpro',
+              readExisting: { personalFloppy: false },
+            });
+            metrics.freshProfileReadbackMs = Math.round(performance.now() - started);
+          } finally {
+            await otherProfile.close();
+          }
+        }
+        if (serverPersistenceE2e && backupContainer) {
+          await page.context().close();
+          served = undefined;
+          await context.app.close();
+          const backupAt = performance.now();
+          const restored = await restoreBrowserFixture(backupContainer, context, work, mediaRoot);
+          Object.assign(metrics, restored.metrics);
+          metrics.backupAndRestoreMs = Math.round(performance.now() - backupAt);
+          let fresh: Awaited<ReturnType<typeof browser.newContext>> | undefined;
+          try {
+            served = await context.buildAnother({
+              pool: restored.pool,
+              browserEmulationEnabled: true,
+              browserServerPersistenceEnabled: true,
+              browserLibraryMediaRoot: restored.root,
+              browserConstructionRuntime: verified,
+              publicOrigin: appOrigin,
+            });
+            await served.ready();
+            fresh = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+            const second = await fresh.newPage();
+            expect(
+              (
+                await second.request.post(`${appOrigin}/api/v1/auth/login`, {
+                  data: { username: 'admin', password: ADMIN_PASSWORD },
+                })
+              ).status(),
+            ).toBe(200);
+            await second.goto(`${appOrigin}${vmPath}`);
+            await second.getByRole('link', { name: 'Open Workbench', exact: true }).click();
+            await second.getByRole('button', { name: 'Start', exact: true }).click();
+            await installAndBootReferenceDos(second, font.rawPayload, dosScenario.dos, {
+              abi3: true,
+              marker,
+              resumeSetup: dosMachine === 'deskpro',
+              metrics,
+              readExisting: {
+                personalFloppy: personalE2e && dosMachine === 'at',
+                ...(crossVm ? { floppyMarker: `${marker}x` } : {}),
+              },
+            });
+          } finally {
+            await fresh?.close();
+            await served?.close();
+            served = undefined;
+            await restored.close();
+          }
+        }
+        if (serverPersistenceE2e) console.info('Real ABI 3 server media measurements', metrics);
         const output = process.env.EMUCAT_B5_DOS_EVIDENCE;
         if (output)
           await writeFile(
@@ -1086,6 +1431,7 @@ it.skipIf(!realDos && (!archive || !inventory))(
               },
               startedAt,
               finishedAt: new Date().toISOString(),
+              metrics,
               attempt: {
                 level: 'L3',
                 result: 'passed',
@@ -1495,5 +1841,5 @@ it.skipIf(!realDos && (!archive || !inventory))(
       }
     }
   },
-  personalE2e ? 420_000 : 240_000,
+  personalE2e || hybridHdd || upgradeBaseline ? 420_000 : 240_000,
 );

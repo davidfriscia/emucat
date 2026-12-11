@@ -20,6 +20,9 @@ For the deployed firmware-audit failure and exact restart procedure, see the
 [B5.5 Production Packaging Fix](production-packaging-fix.md).
 For the separately authorized B5.6 corrective delivery, see [Qualification Management](qualification-management.md)
 and the [Creator and administrative operations completion report](b56-completion-report.md).
+See [B5a](b5a-completion-report.md) for Local persistence, and the
+[B5b status report](b5b-completion-report.md), [storage model](b5b-server-persistence.md)
+and [HDD capacity assessment](b5b-hdd-capacity-assessment.md) for the server changes.
 
 | Workstream                       | Evidence                                                                                                                           |
 | -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |

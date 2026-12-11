@@ -1,4 +1,10 @@
-import { canonicalPcx86Json, pcx86GeometrySchema } from '@emucat/contracts';
+import {
+  BROWSER_PERSISTENT_IMAGE_BYTES,
+  canonicalPcx86Json,
+  persistentMediaSchema,
+  pcx86GeometrySchema,
+  type PersistentMedia,
+} from '@emucat/contracts';
 import { z } from 'zod';
 import { geometryBytes } from './adapter';
 
@@ -6,35 +12,10 @@ const ROOT = 'emucat-browser-media-v1';
 const MAX_MEDIA = 256;
 const MAX_MANIFEST_BYTES = 4096;
 const MAX_LEDGER_CHARS = 1024 * 1024;
-export const MAX_LOCAL_IMAGE_BYTES = 21_411_840;
+export const MAX_LOCAL_IMAGE_BYTES = BROWSER_PERSISTENT_IMAGE_BYTES;
 type Pcx86Geometry = z.infer<typeof pcx86GeometrySchema>;
 const uuid = z.uuid();
 const digest = z.string().regex(/^[0-9a-f]{64}$/);
-const mediaSchema = z.discriminatedUnion('kind', [
-  z.strictObject({
-    kind: z.literal('hard-disk'),
-    vmId: uuid,
-    slot: z.literal(0),
-    binding: digest,
-    chs: pcx86GeometrySchema,
-  }),
-  z.strictObject({
-    kind: z.literal('personal-floppy'),
-    id: uuid,
-    chs: pcx86GeometrySchema,
-    label: z.string().trim().min(1).max(120),
-    provenance: z.discriminatedUnion('kind', [
-      z.strictObject({ kind: z.literal('blank') }),
-      z.strictObject({ kind: z.literal('import'), filename: z.string().min(1).max(255) }),
-      z.strictObject({
-        kind: z.literal('library'),
-        imageId: z.string().min(1).max(80),
-        releaseId: z.string().min(1).max(80).nullable(),
-        sha256: digest,
-      }),
-    ]),
-  }),
-]);
 const revisionSchema = z.strictObject({
   revision: uuid,
   generation: z.number().int().positive(),
@@ -51,11 +32,11 @@ const recordSchema = z.strictObject({
 const ledgerSchema = z.record(z.string().regex(/^(?:hd|fd)-[0-9a-f-]{36}$/), recordSchema);
 const manifestSchema = revisionSchema.omit({ manifestDigest: true }).extend({
   version: z.literal(1),
-  media: mediaSchema,
+  media: persistentMediaSchema,
   size: z.number().int().nonnegative().max(MAX_LOCAL_IMAGE_BYTES),
 });
 
-export type LocalMedia = z.infer<typeof mediaSchema>;
+export type LocalMedia = PersistentMedia;
 export type PersonalFloppy = Extract<LocalMedia, { kind: 'personal-floppy' }>;
 type Revision = z.infer<typeof revisionSchema>;
 type RecordState = z.infer<typeof recordSchema>;
@@ -458,7 +439,7 @@ export class LocalMediaRepository {
   ) {
     if (!this.canWrite)
       throw new LocalMediaError('unsupported', 'This browser cannot safely write local images.');
-    const media = mediaSchema.parse(input);
+    const media = persistentMediaSchema.parse(input);
     const key = keyOf(media);
     if (
       replaceableBuffer(bytes) ||

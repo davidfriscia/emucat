@@ -307,7 +307,9 @@ export function Workbench({
     launch.storageIdentity && accountId
       ? `emucat.workbench.storage-tools.v1:${launch.storageIdentity.deploymentId}:${accountId}:${launch.storageIdentity.vmId}`
       : null;
-  const guest = useWorkbenchSession(vm, launch, guestFrame, library, repository);
+  const guest = useWorkbenchSession(vm, launch, guestFrame, library, repository, () =>
+    open('storage'),
+  );
   const router = useContext(UNSAFE_DataRouterContext);
   const allowLeave = useRef(false);
   const dynamic = 'machine' in launch ? launch : null;
@@ -1075,6 +1077,7 @@ export function Workbench({
             'library',
             windowSizes.library,
             <PersonalLibrary
+              vm={vm}
               repository={repository}
               guest={guest}
               library={library}

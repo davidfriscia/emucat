@@ -1,8 +1,11 @@
 # Browser storage and explicit persistence (WS06)
 
 The [B5a candidate report](../b4-r1/b5/b5a-completion-report.md) records the current Local implementation,
-qualified scope, observed results and unresolved checks. The Server sections below remain B5b design,
-not shipped behavior.
+qualified scope and observed results. The Server sections below are the approved design baseline.
+See the [B5b implementation notes](../b4-r1/b5/b5b-server-persistence.md),
+[capacity assessment](../b4-r1/b5/b5b-hdd-capacity-assessment.md) (including the approved
+49,090,560-byte envelope, superseding the initial proposal below) and
+[verification status](../b4-r1/b5/b5b-completion-report.md) before enabling Server.
 
 **R [W5–W7,R4].** Reported B0.4.4 guarantees are evidence for a loopback prototype, not for browser origins, MariaDB or production power-loss cases. **P** No autosave, CPU/RAM snapshot, periodic checkpoint, journaling or block sync. OPFS only stores explicit saved disk images and their commit metadata; no layout or RAM checkpoints. Layout uses existing small preferences separately. All writable media (mounted or not) remain in session memory until explicitly saved; no bytes written by Stop, Pause, Reset, close, reload or navigation. Runtime owns live mounted mutations; session retains the last trusted capture and sources. Apply successful captures as a set, including unchanged/unmounted copies; on uncertainty refuse Save, retain previous RAM bundle for inspection and do not mislabel as current. The user should flush/exit guest applications before Stop; controller quiescence is not guest filesystem consistency.
 

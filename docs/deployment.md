@@ -564,13 +564,23 @@ Media and notes are not in the dumps. Back up `/opt/emucat/data/media`, `/opt/em
 file is plain Markdown at `data/notes/<emulator>/<vm name>/<vm name> - notes.md`, and is the only copy of those notes.
 
 For releases mounting `/data/browser-media`, `emucatctl` also writes a matching
-`.browser-media.tar.gz` with the verified SQL backup. Keep the two together. It includes only the immutable
+`.browser-media.tar.gz` with the verified SQL backup. Keep the two together. Before `0032` it includes only the immutable
 firmware and software library bytes (including the reference assets), not staging, guest session disks, or
 gallery images. B3's `import-browser-library` takes its own matched backup before writing, independent
 of code deployment. The software library commits metadata only after placing immutable bytes and never
 deletes blobs on retirement, so the database-first backup can contain additional unreferenced bytes but
 cannot omit committed library bytes on account of concurrent uploads. Restore the matched pair offline as
 described in the [MARS runbook](browser-emulation/b3-mars-deployment-and-acceptance-runbook.md#4-failure-and-recovery).
+
+For a B5b `0032` release, matching `emucatctl` tooling stops the API under the deployment lock for a
+paired SQL, browser-media and gallery/notes backup. Only DB-reachable guest media enter the archive.
+The final `.sha256` sidecar identifies the complete set; the browser inventory records release,
+schema, revision and image digest. Never restore only the SQL half. `gc-browser-media` uses the same
+stop barrier and verifies current masters before removing orphaned candidates. See the
+[B5b MARS prerequisites and recovery runbook](browser-emulation/b4-r1/b5/b5b-completion-report.md#h-mars-deployment-runbook).
+Before enabling persistence, verify that every application ingress accepts a 49,090,560-byte RAW
+request and gives uninterrupted transfers room under the application deadline. The repository Nginx
+example is not evidence of the effective VPS or Cloudflare configuration.
 
 ### Upgrading to the release with VM notes
 

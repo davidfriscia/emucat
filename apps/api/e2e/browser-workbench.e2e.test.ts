@@ -37,6 +37,7 @@ const fixturePath = `/vms/pcjs/${encodeURIComponent(BROWSER_FIXTURE_NAME)}`;
 const apiPath = `/browser${fixturePath}`;
 const b4 = process.env.EMUCAT_B4_LOCAL_DOS_E2E === '1';
 const localPersistenceOnly = b4 && process.env.EMUCAT_B5A_ABI2_AT_ONLY === '1';
+const serverPersistenceE2e = localPersistenceOnly && process.env.EMUCAT_B5B_SERVER_E2E === '1';
 const localDos = b4 || process.env.EMUCAT_B2_LOCAL_DOS_E2E === '1';
 const controllerBusy = !localDos && process.env.EMUCAT_B3_BUSY_E2E === '1';
 
@@ -125,15 +126,17 @@ async function seedSoftware(admin: TestClient) {
 }
 
 it.skipIf(!localDos && !process.env.EMUCAT_B2_RUNTIME_ARCHIVE)(
-  localPersistenceOnly
-    ? 'saves and cold-boots the real IBM AT PC-DOS guest from Local on ABI 2'
-    : b4
-      ? 'creates PC, XT and AT machines in EmuCat and boots PC-DOS on each with the bridge 2 runtime'
-      : localDos
-        ? 'installs PC-DOS on the blank disk and cold-boots the installed guest through EmuCat'
-        : controllerBusy
-          ? 'refuses eject while a guest leaves the pinned floppy controller busy'
-          : 'runs the real PCx86 package in EmuCat and keeps launch, assets, and gallery owner-only',
+  serverPersistenceE2e
+    ? 'saves and cold-boots the real IBM AT PC-DOS guest from Server on ABI 2'
+    : localPersistenceOnly
+      ? 'saves and cold-boots the real IBM AT PC-DOS guest from Local on ABI 2'
+      : b4
+        ? 'creates PC, XT and AT machines in EmuCat and boots PC-DOS on each with the bridge 2 runtime'
+        : localDos
+          ? 'installs PC-DOS on the blank disk and cold-boots the installed guest through EmuCat'
+          : controllerBusy
+            ? 'refuses eject while a guest leaves the pinned floppy controller busy'
+            : 'runs the real PCx86 package in EmuCat and keeps launch, assets, and gallery owner-only',
   async () => {
     const archive = process.env.EMUCAT_B2_RUNTIME_ARCHIVE;
     const pin = process.env.EMUCAT_B2_RUNTIME_PIN;
@@ -191,6 +194,8 @@ it.skipIf(!localDos && !process.env.EMUCAT_B2_RUNTIME_ARCHIVE)(
       runtime = await startRuntimeOrigin(join(cache, digest, 'static'), appOrigin, digest);
       context = await (b4 ? startB3App : startBrowserApp)({
         browserEmulationEnabled: true,
+        browserServerPersistenceEnabled: serverPersistenceE2e,
+        ...(serverPersistenceE2e ? { publicOrigin: appOrigin } : {}),
         browserWorkbench: { runtimeUrl: runtime.url, mediaRoot, protocol: b4 ? 2 : 1 },
       });
       await context.app.ready();
@@ -344,9 +349,13 @@ it.skipIf(!localDos && !process.env.EMUCAT_B2_RUNTIME_ARCHIVE)(
       if (!frameRequest) throw new Error('Expected navigation to the pinned runtime frame');
       expect((await frameRequest.allHeaders()).cookie).toBeUndefined();
       if (dosReference) {
+        const metrics: Record<string, number> = {};
         await installAndBootReferenceDos(page, dosReference.assets.cga, 'at', {
-          saveLocal: localPersistenceOnly,
+          saveLocal: localPersistenceOnly && !serverPersistenceE2e,
+          saveServer: serverPersistenceE2e,
+          metrics,
         });
+        if (serverPersistenceE2e) console.info('Real ABI 2 server media measurements', metrics);
         if (b4 && !localPersistenceOnly) {
           const fixtureLibrary = (await owner.client.get(`${apiPath}/library`)).json();
           const label = fixtureLibrary.reference.item.label ?? fixtureLibrary.reference.image.name;

@@ -524,6 +524,13 @@ restore_previous_release() {
   if [[ $ACTIVATION_STARTED -eq 0 ]]; then
     if [[ $MIGRATIONS_STARTED -eq 1 ]]; then
       emit rollback unsafe "Migrations were attempted; the previous release may not match the database"
+    elif [[ ${API_QUIESCED:-0} -eq 1 ]]; then
+      if compose_for "$PREVIOUS_RELEASE" up --detach --no-deps --wait \
+        --wait-timeout "$EMUCAT_HEALTH_TIMEOUT_SECONDS" api; then
+        emit rollback restored_previous "The previous API resumed after maintenance"
+      else
+        emit rollback failed "The previous API did not resume after maintenance"
+      fi
     else
       emit rollback not_needed
     fi
@@ -583,8 +590,85 @@ finish_success() {
 # temporary name and renamed only once it has been checked, so a file without the suffix is complete.
 BACKUP_FILE=
 backup_database() {
+  local label=$1 release=${2:-}
+  if [[ -z $release ]] || ! has_persistent_browser_media "$release"; then
+    backup_database_contents "$label" "$release"
+    return
+  fi
+  with_api_stopped "$release" backup_database_contents "$label" "$release"
+}
+
+has_persistent_browser_media() {
+  grep -qx '0032_browser_server_media' "$RELEASES/$1/migrations.txt"
+}
+
+with_api_stopped() {
+  local release=$1 status=0 running
+  shift
+  running=$(compose_for "$release" ps --status running -q api) || return 1
+  if [[ -n $running ]]; then
+    say "Stopping API writers and readers for consistent browser media maintenance"
+    compose_for "$release" stop -t 75 api || return 1
+  fi
+  "$@" || status=$?
+  if [[ -n $running ]]; then
+    compose_for "$release" up --detach --no-deps --wait --wait-timeout "$EMUCAT_HEALTH_TIMEOUT_SECONDS" api ||
+      { say "The API did not recover after maintenance; inspect the running release." >&2; return 1; }
+  fi
+  return "$status"
+}
+
+backup_persistent_media() {
+  local release=$1 base=$2
+  local browser=$base.browser-media.tar.gz app=$base.app-media.tar.gz inventory=$base.browser-media.ndjson
+  if ! compose_for "$release" run --rm --no-deps -T api \
+      node dist/browser-workbench/persistent-media-cli.js verify --quiesced </dev/null >"$inventory.partial" ||
+    ! node -e '
+      const fs = require("node:fs");
+      const readline = require("node:readline");
+      const { once } = require("node:events");
+      (async () => {
+        let first = true;
+        for await (const line of readline.createInterface({input: fs.createReadStream(process.argv[1])})) {
+          const record = JSON.parse(line);
+          if (first) {
+            if (record.version !== 1 || record.release !== process.argv[2] ||
+                !record.schema.includes("0032_browser_server_media")) throw new Error("Wrong release or schema");
+            first = false;
+          } else {
+            if (!/^persistent\/committed\/[0-9a-f-]{36}\.raw$/.test(record.path))
+              throw new Error("Unexpected committed media path");
+            if (!process.stdout.write(record.path + "\n")) await once(process.stdout, "drain");
+          }
+        }
+        if (first) throw new Error("Missing persistent media inventory");
+      })().catch(error => { console.error(error); process.exitCode = 1; });
+    ' "$inventory.partial" "$release" | compose_for "$release" run --rm --no-deps -T --entrypoint sh api -eu -c '
+      cd /data/browser-media
+      paths=$(mktemp)
+      trap '\''rm -f "$paths"'\'' EXIT
+      { if [ -d firmware ]; then printf "%s\n" firmware; fi
+        if [ -d library ]; then printf "%s\n" library; fi
+        cat; } >"$paths"
+      tar -czf - -T "$paths"
+    ' >"$browser.partial" ||
+    ! compose_for "$release" run --rm --no-deps -T --entrypoint sh api -eu -c '
+      cd /data && tar -czf - storage notes
+    ' </dev/null >"$app.partial" ||
+    ! gzip -t -- "$browser.partial" "$app.partial" ||
+    ! tar -tzf "$browser.partial" >/dev/null || ! tar -tzf "$app.partial" >/dev/null; then
+    rm -f -- "$inventory.partial" "$browser.partial" "$app.partial"
+    return 1
+  fi
+  chmod 640 -- "$inventory.partial" "$browser.partial" "$app.partial" || return 1
+  mv -- "$inventory.partial" "$inventory" &&
+    mv -- "$browser.partial" "$browser" &&
+    mv -- "$app.partial" "$app"
+}
+
+backup_database_contents() {
   local label=$1 release=${2:-} stamp partial browser_partial
-  mkdir -p -- "$BACKUP_DIR"
+  mkdir -p -- "$BACKUP_DIR" || return 1
   write_db_option_file
   stamp=$(date -u +%Y%m%dT%H%M%S%3NZ)
   BACKUP_FILE=$BACKUP_DIR/emucat-db-$stamp-$label.sql.gz
@@ -601,7 +685,12 @@ backup_database() {
     rm -f -- "$partial"
     return 1
   fi
-  if [[ -n $release ]] && grep -q 'target: /data/browser-media' "$RELEASES/$release/compose.yaml"; then
+  if [[ -n $release ]] && has_persistent_browser_media "$release"; then
+    if ! backup_persistent_media "$release" "${BACKUP_FILE%.sql.gz}"; then
+      rm -f -- "$partial"
+      return 1
+    fi
+  elif [[ -n $release ]] && grep -q 'target: /data/browser-media' "$RELEASES/$release/compose.yaml"; then
     browser_partial=${BACKUP_FILE%.sql.gz}.browser-media.tar.gz.partial
     # CLI imports share the deployment lock. The software API places immutable bytes before
     # committing metadata, and retirement never deletes bytes: backing up SQL first is safe.
@@ -616,11 +705,20 @@ backup_database() {
       rm -f -- "$partial" "$browser_partial"
       return 1
     fi
-    chmod 640 -- "$browser_partial"
-    mv -- "$browser_partial" "${browser_partial%.partial}"
+    chmod 640 -- "$browser_partial" && mv -- "$browser_partial" "${browser_partial%.partial}" || return 1
   fi
-  chmod 640 -- "$partial"
-  mv -- "$partial" "$BACKUP_FILE"
+  chmod 640 -- "$partial" && mv -- "$partial" "$BACKUP_FILE" || return 1
+  if [[ -n $release ]] && has_persistent_browser_media "$release"; then
+    local name=${BACKUP_FILE##*/} base="${BACKUP_FILE##*/}"
+    base=${base%.sql.gz}
+    if ! (cd "$BACKUP_DIR" && sha256sum -- "$name" "$base.browser-media.tar.gz" \
+        "$base.app-media.tar.gz" "$base.browser-media.ndjson" >"$base.sha256.partial") ||
+      ! chmod 640 -- "$BACKUP_DIR/$base.sha256.partial" ||
+      ! mv -- "$BACKUP_DIR/$base.sha256.partial" "$BACKUP_DIR/$base.sha256"; then
+      rm -f -- "$BACKUP_FILE" "$BACKUP_DIR/$base.sha256.partial"
+      return 1
+    fi
+  fi
   prune_backups
 }
 
@@ -633,7 +731,9 @@ prune_backups() {
   # Names start with a UTC timestamp, so glob order is age order.
   for ((index = 0; index < count - EMUCAT_BACKUP_RETENTION_COUNT; index++)); do
     say "Removing old backup ${files[index]##*/} (EMUCAT_BACKUP_RETENTION_COUNT=$EMUCAT_BACKUP_RETENTION_COUNT)"
-    rm -f -- "${files[index]}" "${files[index]%.sql.gz}.browser-media.tar.gz"
+    rm -f -- "${files[index]}" "${files[index]%.sql.gz}.browser-media.tar.gz" \
+      "${files[index]%.sql.gz}.app-media.tar.gz" "${files[index]%.sql.gz}.browser-media.ndjson" \
+      "${files[index]%.sql.gz}.sha256"
   done
 }
 
@@ -732,7 +832,8 @@ Usage: emucatctl <command> [options]
   check-update [--json]   Fetch the configured branch and report whether an update is available.
   update [--yes] [--expect COMMIT]
                           Deploy the newest commit of the configured branch.
-  backup                  Back up the application database now.
+  backup                  Back up the database and release-specific application media.
+  gc-browser-media        Verify current browser masters and remove unreachable candidates while stopped.
   import-browser-reference < PACKAGE
                           Validate and import the one private MARS browser reference package.
   import-browser-library [--expect SHA256] < PACKAGE
@@ -912,7 +1013,21 @@ cmd_update() {
 
   stage backing_up_database
   if [[ -n ${current:-} ]] || [[ -n $(applied_migrations 2>/dev/null || true) ]]; then
-    backup_database "${current:0:12}" "$current" || fail backup_failed "The application backup failed; nothing was changed"
+    if [[ -n ${current:-} ]] && has_persistent_browser_media "$current"; then
+      local running_api
+      running_api=$(compose_for "$current" ps --status running -q api) ||
+        fail backup_failed "Cannot determine whether the current API is running"
+      if [[ -n $running_api ]]; then
+        API_QUIESCED=1
+        compose_for "$current" stop -t 75 api ||
+          fail backup_failed "Cannot quiesce the current API; no migration was attempted"
+      fi
+      backup_database_contents "${current:0:12}" "$current" ||
+        fail backup_failed "The application backup failed; no migration was attempted"
+    else
+      backup_database "${current:0:12}" "$current" ||
+        fail backup_failed "The application backup failed; nothing was changed"
+    fi
     emit backup "${BACKUP_FILE##*/}"
     say "Backup ${BACKUP_FILE}"
   else
@@ -952,6 +1067,16 @@ cmd_backup() {
   say "Backup written to $BACKUP_FILE"
   [[ ! -f ${BACKUP_FILE%.sql.gz}.browser-media.tar.gz ]] ||
     say "Paired browser media backup: ${BACKUP_FILE%.sql.gz}.browser-media.tar.gz"
+}
+
+cmd_gc_browser_media() {
+  local current
+  acquire_lock || { say "An update is in progress." >&2; exit $EXIT_BUSY; }
+  current=$(current_commit)
+  [[ -n $current ]] && has_persistent_browser_media "$current" || abort "No persistent browser media release is deployed"
+  with_api_stopped "$current" compose_for "$current" run --rm --no-deps -T api \
+    node dist/browser-workbench/persistent-media-cli.js gc --quiesced </dev/null ||
+    abort "Browser media verification or cleanup failed"
 }
 
 cmd_import_browser_reference() {
@@ -1584,6 +1709,7 @@ main() {
     check-update) drop_privileges check-update "$@"; cmd_check_update "$@" ;;
     update) drop_privileges update "$@"; cmd_update "$@" ;;
     backup) drop_privileges backup "$@"; cmd_backup "$@" ;;
+    gc-browser-media) drop_privileges gc-browser-media "$@"; cmd_gc_browser_media "$@" ;;
     import-browser-reference) drop_privileges import-browser-reference "$@"; cmd_import_browser_reference "$@" ;;
     import-browser-library) drop_privileges import-browser-library "$@"; cmd_import_browser_library "$@" ;;
     import-browser-construction) drop_privileges import-browser-construction "$@"; cmd_import_browser_construction "$@" ;;

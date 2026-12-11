@@ -66,6 +66,7 @@ export interface BrowserDependencies {
   browserWorkbench?: { runtimeUrl: string; mediaRoot: string; protocol?: 1 | 2 } | undefined;
   browserConstructionRuntime?: ConstructionRuntime | undefined;
   browserLibraryMediaRoot?: string | undefined;
+  browserServerPersistenceEnabled?: boolean;
   storage: MediaStorage;
   /** Per-VM Markdown notes (decision 0053). Without it, the notes routes answer 503 notes_unavailable. */
   notes?: NotesStorage | undefined;

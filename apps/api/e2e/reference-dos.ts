@@ -103,7 +103,13 @@ export async function installAndBootReferenceDos(
     marker?: string;
     resumeSetup?: boolean;
     saveLocal?: boolean;
+    saveServer?: boolean;
     personalMedia?: boolean;
+    metrics?: Record<string, number>;
+    hybridHdd?: boolean;
+    readExisting?: { personalFloppy: boolean; floppyMarker?: string };
+    crossVm?: boolean;
+    reuseFloppy?: { original: string; updated?: string };
   } = {},
 ) {
   const display = page.getByRole('application', { name: 'Guest display' });
@@ -156,6 +162,11 @@ export async function installAndBootReferenceDos(
           : (await state.allTextContents())[0]?.trim() || 'state readout absent';
         const route = page.isClosed() ? 'closed' : new URL(page.url()).pathname;
         const dialog = page.isClosed() ? [] : await page.getByRole('alert').allTextContents();
+        const storage = page.isClosed()
+          ? []
+          : await page
+              .getByRole('region', { name: 'Storage Manager', exact: true })
+              .allTextContents();
         const evidence = process.env.EMUCAT_B5_DOS_EVIDENCE;
         if (lastFrame && evidence)
           await writeFile(
@@ -167,7 +178,7 @@ export async function installAndBootReferenceDos(
             },
           );
         throw new Error(
-          `Reference DOS ${machine}: ${label} (Workbench: ${current}; route: ${route}; navigation: ${navigation.join(', ')}; alerts: ${dialog.join(' ').slice(0, 300)})`,
+          `Reference DOS ${machine}: ${label} (Workbench: ${current}; route: ${route}; navigation: ${navigation.join(', ')}; alerts: ${dialog.join(' ').slice(0, 300)}; storage: ${storage.join(' ').slice(0, 600)})`,
           { cause },
         );
       });
@@ -238,13 +249,28 @@ export async function installAndBootReferenceDos(
       await taskbar('Media Bay').click();
       await bay.getByRole('button', { name: 'Personal Floppy Library', exact: true }).click();
     }
-    async function createBlank(name: string, capacity: '360' | '1200', drive: '0' | '1') {
+    async function createBlank(
+      name: string,
+      capacity: '360' | '1200',
+      drive: '0' | '1',
+      serverOnly = false,
+    ) {
       await openPersonal();
       await tool('New Blank').click();
       await personal.getByLabel('Name', { exact: true }).fill(name);
       await personal.getByLabel('Format', { exact: true }).selectOption(capacity);
-      await tool('Create Local Copy').click();
-      await personal.getByText('Personal floppy saved locally.', { exact: true }).waitFor();
+      if (options.saveServer) {
+        await personal
+          .getByLabel('Destination', { exact: true })
+          .selectOption(serverOnly ? 'server' : 'both');
+        await tool('Create Copy').click();
+        await personal
+          .getByText(serverOnly ? 'Server saved' : 'Local saved · Server saved', { exact: true })
+          .waitFor();
+      } else {
+        await tool('Create Local Copy').click();
+        await personal.getByText('Personal floppy saved locally.', { exact: true }).waitFor();
+      }
       await personal.getByLabel('Drive', { exact: true }).selectOption(drive);
       await tool('Insert').click();
       await personal.getByText(new RegExp(`Mounted in ${drive === '0' ? 'A' : 'B'}`)).waitFor();
@@ -300,7 +326,7 @@ export async function installAndBootReferenceDos(
       );
     }
 
-    await createBlank(low, '360', '0');
+    await createBlank(low, '360', '0', options.crossVm);
     await format('A');
     await record('A', first);
     await taskbar('Personal Floppy Library').click();
@@ -335,8 +361,14 @@ export async function installAndBootReferenceDos(
       .waitFor();
     await storage.getByRole('checkbox', { name: `Select ${high}` }).uncheck();
     await storage.getByRole('checkbox', { name: 'Select hard disk' }).uncheck();
-    await storage.getByRole('button', { name: 'Save Local', exact: true }).click();
-    await row(low).getByText('Saved locally', { exact: true }).waitFor();
+    await storage
+      .getByRole('button', {
+        name: options.crossVm ? 'Save Server' : options.saveServer ? 'Save Both' : 'Save Local',
+        exact: true,
+      })
+      .click();
+    if (!options.crossVm) await row(low).getByText('Saved locally', { exact: true }).waitFor();
+    if (options.saveServer) await row(low).getByText('Saved on Server', { exact: true }).waitFor();
     await row(high)
       .getByText(/Modified/)
       .waitFor();
@@ -361,8 +393,69 @@ export async function installAndBootReferenceDos(
     await personal.getByText(/Mounted in B/).waitFor();
     await readFloppy('B', first);
   }
+  async function reuseFloppy(original: string, updated?: string) {
+    const bay = page.getByRole('region', { name: 'Media Bay', exact: true });
+    const personal = page.getByRole('region', { name: 'Personal Floppy Library', exact: true });
+    const prompt = /(?:^|\n)[AC]>\s*$/i;
+    await taskbar('Media Bay').click();
+    await bay.getByRole('button', { name: 'Personal Floppy Library', exact: true }).click();
+    await personal.getByRole('button', { name: /^Ejected marker ·/ }).click();
+    await personal.getByLabel('Drive', { exact: true }).selectOption('1');
+    await personal.getByRole('button', { name: 'Insert', exact: true }).click();
+    await personal.getByText(/Mounted in B/).waitFor();
+    await command('type B:\\b5a.txt');
+    await waitForScreen('Server floppy marker', new RegExp(`^\\s*${original}\\s*$`, 'im'));
+    if (!updated) return;
+    await command(`echo ${updated}>B:\\b5a.txt`);
+    await waitForScreen('guest prompt after floppy write', prompt);
+    await taskbar('Machine Control').click();
+    await control('Stop').click();
+    await vi.waitFor(async () => expect(await state.textContent()).toBe('Stopped'));
+    await control('Storage Manager').click();
+    const storage = page.getByRole('region', { name: 'Storage Manager', exact: true });
+    const row = storage.getByRole('row').filter({ hasText: 'Ejected marker' });
+    await row.getByText(/Modified/).waitFor();
+    const hardDisk = storage.getByRole('checkbox', { name: 'Select hard disk' });
+    if (await hardDisk.isChecked()) await hardDisk.uncheck();
+    await storage.getByRole('button', { name: 'Save Server', exact: true }).click();
+    await row.getByText('Saved on Server', { exact: true }).waitFor();
+  }
   try {
+    const observe = (key: string, since: number) => {
+      if (options.metrics) options.metrics[key] = Math.round(performance.now() - since);
+    };
+    async function stopAndCapture(key: string) {
+      await taskbar('Machine Control').click();
+      const started = performance.now();
+      await control('Stop').click();
+      await vi.waitFor(async () => expect(await state.textContent()).toBe('Stopped'));
+      observe(key, started);
+    }
+    const markerOnDisk = (value: string) => new RegExp(`^\\s*${value}\\s*$`, 'im');
+    async function writeMarker(value: string) {
+      await command(`echo ${value}>b2.txt`);
+      await waitForScreen(
+        'marker written',
+        new RegExp(`^C>echo ${value}>b2\\.txt\\s*\\n+\\s*C>\\s*$`, 'im'),
+      );
+    }
+    const bootedAt = performance.now();
+    if (options.reuseFloppy) {
+      await boot(options.readExisting ? 'C' : 'A');
+      await reuseFloppy(options.reuseFloppy.original, options.reuseFloppy.updated);
+      return;
+    }
+    if (options.readExisting) {
+      await boot('C');
+      observe('restoredGuestPromptMs', bootedAt);
+      await command('type b2.txt');
+      await waitForScreen('restored HDD marker', new RegExp(`^\\s*${marker}\\s*$`, 'im'));
+      if (options.readExisting.personalFloppy)
+        await reuseFloppy(options.readExisting.floppyMarker ?? `${marker}a`);
+      return;
+    }
     await boot('A');
+    observe('firstGuestPromptMs', bootedAt);
     await command('ver');
     await waitForScreen('PC-DOS 3.30', /DOS Version\s+3[.,]30[\s\S]*A>\s*$/i);
     if (!options.abi3) {
@@ -436,13 +529,88 @@ export async function installAndBootReferenceDos(
     );
     await command('type b2.txt');
     await waitForScreen('guest marker', new RegExp(`^\\s*${marker}\\s*$`, 'im'));
+    const capturedAt = performance.now();
     await control('Stop').click();
     await vi.waitFor(async () => expect(await state.textContent()).toBe('Stopped'));
-    if (options.saveLocal) {
+    observe('terminalCaptureMs', capturedAt);
+    if (options.hybridHdd) {
+      const storage = page.getByRole('region', { name: 'Storage Manager', exact: true });
+      const hdd = storage.getByRole('row').filter({ hasText: 'Hard disk' });
+      async function save(destination: 'Local' | 'Server' | 'Both') {
+        await taskbar('Machine Control').click();
+        await control('Storage Manager').click();
+        const started = performance.now();
+        await storage.getByRole('button', { name: `Save ${destination}`, exact: true }).click();
+        if (destination !== 'Server')
+          await hdd.getByText('Saved locally', { exact: true }).waitFor();
+        if (destination !== 'Local')
+          await hdd.getByText('Saved on Server', { exact: true }).waitFor();
+        observe(`save${destination}Ms`, started);
+        if (options.metrics) {
+          const { usage } = await page.evaluate(
+            () => Reflect.get(navigator, 'storage').estimate() as Promise<{ usage?: number }>,
+          );
+          if (usage !== undefined) options.metrics[`originUsageAfter${destination}Bytes`] = usage;
+        }
+      }
+      async function reloadAndRead(
+        value: string,
+        source: 'Local' | 'Server',
+        metric = `coldRestart${source}Ms`,
+      ) {
+        await page.reload();
+        await vi.waitFor(async () => expect(await state.textContent()).toBe('Ready'));
+        const started = performance.now();
+        await control('Start').click();
+        if (source === 'Server') {
+          const choice = storage.getByRole('group', { name: 'Source selection' });
+          await choice.getByText(/Divergent content/).waitFor();
+          await choice.getByRole('button', { name: 'Use Server', exact: true }).click();
+        }
+        await boot('C');
+        observe(metric, started);
+        await command('type b2.txt');
+        await waitForScreen(`${source} marker after full reload`, markerOnDisk(value));
+      }
+      await save('Local');
+      await reloadAndRead(marker, 'Local');
+      await writeMarker(`${marker}s`);
+      await stopAndCapture('secondCaptureMs');
+      await save('Server');
+      await reloadAndRead(`${marker}s`, 'Server');
+      await writeMarker(`${marker}b`);
+      await stopAndCapture('thirdCaptureMs');
+      await taskbar('Machine Control').click();
+      await control('Storage Manager').click();
+      page.once('dialog', (dialog) => dialog.accept());
+      await storage
+        .getByRole('button', { name: 'Review and Overwrite Local', exact: true })
+        .click();
+      await hdd.getByText('Saved locally', { exact: true }).waitFor();
+      // Advance the capture again so Both must write the same new bytes to both destinations.
+      await taskbar('Machine Control').click();
+      await control('Start').click();
+      await boot('C');
+      await writeMarker(marker);
+      await stopAndCapture('bothCaptureMs');
+      await save('Both');
+      await reloadAndRead(marker, 'Local', 'coldRestartBothMs');
+      return;
+    }
+    if (options.saveLocal || options.saveServer) {
       await control('Storage Manager').click();
       const storage = page.getByRole('region', { name: 'Storage Manager', exact: true });
-      await storage.getByRole('button', { name: 'Save Local', exact: true }).click();
-      await storage.getByText('Saved locally', { exact: true }).waitFor();
+      const saving = performance.now();
+      await storage
+        .getByRole('button', {
+          name: options.saveServer ? 'Save Server' : 'Save Local',
+          exact: true,
+        })
+        .click();
+      await storage
+        .getByText(options.saveServer ? 'Saved on Server' : 'Saved locally', { exact: true })
+        .waitFor();
+      observe('saveMs', saving);
       await page.reload();
       await vi.waitFor(async () => expect(await state.textContent()).toBe('Ready'));
       const ejectInstall = page
@@ -453,13 +621,17 @@ export async function installAndBootReferenceDos(
         await vi.waitFor(async () => expect(await ejectInstall.isEnabled()).toBe(false));
       }
     }
+    const restoring = performance.now();
     await control('Start').click();
     await boot('C');
+    observe('coldRestartToPromptMs', restoring);
     await command('type b2.txt');
     await waitForScreen(
-      options.saveLocal
-        ? 'guest marker after Local save and full page reload'
-        : 'guest marker after a second cold boot',
+      options.saveServer
+        ? 'guest marker after Server save and full page reload'
+        : options.saveLocal
+          ? 'guest marker after Local save and full page reload'
+          : 'guest marker after a second cold boot',
       new RegExp(`^\\s*${marker}\\s*$`, 'im'),
     );
     if (options.personalMedia) await checkPersonalMedia();

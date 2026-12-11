@@ -25,6 +25,7 @@ export async function startB3App(overrides: Partial<BrowserDependencies>) {
 export async function populateAndUpgradeB3(
   context: Awaited<ReturnType<typeof startB3App>>,
   mediaRoot: string,
+  migrationsDirectory?: string,
 ) {
   if (!b3PackagePath) throw new Error('Supply EMUCAT_HARDWARE_TEST_PACKAGE');
   await importHardwareLibrary(
@@ -32,5 +33,5 @@ export async function populateAndUpgradeB3(
     mediaRoot,
     verifyHardwarePackage(await readFile(b3PackagePath)),
   );
-  await migrate(context.database.options);
+  await migrate(context.database.options, migrationsDirectory);
 }

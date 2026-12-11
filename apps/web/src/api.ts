@@ -1,4 +1,13 @@
 import {
+  persistentReceiptSchema,
+  persistentSaveReceiptSchema,
+  persistentSourceSchema,
+  personalServerListSchema,
+  type PersistentMedia,
+  type PersistentRevision,
+  type PersistentSave,
+} from '@emucat/contracts';
+import {
   BROWSER_SCREENSHOT_MAX_BYTES,
   browserWorkbenchLaunchSchema,
   browserCreatorConfigurationsSchema,
@@ -450,6 +459,82 @@ export function fetchBrowserLaunch(vm: BrowserVmIdentity, signal?: AbortSignal) 
   });
 }
 
+function serverMediaPath(vm: BrowserVmIdentity, media: PersistentMedia) {
+  return media.kind === 'hard-disk'
+    ? `${relative(browserVmApiPath(vm))}/server-media/${encodeURIComponent(media.vmId)}`
+    : `/browser/personal-media/${encodeURIComponent(media.id)}`;
+}
+
+export function discoverBrowserServerMedia(
+  vm: BrowserVmIdentity,
+  media: PersistentMedia,
+  signal: AbortSignal,
+) {
+  return requestJson(serverMediaPath(vm, media), persistentSourceSchema, { signal });
+}
+
+export function readBrowserServerMedia(
+  vm: BrowserVmIdentity,
+  source: PersistentRevision,
+  signal: AbortSignal,
+) {
+  return fetchVerifiedBrowserBytes(
+    `${serverMediaPath(vm, source.media)}/revision/${encodeURIComponent(source.revision)}`,
+    source,
+    signal,
+    `"${source.revision}"`,
+  );
+}
+
+export function saveBrowserServerMedia(
+  vm: BrowserVmIdentity,
+  save: PersistentSave,
+  capture: ArrayBuffer,
+  signal: AbortSignal,
+) {
+  const metadata = new TextEncoder().encode(JSON.stringify(save));
+  const header = btoa(String.fromCharCode(...metadata))
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/, '');
+  return requestJson(serverMediaPath(vm, save.media), persistentSaveReceiptSchema, {
+    method: 'PUT',
+    bytes: new Blob([capture]),
+    headers: { 'x-emucat-media-save': header },
+    signal,
+  });
+}
+
+export function reconcileBrowserServerMedia(
+  vm: BrowserVmIdentity,
+  save: PersistentSave,
+  signal: AbortSignal,
+) {
+  return requestJson(`${serverMediaPath(vm, save.media)}/receipt`, persistentReceiptSchema, {
+    method: 'POST',
+    body: save,
+    signal,
+  });
+}
+
+export function listServerPersonalFloppies(signal: AbortSignal, after?: string) {
+  return requestJson(`/browser/personal-media${queryString({ after })}`, personalServerListSchema, {
+    signal,
+  });
+}
+
+export async function changeServerPersonalFloppy(
+  id: string,
+  expected: string,
+  signal: AbortSignal,
+  label?: string,
+) {
+  const path = `/browser/personal-media/${encodeURIComponent(id)}`;
+  await (label === undefined
+    ? send(path, { method: 'DELETE', headers: { 'if-match': `"${expected}"` }, signal })
+    : send(path, { method: 'PATCH', body: { expected, label }, signal }));
+}
+
 export async function fetchCreatorConfigurations(signal: AbortSignal) {
   const items: BrowserCreatorConfiguration[] = [];
   let offset = 0;
@@ -492,14 +577,19 @@ async function fetchVerifiedBrowserBytes(
   path: string,
   expected: { size: number; sha256: string },
   signal: AbortSignal,
+  etag?: string,
 ): Promise<ArrayBuffer> {
   const response = await send(path, { signal });
-  if (!response.body || Number(response.headers.get('content-length')) !== expected.size) {
+  if (
+    !response.body ||
+    Number(response.headers.get('content-length')) !== expected.size ||
+    (etag !== undefined && response.headers.get('etag') !== etag)
+  ) {
     await response.body?.cancel();
     throw new ApiRequestError(
       502,
       'browser_asset_invalid',
-      'Browser media length could not be verified',
+      'Browser media length or revision could not be verified',
     );
   }
   const reader = response.body.getReader();

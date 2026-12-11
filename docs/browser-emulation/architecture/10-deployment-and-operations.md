@@ -2,6 +2,10 @@
 
 **S [E9].** Compose has app/API split, MariaDB infrastructure, configured app UID, media/notes binds; reverse proxies serve `/api` and currently document 80m limits. `emucatctl` controls releases and DB dump; rollback refuses unknown applied migrations. ADR 0035 locates persistent files under `/opt/emucat`. MARS is test, MOON is production (from `main`); this document describes future changes, no host was accessed.
 
+The [B5b persistence guide](../b4-r1/b5/b5b-server-persistence.md) records the concrete directory and
+backup layout, including the maintenance barrier implemented in `emucatctl`. The
+[B5b completion report](../b4-r1/b5/b5b-completion-report.md) is the release-specific status and runbook.
+
 ```mermaid
 flowchart LR
   Browser --> TLS["Existing HTTPS reverse proxy"]

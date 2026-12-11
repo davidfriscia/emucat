@@ -33,6 +33,7 @@ const envSchema = z.object({
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   LOG_PRETTY: booleanFlag.default(false),
   BROWSER_EMULATION_ENABLED: emptyAsUndefined(booleanFlag.default(false)),
+  BROWSER_SERVER_PERSISTENCE_ENABLED: emptyAsUndefined(booleanFlag.default(false)),
   BROWSER_RUNTIME_URL: emptyAsUndefined(browserRuntimeUrlSchema.optional()),
   BROWSER_RUNTIME_PROTOCOL: z.enum(['1', '2']).default('1'),
   BROWSER_CONSTRUCTION_RUNTIME_URL: emptyAsUndefined(browserRuntimeUrlSchema.optional()),
@@ -202,6 +203,7 @@ export interface Config {
   browserRuntimeProtocol: 1 | 2;
   browserConstructionRuntime: { url: string; pinPath: string; archivePath: string } | undefined;
   browserMediaPath: string;
+  browserServerPersistenceEnabled: boolean;
   database: {
     host: string;
     port: number;
@@ -312,6 +314,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
           }
         : undefined,
     browserMediaPath: absolute(values.BROWSER_MEDIA_PATH),
+    browserServerPersistenceEnabled: values.BROWSER_SERVER_PERSISTENCE_ENABLED,
     database: {
       host: values.DB_HOST,
       port: values.DB_PORT,

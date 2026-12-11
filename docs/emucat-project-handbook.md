@@ -64,6 +64,13 @@ maps the Workbench's application-origin OPFS repository, personal floppy working
 Save Local. Migration `0031_browser_local_storage_identity` adds identity metadata only; the candidate
 introduces no server-side guest image writes, runtime upgrades, or native Agent changes.
 
+The [B5b Server/Both candidate](browser-emulation/b4-r1/b5/b5b-completion-report.md) adds one private
+current master per browser HDD or personal floppy (`0032_browser_server_media`), scoped CAS/receipts,
+independent Workbench source selection, and a paired quiescent backup/GC procedure. The feature defaults
+off. Local and Server share the 49,090,560-byte envelope; the exact immutable runtime binding still
+gates admission. See the [storage implementation](browser-emulation/b4-r1/b5/b5b-server-persistence.md) and
+[capacity gate](browser-emulation/b4-r1/b5/b5b-hdd-capacity-assessment.md). No new runtime or Agent.
+
 The authorized [B2 Workbench](browser-emulation/b2-completion-report.md) adds owner-only execution of the
 existing IBM AT reference VM (`apps/web/src/workbench`, `apps/api/src/routes/browser-workbench.ts`),
 with migration `0023_browser_reference_workbench` and managed import in `apps/api/src/browser-workbench`.

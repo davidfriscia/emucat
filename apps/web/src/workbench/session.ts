@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type RefObject } from 'react';
 import type {
   BrowserWorkbenchLaunch,
   BrowserVmIdentity,
+  PersistentSave,
   Pcx86FirmwareRole,
 } from '@emucat/contracts';
 import {
@@ -29,6 +30,17 @@ import {
 import { compatibleFloppy, hardDiskIdentity, validateRawGeometry } from './personal-media';
 import { PCx86Adapter, WorkbenchRefusal } from './pcx86-adapter';
 import { PCx86Abi3Adapter } from './pcx86-abi3-adapter';
+import {
+  acquireServer,
+  discoverLocal,
+  discoverServer,
+  publishServer,
+  resolveSources,
+  ServerSaveError,
+  summarizeSources,
+  type SourceName,
+  type SourcePair,
+} from './server-media';
 
 type State =
   'Ready' | 'Starting' | 'Running' | 'Paused' | 'Stopping' | 'Stopped' | 'Faulted' | 'Closed';
@@ -48,8 +60,27 @@ type WorkingCopy = {
   writable: boolean;
   outcome: string;
   conflict?: { revision: string; sha256: string };
+  hybrid?: {
+    sources: SourcePair;
+    selected: SourceName | 'initial';
+    initialDigest: string;
+    localPending?: boolean;
+    localUnknown?: boolean;
+    serverPending?: boolean;
+    serverOutcome?: string;
+    serverConflict?: { revision: string; sha256: string };
+    attempt?: PersistentSave;
+  };
 };
-export type StorageRow = Omit<WorkingCopy, 'bytes'> & { dirty: boolean };
+export type StorageRow = Omit<WorkingCopy, 'bytes'> & {
+  dirty: boolean;
+  localSaveable: boolean;
+  serverSaveable: boolean;
+};
+type SourceTarget =
+  { kind: 'hard-disk' } | { kind: 'floppy'; bay: DriveIndex; member: CollectionMember };
+type SourceReview = { target: SourceTarget; sources: SourcePair; resolution: 'choose' | 'blocked' };
+type SourceConfirmation = { source: SourceName; sources: SourcePair };
 type DiskSource =
   | Exclude<LocalDiscovery, { state: 'available' }>
   | { state: 'available'; revision: string }
@@ -63,6 +94,7 @@ export function useWorkbenchSession(
   frame: RefObject<HTMLDivElement | null>,
   library: WorkbenchLibrary,
   storage?: LocalMediaRepository,
+  openStorageReview?: () => void,
 ) {
   const adapter = useRef<WorkbenchAdapter | null>(null);
   const media = useRef<Inputs | null>(null);
@@ -77,32 +109,45 @@ export function useWorkbenchSession(
   const working = useRef(new Map<string, WorkingCopy>());
   const operation = useRef(false);
   const scope = useRef<AbortController | null>(null);
+  const saveCancellation = useRef<AbortController | null>(null);
   const statusPending = useRef(false);
   const recoveringInput = useRef(false);
   const [state, setState] = useState<State>('Ready');
   const [status, setStatus] = useState<WorkbenchStatus | null>(null);
   const [pending, setPending] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState('');
   const [fault, setFault] = useState('');
   const [preview, setPreview] = useState<Blob | null>(null);
   const [storageRows, setStorageRows] = useState<StorageRow[]>([]);
   const [storageSource, setStorageSource] = useState<DiskSource | null>(null);
+  const [sourceReview, setSourceReview] = useState<SourceReview | null>(null);
   const [storageEpoch, setStorageEpoch] = useState(0);
 
   function showStorage() {
     setStorageRows(
       [...working.current.values()].map(
-        ({ id, media, digest, committedDigest, revision, writable, outcome, conflict }) => ({
-          id,
-          media,
-          digest,
-          committedDigest,
-          revision,
-          writable,
-          outcome,
-          ...(conflict ? { conflict } : {}),
-          dirty: digest !== committedDigest,
-        }),
+        ({ id, media, digest, committedDigest, revision, writable, outcome, conflict, hybrid }) => {
+          const serverSaved =
+            hybrid?.sources.server.state === 'available' && hybrid.sources.server.sha256 === digest;
+          const changed = hybrid ? digest !== hybrid.initialDigest : digest !== committedDigest;
+          return {
+            id,
+            media,
+            digest,
+            committedDigest,
+            revision,
+            writable,
+            outcome,
+            ...(conflict ? { conflict } : {}),
+            ...(hybrid ? { hybrid } : {}),
+            dirty:
+              (digest !== committedDigest && !serverSaved && changed) ||
+              !!(hybrid?.localPending || hybrid?.serverPending),
+            localSaveable: writable && (digest !== committedDigest || !!hybrid?.localPending),
+            serverSaveable: !!hybrid && (!serverSaved || !!hybrid.serverPending),
+          };
+        },
       ),
     );
   }
@@ -244,15 +289,115 @@ export function useWorkbenchSession(
     }
   }
 
-  function start(useBaseline = false) {
+  async function selectMedia(
+    identity: LocalMedia,
+    target: SourceTarget,
+    signal: AbortSignal,
+    confirmation?: SourceConfirmation,
+  ) {
+    const [local, server] = await Promise.all([
+      discoverLocal(storage, identity, signal),
+      discoverServer(vm, identity, signal),
+    ]);
+    signal.throwIfAborted();
+    const sources = summarizeSources(local, server);
+    if (identity.kind === 'hard-disk') setStorageSource(sources.local);
+    const decision = resolveSources(sources);
+    const sameChoice =
+      confirmation &&
+      JSON.stringify(confirmation.sources) === JSON.stringify(sources) &&
+      sources[confirmation.source].state === 'available';
+    if (
+      (confirmation && !sameChoice) ||
+      (!confirmation && (decision === 'choose' || decision === 'blocked'))
+    ) {
+      setSourceReview({
+        target,
+        sources,
+        resolution: decision === 'blocked' ? 'blocked' : 'choose',
+      });
+      openStorageReview?.();
+      throw new WorkbenchRefusal(
+        decision === 'blocked'
+          ? 'No verified source can be used. Review the sources and recheck storage.'
+          : 'Review the sources and explicitly choose which revision to use.',
+      );
+    }
+    const selected = sameChoice && confirmation ? confirmation.source : decision;
+    setSourceReview(null);
+    if (selected === 'server' && server.state === 'available') {
+      try {
+        const bytes = await acquireServer(vm, server.value, signal);
+        return { selected, sources, bytes, identity: server.value.media } as const;
+      } catch (error) {
+        signal.throwIfAborted();
+        throw new WorkbenchRefusal(
+          'The selected server revision could not be acquired. Recheck sources.',
+          { cause: error },
+        );
+      }
+    }
+    if (selected === 'local' && local.state === 'available')
+      return { selected, sources, bytes: local.bytes, identity: local.media } as const;
+    if (selected === 'initial' && identity.kind === 'hard-disk')
+      return { selected, sources, bytes: undefined, identity } as const;
+    throw new WorkbenchRefusal('No saved copy exists for this personal floppy.');
+  }
+
+  function hybridCopy(
+    id: string,
+    picked: Awaited<ReturnType<typeof selectMedia>>,
+    bytes: ArrayBuffer,
+    digest: string,
+  ): WorkingCopy {
+    const { local, server } = picked.sources;
+    const otherLocal = local.state === 'available' && local.sha256 !== digest;
+    const otherServer = server.state === 'available' && server.sha256 !== digest;
+    return {
+      id,
+      media: picked.identity,
+      bytes,
+      digest,
+      committedDigest: local.state === 'available' ? local.sha256 : '',
+      revision: local.state === 'unavailable' ? null : local.revision,
+      writable: !!storage?.canWrite,
+      outcome: '',
+      ...(otherLocal ? { conflict: { revision: local.revision, sha256: local.sha256 } } : {}),
+      hybrid: {
+        sources: picked.sources,
+        selected: picked.selected,
+        initialDigest: digest,
+        ...(otherServer
+          ? { serverConflict: { revision: server.revision, sha256: server.sha256 } }
+          : {}),
+      },
+    };
+  }
+
+  function start(useBaseline = false, confirmation?: SourceConfirmation) {
     if (state !== 'Ready' && state !== 'Stopped') return;
     asynchronous(async (signal) => {
+      if (
+        [...working.current.values()].some(
+          ({ hybrid }) =>
+            hybrid?.attempt ||
+            hybrid?.localUnknown ||
+            hybrid?.localPending ||
+            hybrid?.serverPending,
+        )
+      )
+        throw new WorkbenchRefusal('Reconcile pending saves before restarting the guest.');
       setState('Starting');
       if (!media.current) {
         const fetchSignal = AbortSignal.any([signal, AbortSignal.timeout(45_000)]);
-        const local = await localHardDisk(fetchSignal, useBaseline);
+        const id = launch.serverPersistence ? await hardDiskIdentity(launch) : null;
+        const picked = id
+          ? await selectMedia(id, { kind: 'hard-disk' }, fetchSignal, confirmation)
+          : null;
+        const local = picked ? null : await localHardDisk(fetchSignal, useBaseline);
         const choice = local?.source;
-        const diskBytes = choice?.state === 'available' ? choice.bytes : undefined;
+        const diskBytes =
+          picked?.bytes ?? (choice?.state === 'available' ? choice.bytes : undefined);
         if ('kind' in launch) {
           const firmware = new Map<string, ArrayBuffer>();
           const selectedDisk = launch.media.hardDisk?.slots[0]?.selected;
@@ -316,7 +461,13 @@ export function useWorkbenchSession(
         }
         const selected = media.current;
         const bytes = 'image' in selected ? selected.image : selected.disk;
-        if (local && bytes && choice) {
+        if (picked && bytes) {
+          const source = picked.selected === 'initial' ? null : picked.sources[picked.selected];
+          const digest = source?.state === 'available' ? source.sha256 : await mediaDigest(bytes);
+          signal.throwIfAborted();
+          working.current.set(HDD, hybridCopy(HDD, picked, bytes, digest));
+          showStorage();
+        } else if (local && bytes && choice) {
           const digest = choice.state === 'available' ? choice.sha256 : await mediaDigest(bytes);
           signal.throwIfAborted();
           working.current.set(HDD, {
@@ -417,7 +568,8 @@ export function useWorkbenchSession(
         if (!copy) throw new Error('Captured media did not match the session working copies.');
         const digest = await mediaDigest(bytes);
         const { conflict, ...retained } = copy;
-        const sameRevision = conflict && digest === copy.digest;
+        const sameRevision = conflict && (copy.hybrid || digest === copy.digest);
+        if (retained.hybrid && digest !== copy.digest) delete retained.hybrid.serverOutcome;
         next.set(id, {
           ...retained,
           bytes,
@@ -451,7 +603,11 @@ export function useWorkbenchSession(
     }, state);
   }
 
-  function exchange(bay: DriveIndex, member: CollectionMember | null) {
+  function exchange(
+    bay: DriveIndex,
+    member: CollectionMember | null,
+    confirmation?: SourceConfirmation,
+  ) {
     const live = state === 'Running' || state === 'Paused';
     if (!live && state !== 'Ready' && state !== 'Stopped') return;
     asynchronous(async (signal) => {
@@ -491,39 +647,55 @@ export function useWorkbenchSession(
               throw new WorkbenchRefusal(
                 'This session has reached its personal floppy working-copy limit.',
               );
-            if (!storage)
+            if (!storage && !launch.serverPersistence)
               throw new WorkbenchRefusal('Local personal media storage is unavailable.');
-            try {
-              releaseLease = await storage.holdPersonal(member.personal.id, signal);
-            } catch (error) {
-              throw new WorkbenchRefusal('The personal floppy could not be acquired.', {
-                cause: error,
-              });
+            if (storage?.canWrite) {
+              try {
+                releaseLease = await storage.holdPersonal(member.personal.id, signal);
+              } catch (error) {
+                throw new WorkbenchRefusal('The personal floppy could not be acquired.', {
+                  cause: error,
+                });
+              }
             }
-            const source = await storage.discover(member.personal, readSignal);
-            if (source?.state !== 'available' || source.media.kind !== 'personal-floppy')
-              throw new WorkbenchRefusal(
-                source?.state === 'unavailable'
-                  ? source.reason
-                  : 'The personal floppy is not available locally.',
+            if (launch.serverPersistence) {
+              const picked = await selectMedia(
+                member.personal,
+                { kind: 'floppy', bay, member },
+                readSignal,
+                confirmation,
               );
-            try {
-              validateRawGeometry(source.bytes, source.media.chs, true);
-            } catch (error) {
-              throw new WorkbenchRefusal('The personal floppy geometry is incompatible.', {
-                cause: error,
-              });
+              const pickedSource =
+                picked.selected === 'initial' ? null : picked.sources[picked.selected];
+              if (!picked.bytes || pickedSource?.state !== 'available')
+                throw new WorkbenchRefusal('The selected floppy could not be verified.');
+              copy = hybridCopy(member.personal.id, picked, picked.bytes, pickedSource.sha256);
+            } else {
+              const source = await storage?.discover(member.personal, readSignal);
+              if (source?.state !== 'available' || source.media.kind !== 'personal-floppy')
+                throw new WorkbenchRefusal(
+                  source?.state === 'unavailable'
+                    ? source.reason
+                    : 'The personal floppy is not available locally.',
+                );
+              try {
+                validateRawGeometry(source.bytes, source.media.chs, true);
+              } catch (error) {
+                throw new WorkbenchRefusal('The personal floppy geometry is incompatible.', {
+                  cause: error,
+                });
+              }
+              copy = {
+                id: source.media.id,
+                media: source.media,
+                bytes: source.bytes,
+                digest: source.sha256,
+                committedDigest: source.sha256,
+                revision: source.revision,
+                writable: !!storage?.canWrite,
+                outcome: '',
+              };
             }
-            copy = {
-              id: source.media.id,
-              media: source.media,
-              bytes: source.bytes,
-              digest: source.sha256,
-              committedDigest: source.sha256,
-              revision: source.revision,
-              writable: storage.canWrite,
-              outcome: '',
-            };
           }
           floppy = {
             id: copy.id,
@@ -555,6 +727,7 @@ export function useWorkbenchSession(
               throw new Error('The eject capture did not match the outgoing working copy.');
             const digest = await mediaDigest(bytes);
             if (signal.aborted) return;
+            if (outgoing.hybrid && digest !== outgoing.digest) delete outgoing.hybrid.serverOutcome;
             working.current.set(id, { ...outgoing, bytes, digest, outcome: '' });
           }
           setStatus(next);
@@ -575,51 +748,249 @@ export function useWorkbenchSession(
     }, state);
   }
 
-  function saveLocal(ids: ReadonlySet<string>, overwrite?: { id: string; revision: string }) {
-    if (!storage || state !== 'Stopped') return;
-    asynchronous(async (signal) => {
-      for (const [id, copy] of working.current) {
-        if (!ids.has(id) || !copy.writable || copy.digest === copy.committedDigest) continue;
-        try {
-          const target =
-            overwrite?.id === id && overwrite.revision === copy.conflict?.revision
-              ? overwrite.revision
-              : copy.revision;
-          validateRawGeometry(copy.bytes, copy.media.chs, copy.media.kind === 'personal-floppy');
-          const revision = await storage.save(copy.media, copy.bytes, target, signal);
-          if (signal.aborted) return;
-          const retained = { ...copy };
-          delete retained.conflict;
-          working.current.set(id, {
-            ...retained,
-            revision,
-            committedDigest: copy.digest,
-            outcome: 'Saved locally',
-          });
-          if (id === HDD) setStorageSource({ state: 'available', revision });
-        } catch (error) {
-          if (signal.aborted) return;
-          const reason =
-            error instanceof Error ? error.message : 'Local save could not be verified.';
-          const current =
-            error instanceof LocalMediaError && error.code === 'conflict'
-              ? await storage.discover(copy.media, signal)
-              : null;
-          if (signal.aborted) return;
-          const retained = { ...copy };
-          delete retained.conflict;
-          working.current.set(id, {
-            ...retained,
-            outcome: reason,
-            ...(current?.state === 'available'
-              ? { conflict: { revision: current.revision, sha256: current.sha256 } }
-              : {}),
-          });
-        }
-        showStorage();
+  type Overwrite = { id: string; revision: string };
+  async function commitLocal(copy: WorkingCopy, signal: AbortSignal, overwrite?: Overwrite) {
+    if (!storage || !copy.writable) return;
+    const { id, hybrid } = copy;
+    if (copy.digest === copy.committedDigest && !hybrid?.localPending) return;
+    try {
+      let expected = copy.revision;
+      if (hybrid?.sources.local.state === 'unavailable' && !hybrid.localUnknown) {
+        const current = await discoverLocal(storage, copy.media, signal);
+        if (current.state === 'unavailable')
+          throw new LocalMediaError('unavailable', current.reason);
+        if (current.state === 'available' && current.sha256 !== copy.digest)
+          throw new LocalMediaError(
+            'conflict',
+            'Review the current Local revision before overwriting.',
+          );
+        expected = current.revision;
       }
-      setStorageEpoch((epoch) => epoch + 1);
+      if (copy.conflict) {
+        if (overwrite?.id !== id || overwrite.revision !== copy.conflict.revision)
+          throw new LocalMediaError(
+            'conflict',
+            'Review the current Local revision before overwriting.',
+          );
+        expected = overwrite.revision;
+      }
+      validateRawGeometry(copy.bytes, copy.media.chs, copy.media.kind === 'personal-floppy');
+      const revision = await storage.save(copy.media, copy.bytes, expected, signal);
+      signal.throwIfAborted();
+      delete copy.conflict;
+      copy.revision = revision;
+      copy.committedDigest = copy.digest;
+      copy.outcome = 'Saved locally';
+      if (hybrid) {
+        hybrid.initialDigest = copy.digest;
+        hybrid.sources.local = { state: 'available', revision, sha256: copy.digest };
+        delete hybrid.localPending;
+        delete hybrid.localUnknown;
+      }
+      if (id === HDD) setStorageSource({ state: 'available', revision });
+    } catch (error) {
+      if (signal.aborted) return;
+      copy.outcome = error instanceof Error ? error.message : 'Local save could not be verified.';
+      if (
+        error instanceof LocalMediaError &&
+        (error.code === 'conflict' || error.code === 'unknown')
+      ) {
+        const current = await discoverLocal(storage, copy.media, signal);
+        if (current.state === 'available' && current.sha256 === copy.digest && hybrid) {
+          delete copy.conflict;
+          delete hybrid.localPending;
+          delete hybrid.localUnknown;
+          hybrid.sources.local = summarizeSources(current, {
+            state: 'absent',
+            revision: null,
+          }).local;
+          copy.revision = current.revision;
+          copy.committedDigest = copy.digest;
+          hybrid.initialDigest = copy.digest;
+          copy.outcome = 'Saved locally · verified after reconciliation';
+          if (id === HDD) setStorageSource({ state: 'available', revision: current.revision });
+        } else if (current.state === 'available') {
+          copy.conflict = { revision: current.revision, sha256: current.sha256 };
+          if (hybrid) hybrid.sources.local = { state: 'available', ...copy.conflict };
+        } else if (hybrid && error.code === 'unknown') {
+          hybrid.localUnknown = true;
+          copy.outcome = `Unknown · ${copy.outcome}`;
+        }
+      }
+    }
+  }
+
+  async function commitServer(
+    copy: WorkingCopy,
+    signal: AbortSignal,
+    cancel: AbortSignal,
+    overwrite?: Overwrite,
+  ) {
+    const { id, hybrid } = copy;
+    if (!hybrid) return;
+    const server = hybrid.sources.server;
+    if (server.state === 'available' && server.sha256 === copy.digest && !hybrid.attempt) {
+      delete hybrid.serverPending;
+      return;
+    }
+    let attempt = hybrid.attempt;
+    const retry = !!attempt;
+    const transfer = AbortSignal.any([signal, cancel, AbortSignal.timeout(90_000)]);
+    try {
+      validateRawGeometry(copy.bytes, copy.media.chs, copy.media.kind === 'personal-floppy');
+      if (!attempt) {
+        let expected: string | null;
+        if (hybrid.serverConflict) {
+          if (overwrite?.id !== id || overwrite.revision !== hybrid.serverConflict.revision)
+            throw new ServerSaveError(
+              'conflict',
+              'Review the current Server revision before overwriting.',
+            );
+          expected = overwrite.revision;
+        } else if (server.state === 'unavailable') {
+          const current = await discoverServer(vm, copy.media, transfer);
+          if (current.state === 'unavailable') throw new ServerSaveError('failed', current.reason);
+          if (current.state === 'available') {
+            if (current.value.sha256 === copy.digest) {
+              hybrid.sources.server = {
+                state: 'available',
+                revision: current.value.revision,
+                sha256: copy.digest,
+              };
+              hybrid.initialDigest = copy.digest;
+              hybrid.serverOutcome = 'Already saved on Server';
+              delete hybrid.serverPending;
+              return;
+            }
+            throw new ServerSaveError(
+              'conflict',
+              'Review the current Server revision before overwriting.',
+            );
+          }
+          expected = current.revision;
+        } else {
+          expected = server.revision;
+        }
+        attempt = {
+          media: copy.media,
+          sha256: copy.digest,
+          expected,
+          attempt: crypto.randomUUID(),
+        };
+      }
+      const receipt = await publishServer(vm, attempt, copy.bytes, transfer, retry);
+      signal.throwIfAborted();
+      hybrid.sources.server = {
+        state: 'available',
+        revision: receipt.revision,
+        sha256: receipt.sha256,
+      };
+      hybrid.initialDigest = copy.digest;
+      hybrid.serverOutcome = 'Saved on Server';
+      delete hybrid.attempt;
+      delete hybrid.serverPending;
+      delete hybrid.serverConflict;
+    } catch (error) {
+      if (signal.aborted) return;
+      const reason = error instanceof Error ? error.message : 'Server save failed.';
+      const outcome = error instanceof ServerSaveError ? error.outcome : 'failed';
+      hybrid.serverOutcome = `${outcome === 'unknown' ? 'Unknown' : outcome === 'conflict' ? 'Conflict' : 'Failed'} · ${reason}`;
+      if (attempt && outcome === 'unknown') hybrid.attempt = attempt;
+      else delete hybrid.attempt;
+      if (outcome === 'conflict') {
+        const current = await discoverServer(vm, copy.media, signal);
+        if (current.state === 'available') {
+          const { revision, sha256 } = current.value;
+          hybrid.sources.server = { state: 'available', revision, sha256 };
+          hybrid.serverConflict = { revision, sha256 };
+        } else {
+          hybrid.sources.server = current;
+          delete hybrid.serverConflict;
+        }
+      }
+    }
+  }
+
+  function saveMedia(
+    ids: ReadonlySet<string>,
+    destination: SourceName | 'both',
+    overwrite?: Overwrite,
+  ) {
+    if (state !== 'Stopped') return;
+    asynchronous(async (signal) => {
+      const cancellation = new AbortController();
+      saveCancellation.current = cancellation;
+      setSaving(true);
+      try {
+        for (const [id, copy] of working.current) {
+          if (cancellation.signal.aborted) break;
+          if (!ids.has(id)) continue;
+          if (copy.hybrid) {
+            if (destination !== 'server' && copy.digest !== copy.committedDigest)
+              copy.hybrid.localPending = true;
+            if (destination !== 'local') copy.hybrid.serverPending = true;
+          }
+          if (destination !== 'server') {
+            if (copy.writable) await commitLocal(copy, signal, overwrite);
+            else if (copy.digest !== copy.committedDigest)
+              copy.outcome = 'Failed · Local storage cannot be written';
+            if (signal.aborted) return;
+            showStorage();
+          }
+          if (destination !== 'local' && !cancellation.signal.aborted)
+            await commitServer(copy, signal, cancellation.signal, overwrite);
+          if (signal.aborted) return;
+          showStorage();
+        }
+        if (cancellation.signal.aborted)
+          setMessage(
+            'Save cancelled. Verified commits are kept; reconcile any unknown destination before retrying.',
+          );
+        setStorageEpoch((epoch) => epoch + 1);
+      } finally {
+        saveCancellation.current = null;
+        if (!signal.aborted) setSaving(false);
+      }
     });
+  }
+
+  function chooseSource(source?: SourceName) {
+    if (!sourceReview) return;
+    const { target, sources } = sourceReview;
+    const confirmation = source ? { source, sources } : undefined;
+    if (!source) setSourceReview(null);
+    if (target.kind === 'floppy') exchange(target.bay, target.member, confirmation);
+    else start(false, confirmation);
+  }
+
+  function abandonSave(id: string) {
+    if (state !== 'Stopped' || operation.current) return;
+    const copy = working.current.get(id);
+    const hybrid = copy?.hybrid;
+    if (!copy || !hybrid) return;
+    if (hybrid.localPending) {
+      if (hybrid.localUnknown) {
+        hybrid.sources.local = {
+          state: 'unavailable',
+          reason: 'Earlier Local outcome was abandoned.',
+        };
+        copy.committedDigest = '';
+      }
+      copy.outcome = 'Local retry skipped; working image retained';
+    }
+    if (hybrid.serverPending) {
+      if (hybrid.attempt)
+        hybrid.sources.server = {
+          state: 'unavailable',
+          reason: 'Earlier Server outcome was abandoned.',
+        };
+      hybrid.serverOutcome = 'Server retry skipped; working image retained';
+    }
+    delete hybrid.localPending;
+    delete hybrid.localUnknown;
+    delete hybrid.serverPending;
+    delete hybrid.attempt;
+    showStorage();
   }
 
   function recoverHardDisk() {
@@ -740,6 +1111,14 @@ export function useWorkbenchSession(
     if (state === 'Faulted') return 'Unknown · capture unavailable';
     const bay = drives.findIndex(({ mounted }) => mounted?.disk.id === row.id);
     if (bay >= 0 && status?.drives[bay]?.uncertain) return 'Unknown · interrupted write';
+    if (row.hybrid?.attempt || row.hybrid?.localUnknown) return 'Unknown · reconcile save';
+    if (
+      (row.hybrid?.localPending || row.hybrid?.serverPending) &&
+      (row.committedDigest === row.digest ||
+        (row.hybrid.sources.server.state === 'available' &&
+          row.hybrid.sources.server.sha256 === row.digest))
+    )
+      return 'Incomplete · saved to one destination';
     if (row.dirty || (bay >= 0 && status?.drives[bay]?.changed)) return 'Modified · not saved';
     if (row.id === HDD && ['Running', 'Paused', 'Stopping'].includes(state))
       return 'Unknown · awaiting Stop';
@@ -751,14 +1130,25 @@ export function useWorkbenchSession(
     status,
     drives,
     pending,
+    saving,
+    cancelSave: () => saveCancellation.current?.abort(),
     message,
     fault,
     preview,
     storageRows,
     storageSource,
     storageEpoch,
+    serverEnabled: !!launch.serverPersistence,
+    sourceReview,
+    chooseSource,
+    cancelSourceReview: () => setSourceReview(null),
     start,
-    saveLocal,
+    saveLocal: (ids: ReadonlySet<string>, overwrite?: Overwrite) =>
+      saveMedia(ids, 'local', overwrite),
+    saveServer: (ids: ReadonlySet<string>, overwrite?: Overwrite) =>
+      saveMedia(ids, 'server', overwrite),
+    saveBoth: (ids: ReadonlySet<string>) => saveMedia(ids, 'both'),
+    abandonSave,
     recoverHardDisk,
     mediaState,
     workingImage: (id: string) =>
