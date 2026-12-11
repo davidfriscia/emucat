@@ -1,5 +1,8 @@
 # B5b Server Persistence and Save Both — implementation and evidence
 
+For an already installed B5b release whose API has not picked up an `app.env` change, use the
+[B5b.1 MARS tooling and configuration-reload runbook](b5b1-mars-runbook.md).
+
 ## A. Executive summary
 
 **B5b release candidate; MARS owner acceptance and production release are pending.** B5b adds private

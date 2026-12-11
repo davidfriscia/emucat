@@ -20,6 +20,7 @@ host_path() { if command -v cygpath >/dev/null; then cygpath -m "$1"; else print
 repo=$(host_path "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)")
 id=$(head -c 4 /dev/urandom | od -An -tx1 | tr -d ' \n')
 project=emucat-smoke-$id
+release=$(printf '%s' "$project" | git hash-object --stdin)
 db_container=$project-db
 work=$(mktemp -d)
 pass=0
@@ -41,7 +42,7 @@ cleanup() {
   [[ -n ${COMPOSE_READY:-} ]] && compose down --timeout 5 >/dev/null 2>&1
   # -v: the MariaDB image declares /var/lib/mysql a volume, which would otherwise outlive the container.
   docker rm -f -v "$db_container" >/dev/null 2>&1
-  docker image rm "emucat-api:smoke-$id" "emucat-web:smoke-$id" >/dev/null 2>&1
+  docker image rm "emucat-api:$release" "emucat-web:$release" >/dev/null 2>&1
   rm -rf "$work"
 }
 trap cleanup EXIT
@@ -63,7 +64,7 @@ migration_mode=$(tar -tvf "$context" ./apps/api/migrations/0001_initial_schema.s
 echo "Building images for $commit"
 for component in api web; do
   docker build --quiet --file "deploy/docker/$component.Dockerfile" --target runtime \
-    --tag "emucat-$component:smoke-$id" --build-arg "EMUCAT_COMMIT=$commit" \
+    --tag "emucat-$component:$release" --build-arg "EMUCAT_COMMIT=$release" \
     --build-arg "EMUCAT_BUILD_TIME=$built" - <"$context" >/dev/null
 done
 
@@ -84,6 +85,7 @@ mkdir -p "$root/config" "$root/config/repository-ssh" "$root/data/media" "$root/
   "$root/data/transfers" "$work/socket"
 printf 'smoke-test-deployer-token-0123456789abcdef\n' >"$root/config/deployer.token"
 setup_token=smoke-setup-token-$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')
+public_origin=https://emucat-smoke.example.test
 cat >"$root/config/app.env" <<EOF
 DB_HOST=host.docker.internal
 DB_PORT=$db_port
@@ -93,10 +95,14 @@ DB_PASSWORD=$app_password
 COOKIE_SECURE=false
 SETUP_TOKEN=$setup_token
 LOG_LEVEL=warn
+PUBLIC_ORIGIN=$public_origin
+BROWSER_EMULATION_ENABLED=true
+BROWSER_RUNTIME_URL=https://runtime-smoke.example.test/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/runtime.html
+BROWSER_SERVER_PERSISTENCE_ENABLED=false
 EOF
 
 http_port=$((40000 + RANDOM % 10000))
-export EMUCAT_PROJECT=$project EMUCAT_RELEASE=smoke-$id EMUCAT_ENVIRONMENT=smoke
+export EMUCAT_PROJECT=$project EMUCAT_RELEASE=$release EMUCAT_ENVIRONMENT=test
 export EMUCAT_APP_ENV_FILE EMUCAT_MEDIA_DIR EMUCAT_NOTES_DIR EMUCAT_BROWSER_MEDIA_DIR EMUCAT_SOCKET_DIR EMUCAT_DEPLOYER_TOKEN_FILE \
   EMUCAT_TRANSFERS_DIR EMUCAT_REPOSITORY_SSH_DIR
 EMUCAT_TRANSFERS_DIR=$(host_path "$root/data/transfers")
@@ -197,7 +203,7 @@ check "API mounts only private browser media, screenshots, notes, transfers, the
 check "the API port is not published" test -z "$(inspect "$api" '{{range $p, $b := .NetworkSettings.Ports}}{{if $b}}{{$p}}{{end}}{{end}}')"
 check "the ingress is bound to the configured address only" \
   has "$(docker port "$web")" "127.0.0.1:$http_port"
-check "the API reports its build commit" has "$(inspect "$api" '{{range .Config.Env}}{{println .}}{{end}}')" "EMUCAT_BUILD_COMMIT=$commit"
+check "the API reports its build commit" has "$(inspect "$api" '{{range .Config.Env}}{{println .}}{{end}}')" "EMUCAT_BUILD_COMMIT=$release"
 
 echo "Checking browser construction entry points in the final API container"
 check "construction compiler, firmware audit, export and import run with production dependencies" \
@@ -205,21 +211,76 @@ check "construction compiler, firmware audit, export and import run with product
 
 echo "Signing in as the first administrator, through the proxy"
 jar=$(host_path "$work/cookies")
-setup=$(http --cookie-jar "$jar" -H 'content-type: application/json' -H "origin: $base" \
+setup=$(http --cookie-jar "$jar" -H 'content-type: application/json' -H "origin: $public_origin" \
   -d "{\"setupToken\":\"$setup_token\",\"username\":\"admin\",\"displayName\":\"Smoke\",\"password\":\"smoke test password 1\"}" \
   "$base/api/v1/setup")
 check "setup and sign-in work behind the proxy" has "$setup" '"csrfToken"'
 check "Linux persistent-media publication and inventory run in the final API image" \
   docker exec -i "$api" node --input-type=module - <"$repo/deploy/test/browser-persistence-smoke.mjs"
 version=$(http --cookie "$jar" "$base/api/v1/admin/system/version")
-check "the version endpoint reports the build commit" has "$version" "\"buildCommit\":\"$commit\""
+check "the version endpoint reports the build commit" has "$version" "\"buildCommit\":\"$release\""
 updates=$(http --cookie "$jar" "$base/api/v1/admin/system/updates")
 check "with no deployment service running, updates say so" has "$updates" '"service":"unavailable"'
 check "anonymous update requests are refused" test \
-  "$(http --output "$discard" --write-out '%{http_code}' -X POST -H "origin: $base" "$base/api/v1/admin/system/updates")" = 401
+  "$(http --output "$discard" --write-out '%{http_code}' -X POST -H "origin: $public_origin" "$base/api/v1/admin/system/updates")" = 401
+
+echo "Reapplying app.env to the same installed release"
+mkdir -p "$work/releases/$release" "$work/state"
+cp -- "$repo/deploy/compose.yaml" "$work/releases/$release/compose.yaml"
+printf '{"commit":"%s"}\n' "$release" >"$work/state/current-release.json"
+reconfigure() (
+  # Use the real command and Compose helper, with this smoke project's isolated host settings.
+  # The host account/config loader is tested separately in the Linux deployment harness.
+  source "$repo/deploy/bin/emucatctl"
+  RELEASES=$(host_path "$work/releases")
+  STATE="$work/state"
+  LOCK_FILE="$STATE/deploy.lock"
+  CURRENT_FILE="$STATE/current-release.json"
+  INGRESS=$base
+  EMUCAT_HEALTH_TIMEOUT_SECONDS=120
+  if ! command -v flock >/dev/null && command -v cygpath >/dev/null; then
+    # Git Bash does not ship flock. This isolated project is exercised sequentially;
+    # the Linux deployment harness separately tests the real host lock.
+    acquire_lock() { :; }
+  fi
+  cmd_reconfigure "$@" --yes
+)
+storage_status() {
+  http --output "$discard" --write-out '%{http_code}' --cookie "$jar" \
+    "$base/api/v1/browser/personal-media"
+}
+app_env="$root/config/app.env"
+check "Server persistence is initially off" test "$(storage_status)" = 404
+docker exec "$api" node -e "require('fs').writeFileSync('/data/storage/survives.txt','kept')"
+sed -i 's/^BROWSER_SERVER_PERSISTENCE_ENABLED=false$/BROWSER_SERVER_PERSISTENCE_ENABLED=invalid/' "$app_env"
+if reconfigure api >"$work/reconfigure-invalid" 2>&1; then
+  check "invalid API configuration is rejected before replacement" false
+else
+  check "invalid API configuration is rejected before replacement" \
+    grep -q 'API configuration validation failed' "$work/reconfigure-invalid"
+fi
+check "invalid reconfigure leaves API container in place" test "$(compose ps -q api)" = "$api"
+sed -i 's/^BROWSER_SERVER_PERSISTENCE_ENABLED=invalid$/BROWSER_SERVER_PERSISTENCE_ENABLED=true/' "$app_env"
+if ! reconfigure api; then exit 1; fi
+new_api=$(compose ps -q api)
+check "reconfigure api recreates the API with the edited flag" test "$new_api" != "$api"
+check "reconfigure api loads true into the new API environment" test \
+  "$(docker exec "$new_api" printenv BROWSER_SERVER_PERSISTENCE_ENABLED | tr -d '\r')" = true
+check "reconfigure api leaves the web container in place" test "$(compose ps -q web)" = "$web"
+check "Server persistence is available through the same authenticated ingress" test "$(storage_status)" = 200
+check "reconfigure preserves installed API and web build revisions" has \
+  "$(http --cookie "$jar" "$base/api/v1/admin/system/version")" "\"buildCommit\":\"$release\""
+check "reconfigure preserves application media" test "$(cat "$root/data/media/survives.txt")" = kept
+if ! reconfigure; then exit 1; fi
+check "unchanged configuration does not recreate either container" test \
+  "$(compose ps -q api):$(compose ps -q web)" = "$new_api:$web"
+sed -i 's/^BROWSER_SERVER_PERSISTENCE_ENABLED=true$/BROWSER_SERVER_PERSISTENCE_ENABLED=false/' "$app_env"
+if ! reconfigure; then exit 1; fi
+check "reconfigure loads false into the API environment" test \
+  "$(docker exec "$(compose ps -q api)" printenv BROWSER_SERVER_PERSISTENCE_ENABLED | tr -d '\r')" = false
+check "Server persistence is disabled again" test "$(storage_status)" = 404
 
 echo "Replacing the containers"
-docker exec "$api" node -e "require('fs').writeFileSync('/data/storage/survives.txt','kept')"
 compose up --detach --wait --wait-timeout 120 --force-recreate >/dev/null
 check "media written by the API is on the host" test "$(cat "$root/data/media/survives.txt")" = kept
 check "media files the API writes belong to UID/GID 1000" \

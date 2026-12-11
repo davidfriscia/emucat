@@ -23,6 +23,8 @@ and the [Creator and administrative operations completion report](b56-completion
 See [B5a](b5a-completion-report.md) for Local persistence, and the
 [B5b status report](b5b-completion-report.md), [storage model](b5b-server-persistence.md)
 and [HDD capacity assessment](b5b-hdd-capacity-assessment.md) for the server changes.
+The [B5b.1 report](b5b1-completion-report.md) and [MARS runbook](b5b1-mars-runbook.md) cover
+the host tooling upgrade and reconfiguration of the installed release.
 
 | Workstream                       | Evidence                                                                                                                           |
 | -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |

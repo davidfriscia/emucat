@@ -70,6 +70,9 @@ independent Workbench source selection, and a paired quiescent backup/GC procedu
 off. Local and Server share the 49,090,560-byte envelope; the exact immutable runtime binding still
 gates admission. See the [storage implementation](browser-emulation/b4-r1/b5/b5b-server-persistence.md) and
 [capacity gate](browser-emulation/b4-r1/b5/b5b-hdd-capacity-assessment.md). No new runtime or Agent.
+The [B5b.1 deployment tooling update](browser-emulation/b4-r1/b5/b5b1-completion-report.md) adds
+`emucatctl reconfigure [api] [--yes]` to reconcile `app.env` on the installed release without a
+new application deployment. Host tooling installation and MARS acceptance remain owner operations.
 
 The authorized [B2 Workbench](browser-emulation/b2-completion-report.md) adds owner-only execution of the
 existing IBM AT reference VM (`apps/web/src/workbench`, `apps/api/src/routes/browser-workbench.ts`),

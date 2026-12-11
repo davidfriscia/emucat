@@ -181,7 +181,8 @@ After upgrading from an earlier milestone, run `pnpm db:migrate`.
 
 Production Docker images, one Compose file without a database service, the `emucatctl` tool and an
 admin-only **Admin › Application Updates** page. See [the deployment guide](docs/deployment.md).
-No server has been installed from it yet.
+Use [`emucatctl reconfigure`](docs/deployment.md#reapplying-application-configuration) to apply
+`app.env` changes without deploying a different release.
 
 ## Known limitations
 

@@ -66,6 +66,118 @@ function update(h: Host, ...args: string[]) {
 const builds = (h: Host) => h.calls().filter((call) => call.startsWith('docker build'));
 const sha256 = (bytes: Buffer | string) => createHash('sha256').update(bytes).digest('hex');
 
+describe('reconfigure', () => {
+  it('advertises reconfigure and B5b maintenance, and requires consent and an installed release', () => {
+    const h = host();
+    const help = h.run('help');
+    assert.match(help.stdout, /reconfigure \[api\] \[--yes\]/);
+    assert.match(help.stdout, /gc-browser-media/);
+    assert.match(h.run('reconfigure').stderr, /pass --yes/);
+    assert.match(h.run('reconfigure', '--yes').stderr, /no release is installed/);
+    assert.match(h.run('reconfigure', 'web', '--yes').stderr, /expected reconfigure/);
+  });
+
+  it('uses the installed release even when develop advanced, without building, migrating or writing release history', () => {
+    const h = host();
+    const released = develop(h);
+    assert.equal(update(h).done, 'succeeded');
+    h.commit('develop', 'Not the installed release');
+    const state = readFileSync(join(h.root, 'state/current-release.json'));
+    const history = readFileSync(join(h.root, 'releases/history.tsv'));
+    const operations = h.latestOperation().id;
+    const env = join(h.root, 'config/app.env');
+    appendFileSync(env, '\nBROWSER_SERVER_PERSISTENCE_ENABLED=true\n');
+    const before = h.calls().length;
+    const result = h.run('reconfigure', 'api', '--yes');
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, new RegExp(`${released} is still installed and healthy`));
+    assert.doesNotMatch(result.stdout + result.stderr, new RegExp(DB_PASSWORD));
+    assert.match(readFileSync(join(h.fake, 'running-app-env'), 'utf8'), /PERSISTENCE_ENABLED=true/);
+    assert.deepEqual(readFileSync(join(h.root, 'state/current-release.json')), state);
+    assert.deepEqual(readFileSync(join(h.root, 'releases/history.tsv')), history);
+    assert.equal(h.latestOperation().id, operations);
+    assert.equal(h.running(), released);
+    const calls = h.calls().slice(before).join('\n');
+    assert.match(calls, / up --detach --wait .* --no-build --pull never --no-deps api/);
+    assert.match(calls, / exec -T web nginx -s reload/);
+    assert.doesNotMatch(calls, /docker build|migrate-cli|mariadb-dump|--remove-orphans/);
+
+    writeFileSync(
+      env,
+      readFileSync(env, 'utf8').replace('PERSISTENCE_ENABLED=true', 'PERSISTENCE_ENABLED=false'),
+    );
+    const full = h.run('reconfigure', '--yes');
+    assert.equal(full.status, 0, full.stderr);
+    assert.match(
+      readFileSync(join(h.fake, 'running-app-env'), 'utf8'),
+      /PERSISTENCE_ENABLED=false/,
+    );
+    assert.equal(h.current()?.commit, released);
+  });
+
+  it('blocks before reconciliation for a missing image, invalid configuration or incomplete runtime', () => {
+    const h = host();
+    const release = develop(h);
+    assert.equal(update(h).done, 'succeeded');
+    for (const reason of ['invalid-compose', 'invalid-app']) {
+      h.setFake('fail', reason);
+      const before = h.calls().length;
+      const result = h.run('reconfigure', '--yes');
+      assert.equal(result.status, 1);
+      assert.match(
+        result.stderr,
+        /invalid Compose configuration|API configuration validation failed/,
+      );
+      assert.doesNotMatch(result.stdout + result.stderr, new RegExp(DB_PASSWORD));
+      assert.ok(
+        !h
+          .calls()
+          .slice(before)
+          .some((call) => call.includes(' up ')),
+      );
+    }
+    h.setFake('fail', '');
+    h.setFake('images', `emucat-web:${release}\n`);
+    assert.match(h.run('reconfigure', '--yes').stderr, /required image/);
+    writeFileSync(join(h.root, 'releases', release, 'browser-runtime.digest'), 'incomplete');
+    assert.match(h.run('reconfigure', '--yes').stderr, /pin is missing/);
+  });
+
+  it('reports Compose, health and smoke failures without a release rollback and releases the lock', () => {
+    const h = host();
+    const release = develop(h);
+    assert.equal(update(h).done, 'succeeded');
+    for (const failure of ['up', 'unhealthy', 'smoke']) {
+      h.setFake('fail', failure);
+      const result = h.run('reconfigure', '--yes');
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, /could not reconcile|is not healthy|API is not reachable/);
+      assert.match(result.stderr, /No configuration rollback was attempted/);
+      assert.doesNotMatch(result.stdout, /installed and healthy/);
+      assert.equal(h.current()?.commit, release);
+    }
+    h.setFake('fail', '');
+    assert.equal(h.run('reconfigure', '--yes').status, 0);
+  });
+
+  it('exits 75 without touching Compose when the common deployment lock is occupied', () => {
+    const h = host();
+    assert.equal(update(h).done, 'succeeded');
+    const before = h.calls().length;
+    const held = spawnSync(
+      'flock',
+      [join(h.root, 'state/deploy.lock'), 'bash', CTL, 'reconfigure', '--yes'],
+      {
+        env: h.env,
+        encoding: 'utf8',
+      },
+    );
+    assert.equal(held.status, 75, held.stderr);
+    assert.match(held.stderr, /deployment lock is busy/);
+    assert.equal(h.calls().length, before);
+  });
+});
+
 function runtimeRelease(h: Host, release: string, protocol: 1 | 3 = 1, useReleasePin = false) {
   const cache = join(h.root, 'state/browser-runtimes');
   const installed = join(h.root, 'tooling/bin');
@@ -448,6 +560,20 @@ describe('update', () => {
       readFileSync(join(h.fake, 'running-construction-runtime'), 'utf8'),
       construction.digest,
     );
+    const reconfigured = h.run('reconfigure', 'api', '--yes');
+    assert.equal(reconfigured.status, 0, reconfigured.stderr);
+    assert.equal(h.running(), repoOnly);
+    assert.equal(
+      readFileSync(join(h.fake, 'running-construction-runtime'), 'utf8'),
+      construction.digest,
+    );
+    const pin = join(release, 'browser-construction-runtime-pin.json');
+    const pinBytes = readFileSync(pin);
+    rmSync(pin);
+    const invalid = h.run('reconfigure', '--yes');
+    assert.equal(invalid.status, 1);
+    assert.match(invalid.stderr, /pin or digest does not match the recorded release/);
+    writeFileSync(pin, pinBytes);
     h.setFake('applied', '0001_initial_schema\n');
     const rollback = h.run('rollback-app', '--yes', '--to', legacy.commit);
     assert.equal(rollback.status, 0, rollback.stderr);

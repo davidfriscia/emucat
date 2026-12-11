@@ -832,6 +832,8 @@ Usage: emucatctl <command> [options]
   check-update [--json]   Fetch the configured branch and report whether an update is available.
   update [--yes] [--expect COMMIT]
                           Deploy the newest commit of the configured branch.
+  reconfigure [api] [--yes]
+                          Reapply configuration to the installed release, without building or migrating.
   backup                  Back up the database and release-specific application media.
   gc-browser-media        Verify current browser masters and remove unreachable candidates while stopped.
   import-browser-reference < PACKAGE
@@ -1059,6 +1061,102 @@ cmd_update() {
   rm -rf -- "$source"
   prune_images "$TARGET" "${current:-}"
   finish_success updated "Deployed $TARGET"
+}
+
+cmd_reconfigure() {
+  local yes=0 scope= release dir images image services service id before_api before_web after_api key recorded
+  while (($#)); do
+    case $1 in
+      --yes) yes=1 ;;
+      api) [[ -z $scope ]] || abort "api was specified more than once"; scope=api ;;
+      *) abort "expected reconfigure [api] [--yes]" ;;
+    esac
+    shift
+  done
+  [[ $yes -eq 1 ]] || confirm \
+    "Reapply configuration to ${scope:-the installed application}? Finish active sessions and transfers first; services may be briefly unavailable."
+
+  acquire_lock || { say "The deployment lock is busy; wait for the other operation." >&2; exit $EXIT_BUSY; }
+  release=$(current_commit)
+  [[ -n $release ]] || abort "no release is installed; run emucatctl update first"
+  dir=$RELEASES/$release
+  [[ -f $dir/compose.yaml ]] || abort "the installed release $release has no Compose definition"
+  [[ -r $EMUCAT_APP_ENV_FILE ]] || abort "cannot read $EMUCAT_APP_ENV_FILE"
+  docker info >/dev/null 2>&1 || abort "Docker is not reachable"
+
+  # A partially missing runtime overlay must not turn a pinned runtime into an optional one.
+  for service in browser-runtime browser-construction-runtime; do
+    key=browserRuntimeSha256
+    [[ $service != browser-construction-runtime ]] || key=browserConstructionRuntimeSha256
+    recorded=$(sed -n "s/.*\"$key\": *\"\([0-9a-f]\{64\}\)\".*/\1/p" "$CURRENT_FILE")
+    if [[ -n $recorded ]]; then
+      [[ -f $dir/$service-pin.json && -f $dir/$service.digest && $(<"$dir/$service.digest") == "$recorded" ]] ||
+        abort "the installed $service pin or digest does not match the recorded release"
+    fi
+    if [[ -e $dir/$service.compose.yaml || -e $dir/$service.digest || -e $dir/$service.host ]]; then
+      [[ -f $dir/$service-pin.json ]] || abort "the installed $service pin is missing"
+    fi
+  done
+  verify_cached_runtime "$release" >/dev/null 2>&1 ||
+    abort "the installed release has a missing or invalid pinned runtime"
+  for dir in "$EMUCAT_MEDIA_DIR" "$EMUCAT_NOTES_DIR" "$EMUCAT_BROWSER_MEDIA_DIR" \
+    "$EMUCAT_TRANSFERS_DIR" "$EMUCAT_REPOSITORY_SSH_DIR" "$EMUCAT_SOCKET_DIR"; do
+    [[ -d $dir && ! -L $dir ]] || abort "required directory $dir is missing or invalid; check the installed layout"
+  done
+  [[ -f $EMUCAT_DEPLOYER_TOKEN_FILE ]] || abort "the deployment token file is missing"
+  # Neither rendered Compose config nor diagnostics that could contain env_file values go to stdout/stderr.
+  compose_for "$release" config --quiet >/dev/null 2>&1 ||
+    abort "invalid Compose configuration for $release; check the current deployment and application settings"
+  images=$(compose_for "$release" config --images 2>/dev/null) ||
+    abort "cannot resolve the installed release images"
+  [[ -n $images ]] || abort "the installed Compose definition has no images"
+  while IFS= read -r image; do
+    image_exists "$image" || abort "a required image for $release is missing locally; restore the installed release images first"
+  done <<<"$images"
+  services=$(compose_for "$release" config --services 2>/dev/null) ||
+    abort "cannot resolve the installed release services"
+  [[ -n $services ]] || abort "the installed Compose definition has no services"
+  # Validate the effective merged API environment with this release's own parser, before replacing
+  # containers. The one-off container does not start the API, connect to MariaDB, or migrate.
+  compose_for "$release" run --rm --no-deps --pull never -T --entrypoint node api \
+    --input-type=module -e 'import { loadConfig } from "./dist/config.js"; loadConfig();' \
+    </dev/null >/dev/null 2>&1 ||
+    abort "API configuration validation failed; check $EMUCAT_APP_ENV_FILE and the installed runtime settings"
+
+  before_api=$(compose_for "$release" ps --status running -q api 2>/dev/null) ||
+    abort "cannot inspect the current API container"
+  before_web=$(compose_for "$release" ps --status running -q web 2>/dev/null) ||
+    abort "cannot inspect the current web container"
+  local -a selected=()
+  [[ -z $scope ]] || selected=(--no-deps api)
+  say "Reapplying ${scope:-application} configuration to $release"
+  trap 'if [[ $? -ne 0 ]]; then
+    say "error: ${FAIL_MESSAGE:-configuration application stopped unexpectedly}" >&2
+    say "No configuration rollback was attempted. Check service status, restore the previous settings if needed, and run reconfigure again." >&2
+  fi' EXIT
+  compose_for "$release" up --detach --wait --wait-timeout "$EMUCAT_HEALTH_TIMEOUT_SECONDS" \
+    --no-build --pull never "${selected[@]}" >/dev/null 2>&1 ||
+    fail reconfigure_failed "Compose could not reconcile the selected containers or they did not become healthy"
+  after_api=$(compose_for "$release" ps --status running -q api 2>/dev/null) ||
+    fail verification_failed "Cannot inspect the reconciled API container"
+  id=$(compose_for "$release" ps --status running -q web 2>/dev/null) ||
+    fail verification_failed "Cannot inspect the reconciled web container"
+  # The installed web Nginx resolves api:4000 at configuration load. Refresh that resolution
+  # without replacing web when only the API changed, including a retry after an interrupted reload.
+  if [[ -n $id && $id == "$before_web" ]] &&
+    { [[ $after_api != "$before_api" ]] || ! ingress_ready; }; then
+    compose_for "$release" exec -T web nginx -s reload </dev/null >/dev/null 2>&1 ||
+      fail reconfigure_failed "The web proxy could not reload its API upstream"
+  fi
+  while IFS= read -r service; do
+    id=$(compose_for "$release" ps --status running -q "$service" 2>/dev/null) ||
+      fail health_check_failed "Cannot inspect the running $service service"
+    [[ -n $id && $(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{end}}' "$id" 2>/dev/null) == healthy ]] ||
+      fail health_check_failed "The $service service is not healthy"
+  done <<<"$services"
+  smoke_test "$release"
+  trap - EXIT
+  say "Configuration applied; $release is still installed and healthy"
 }
 
 cmd_backup() {
@@ -1708,6 +1806,7 @@ main() {
     status) drop_privileges status "$@"; cmd_status "$@" ;;
     check-update) drop_privileges check-update "$@"; cmd_check_update "$@" ;;
     update) drop_privileges update "$@"; cmd_update "$@" ;;
+    reconfigure) drop_privileges reconfigure "$@"; cmd_reconfigure "$@" ;;
     backup) drop_privileges backup "$@"; cmd_backup "$@" ;;
     gc-browser-media) drop_privileges gc-browser-media "$@"; cmd_gc_browser_media "$@" ;;
     import-browser-reference) drop_privileges import-browser-reference "$@"; cmd_import_browser_reference "$@" ;;
@@ -1721,4 +1820,4 @@ main() {
   esac
 }
 
-main "$@"
+if [[ ${BASH_SOURCE[0]} == "$0" ]]; then main "$@"; fi

@@ -52,6 +52,10 @@ case ${1:-} in
     esac
     ;;
   inspect)
+    if [[ $* == *State.Health* ]]; then
+      [[ $fail != unhealthy ]] && echo healthy || echo unhealthy
+      exit 0
+    fi
     cat "$fake/running" 2>/dev/null
     echo
     exit 0
@@ -71,8 +75,23 @@ case ${1:-} in
     done
     case ${1:-} in
       version) echo 'Docker Compose version v2 (fake)'; exit 0 ;;
-      config) exit 0 ;;
+      config)
+        [[ $fail != invalid-compose ]] || { echo "DB_PASSWORD=$(sed -n 's/^DB_PASSWORD=//p' "$EMUCAT_APP_ENV_FILE")" >&2; exit 1; }
+        case ${2:-} in
+          --images) printf '%s\n' "emucat-api:$EMUCAT_RELEASE" "emucat-web:$EMUCAT_RELEASE" ;;
+          --services)
+            printf '%s\n' api web
+            [[ -z ${EMUCAT_RUNTIME_DIGEST:-} ]] || printf '%s\n' browser-runtime
+            [[ -z ${EMUCAT_CONSTRUCTION_RUNTIME_DIGEST:-} ]] || printf '%s\n' browser-construction-runtime
+            ;;
+        esac
+        exit 0
+        ;;
       run)
+        if [[ $* == *'--entrypoint node api'* ]]; then
+          [[ $fail != invalid-app ]] || { echo "DB_PASSWORD=$(sed -n 's/^DB_PASSWORD=//p' "$EMUCAT_APP_ENV_FILE")" >&2; exit 1; }
+          exit 0
+        fi
         if [[ $fail == migrate ]]; then echo "MigrationError: Migration 0002 failed"; exit 1; fi
         count=$(cat "$fake/migrations_applied" 2>/dev/null || echo 0)
         if ((count > 0)); then echo "Applied $count migration(s): 0002_next"; else echo "Database is up to date."; fi
@@ -80,6 +99,10 @@ case ${1:-} in
         exit 0
         ;;
       exec)
+        if [[ $* == 'exec -T web nginx -s reload' ]]; then
+          [[ $fail != reload ]]
+          exit
+        fi
         if [[ $* == 'exec -T api test -f dist/browser-library/hardware/cli.js' ]]; then
           [[ $fail != browser-library-unsupported ]]
           exit
@@ -129,12 +152,25 @@ case ${1:-} in
         ;;
       up)
         if [[ $fail == up ]]; then echo "container unhealthy" >&2; exit 1; fi
+        if [[ $* == *'--no-build --pull never'* ]]; then
+          cp -- "$EMUCAT_APP_ENV_FILE" "$fake/running-app-env"
+          printf '%s' replaced >"$fake/api-id"
+        fi
         printf '%s' "${EMUCAT_RELEASE:?}" >"$fake/running"
         printf '%s' "${EMUCAT_RUNTIME_DIGEST:-}" >"$fake/running-runtime"
         printf '%s' "${EMUCAT_CONSTRUCTION_RUNTIME_DIGEST:-}" >"$fake/running-construction-runtime"
         exit 0
         ;;
-      ps) [[ -s $fake/running ]] && echo "container-${2:-}"; exit 0 ;;
+      ps)
+        if [[ -s $fake/running ]]; then
+          if [[ ${*: -1} == api && -f $fake/api-id ]]; then
+            echo "container-api-$(cat "$fake/api-id")"
+          else
+            echo "container-${*: -1}"
+          fi
+        fi
+        exit 0
+        ;;
       logs) echo "api | listening"; exit 0 ;;
     esac
     ;;

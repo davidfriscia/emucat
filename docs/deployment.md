@@ -490,7 +490,13 @@ not affected: it runs in the Docker daemon, outside this unit.
 
 Reinstall it after changing `emucatctl` or the service by running `emucatctl install` again from a newer
 checkout. Updates of the application do not change the tooling: the tooling is root-owned so that the
-deployment account cannot change what it runs.
+deployment account cannot change what it runs. The root-operated install also accepts an export of an
+exact, trusted commit. It keeps existing `app.env`, `deploy.env`, mirror, credentials, data, backups
+and release state. It builds and replaces the compiled service and its unit, restarts the unit and
+waits for the socket. It does not roll the application containers. Keep a maintenance window free
+of deployment operations during install. The application-updates page cannot update host tooling
+and older installed tooling cannot reliably advertise whether it is current; check `emucatctl help`
+against the release instructions. Do not run `init` again on an existing host.
 
 ## 10. Updating from the command line
 
@@ -517,6 +523,39 @@ recorded:
    `EMUCAT_KEEP_RELEASES` are removed only now.
 
 The full log is in `state/operations/<id>.log`.
+
+### Reapplying application configuration
+
+| Command                              | Purpose                                                                                                                                              |
+| ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `install`                            | Install or replace root-owned host tooling and the deployment service; retains the application release.                                              |
+| `update [--yes] [--expect COMMIT]`   | Deploy a different commit on the configured branch. When the same commit is already healthy, this does not reload `app.env`.                         |
+| `reconfigure [api] [--yes]`          | Reapply current application configuration to the installed release. No Git fetch, image build or pull, backup, migration, or release-history change. |
+| `rollback-app [--to COMMIT] [--yes]` | Switch to a retained, schema-compatible application release. It does not restore `app.env` or old tooling.                                           |
+
+Finish Workbench sessions, saves and transfers before proceeding. Save a protected copy of the
+previous configuration, edit `/opt/emucat/config/app.env` with `sudo vim` and run:
+
+```bash
+sudo /opt/emucat/tooling/bin/emucatctl reconfigure api
+sudo /opt/emucat/tooling/bin/emucatctl status --json
+```
+
+Omit `api` to let Compose reconcile all services declared for the installed release. For an
+`app.env`-only edit, prefer `api`: if Compose replaces the API, the web proxy reloads its upstream
+without recreating the web container. No service is force-recreated. `--yes` suppresses the confirmation,
+not the checks. The command uses the shared deployment lock and exits 75 when occupied. It validates
+the release's Compose model, local images, runtime pins and effective API configuration before
+reconciling. It checks every configured service's health and runs the normal ingress, runtime
+and image-revision smoke checks. It does not regenerate release-local runtime overlays; changes to
+runtime origins or pins require the separate release procedure. Do not edit configuration again
+during reconciliation or use this command to change the Compose project identity.
+
+Nonzero means the operation did not succeed. A validation refusal before service reconciliation
+leaves the running containers alone; a later error may leave a partially applied configuration.
+No automatic configuration rollback is attempted. Check `status` and service logs locally (do not
+share secrets), restore the previous settings if needed, and run `reconfigure` again. The
+[B5b.1 MARS runbook](browser-emulation/b4-r1/b5/b5b1-mars-runbook.md) gives the ordered rollout.
 
 ## 11. Updating from Admin › Application Updates
 

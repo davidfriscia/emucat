@@ -20,7 +20,10 @@ case $url in
     ((healthy)) || exit 22
     echo '{"status":"ready","checks":{"database":"ok","migrations":"ok"}}'
     ;;
-  */api/v1/info) ((healthy)) && echo '{"name":"EmuCat","version":"0.1.0"}' ;;
+  */api/v1/info)
+    [[ $(cat "$fake/fail" 2>/dev/null || true) != smoke ]] || exit 22
+    ((healthy)) && echo '{"name":"EmuCat","version":"0.1.0"}'
+    ;;
   */api/v1/agent/ws) ((write_out)) && printf '401' ;;
   */runtime.html)
     ((healthy)) || exit 22

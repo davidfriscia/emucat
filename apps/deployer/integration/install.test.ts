@@ -488,10 +488,26 @@ describe('fresh installation under /opt/emucat', { skip: !isRoot && 'needs root'
     assert.match(result.stdout, /Keeping the existing/);
     assert.match(result.stdout, /The configuration is complete/);
     assert.match(readFileSync(CONFIG, 'utf8'), new RegExp(`^EMUCAT_GIT_URL=${remote}$`, 'm'));
+    const retainedFiles = [
+      CONFIG,
+      `${ROOT}/config/app.env`,
+      `${ROOT}/config/deploy_key`,
+      `${ROOT}/config/known_hosts`,
+      `${ROOT}/config/deployer.token`,
+      `${ROOT}/repo.git/HEAD`,
+      `${ROOT}/state/current-release.json`,
+      `${ROOT}/releases/history.tsv`,
+      `${ROOT}/releases/${first}/compose.yaml`,
+    ].map((path) => ({ path, bytes: readFileSync(path) }));
     result = run(CTL, 'install');
     assert.equal(result.status, 0, result.stdout + result.stderr);
     assert.match(result.stdout, /The deployment service answers\./);
     checkLayout();
+    for (const { path, bytes } of retainedFiles)
+      assert.deepEqual(readFileSync(path), bytes, `${path} changed on reinstall`);
+    const help = run(INSTALLED, 'help');
+    assert.match(help.stdout, /reconfigure \[api\] \[--yes\]/);
+    assert.match(help.stdout, /gc-browser-media/);
     assert.equal(current().commit, first);
     assert.equal(existsSync(`${ROOT}/tooling/deployer/src`), false);
     assert.match(
