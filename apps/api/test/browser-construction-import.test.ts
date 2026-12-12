@@ -104,7 +104,7 @@ it('rejects a reminted package containing an invalid definition or inconsistent 
   ).rejects.toMatchObject({ code: 'invalid_inventory' });
 });
 
-it('preserves populated B4 and enforces exact immutable construction references on upgrade', async () => {
+it('preserves populated B4 through the current schema and enforces immutable construction references', async () => {
   const old = await mkdtemp(join(tmpdir(), 'emucat-b42-old-'));
   let context: BrowserTestContext | undefined;
   try {
@@ -215,7 +215,6 @@ it('preserves populated B4 and enforces exact immutable construction references 
     }
     const tables = [
       'virtual_machines',
-      'browser_vms',
       'browser_hardware_imports',
       'browser_hardware_profiles',
       'browser_hardware_tuples',
@@ -227,17 +226,45 @@ it('preserves populated B4 and enforces exact immutable construction references 
       'browser_hardware_tuple_firmware',
     ];
     const snapshot = () =>
-      Promise.all(tables.map(async (table) => (await pool.query(`SELECT * FROM ${table}`))[0]));
+      Promise.all([
+        ...tables.map(async (table) => (await pool.query(`SELECT * FROM ${table}`))[0]),
+        pool
+          .query(
+            `SELECT emulator_type, vm_name, execution_model, owner_user_id
+             FROM browser_vms ORDER BY emulator_type, vm_name`,
+          )
+          .then(([rows]) => rows),
+      ]);
     const before = await snapshot();
     const readiness = databaseReadiness(pool, migrations, () => undefined);
     expect(await readiness()).toEqual({ database: 'ok', migrations: 'failed' });
     expect((await migrate(database.options)).applied).toEqual([
       '0029_browser_machine_construction',
       '0030_browser_construction_qualification',
+      '0031_browser_local_storage_identity',
+      '0032_browser_server_media',
     ]);
     expect(await snapshot()).toEqual(before);
+    const storageIdentities = async () => {
+      const [vms] = await pool.query<(RowDataPacket & { storage_id: string })[]>(
+        'SELECT vm_name, storage_id FROM browser_vms ORDER BY vm_name',
+      );
+      const [namespace] = await pool.query<RowDataPacket[]>(
+        'SELECT singleton, id FROM browser_storage_namespace',
+      );
+      return { vms, namespace };
+    };
+    const storage = await storageIdentities();
+    const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+    expect(storage.vms).toHaveLength(2);
+    for (const { storage_id } of storage.vms) expect(storage_id).toMatch(uuid);
+    expect(new Set(storage.vms.map(({ storage_id }) => storage_id)).size).toBe(2);
+    expect(storage.namespace).toEqual([{ singleton: 1, id: expect.stringMatching(uuid) }]);
+    expect((await pool.query('SELECT * FROM browser_server_media'))[0]).toEqual([]);
+    expect((await pool.query('SELECT * FROM browser_server_media_receipts'))[0]).toEqual([]);
     expect(await readiness()).toEqual({ database: 'ok', migrations: 'ok' });
     expect((await migrate(database.options)).applied).toEqual([]);
+    expect(await storageIdentities()).toEqual(storage);
 
     const first = signed(fixture(ibm));
     expect(await importConstructionPackage(pool, first)).toMatchObject({

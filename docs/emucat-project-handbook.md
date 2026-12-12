@@ -73,6 +73,9 @@ gates admission. See the [storage implementation](browser-emulation/b4-r1/b5/b5b
 The [B5b.1 deployment tooling update](browser-emulation/b4-r1/b5/b5b1-completion-report.md) adds
 `emucatctl reconfigure [api] [--yes]` to reconcile `app.env` on the installed release without a
 new application deployment. Host tooling installation and MARS acceptance remain owner operations.
+The [MOON production handoff](browser-emulation/production/README.md) compares the exact native
+baseline with the integrated browser candidate and links the owner-only deployment, recovery and
+acceptance procedure. It does not certify deployment or authorize the next milestones.
 
 The authorized [B2 Workbench](browser-emulation/b2-completion-report.md) adds owner-only execution of the
 existing IBM AT reference VM (`apps/web/src/workbench`, `apps/api/src/routes/browser-workbench.ts`),
