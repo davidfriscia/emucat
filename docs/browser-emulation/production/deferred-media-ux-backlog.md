@@ -1,4 +1,19 @@
-# Deferred backlog — Media Management UX
+# Production technical and Media Management UX backlog
+
+## Technical backlog
+
+These items reproduce on the exact production baseline; neither is introduced by
+this server-only release. See the [baseline CI evidence](ci-validation.md#production-baseline-reproduction).
+Proposed **non-blocking for MOON with unchanged Windows Agents**, subject to owner
+disposition; the Linux CI lane is not green. Neither correction is authorized
+in the release candidate.
+
+| Item                                                              | Separate follow-up                                                                                                                                                                                                                                                     | Acceptance                                                                                                                                                                                                                       |
+| ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Linux Clippy rejects unused `same_image` in non-test Agent code   | Scope the helper to its real Windows and test consumers (or remove dead code where appropriate). Do not disable `-D warnings`.                                                                                                                                         | Strict Linux and Windows Clippy pass; Windows image comparison and Linux build/tests retain their existing coverage.                                                                                                             |
+| CI forces a Linux-ignored restore test with inode-reuse ambiguity | Run the eligible Linux SFTP/ZIP64 cases explicitly rather than forcing every ignored restore test; retain and review the directory-identity invariant separately. Revisit the fixture or recovery guarantee on Linux if native Linux recovery for this case is needed. | SFTP and ZIP64 still run on Linux. Keep the foreign-directory protection check on Windows and require deterministic Linux coverage before changing the Linux recovery guarantee; no test deletion or broad lint/test relaxation. |
+
+## Media Management UX backlog
 
 **Non-blocking UX debt, explicitly deferred until after MOON deployment and owner
 production acceptance.** The owner reported that the combined workflows are not

@@ -14,14 +14,22 @@ schema `0032_browser_server_media`; baseline rollback SHA
 exact Phase 4 checkpoint path, separate post-activation checkpoint, both runtime
 digests, accepted scope/package digests and the owner approval date.
 
+## Already confirmed before deployment
+
+- [x] Owner confirmed healthy exact baseline, production tool checks, 21 completed migrations and matching checksums, and all three readiness paths.
+- [x] Owner confirmed MariaDB 10.11.14, current topology, existing app certificate/limits, and no listener on 8094/8093. Different runtime DNS records/certificates are still to be provisioned.
+- [x] B5b.1 is the accepted functional anchor. Reuse existing MARS evidence; no repeated deployment or configuration change.
+- [x] Disposable MariaDB 10.11.14 passed the [upgrade, catalog, persistence and recovery workload](mariadb-10-11-validation.md); this is not production backup verification.
+- [ ] Owner records exact final SHA and disposition of the two pre-existing Linux CI failures, approves the catalog/qualification scope and the recovery window.
+
 ## Existing production functionality
 
 - [ ] Existing admin and regular-user login work; role and private/public boundaries are unchanged.
-- [ ] Existing catalog entries for 86Box, QEMU and VirtualBox, metadata/tags and VM details are consistent with the baseline sample.
+- [ ] Existing 5 86Box and 6 VirtualBox entries, metadata/tags and VM details are consistent with the baseline sample. No QEMU entries were present before deployment.
 - [ ] Existing screenshots and selected main images read correctly; Notes open with correct access and expected content.
 - [ ] Repository connection succeeds on the deployed access path(s): Agent SFTP and server SFTP/relay where configured. Existing archive keys/digests remain intact on NAS.
 - [ ] Existing Windows Agents reconnect without repacking, updating or re-pairing; heartbeat and native assignments remain correct.
-- [ ] Start and stop one agreed existing or scratch VM for **each** of 86Box, QEMU and VirtualBox. Discovery alone does not count as a launch.
+- [ ] Start and stop one agreed 86Box VM and one VirtualBox VM. Discovery alone does not count as a launch. Record QEMU as not applicable to this live inventory; do not add a production test VM just for the checklist.
 - [ ] Verify a representative retained native version/archive and snapshot reference, and perform a safe restore/storage operation on an agreed scratch VM/target. Do not overwrite a production master or remove a user archive for a test.
 
 ## Private Browser Emulation
@@ -39,12 +47,12 @@ digests, accepted scope/package digests and the owner approval date.
 
 ## Operations
 
-- [ ] Matching `emucatctl` installed, service socket answers, correct production branch and approved SHA/migration checksums. Four services are healthy; API is not published.
-- [ ] B5b.1 owner acceptance recorded on MARS (same-release API reload and exact update). MOON `reconfigure api` applied the flag without changing release/schema or user data.
-- [ ] Pre-deployment SQL/data/config/images set is verified/off-host, with recovery rehearsal and a known data-loss cutoff. 0032 paired checkpoint separately verified; file archives match SQL/inventory.
+- [ ] Matching `emucatctl` installed, service socket answers, correct production branch and approved SHA/migration checksums. Four services are healthy; API is not published; frontend updates remain enabled and the maintenance freeze was respected.
+- [ ] MOON `reconfigure api` applied the flag without changing release/schema or user data.
+- [ ] Pre-deployment SQL/data/config/images set is verified/off-host, using the installed MariaDB 10.11.14 and matching client, with a known data-loss cutoff. 0032 paired checkpoint separately verified; file archives match SQL/inventory.
 - [ ] Readiness works privately and publicly; no obvious storage, auth, native, app or proxy regression; scope/risks and temporary access gate removal documented.
 
 **Non-blocking:** subjective Media Manager/Media Browser learnability is tracked
-[separately](deferred-media-ux-backlog.md). A workflow unable to complete safely,
+[separately](deferred-media-ux-backlog.md#media-management-ux-backlog). A workflow unable to complete safely,
 data ambiguity that prevents recovery, privacy failure, native regression, or
 failed required public transfer remains a stop.

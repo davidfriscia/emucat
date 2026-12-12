@@ -6,7 +6,7 @@ update it on demand from a fixed Git branch. Two servers use the same mechanism:
 | Host     | Role       | Branch    | Address                         | Updates from Admin     |
 | -------- | ---------- | --------- | ------------------------------- | ---------------------- |
 | **MARS** | test       | `develop` | `https://emucat-test.dfri.info` | enabled                |
-| **MOON** | production | `main`    | configurable (`PUBLIC_ORIGIN`)  | disabled until enabled |
+| **MOON** | production | `main`    | `https://emucat.dfri.info`      | enabled (owner policy) |
 
 Everything EmuCat keeps on a server lives under **`/opt/emucat`**, with the same layout on every host.
 Nothing in the configuration depends on a host's name: the MARS and MOON values are examples, all of them
@@ -131,7 +131,10 @@ needs to exist outside `/opt/emucat` before installing.
   own Node.js.
 - `git`, `flock` and `runuser` (util-linux), `curl`, `gzip`, and the MariaDB client tools `mariadb` and
   `mariadb-dump` (package `mariadb-client`).
-- MariaDB 11.4 or later already running on the host (see below).
+- Host MariaDB already running. MOON retains its Ubuntu **10.11.14** installation;
+  [release compatibility](browser-emulation/production/mariadb-10-11-validation.md)
+  was exercised on 10.11.14, with earlier disposable results on 11.4.14 and 11.8.9.
+  This is not blanket qualification of earlier patches or newer major versions.
 - An external reverse proxy terminating TLS, on the host or on another machine.
 - About 4 GB of free disk for images and build cache, plus the media and backups.
 
@@ -768,8 +771,14 @@ mirror, releases, backups, media and the database are left as they are.
 
 ## 17. MOON
 
-Production, branch `main`, the same `/opt/emucat` layout and the same steps as MARS (copy from
-`origin/main`), except that `init` starts from the production example:
+Production is already initialized. Use the
+[MOON owner runbook](browser-emulation/production/moon-deployment-runbook.md)
+for the exact release, maintenance backup/recovery, and the isolated runtime
+origins. Keep the `/opt/emucat` layout, branch `main`, MariaDB 10.11.14,
+`EMUCAT_BIND_ADDRESS=10.0.0.3`, `EMUCAT_HTTP_PORT=4005`, and frontend updates
+enabled. Do not rerun `init` or use MARS settings on this host.
+
+For a separate **new** installation only, the production template uses:
 
 ```bash
 sudo deploy/bin/emucatctl init --template deploy/config/moon.deploy.env.example
@@ -788,7 +797,8 @@ including a missing one, disables it. Application Updates then shows that update
 the deployment service refuses a start request with `403 updates_disabled` whatever the browser sends.
 Status and "Check for updates" still work. Updates remain possible from the command line.
 
-To enable them on MOON, change the value and restart the service:
+MOON already enables them. For a host where the owner elects to enable them
+later, set the value and restart the service:
 
 ```bash
 sudo systemctl restart emucat-deployer

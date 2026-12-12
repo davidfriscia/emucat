@@ -75,7 +75,9 @@ The [B5b.1 deployment tooling update](browser-emulation/b4-r1/b5/b5b1-completion
 new application deployment. Host tooling installation and MARS acceptance remain owner operations.
 The [MOON production handoff](browser-emulation/production/README.md) compares the exact native
 baseline with the integrated browser candidate and links the owner-only deployment, recovery and
-acceptance procedure. It does not certify deployment or authorize the next milestones.
+acceptance procedure. MOON's installed MariaDB 10.11.14 is retained; the
+[compatibility evidence](browser-emulation/production/mariadb-10-11-validation.md) is disposable,
+not deployment certification or authorization for the next milestones.
 
 The authorized [B2 Workbench](browser-emulation/b2-completion-report.md) adds owner-only execution of the
 existing IBM AT reference VM (`apps/web/src/workbench`, `apps/api/src/routes/browser-workbench.ts`),
@@ -488,7 +490,7 @@ owner's workstation and are not requirements.
 | Rust (agent)      | Edition 2024, `rust-version = "1.85"`; CI uses `stable`; `Cargo.lock` committed                                                                                                   | Rust 1.99.0                                                               |
 | Agent crates      | Tokio (current-thread), `tokio-tungstenite`, `reqwest` (native-tls/SChannel), `russh` + `russh-sftp`, `zip` 7.3 (reading), own `zip_writer.rs` (writing), `notify`, `windows-sys` | —                                                                         |
 | WebAssembly       | `apps/api/ntfs-wasm` and `apps/api/deflate-wasm`, Rust `1.99.0` pinned by `rust-toolchain.toml`, target `wasm32-unknown-unknown`; outputs committed in `apps/api/wasm/`           | —                                                                         |
-| MariaDB           | Development and CI image `mariadb:11.8`; production host MariaDB 11.4 or later; `utf8mb4_uca1400_ai_ci`                                                                           | MariaDB in Docker Desktop                                                 |
+| MariaDB           | Development and CI image `mariadb:11.8`; MOON host 10.11.14 validated for this release; `utf8mb4_uca1400_ai_ci`                                                                   | MariaDB in Docker Desktop                                                 |
 | Docker / Compose  | Docker Engine 24+ with Compose v2 and BuildKit on servers                                                                                                                         | Docker Desktop 29.9.3, Compose 5.7.0                                      |
 | Web runtime image | `nginxinc/nginx-unprivileged:1.28.0-alpine`                                                                                                                                       | —                                                                         |
 | Tests             | Vitest `^5.1.0`, Testing Library, jsdom; `playwright-core` `1.56.1` driving an installed browser; `cargo test`; cargo-fuzz (nightly, opt-in)                                      | —                                                                         |

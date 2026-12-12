@@ -17,11 +17,22 @@ private key, full `app.env`/`deploy.env`, or unfiltered `docker inspect`/`wg sho
 belongs in a shared report. Keep variables in the indicated host's shell or rederive
 them from approved evidence after reconnecting.
 
-## Phase 0 — Read-only assessment
+## Phase 0 — Confirmed inventory and drift checks
 
-**MOON, sudo-capable owner, `/opt/emucat`.** Use an ordinary Bash shell.
-No fetch, backup, install, container recreation, reload or connection check that
-writes application history in this phase.
+**Completed by the Product Owner:** the [confirmed MOON, VPS and Cloudflare inventory](README.md#owner-confirmed-production-inventory)
+is the preflight record. The baseline SHA, health, 21 migration checksums, hardware
+headroom, free runtime ports, production TLS and all three readiness paths have
+already been checked. Do not repeat the inventory or re-test MARS as a release
+prerequisite. Recheck only values that can change before the related operation
+(maintenance lock, free space, port occupancy, `main` tip and live health), or
+investigate a material drift. No fetch, backup, install, reload, deployment or
+database mutation is done in this phase.
+
+**MOON, sudo-capable owner, `/opt/emucat`.** Set the constants and helpers for
+the later phases; this is shell setup, not a request to collect logs. Only the
+project identity is read from its existing configuration. `db_admin` uses the
+existing local socket administrator; if the host instead uses a protected client
+option file, put `--defaults-extra-file` first without exposing its contents.
 
 ```bash
 set -o pipefail
@@ -29,7 +40,24 @@ ROOT=/opt/emucat
 CTL=$ROOT/tooling/bin/emucatctl
 MIRROR=$ROOT/repo.git
 BASE=4a3e81ca26007e26cf95299eee73949fc8ba8c2f
+APP_ENV=$ROOT/config/app.env
+DEPLOY_ENV=$ROOT/config/deploy.env
+APP_PORT=4005
+BIND=10.0.0.3
+INGRESS=http://10.0.0.3:4005
+DB=emucat-db
+env_value() { sudo awk -v k="$2" 'index($0,k "=")==1 {sub(/\r$/, ""); v=substr($0,length(k)+2)} END{print v}' "$1"; }
+PROJECT=$(env_value "$DEPLOY_ENV" EMUCAT_PROJECT); PROJECT=${PROJECT:-emucat}
+running_id() { sudo docker ps -q --filter "label=com.docker.compose.project=$PROJECT" \
+  --filter "label=com.docker.compose.service=$1"; }
+db_admin() { sudo mariadb --protocol=socket --batch "$@"; }
 test "$(hostname -s | tr '[:lower:]' '[:upper:]')" = MOON
+```
+
+<details>
+<summary>Optional MOON read-only diagnostics, only if drift is suspected</summary>
+
+```bash
 hostname -f
 grep -E '^(ID|VERSION_ID|PRETTY_NAME)=' /etc/os-release
 uname -m
@@ -56,25 +84,14 @@ copy from MARS. Review repeated assignments before doing anything.
 
 ```bash
 select_env() { sudo awk -F= -v re="$2" '$1 ~ re {sub(/\r$/, ""); print}' "$1"; }
-env_value() { sudo awk -v k="$2" 'index($0,k "=")==1 {sub(/\r$/, ""); v=substr($0,length(k)+2)} END{print v}' "$1"; }
-APP_ENV=$ROOT/config/app.env
-DEPLOY_ENV=$ROOT/config/deploy.env
 select_env "$DEPLOY_ENV" '^EMUCAT_(ENVIRONMENT|BRANCH|ROOT|PROJECT|PUBLIC_URL|ADMIN_UPDATES_ENABLED|BIND_ADDRESS|HTTP_PORT|TRUSTED_PROXIES|EDGE_SUBNET|INTERNAL_SUBNET|DATABASE_SUBNET|REPOSITORY_SUBNET|DB_HOST_GATEWAY|HOST_DB_HOST|BROWSER_RUNTIME_PORT|BROWSER_CONSTRUCTION_RUNTIME_PORT|API_MEMORY_LIMIT|DEPLOY_USER|APP_USER|APP_GROUP|SOCKET_GROUP|SOCKET_DIR|VERIFY|KEEP_RELEASES|BACKUP_RETENTION_COUNT|HEALTH_TIMEOUT_SECONDS)$'
 select_env "$APP_ENV" '^(DB_HOST|DB_PORT|DB_NAME|PUBLIC_ORIGIN|COOKIE_SECURE|BROWSER_EMULATION_ENABLED|BROWSER_SERVER_PERSISTENCE_ENABLED|BROWSER_RUNTIME_ORIGIN|BROWSER_CONSTRUCTION_RUNTIME_ORIGIN|BROWSER_MEDIA_PATH)$'
-PROJECT=$(env_value "$DEPLOY_ENV" EMUCAT_PROJECT); PROJECT=${PROJECT:-emucat}
-APP_PORT=$(env_value "$DEPLOY_ENV" EMUCAT_HTTP_PORT); APP_PORT=${APP_PORT:-8080}
-BIND=$(env_value "$DEPLOY_ENV" EMUCAT_BIND_ADDRESS); BIND=${BIND:-127.0.0.1}
-INGRESS_HOST=$BIND
-if [[ "$INGRESS_HOST" == 0.0.0.0 ]]; then INGRESS_HOST=127.0.0.1; fi
-if [[ "$INGRESS_HOST" == *:* ]]; then INGRESS_HOST="[$INGRESS_HOST]"; fi
-INGRESS="http://$INGRESS_HOST:$APP_PORT"
-DB=$(env_value "$APP_ENV" DB_NAME)
-[[ "$DB" =~ ^[A-Za-z0-9_-]+$ ]]
-DB_PORT=$(env_value "$APP_ENV" DB_PORT); DB_PORT=${DB_PORT:-3306}
+test "$(env_value "$DEPLOY_ENV" EMUCAT_BIND_ADDRESS)" = "$BIND"
+test "$(env_value "$DEPLOY_ENV" EMUCAT_HTTP_PORT)" = "$APP_PORT"
+test "$(env_value "$DEPLOY_ENV" EMUCAT_ADMIN_UPDATES_ENABLED)" = true
+test "$(env_value "$APP_ENV" DB_NAME)" = "$DB"
 sudo docker ps -a --filter "label=com.docker.compose.project=$PROJECT" \
   --format '{{.ID}} {{.Label "com.docker.compose.service"}} {{.Image}} {{.Status}} {{.Ports}}'
-running_id() { sudo docker ps -q --filter "label=com.docker.compose.project=$PROJECT" \
-  --filter "label=com.docker.compose.service=$1"; }
 API=$(running_id api)
 WEB=$(running_id web)
 for id in "$API" "$WEB"; do
@@ -95,9 +112,7 @@ curl -fsS --max-time 10 https://emucat.dfri.info/api/v1/ready
 curl -fsS --max-time 10 https://emucat.dfri.info/api/v1/info
 ```
 
-If `BIND` is `0.0.0.0`, use `127.0.0.1` for local HTTP and verify the existing
-firewall confines VPS reachability. If IPv6 is used, bracket the literal in URLs.
-Do not change the app bind/port merely because samples differ. `status --json`
+Do not change the confirmed app bind or port. `status --json`
 must show `production`, `main`, `deployed` and `running` both `$BASE`, `healthy:true`
 and `updateRunning:false`; compare both image revisions. Identify the installed tool
 by hash/help and exact source if the comparison differs. The baseline has no managed
@@ -110,7 +125,6 @@ root-only client option file as the first client option, without printing it. Us
 the confirmed MOON database. `--execute` statements below are reads.
 
 ```bash
-db_admin() { sudo mariadb --protocol=socket --batch "$@"; }
 db_admin -e 'SELECT VERSION();'
 db_admin --database "$DB" -e 'SELECT version, checksum, finished_at FROM schema_migrations ORDER BY version;'
 db_admin --database "$DB" -e "SELECT TABLE_NAME FROM information_schema.TABLES
@@ -167,11 +181,13 @@ test "$(db_admin --skip-column-names --database "$DB" \
   -e 'SELECT COUNT(*) FROM schema_migrations WHERE finished_at IS NULL;')" = 0
 ```
 
-**VPS, sudo-capable owner; Cloudflare dashboard, zone owner.** Read loaded
+</details>
+
+**VPS `doubu1`, sudo-capable owner; Cloudflare dashboard, zone owner.** Read loaded
 vhosts/includes and applicable location overrides locally. `nginx -T` can expose
 private configuration; print only these selected lines in the local terminal.
-Restrict the shared report to the EmuCat sites and effective values. The tested
-MARS values are comparators, not inferred MOON settings.
+Restrict the shared report to EmuCat sites and effective values. Use these
+commands only to investigate drift or locate the app vhost for Phase 2:
 
 ```bash
 sudo nginx -t
@@ -180,30 +196,14 @@ sudo ss -ltn 'sport = :443 or sport = :80'
 ip route get 10.0.0.3
 sudo wg show all latest-handshakes | awk '{print $1, $3}'
 ping -c 3 -W 2 10.0.0.3
-curl -fsS --max-time 10 http://10.0.0.2:8095/api/v1/ready
-read -r -p 'Confirmed MOON application port from the live vhost: ' APP_PORT
-[[ "$APP_PORT" =~ ^[0-9]+$ ]] && (( APP_PORT > 0 && APP_PORT <= 65535 ))
-curl -fsS --max-time 10 "http://10.0.0.3:$APP_PORT/api/v1/ready"
+curl -fsS --max-time 10 http://10.0.0.3:4005/api/v1/ready
 ```
 
-On Windows, `Resolve-DnsName` for `emucat.dfri.info`,
-`emucat-runtime.dfri.info`, `emucat-runtime-abi3.dfri.info`; verify the live
-Cloudflare records and proxied flags in the dashboard (edge IPs alone are not
-record contents). Inspect SSL mode/coverage, zone **Maximum Upload Size**, WAF,
-cache bypass for app API/session/media, runtime header transforms, and whether
-the VPS gets real client IPs only from explicitly trusted Cloudflare hops. Verify
-WireGuard/firewall allows only the intended VPS to the published MOON ports;
-an ICMP failure alone is not decisive if TCP succeeds and the route is correct.
-
-**MARS, owner, `/opt/emucat`.** Repeat the safe `status`, service, Compose,
-selected env and migration checks with its confirmed values, not the MOON
-assertions. Known candidate endpoints to verify are application
-`emucat-test.dfri.info` → `10.0.0.2:8095`, ABI 2
-`emucat-runtime-test.dfri.info` → `10.0.0.2:8094`, ABI 3
-`emucat-runtime-abi3-test.dfri.info` → `10.0.0.2:8093`; HTTPS on all three.
-Do not transfer MARS data. Record dated B5b.1 owner evidence, or mark it outstanding.
-**Stop:** any SHA/schema drift, unknown storage/mount, unsupported version, unsafe
-proxy or unexpected listener. Resolve and reassess, not `init`.
+Remaining edge checks concern the _new_ hostnames (DNS/TLS/allowlisted routes),
+private API/cache/header rules and VPS-only access to the new listeners via
+WireGuard. Phase 2 covers them. **Stop** on SHA/schema drift, unknown
+storage/mount, unexpected MariaDB version, unsafe proxy or occupied runtime
+port. Resolve and reassess; do not run `init`.
 
 ## Phase 1 — Release approval
 
@@ -212,10 +212,14 @@ proxy or unexpected listener. Resolve and reassess, not `init`.
 ```bash
 BASE=4a3e81ca26007e26cf95299eee73949fc8ba8c2f
 BEHAVIOR=740f309d70a8362909c7782dbc0eefe8313a170d
+PREVIOUS=d78d58a998009812ae8c18cd957f7717d4d196d8
+git fetch origin main develop
 CAND=$(git log --diff-filter=A --format='%H' refs/remotes/origin/develop -- \
-  docs/browser-emulation/production/ci-validation.md)
+  docs/browser-emulation/production/mariadb-10-11-validation.md)
 [[ "$CAND" =~ ^[0-9a-f]{40}$ ]]
-test "$(git rev-parse "$CAND^")" = "$BEHAVIOR"
+test "$(git rev-parse "$CAND^")" = "$PREVIOUS"
+test "$(git rev-parse "$PREVIOUS^")" = "$BEHAVIOR"
+test -z "$(git diff --name-only "$PREVIOUS" "$CAND" -- . ':(exclude)docs/**')"
 test -z "$(git diff --name-only "$BEHAVIOR" "$CAND" -- . \
   ':(exclude)docs/**' ':(exclude)apps/api/test/browser-construction-import.test.ts')"
 git ls-remote origin refs/heads/main refs/heads/develop
@@ -226,184 +230,147 @@ git rev-list --left-right --count "$BASE...$CAND"
 printf 'Candidate to approve and record: %s\n' "$CAND"
 ```
 
-Expect `main=$BASE`, `develop=$CAND`, `0 45`; record the full candidate SHA in
-the owner's release record, not in the file that introduced it. If objects or
-remote-tracking refs are missing, fetch `main` and `develop` on the workstation
-and repeat. Review the [assessment](README.md), [CI validation record](ci-validation.md),
-exact package/qualification scope and Phase 0 inventory. Stop on a failed
-required CI gate or a moving/diverged tip; do not bypass deployment verification.
-MARS B5b.1 requires only the already defined checks that affect promotion:
-same-release reload with the effective flag and unchanged SHA/schema, and successful
-normal B5b.1 update at `$BEHAVIOR`/`0032` with all four services healthy and Server
-visible in a fresh private Workbench. This test/docs-only candidate does not need
-a repeat MARS release deployment after that behavior is accepted. Accept dated
-equivalent evidence if available. If still on B5b
-and evidence is missing, follow the [B5b.1 MARS runbook](../b4-r1/b5/b5b1-mars-runbook.md)
-as owner; if already on B5b.1, verify reload there without a downgrade. Do not repeat
-guest campaigns, redesign or subjective UX review. Explicitly approve window, downtime,
-rollback data-loss boundary, MOON media manifest, and required ABI 2 and ABI 3 scopes.
-No live change if any stop gate remains unowned or not actionable.
+Expect `main=$BASE`, `develop=$CAND`, `0 46`; record the exact SHA outside the
+commit. Review Phase 0 inventory, the [MariaDB report](mariadb-10-11-validation.md)
+and [CI validation record](ci-validation.md). The two Linux Agent failures
+reproduce on the production baseline and are proposed non-blocking only for
+this server-only promotion with an unchanged Windows Agent. Record explicit
+owner disposition; if green hosted CI is mandatory, stop. Do not bypass
+`EMUCAT_VERIFY`, skip any test, or imply an Actions run occurred.
+
+The Product Owner accepted B5b.1 at `$BEHAVIOR`; retain the existing MARS evidence
+for the exact version, reload and Server availability. Do not deploy this
+doc/test-only successor on MARS or change its configuration. If any individual
+fact is missing in the acceptance record, use existing logs/status or obtain the
+owner's attestation, not another guest campaign. Approve window, downtime,
+rollback data-loss boundary, selected private Software Library manifest and exact
+ABI 2/ABI 3 scopes. No live change if any stop gate remains unowned or not actionable.
 
 ## Phase 2 — Infrastructure preparation
 
-**VPS Nginx, Cloudflare zone and MOON owner.** Stage only reviewed edits, preserving
-existing vhost, headers, forwarding, WebSocket, ACME and firewall policy. Use the
-Phase 0 confirmed application port. Proposed runtime ports `8094`/`8093` are
-MOON-specific choices after inspection, not required numbers; stop if either is occupied
-or equals the app port and agree two free alternatives before changing anything.
+**VPS `doubu1`, sudo-capable owner; Cloudflare zone owner; MOON owner for the
+WireGuard listener check.** Nginx 1.18.0 and Certbot 1.21.0 are confirmed. Use
+`listen 443 ssl http2;` on the new sites, matching the existing listener family
+and options. Do not make changes to MARS or to zone-wide defaults.
 
-| Public HTTPS origin             | Cloudflare record                                                                                                                         | WireGuard target from VPS     |
-| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------- |
-| `emucat.dfri.info`              | Preserve existing Proxied record and managed TLS; no DNS re-point.                                                                        | Existing `10.0.0.3:$APP_PORT` |
-| `emucat-runtime.dfri.info`      | Proxied A to the same approved VPS public IPv4; AAAA only if existing VPS has working public IPv6 listen/TLS and the zone design uses it. | `10.0.0.3:8094`               |
-| `emucat-runtime-abi3.dfri.info` | Same policy, independent name/certificate coverage.                                                                                       | `10.0.0.3:8093`               |
+| Public HTTPS origin             | Cloudflare record                                                                                                                         | WireGuard target from VPS |
+| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ------------------------- |
+| `emucat.dfri.info`              | Preserve existing Proxied record and valid single-host certificate; no DNS re-point.                                                      | `10.0.0.3:4005`           |
+| `emucat-runtime.dfri.info`      | Proxied A to the same approved VPS public IPv4; AAAA only if existing VPS has working public IPv6 listen/TLS and the zone design uses it. | `10.0.0.3:8094`           |
+| `emucat-runtime-abi3.dfri.info` | Same policy, independent name/certificate coverage.                                                                                       | `10.0.0.3:8093`           |
 
-Get the VPS address from the existing application's actual Cloudflare origin
-record and confirm it in DigitalOcean. Record previous records/rules privately
-before editing. Verify edge certificate is active for all hostnames. Use Full
-(strict) with valid Let's Encrypt coverage on VPS. Reuse the VPS's established
-certificate issuance and renewal method; don't weaken protected access or
-switch the app record to DNS-only. Inspect:
+**1. VPS — record and stage.** Back up before edits or Certbot. Resolve the
+installed application file from the confirmed `nginx -T` output, not a guessed
+filename. Require a healthy existing app and no runtime server block, file,
+symlink or same-name certificate left by another attempt. If one exists, stop
+and reconcile its actual owner/state rather than overwriting it.
 
 ```bash
-sudo certbot certificates
-sudo ss -ltn 'sport = :80 or sport = :443'
-```
-
-If existing SAN coverage is absent, issue distinct certificates using the existing
-approved challenge. For an established webroot setup, obtain the exact existing
-`/.well-known/acme-challenge/` webroot and prove the challenge path for both names
-before issuance; use the `--webroot -w "$ACME_ROOT"` form below. If the VPS uses
-DNS-01 instead, use its existing DNS authenticator and protected configuration
-with `certonly` and the same hostnames; don't copy or reset its DNS credential.
-Avoid the Nginx installer rewriting the vhosts. Verify the issued paths with
-`certbot certificates` and the renewal configuration. Do not run below absent
-the verified webroot and both public challenge routes.
-
-```bash
-read -r -p 'Verified existing ACME webroot: ' ACME_ROOT
-sudo test -d "$ACME_ROOT"
-sudo certbot certonly --webroot -w "$ACME_ROOT" \
-  --cert-name emucat-runtime.dfri.info -d emucat-runtime.dfri.info
-sudo certbot certonly --webroot -w "$ACME_ROOT" \
-  --cert-name emucat-runtime-abi3.dfri.info -d emucat-runtime-abi3.dfri.info
-sudo certbot certificates
-```
-
-Back up the configuration before using `vim`. Identify the actual application
-file via the `nginx -T` comment and resolve symlinks. Below uses the established
-`sites-available`/`sites-enabled` convention for _new_ runtime files; if the host
-uses `conf.d` instead, use the existing loaded include directory once (do not add
-an include or duplicate server name). Keep the backup outside the loaded includes.
-
-```bash
+set -o pipefail
+test "$(hostname -s)" = doubu1
+sudo test ! -e /run/emucat-moon-maintenance
+sudo test ! -L /run/emucat-moon-maintenance
 VPS_BACKUP=$(sudo mktemp -d /var/backups/emucat-moon-edge.XXXXXX)
 read -r -p 'Live EmuCat app vhost file (from nginx -T): ' APP_VHOST
 APP_VHOST=$(sudo readlink -f -- "$APP_VHOST")
-sudo test -f "$APP_VHOST"
+[[ "$APP_VHOST" == /etc/nginx/sites-available/* ]] && sudo test -f "$APP_VHOST"
 sudo cp -a -- "$APP_VHOST" "$VPS_BACKUP/app.conf"
 sudo nginx -T 2>&1 | sudo tee "$VPS_BACKUP/nginx-before.txt" >/dev/null
-RUNTIME_VHOST=/etc/nginx/sites-available/emucat-moon-runtimes
-# For an existing runtime file, back it up before editing.
-if sudo test -f "$RUNTIME_VHOST"; then sudo cp -a "$RUNTIME_VHOST" "$VPS_BACKUP/runtimes.conf"; fi
-sudo vim "$APP_VHOST" "$RUNTIME_VHOST"
+sudo certbot certificates
+LHOST=emucat-runtime.dfri.info
+CHOST=emucat-runtime-abi3.dfri.info
+printf 'Record the private edge backup location: %s\n' "$VPS_BACKUP"
+sudo vim "$APP_VHOST"
 ```
 
-Use the following **complete application reference**, adapting `APP_PORT_FROM_PHASE_0`
-and certificate paths, retaining effective real-IP/TLS/ACME directives and any
-additional safe existing locations. If an equivalent upgrade `map` already exists
-in `http`, reuse it instead of defining a second one. Preserve the verified native
-Agent timeout rather than shortening a long-lived WebSocket to 120 seconds. Do not
-apply these settings globally to other vhosts. The file test allows maintenance
-without routing production writes while keeping the local MOON deployment smoke path.
+In the existing application HTTPS `server`, add **only** this maintenance gate;
+do not replace the app vhost or set the marker yet. Preserve the confirmed `80m`,
+`proxy_request_buffering off`, 10s/120s/120s timings, `10.0.0.3:4005`, Agent
+WebSocket/Upgrade, forwarding and certificate directives. The container proxy
+already disables response buffering. Inspect VPS response buffering and inherited
+cache rules; change only the relevant location if the approved streaming/no-cache
+behavior cannot be achieved as configured. Do not add a duplicate `/api` location.
 
 ```nginx
-map $http_upgrade $moon_upgrade_connection {
-    default upgrade;
-    '' close;
-}
-
-upstream emucat_moon_app {
-    server 10.0.0.3:APP_PORT_FROM_PHASE_0;
-    keepalive 16;
-}
-
-server {
-    listen 80;
-    listen [::]:80;
-    server_name emucat.dfri.info;
-    location / { return 301 https://$host$request_uri; }
-}
-
-server {
-    listen 443 ssl;
-    listen [::]:443 ssl;
-    http2 on;
-    server_name emucat.dfri.info;
-    ssl_certificate /etc/letsencrypt/live/emucat.dfri.info/fullchain.pem;
-    ssl_certificate_key /etc/letsencrypt/live/emucat.dfri.info/privkey.pem;
-    add_header Strict-Transport-Security "max-age=31536000" always;
-    if (-f /run/emucat-moon-maintenance) { return 503; }
-    client_max_body_size 80m;
-    client_body_timeout 120s;
-    send_timeout 120s;
-
-    location / {
-        proxy_pass http://emucat_moon_app;
-        proxy_http_version 1.1;
-        proxy_set_header Host $host;
-        proxy_set_header X-Forwarded-Proto https;
-        proxy_set_header X-Forwarded-For $remote_addr;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header Upgrade $http_upgrade;
-        proxy_set_header Connection $moon_upgrade_connection;
-        proxy_request_buffering off;
-        proxy_buffering off;
-        proxy_connect_timeout 10s;
-        proxy_read_timeout 1h;
-        proxy_send_timeout 1h;
-    }
-
-    # Only the B5b private byte-transfer surfaces. Preserve any applicable
-    # existing agent/native /api locations and proxy semantics.
-    location ~ ^/api/v1/browser/(vms/[^/]+/[^/]+/server-media/|personal-media/) {
-        proxy_pass http://emucat_moon_app;
-        proxy_http_version 1.1;
-        proxy_set_header Host $host;
-        proxy_set_header X-Forwarded-Proto https;
-        proxy_set_header X-Forwarded-For $remote_addr;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header Connection "";
-        proxy_request_buffering off;
-        proxy_buffering off;
-        proxy_connect_timeout 10s;
-        proxy_read_timeout 120s;
-        proxy_send_timeout 120s;
-    }
-}
+if (-f /run/emucat-moon-maintenance) { return 503; }
 ```
 
-`^~` or other location overrides in the existing app config can short-circuit the
-regex: confirm the effective path. If the VPS version uses `listen ... http2` rather
-than `http2 on`, keep its working syntax. Keep the approved ACME route(s) for
-webroot renewals in the HTTP blocks; do not accidentally redirect challenge requests.
-The following runtime configuration adds two **static-only** paths, preserves
-the generated upstream CSP, strips credentials and cookies, and never proxies any
-request to the application from a runtime vhost. Do not add CORS or conflicting
-X-Frame-Options. Adapt verified certificate paths/ports only.
+Create two **separate** HTTP-only stub vhosts for Certbot selection:
+
+```bash
+for host in "$LHOST" "$CHOST"; do
+  file="/etc/nginx/sites-available/$host"
+  link="/etc/nginx/sites-enabled/$host"
+  if sudo test -e "$file" || sudo test -L "$file" || sudo test -e "$link" || sudo test -L "$link"; then
+    printf 'Unexpected existing runtime vhost: %s\n' "$host" >&2
+    break
+  fi
+  printf 'server {\n    listen 80;\n    server_name %s;\n    location / { return 404; }\n}\n' "$host" |
+    sudo tee "$file" >/dev/null || break
+  sudo ln -s -- "$file" "$link" || break
+done
+sudo nginx -t && sudo systemctl reload nginx
+sudo systemctl is-active nginx
+for host in "$LHOST" "$CHOST"; do
+  curl -sS -o /dev/null -w '%{http_code}\n' -H "Host: $host" http://127.0.0.1/
+done
+curl -fsS --max-time 10 https://emucat.dfri.info/api/v1/ready
+```
+
+Require both links and HTTP `404` from each stub; use the confirmed local Nginx
+listen address if it is not loopback. Keep the app `ready` response unchanged.
+Stop on any command failure, misplaced maintenance gate or server-name conflict.
+
+**2. Cloudflare and VPS — provision TLS using existing Certbot Nginx plugin.**
+Use the true origin IPv4 of the existing app record, verified in DigitalOcean;
+create only the two new Proxied A records. Add AAAA only if the existing VPS
+IPv6 setup has working HTTP/TLS listeners. Record new Cloudflare record IDs.
+Keep Full (strict), current 100 MB cap and current application record. Ensure
+edge certificates cover both new hostnames. The Nginx plugin needs incoming
+HTTP-01 on `/.well-known/acme-challenge/` at the correct virtual host. Keep that
+path reachable for issuance and renewal. If an edge rule blocks it before the
+origin certificate exists, use the established hostname-scoped ACME policy;
+do not relax Full (strict) or alter the application DNS, and stop if the existing
+setup cannot serve that challenge safely.
+
+```bash
+sudo certbot plugins
+getent ahosts "$LHOST"
+getent ahosts "$CHOST"
+sudo certbot --nginx --no-redirect --cert-name "$LHOST" -d "$LHOST"
+sudo certbot --nginx --no-redirect --cert-name "$CHOST" -d "$CHOST"
+sudo certbot certificates
+for host in "$LHOST" "$CHOST"; do
+  sudo grep -E '^(authenticator|installer) = nginx$' "/etc/letsencrypt/renewal/$host.conf"
+done
+sudo nginx -t
+```
+
+Require one certificate per new hostname with the expected lineage, valid dates,
+and both `authenticator = nginx` and `installer = nginx`. Leave existing
+certificate and renewal files unswapped. If issuance fails, inspect the challenge
+and edge/routing; don't repeatedly request certificates or disable verification.
+
+**3. VPS — constrain both new runtime sites.** Use
+`sudo vim "/etc/nginx/sites-available/$LHOST" "/etc/nginx/sites-available/$CHOST"`.
+Retain each Certbot-managed certificate/key, TLS options and DH params if
+present. Ensure each ends with one HTTP stub and one matching HTTPS server,
+without a duplicate `server_name` or location. The examples below show the full
+runtime shape, not replacement text for the app. Preserve the plugin's
+HTTP-01 route/renewal behavior: the root catch-all's plain 404 does not take
+precedence over the plugin's temporary challenge location. Keep public routes
+static-only, with no forwarded body/cookies/authorization, no private API proxy,
+and no extra CORS or framing headers that conflict with upstream CSP.
 
 ```nginx
 server {
     listen 80;
-    listen [::]:80;
-    server_name emucat-runtime.dfri.info emucat-runtime-abi3.dfri.info;
-    location / { return 301 https://$host$request_uri; }
+    server_name emucat-runtime.dfri.info;
+    location / { return 404; }
 }
 
 server {
-    listen 443 ssl;
-    listen [::]:443 ssl;
-    http2 on;
+    listen 443 ssl http2;
     server_name emucat-runtime.dfri.info;
     ssl_certificate /etc/letsencrypt/live/emucat-runtime.dfri.info/fullchain.pem;
     ssl_certificate_key /etc/letsencrypt/live/emucat-runtime.dfri.info/privkey.pem;
@@ -420,14 +387,21 @@ server {
         proxy_hide_header Set-Cookie;
         proxy_connect_timeout 10s;
         proxy_read_timeout 120s;
+        proxy_send_timeout 120s;
     }
+    location / { return 404; }
+}
+```
+
+```nginx
+server {
+    listen 80;
+    server_name emucat-runtime-abi3.dfri.info;
     location / { return 404; }
 }
 
 server {
-    listen 443 ssl;
-    listen [::]:443 ssl;
-    http2 on;
+    listen 443 ssl http2;
     server_name emucat-runtime-abi3.dfri.info;
     ssl_certificate /etc/letsencrypt/live/emucat-runtime-abi3.dfri.info/fullchain.pem;
     ssl_certificate_key /etc/letsencrypt/live/emucat-runtime-abi3.dfri.info/privkey.pem;
@@ -444,37 +418,59 @@ server {
         proxy_hide_header Set-Cookie;
         proxy_connect_timeout 10s;
         proxy_read_timeout 120s;
+        proxy_send_timeout 120s;
     }
     location / { return 404; }
 }
 ```
 
-Check whether the runtime paths are already loaded before enabling. If new under
-`sites-available`, add the link once, then validate and reload:
+Add the matching IPv6 listeners only where confirmed. Validate, reload and
+exercise the same Nginx plugin renewal path in staging:
 
 ```bash
-RUNTIME_LINK=/etc/nginx/sites-enabled/emucat-moon-runtimes
-if ! sudo test -e "$RUNTIME_LINK" && ! sudo test -L "$RUNTIME_LINK"; then
-  sudo ln -s -- "$RUNTIME_VHOST" "$RUNTIME_LINK"
-fi
 sudo nginx -t && sudo systemctl reload nginx
 sudo systemctl is-active nginx
 curl -fsS --max-time 10 https://emucat.dfri.info/api/v1/ready
+for host in "$LHOST" "$CHOST"; do
+  sudo certbot renew --dry-run --cert-name "$host" || break
+  test "$(curl -sS -o /dev/null -w '%{http_code}' "https://$host/api/v1/ready")" = 404 || break
+done
+ip route get 10.0.0.3
+curl -fsS --max-time 10 http://10.0.0.3:4005/api/v1/ready
 ```
 
-Before MOON deployment the exact runtime URLs can legitimately return 502; DNS,
-TLS and refusal of unrelated paths must already work. Require distinct unused
-listeners on MOON and trusted VPS-only routes before app activation. Restore the
-saved app and existing runtime files (or unlink only the link created above, or move
-only the new `conf.d` file out of includes) if validation/reachability fails. Recheck
-`sudo nginx -t && sudo systemctl reload nginx`, and undo only new/changed Cloudflare
-records/rules using the recorded values. Do not revoke the certificate or touch MARS.
+Require both dry runs and HTTP `404` for unlisted/API paths on each origin.
+The exact immutable runtime pages may return `502` before MOON starts them.
+On MOON recheck free 8094/8093 and verify only the VPS can reach the published
+listeners, including Docker forwarding rules. Do not open management/DB/API
+ports. After starting the containers, Phase 7 requires both digest URLs, exact
+headers and public TLS to work.
+
+**Rollback before deployment:** on `doubu1` restore the application file from
+the exact private backup. If rolling back the runtime enablement completely,
+remove only the two links created by this window after verifying their targets;
+remove only the two new Cloudflare records/rules added for it. Retain the new
+certificate lineages for resumption and note that they need their matching HTTP
+routes/DNS restored before renewal. Do not revoke/delete the existing app
+certificate or alter MARS.
+
+```bash
+sudo cp -a -- "$VPS_BACKUP/app.conf" "$APP_VHOST"
+for host in "$LHOST" "$CHOST"; do
+  link="/etc/nginx/sites-enabled/$host"
+  if [[ "$(sudo readlink -- "$link")" == "/etc/nginx/sites-available/$host" ]]; then
+    sudo unlink -- "$link"
+  fi
+done
+sudo nginx -t && sudo systemctl reload nginx
+curl -fsS --max-time 10 https://emucat.dfri.info/api/v1/ready
+```
 
 **Transfer gate.** Effective caps must accept 49,090,560 RAW bytes end-to-end;
-`80m` = 83,886,080 bytes at both Nginx hops. If MOON VPS still uses `16m`,
-fix it in this phase. Check actual Cloudflare zone maximum (plan default isn't
-proof), request/response streaming without buffered private payload spooling,
-the 60-second API lifetime and the proxy timeouts above. Cloudflare's origin
+the owner confirmed `80m` = 83,886,080 bytes at the VPS and 100 MB in Cloudflare;
+the shipped web proxy is also `80m`. The historical `16m` observation is superseded.
+No limit, timeout or upstream change is needed. Validate the actual upload and
+download, the 60-second API lifetime and streaming. Cloudflare's origin
 proxy write/read limits can be stricter; check current plan/docs
 ([413](https://developers.cloudflare.com/support/troubleshooting/http-status-codes/4xx-client-error/error-413/),
 [connection limits](https://developers.cloudflare.com/fundamentals/reference/connection-limits/)).
@@ -523,6 +519,7 @@ one running `api`/`web` each and no lock holder:
 
 ```bash
 sudo "$CTL" status --json
+test "$(env_value "$DEPLOY_ENV" EMUCAT_ADMIN_UPDATES_ENABLED)" = true
 API=$(running_id api)
 WEB=$(running_id web)
 [[ "$API" =~ ^[0-9a-f]{12,64}$ && "$WEB" =~ ^[0-9a-f]{12,64}$ ]]
@@ -540,7 +537,11 @@ baseline with Phase 11, validate and remove only the maintenance marker you adde
 **MOON, sudo-capable owner, `/opt/emucat`, writers stopped.** The baseline
 `emucatctl backup` saves **SQL only**. Its dump uses single transaction, fresh
 client option file, views/triggers/routines/events, compression check and completion
-marker. Add the related host files while still quiesced. No active transfer journal
+marker. Keep the shared MariaDB server at the owner-confirmed Ubuntu package
+`10.11.14-MariaDB-0ubuntu0.24.04.1`. Back up and recover only `emucat-db`,
+using the installed 10.11 clients; never snapshot/replace `/var/lib/mysql/` or
+stop the shared database to quiesce EmuCat. Add the related host files while
+still quiesced. No active transfer journal
 may depend on unrecorded NAS or Agent state. Keep NAS archive bytes in the existing
 repository backup/retention process, not this set. Check free space/inodes for an
 uncompressed comparison copy, new images/builds, recovery quarantine and an
@@ -551,6 +552,8 @@ follow arbitrary symlinks. `/run` sockets and state locks are recreated, not dur
 ```bash
 df -h "$ROOT/backups" "$ROOT/data"
 df -i "$ROOT/backups" "$ROOT/data"
+df -h /var/lib/docker /var/lib/mysql
+df -i /var/lib/docker /var/lib/mysql
 sudo du -sh "$ROOT/config" "$ROOT/tooling" "$ROOT/data" "$ROOT/releases"
 sudo docker image inspect "emucat-api:$BASE" "emucat-web:$BASE" --format '{{.Id}} {{.RepoTags}}'
 RECOVERY=$(sudo mktemp -d "$ROOT/backups/moon-pre-${BASE:0:12}.XXXXXX")
@@ -600,8 +603,12 @@ to dump the MariaDB system database.
 
 Copy the **exact set** to the owner's existing protected off-host backup storage.
 Verify `SHA256SUMS` there. Rehearse restore in an isolated disposable Linux workspace
-and MariaDB ≥11.4 with egress to production denied, using synthetic data by default.
-Only use this live backup in a separately authorized private recovery rehearsal.
+on MariaDB **10.11.14** with the 10.11.14 client and egress to production denied.
+The locally validated `mariadb:10.11.14` image is usable for synthetic recovery.
+Do not substitute an 11.x dump for a MOON restore or restore into a shared
+database during a rehearsal. Only use this live backup in a separately authorized
+private recovery rehearsal. Reuse the documented synthetic rehearsal rather
+than repeating it unless target conditions differ.
 Create an empty schema using the recorded charset/collation, use the existing
 disposable admin profile, then import as shown (set `DISPOSABLE_DB` to the fresh,
 approved test schema and `SAFE_COPY` to the matched set there):
@@ -609,6 +616,8 @@ approved test schema and `SAFE_COPY` to the matched set there):
 ```bash
 test "$DISPOSABLE_DB" = emucat_moon_restore_rehearsal
 (cd "$SAFE_COPY" && sha256sum -c SHA256SUMS)
+mariadb --defaults-extra-file="$DISPOSABLE_OPTIONS" --batch --skip-column-names \
+  -e 'SELECT VERSION();' | grep -E '^10\.11\.14-MariaDB'
 read -r CHARSET COLLATION < "$SAFE_COPY/database-defaults.tsv"
 [[ "$CHARSET" =~ ^[A-Za-z0-9_]+$ && "$COLLATION" =~ ^[A-Za-z0-9_]+$ ]]
 mariadb --defaults-extra-file="$DISPOSABLE_OPTIONS" \
@@ -737,26 +746,26 @@ must remain the production app origin for session/OPFS. Do not copy templates
 or paste a MARS value. Defaults are from candidate code/tooling; "existing"
 requires Phase 0 evidence where not known.
 
-| Parameter / file                                                                                                                                            | Existing                                     | Required production value                                                                                                                            | Default / required?                                                              | Why and validation                                                                                                   |
-| ----------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `BROWSER_EMULATION_ENABLED` / app                                                                                                                           | Not in baseline code                         | `true`                                                                                                                                               | `false`; required for requested launch/ABI 3                                     | Verify effective `printenv`, auth and Creator.                                                                       |
-| `BROWSER_SERVER_PERSISTENCE_ENABLED` / app                                                                                                                  | Not in baseline code                         | `false` initially; `true` after verified 0032 backup                                                                                                 | `false`; required for Server/Both acceptance                                     | Use Phase 9 `reconfigure api`; verify endpoint and live env.                                                         |
-| `PUBLIC_ORIGIN` / app                                                                                                                                       | Expected `https://emucat.dfri.info`; verify  | `https://emucat.dfri.info`                                                                                                                           | Unset in parser; required here                                                   | Same-origin CSRF, HTTPS, immutable OPFS namespace.                                                                   |
-| `COOKIE_SECURE` / app                                                                                                                                       | Verify                                       | Preserve secure `true`                                                                                                                               | `true` by default; required here                                                 | Require secure host-only session, not domain-wide on `.dfri.info`.                                                   |
-| `BROWSER_RUNTIME_ORIGIN`, `BROWSER_CONSTRUCTION_RUNTIME_ORIGIN` / app                                                                                       | Not part of baseline                         | `https://emucat-runtime.dfri.info`, `https://emucat-runtime-abi3.dfri.info`                                                                          | Unset; both required here                                                        | Distinct HTTPS origins; Phase 2 and 7 tests.                                                                         |
-| `BROWSER_RUNTIME_URL`, `BROWSER_RUNTIME_PROTOCOL`, `BROWSER_CONSTRUCTION_RUNTIME_URL`, `BROWSER_CONSTRUCTION_PIN_PATH`, `BROWSER_CONSTRUCTION_ARCHIVE_PATH` | Absent                                       | **Do not set in app.env**; managed release overlays supply exact URL, ABI 2 and ABI 3 file paths                                                     | URL/paths unset; standalone legacy protocol `1`, active pin supplies `2`         | Verify generated digests and overlays; do not leave a host override.                                                 |
-| `EMUCAT_BROWSER_RUNTIME_PORT`, `EMUCAT_BROWSER_CONSTRUCTION_RUNTIME_PORT` / deploy                                                                          | Absent                                       | `8094`, `8093` if verified free and matching VPS                                                                                                     | `8081`, `8082`; required this topology                                           | Check `ss`, WG and all three distinct ports. Legacy default must differ from web even before runtime activation.     |
-| `BROWSER_MEDIA_PATH`, `EMUCAT_BROWSER_MEDIA_DIR`                                                                                                            | Absent                                       | No manual setting: container `/data/browser-media`; derived MOON `/opt/emucat/data/browser-media`                                                    | API standalone `var/browser-media`; Compose derived/mount required               | `install` creates `0750`, effective UID/GID from `EMUCAT_APP_USER/GROUP`; verify private bind and hard-link support. |
-| `EMUCAT_BIND_ADDRESS`, `EMUCAT_HTTP_PORT` / deploy                                                                                                          | Discover                                     | Preserve verified WireGuard-reachable app address/port                                                                                               | `127.0.0.1`, `8080`; required effective values                                   | All three overlays use that bind. Do not widen to LAN/WAN or expose API.                                             |
-| `EMUCAT_TRUSTED_PROXIES` / deploy, `TRUST_PROXY` / API                                                                                                      | Discover                                     | Preserve verified edge trust; API Compose derives internal subnet                                                                                    | Empty deploy default; trust only real trusted hops                               | Validate web source IP behavior; never set broad trust or pass user-controlled XFF.                                  |
-| `EMUCAT_API_MEMORY_LIMIT` / deploy                                                                                                                          | Discover                                     | Keep verified limit; observe usage, `1g` if unset                                                                                                    | `1g`; existing cap                                                               | API container memory limit; web `256m`, each runtime `64m`; verify Docker and OOM.                                   |
-| `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` / app                                                                                             | Discover privately                           | Preserve host DB and same schema/account with scoped privileges                                                                                      | Port `3306`; production connection mandatory                                     | API readiness; no password output; check DDL/dump privileges and MariaDB ≥11.4.                                      |
-| `EMUCAT_HOST_DB_HOST`, `EMUCAT_DB_HOST_GATEWAY`, `EMUCAT_*_SUBNET` / deploy                                                                                 | Discover                                     | Preserve validated MariaDB client/host-gateway and existing edge/internal/database/repository subnets                                                | `127.0.0.1`, `host-gateway`; defaults `172.31.253/254/252/251.0/24` respectively | Verify routing, network separation, no collisions; `check` and readiness.                                            |
-| `EMUCAT_GIT_URL`, `EMUCAT_GIT_SSH_KEY`, `config/known_hosts`; `config/repository-ssh/*`                                                                     | Discover privately                           | Preserve GitHub deployment SSH and separately configured NAS access, including secure credentials and pins                                           | SSH key optional to tool; required for existing MOON SSH; no NAS secret default  | `check-update`, `test -r` and owner native smoke; no key generation.                                                 |
-| `EMUCAT_ENVIRONMENT`, `EMUCAT_BRANCH`, `EMUCAT_ROOT`, `EMUCAT_PROJECT`, deploy/app accounts                                                                 | `production`, `main` expected; verify others | `production`, `main`, `/opt/emucat`, same project and identities (`emucat-deploy`, normally `david:david`)                                           | Root/project/account defaults as shown; environment/branch required              | Status, mounts, socket and existing data ownership.                                                                  |
-| `EMUCAT_PUBLIC_URL`, `EMUCAT_ADMIN_UPDATES_ENABLED`, `EMUCAT_SOCKET_*` / deploy                                                                             | Discover                                     | Preserve approved prod policy; `false` for unattended UI updates unless existing documented policy says otherwise; same approval and socket boundary | URL empty, updates `false`, `/run/emucat-deployer`, `emucat-socket`              | Service/CLI check; API never gets Docker access.                                                                     |
-| `EMUCAT_VERIFY`, `EMUCAT_KEEP_RELEASES`, `EMUCAT_BACKUP_RETENTION_COUNT`, `EMUCAT_HEALTH_TIMEOUT_SECONDS`                                                   | Discover                                     | Verify `true`; preserve sufficient images/backups independently                                                                                      | `true`, `5` (min 2), `0` (keep), `180` sec                                       | Don't skip verify for time; protect manual set from rotation.                                                        |
-| Other app settings                                                                                                                                          | Private owner inventory                      | Preserve unchanged (including existing setup, session, upload/transfer, logging and secret settings)                                                 | Baseline operational policy                                                      | Reselect only allowed keys; no bulk env replacement.                                                                 |
+| Parameter / file                                                                                                                                            | Existing                                                          | Required production value                                                                                  | Default / required?                                                              | Why and validation                                                                                                   |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `BROWSER_EMULATION_ENABLED` / app                                                                                                                           | Not in baseline code                                              | `true`                                                                                                     | `false`; required for requested launch/ABI 3                                     | Verify effective `printenv`, auth and Creator.                                                                       |
+| `BROWSER_SERVER_PERSISTENCE_ENABLED` / app                                                                                                                  | Not in baseline code                                              | `false` initially; `true` after verified 0032 backup                                                       | `false`; required for Server/Both acceptance                                     | Use Phase 9 `reconfigure api`; verify endpoint and live env.                                                         |
+| `PUBLIC_ORIGIN` / app                                                                                                                                       | Expected `https://emucat.dfri.info`; verify                       | `https://emucat.dfri.info`                                                                                 | Unset in parser; required here                                                   | Same-origin CSRF, HTTPS, immutable OPFS namespace.                                                                   |
+| `COOKIE_SECURE` / app                                                                                                                                       | Verify                                                            | Preserve secure `true`                                                                                     | `true` by default; required here                                                 | Require secure host-only session, not domain-wide on `.dfri.info`.                                                   |
+| `BROWSER_RUNTIME_ORIGIN`, `BROWSER_CONSTRUCTION_RUNTIME_ORIGIN` / app                                                                                       | Not part of baseline                                              | `https://emucat-runtime.dfri.info`, `https://emucat-runtime-abi3.dfri.info`                                | Unset; both required here                                                        | Distinct HTTPS origins; Phase 2 and 7 tests.                                                                         |
+| `BROWSER_RUNTIME_URL`, `BROWSER_RUNTIME_PROTOCOL`, `BROWSER_CONSTRUCTION_RUNTIME_URL`, `BROWSER_CONSTRUCTION_PIN_PATH`, `BROWSER_CONSTRUCTION_ARCHIVE_PATH` | Absent                                                            | **Do not set in app.env**; managed release overlays supply exact URL, ABI 2 and ABI 3 file paths           | URL/paths unset; standalone legacy protocol `1`, active pin supplies `2`         | Verify generated digests and overlays; do not leave a host override.                                                 |
+| `EMUCAT_BROWSER_RUNTIME_PORT`, `EMUCAT_BROWSER_CONSTRUCTION_RUNTIME_PORT` / deploy                                                                          | Absent                                                            | `8094`, `8093` if verified free and matching VPS                                                           | `8081`, `8082`; required this topology                                           | Check `ss`, WG and all three distinct ports. Legacy default must differ from web even before runtime activation.     |
+| `BROWSER_MEDIA_PATH`, `EMUCAT_BROWSER_MEDIA_DIR`                                                                                                            | Absent                                                            | No manual setting: container `/data/browser-media`; derived MOON `/opt/emucat/data/browser-media`          | API standalone `var/browser-media`; Compose derived/mount required               | `install` creates `0750`, effective UID/GID from `EMUCAT_APP_USER/GROUP`; verify private bind and hard-link support. |
+| `EMUCAT_BIND_ADDRESS`, `EMUCAT_HTTP_PORT` / deploy                                                                                                          | `10.0.0.3`, `4005`                                                | Preserve both                                                                                              | Tool defaults differ; use the explicit MOON values                               | All three overlays use `10.0.0.3`; the app stays on 4005. Do not expose API.                                         |
+| `EMUCAT_TRUSTED_PROXIES` / deploy, `TRUST_PROXY` / API                                                                                                      | Discover                                                          | Preserve verified edge trust; API Compose derives internal subnet                                          | Empty deploy default; trust only real trusted hops                               | Validate web source IP behavior; never set broad trust or pass user-controlled XFF.                                  |
+| `EMUCAT_API_MEMORY_LIMIT` / deploy                                                                                                                          | Discover                                                          | Keep verified limit; observe usage, `1g` if unset                                                          | `1g`; existing cap                                                               | API container memory limit; web `256m`, each runtime `64m`; verify Docker and OOM.                                   |
+| `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` / app                                                                                             | `emucat-db`, server 10.11.14; connection/credentials stay private | Preserve the installed MariaDB server, app database and scoped account                                     | Port default `3306`; production connection required                              | Check readiness and DDL/dump privileges without printing credentials. No server upgrade.                             |
+| `EMUCAT_HOST_DB_HOST`, `EMUCAT_DB_HOST_GATEWAY`, `EMUCAT_*_SUBNET` / deploy                                                                                 | Discover                                                          | Preserve validated MariaDB client/host-gateway and existing edge/internal/database/repository subnets      | `127.0.0.1`, `host-gateway`; defaults `172.31.253/254/252/251.0/24` respectively | Verify routing, network separation, no collisions; `check` and readiness.                                            |
+| `EMUCAT_GIT_URL`, `EMUCAT_GIT_SSH_KEY`, `config/known_hosts`; `config/repository-ssh/*`                                                                     | Discover privately                                                | Preserve GitHub deployment SSH and separately configured NAS access, including secure credentials and pins | SSH key optional to tool; required for existing MOON SSH; no NAS secret default  | `check-update`, `test -r` and owner native smoke; no key generation.                                                 |
+| `EMUCAT_ENVIRONMENT`, `EMUCAT_BRANCH`, `EMUCAT_ROOT`, `EMUCAT_PROJECT`, deploy/app accounts                                                                 | `production`, `main` expected; verify others                      | `production`, `main`, `/opt/emucat`, same project and identities (`emucat-deploy`, normally `david:david`) | Root/project/account defaults as shown; environment/branch required              | Status, mounts, socket and existing data ownership.                                                                  |
+| `EMUCAT_PUBLIC_URL`, `EMUCAT_ADMIN_UPDATES_ENABLED`, `EMUCAT_SOCKET_*` / deploy                                                                             | Frontend updates `true`; preserve remaining values                | Keep `EMUCAT_ADMIN_UPDATES_ENABLED=true` and the existing approval/socket boundary                         | Tool default `false`; MOON explicit `true` required                              | No frontend policy change. Operationally freeze other admins during maintenance; the API never gets Docker access.   |
+| `EMUCAT_VERIFY`, `EMUCAT_KEEP_RELEASES`, `EMUCAT_BACKUP_RETENTION_COUNT`, `EMUCAT_HEALTH_TIMEOUT_SECONDS`                                                   | Discover                                                          | Verify `true`; preserve sufficient images/backups independently                                            | `true`, `5` (min 2), `0` (keep), `180` sec                                       | Don't skip verify for time; protect manual set from rotation.                                                        |
+| Other app settings                                                                                                                                          | Private owner inventory                                           | Preserve unchanged (including existing setup, session, upload/transfer, logging and secret settings)       | Baseline operational policy                                                      | Reselect only allowed keys; no bulk env replacement.                                                                 |
 
 Check regular directories/ownership, no `config/browser-construction-runtime-pin.json`
 override (including symlink), and no competing lock. If an override exists, stop and
@@ -768,6 +777,7 @@ use the tooling-only recovery in Phase 11 before running any update.
 ```bash
 sudo test ! -e "$ROOT/config/browser-construction-runtime-pin.json"
 sudo test ! -L "$ROOT/config/browser-construction-runtime-pin.json"
+test "$(env_value "$DEPLOY_ENV" EMUCAT_ADMIN_UPDATES_ENABLED)" = true
 DATA_USER=$(env_value "$DEPLOY_ENV" EMUCAT_APP_USER); DATA_USER=${DATA_USER:-david}
 DATA_GROUP=$(env_value "$DEPLOY_ENV" EMUCAT_APP_GROUP); DATA_GROUP=${DATA_GROUP:-$DATA_USER}
 sudo stat -c '%a %U:%G %n' "$ROOT/data/browser-media"
@@ -1151,6 +1161,7 @@ under the explicit mount-specific recovery plan instead. No wildcard deletion.
   test "$DB" = "$(env_value "$APP_ENV" DB_NAME)"
   test "$PROJECT" = "$(p=$(env_value "$DEPLOY_ENV" EMUCAT_PROJECT); printf '%s' "${p:-emucat}")"
   sudo bash -ec 'cd -- "$1"; sha256sum -c SHA256SUMS' bash "$RECOVERY"
+  test "$(db_admin --skip-column-names -e 'SELECT VERSION();')" = "$(sudo cat "$RECOVERY/mariadb-version.txt")"
   MOUNTS=$(findmnt -rn -o TARGET)
   if grep -Eq '^/opt/emucat/data(/|$)' <<<"$MOUNTS"; then
     echo 'Separate data mount detected; stop and follow its recovery plan.' >&2
@@ -1237,7 +1248,8 @@ compatibility, reinstall trusted current tooling rather than copying unverified
 binaries. Confirm baseline login, catalog, native Agents, archive references,
 gallery and notes, DB `0021` and no active browser runtime ingress before lifting
 maintenance. Revert external changes as appropriate and announce recovery.
-**Important:** after rollback `main` can still point at the candidate. Keep the
-browser Admin Update policy closed and do not invoke `update` again without a new
-owner decision. Retain the named quarantines/private checkpoint until the release
+**Important:** after rollback `main` can still point at the candidate. Keep
+`EMUCAT_ADMIN_UPDATES_ENABLED=true` as approved, but keep the operational update
+freeze for administrators and do not select Install in the UI or run `update`
+again without a new owner decision. Retain the named quarantines/private checkpoint until the release
 owner closes incident recovery; clean up only the specific audited staging paths.

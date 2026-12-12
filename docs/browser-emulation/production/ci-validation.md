@@ -44,11 +44,12 @@ or use production or MARS data.
   protocol upgrade is required, and there are no additional runtime, migration,
   configuration, or deployment steps beyond the [MOON runbook](moon-deployment-runbook.md).
 
-Use the [release approval phase](moon-deployment-runbook.md#phase-1--release-approval)
-to resolve the exact proposed revision from the introduction of this file and
-to prove that the tree differs from the original B5b.1 behavior anchor only in
-`apps/api/test/browser-construction-import.test.ts` and `docs/`. The release SHA
-belongs in the owner's approval record and GitHub, not in the commit that defines it.
+This record was introduced by test/docs candidate
+`d78d58a998009812ae8c18cd957f7717d4d196d8`. Use the
+[release approval phase](moon-deployment-runbook.md#phase-1--release-approval)
+to resolve the documentation-only successor and verify both deltas. The
+final release SHA belongs in the owner's approval record and GitHub, not in
+the commit that defines it.
 
 ## Results
 
@@ -114,3 +115,26 @@ test selection, timeouts, assertions and dependency locks are unchanged.
 Publishing this revision to `develop` does not establish production approval:
 the Linux CI failures above remain outside the approved test-only scope,
 and the [MOON release gates](README.md#risks-gates-and-validation) still apply.
+
+## Production baseline reproduction
+
+Exported `agent/` and its tracked fixtures directly with
+`git archive --format=tar 4a3e81ca26007e26cf95299eee73949fc8ba8c2f agent infra packages/contracts/fixtures`.
+Ran both commands independently in disposable Linux `rust:1.99.0-bookworm`
+(Rust 1.99.0) because the first failure would stop the hosted job. The Git
+`agent/` tree is identical in production, B5b.1 and the test/docs candidate.
+
+| Baseline command                                                                                                                                        | Observed evidence                                                                                                                                                                                                                                                    | Classification                                                                                                                                                                                          |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `cargo clippy --all-targets --locked -- -D warnings`                                                                                                    | Exit 101, `dead_code`: `same_image` is unused in the non-test Linux build at `agent/src/process.rs:79`. Same diagnostic as the candidate. The Windows matrix passed previously.                                                                                      | Pre-existing Linux-target code hygiene caught by strict Clippy; not a candidate regression or a reason to rebuild the Windows Agent.                                                                    |
+| `cargo test --locked --test restore a_directory_that_is_not_this_restores_is_never_touched_after_a_crash -- --exact --include-ignored --test-threads=4` | Exit 101, 0 passed/1 failed/98 filtered. Same `restore_destination_exists` assertion at `agent/tests/restore.rs:1973`; the test's Linux ignore annotation documents inode reuse. The exact failure was reproduced, not an independent measurement of inode identity. | Pre-existing platform-sensitive restore fixture, forced into the Linux lane by the workflow's broad `--include-ignored`. It does not invalidate Windows continuity or prove a new Linux restore defect. |
+
+**Disposition proposed:** non-blocking only for this server-only MOON release
+with unchanged Windows Agents; still a failed Linux CI gate. Do not adjust
+tests, Agent, workflow, release flags or severity to make the result look green.
+The [technical backlog](deferred-media-ux-backlog.md#technical-backlog) carries
+both corrections for separate approval. The earlier full local equivalent result
+is recorded above; this closure reran only the relevant baseline Rust checks
+and [MariaDB checks](mariadb-10-11-validation.md). GitHub Actions reported no
+run for `d78d58a998009812ae8c18cd957f7717d4d196d8`; no hosted job was initiated
+during closure. A `develop` push alone is not a hosted CI result.

@@ -77,7 +77,11 @@ Manual owner acceptance is on MARS using the [B1-R1 runbook](browser-emulation/b
 not a second Windows installation. This exception never applies to MOON and does not replace local or CI tests.
 
 For B2, add the targeted `test/browser-workbench.test.ts` to the API migration and browser catalog tests,
-using disposable MariaDB 11.4 (minimum) and 11.8 (development). The web tests
+using disposable MariaDB 11.4 (original B2 lane) and 11.8 (development).
+For the MOON production release, the
+[10.11.14 compatibility rehearsal](browser-emulation/production/mariadb-10-11-validation.md)
+covers the populated upgrade, browser catalog, Server persistence and recovery.
+The web tests
 `test/workbench-focus.test.tsx` and `test/workbench-keyboard.test.tsx` cover physical make/break pairing,
 virtual modifier latching, and special AT scan sequences. The real browser checks require Docker,
 Chromium, and the normal test database. Set `EMUCAT_RUNTIME_ORIGIN_E2E=1` for the Nginx origin check, and

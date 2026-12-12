@@ -21,10 +21,10 @@ ingress and owner acceptance remain separate.
 
 ## Current delivery priority
 
-1. [Production Readiness](../production/README.md): assess the cumulative candidate and close the MARS, infrastructure, backup and catalog gates.
-2. [Production Deployment on MOON](../production/moon-deployment-runbook.md): Product Owner approves, promotes and deploys the exact release.
+1. [Production Readiness](../production/README.md): technical closure records the accepted B5b.1 behavior, confirmed MOON inventory, disposable MariaDB 10.11.14 pass and reproduced baseline Linux CI failures. No database upgrade.
+2. [Production Deployment on MOON](../production/moon-deployment-runbook.md): Product Owner records CI disposition, prepares isolated runtime origins, verifies the protected recovery set and promotes/deploys the exact approved SHA.
 3. [Production Acceptance](../production/production-acceptance-checklist.md): verify native continuity and private browser behavior before reopening.
-4. [Media Management UX Refinement](../production/deferred-media-ux-backlog.md): review D1–D11 and real owner media workflows after acceptance; non-blocking for this release.
+4. [Media Management UX Refinement](../production/deferred-media-ux-backlog.md#media-management-ux-backlog): review D1–D11 and real owner media workflows after acceptance; non-blocking for this release. The [Linux CI technical backlog](../production/deferred-media-ux-backlog.md#technical-backlog) is separate and does not change the server release scope.
 5. B6 — Public Player (separate approval).
 6. B7 — v86 Assessment & PoC (separate approval).
 7. B8 — v86 Integration (separate approval after B7).
