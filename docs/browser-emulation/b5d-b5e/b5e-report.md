@@ -24,5 +24,7 @@ media are refused; personal clones and Local/Server/Both persistence keep their 
 semantics. No runtime, qualification or Windows Agent changes are included.
 
 See the [integrated rollout and acceptance procedure](rollout.md). Evidence for deployed
-application verification and recovery belongs in the integrated validation report, not in the
-UI milestone alone.
+application verification and recovery is in the [integrated validation report](integrated-validation.md).
+Seven focused Windows web tests passed, and the uncached managed Docker web verification ran
+all 723 web tests. The browser integration exercised the protected Workbench path with pinned
+ABI2 and ABI3 runtimes and separates this from owner acceptance on MARS.

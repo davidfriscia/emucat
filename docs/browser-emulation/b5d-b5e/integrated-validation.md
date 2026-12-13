@@ -29,9 +29,20 @@ schema transition, independent row counts, unchanged configuration/gallery/notes
 checkpoint restore, physical upload placement and idempotent update. The exercise uses local
 TLS ingress and Docker networking, not production DNS or proxy infrastructure.
 
-No release is qualified by this document unless the recorded rehearsal and remaining suites
-below are explicitly marked passed. A populated migration test is not a restore test;
-archive/checksum inspection is not a deployed boot.
+**Passed:** `84272f3478fde757bb2ddb118f147e1d81ac0ce7` →
+`55bc8045075c6f9c8137b0df45f486fde9f6df27`, operation
+`7b2ab92a-cc35-4ec8-8592-ab6fa05be6fb`. The candidate is the exact deployed application
+revision for the rehearsal; any following handoff commit changes documentation only.
+
+| Check                         | Observed evidence                                                                                                                                                                                                                                   |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Plan and schema               | Exact approved commit, private API bind mount, infrastructure and persistent-storage changes, one-time reset; `0033_browser_nvram` → `0034_browser_software_filesystem`.                                                                            |
+| Application and compatibility | 4/4 healthy; exact running target and unchanged ABI2/ABI3, Windows Agent, feature flags and qualification receipt.                                                                                                                                  |
+| Reset and catalog             | A legacy title seeded through the baseline API was removed. The pre-copied 360 KiB file was indexed with its expected checksum. An authenticated upload placed Disk 2 in the same set directory. Full rescan after upload registered no duplicates. |
+| Other state                   | VM, user, persistent media, NVRAM and qualification row counts matched; gallery/notes markers and `app.env` hash matched. The populated migration test separately compares retained records and cloned-floppy provenance.                           |
+| Pre-reset recovery            | `emucat-db-20261213T230006460Z-84272f3478fd.sql.gz` plus paired application archives. Both the manifest/checksum/archive verification and the actual import into isolated MariaDB with media extracted into staging passed.                         |
+| Post-reset backup             | An actual `emucatctl backup` completed; the managed browser-media archive did not contain the new library files. Re-running the exact target was a healthy no-op (operation `c0fcb685-edf3-47ab-84af-c3873ad1b151`).                                |
+| Production targets            | The managed run required both `verify` stages. The preceding candidate's uncached managed build ran **723/723 web**, **477/477 contracts** and **254/254 API** tests. The corrected candidate was built and passed managed verification again.      |
 
 The first combined update reached verification but failed before maintenance: the uncapped
 web target reported three failures outside the Software Library (catalog retry, Disk Explorer
@@ -53,6 +64,20 @@ validation. It runs the same tests and assertions without changing timeouts.
   validate the ABI2 case.
 - The exact ABI3 NVRAM lane passed (one alternate case skipped) after starting with a
   filesystem-discovered diagnostic floppy and exercising Local, Server and Both.
+- `pnpm --filter @emucat/api test:e2e e2e/browser-construction.e2e.test.ts --maxWorkers=1
+--testTimeout=600000`: two passed using the pinned ABI3 archive and retained authorized
+  fixtures. The DeskPro run discovered the boot floppy from the filesystem, mounted
+  compatible 720 KiB media, exercised personal copies and read back the HDD marker after
+  cold boot. It restored a real SQL dump and the standard browser media archive into clean
+  targets, restored the separate Software Library archive, checked every restored library
+  file against the original SHA-256 and geometry, rescanned without new identities and
+  booted the restored guest. Earlier attempts exposed the obsolete restore assumption that
+  the ABI3 host must have a legacy `library` directory, and one guest command-echo timeout.
 - The full Windows API attempt at `--maxWorkers=3` hit seven timeouts in authentication,
   native restore and registration under concurrent Docker and browser load. It was stopped
-  before producing a complete summary. This is not a passing full regression.
+  before producing a complete summary. An isolated `--maxWorkers=1` rerun of those seven
+  cases passed (101 unrelated cases deselected). This is not a passing full regression.
+
+The rehearsal did not exercise a physical NAS outage, MOON's installed baseline, or live MARS
+owner acceptance. The missing-root marker and failure paths were tested using disposable
+repositories; the live mount, permissions and normal owner acceptance remain in the runbook.

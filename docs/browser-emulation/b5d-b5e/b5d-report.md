@@ -17,6 +17,7 @@ and [ADR 0075](../../decisions/0075-filesystem-software-library.md).
   relocation, missing marker, validation and physical deletion confirmation. The migration
   suite separately verified the populated one-time reset and retained personal media provenance.
 
-The real installed-release upgrade, backup restore, production verification targets and browser
-qualification are integrated gates, not implied by these tests. No runtime, hardware
-qualification, native archive, Windows Agent or transport protocol change is part of B5d.
+The [integrated report](integrated-validation.md) separately records the passing managed
+installed-release upgrade, pre-reset restore, separate new repository restore, and browser
+evidence. No runtime, hardware qualification, native archive, Windows Agent or transport
+protocol change is part of B5d.
