@@ -128,6 +128,34 @@ managed_build() {
   fi
 }
 
+record_verification_failure() {
+  local component=$1 log='' details
+  if [[ -s $OPERATIONS/$OPERATION_ID.log ]]; then log=$OPERATIONS/$OPERATION_ID.log; fi
+  if ! details=$(deployment_helper verification-failure "$component" "$log"); then
+    warn "Could not read structured verification diagnostics; see the build log"
+    details=$(deployment_helper verification-failure "$component" '') || return 0
+  fi
+  emit verificationFailure "$details"
+  say "Failed target: $component:verify"
+  if [[ -n $log ]]; then say "Detailed log: $log"; fi
+}
+
+record_running_after_failure() {
+  local installed api web
+  installed=$(current_commit)
+  emit installedCommit "$installed"
+  # The target may not even have a Compose file yet. Inspect the existing project's live services.
+  api=$(running_revision api "$installed")
+  web=$(running_revision web "$installed")
+  if [[ $api =~ $COMMIT_RE && $api == "$web" ]]; then
+    emit runningCommit "$api"
+    emit runningCommitStatus verified
+  else
+    emit runningCommit ''
+    emit runningCommitStatus unknown
+  fi
+}
+
 managed_init() {
   local current=$1 requested_operation=$2 descriptor=$3
   local tree host

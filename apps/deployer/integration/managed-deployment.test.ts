@@ -117,3 +117,65 @@ it('rejects a package-bearing release from the ordinary browser update path befo
   assert.equal(h.running(), base);
   assert.ok(!h.calls().some((call) => call.includes(`emucat-api:${next}`)));
 });
+
+it('reports a web verification failure and verifies the still-running previous release', (t) => {
+  const { h, base, branch } = baseline(t);
+  const next = h.commit(branch, 'Web verification failure');
+  h.setFake('fail', 'web-verify');
+  const op = '68fc326b-2993-4e38-a2a4-030d82ccadc8';
+  const directory = join(h.root, 'state/operations');
+  const logPath = join(directory, `${op}.log`);
+  // The deployment service normally owns this redirect; h.run captures the child output instead.
+  writeFileSync(
+    logPath,
+    '#21 43.90 EMUCAT_WEB_VERIFY_RESULT ' +
+      JSON.stringify({
+        passed: 718,
+        failed: 1,
+        firstFailure: {
+          file: 'test/archive-explorer.test.tsx',
+          name: 'Archive Explorer > shows the image',
+          error: 'Type error',
+          message: 'sensitive assertion operand',
+        },
+      }) +
+      '\n',
+  );
+  h.setFake('web-verify-output', readFileSync(logPath, 'utf8'));
+  const result = h.run('update', '--expect', next, '--operation', op);
+  assert.equal(result.status, 1);
+  const raw = readFileSync(join(directory, `${op}.report.json`), 'utf8');
+  const report = JSON.parse(raw);
+  assert.equal(report.installedCommit, base);
+  assert.equal(report.runningCommit, base);
+  assert.equal(report.runningCommitStatus, 'verified');
+  assert.equal(report.rollback, 'not_needed');
+  assert.deepEqual(report.verificationFailure, {
+    target: 'web:verify',
+    passed: 718,
+    failed: 1,
+    logPath,
+    firstFailure: {
+      file: 'test/archive-explorer.test.tsx',
+      name: 'Archive Explorer > shows the image',
+      error: 'Type error',
+    },
+  });
+  assert.ok(!raw.includes('sensitive assertion operand'));
+  assert.ok(!h.calls().some((call) => call.startsWith('mariadb-dump')));
+});
+
+it('reports unknown running identity instead of guessing when API and web disagree', (t) => {
+  const { h, branch } = baseline(t);
+  const next = h.commit(branch, 'Build failure with a mixed running release');
+  h.setFake('running-web', `${'f'.repeat(40)}\n`);
+  h.setFake('fail', 'verify');
+  assert.equal(h.run('update', '--yes', '--expect', next).status, 1);
+  const { id } = h.latestOperation();
+  const report = JSON.parse(
+    readFileSync(join(h.root, `state/operations/${id}.report.json`), 'utf8'),
+  );
+  assert.equal(report.runningCommit, null);
+  assert.equal(report.runningCommitStatus, 'unknown');
+  assert.deepEqual(report.verificationFailure, { target: 'api:verify' });
+});

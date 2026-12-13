@@ -45,6 +45,9 @@ export default defineConfig(({ mode }) => {
       environment: 'jsdom',
       include: ['test/**/*.test.{ts,tsx}'],
       setupFiles: ['test/setup.ts'],
+      ...(process.env.CI === 'true'
+        ? { reporters: ['default', './test/verification-reporter.ts'] }
+        : {}),
     },
   };
 });

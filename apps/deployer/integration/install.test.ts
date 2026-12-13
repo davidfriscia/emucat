@@ -8,6 +8,7 @@ import {
   lstatSync,
   mkdirSync,
   mkdtempSync,
+  readlinkSync,
   readdirSync,
   readFileSync,
   rmSync,
@@ -426,8 +427,42 @@ describe('fresh installation under /opt/emucat', { skip: !isRoot && 'needs root'
     });
     assert.ok(existsSync(`${ROOT}/backups/${dump.replace(/\.sql\.gz$/, '.browser-media.tar.gz')}`));
 
-    // 7. A second release, then rollback-app to the first.
-    const second = publish('Second release');
+    // 7. A failed verification keeps the refreshed CLI but not the candidate application.
+    const firstBundle = readlinkSync(INSTALLED);
+    writeFileSync(join(work, 'deploy/bin/fixture-revision'), 'failing CLI bundle\n');
+    const failing = publish('Verification failure');
+    writeFileSync(join(FAKE, 'fail'), 'web-verify');
+    writeFileSync(
+      join(FAKE, 'web-verify-output'),
+      '#11 43.90 EMUCAT_WEB_VERIFY_RESULT ' +
+        JSON.stringify({
+          passed: 718,
+          failed: 1,
+          firstFailure: {
+            file: 'test/archive-explorer.test.tsx',
+            name: 'Archive Explorer > install-test-password-0123456789',
+            error: 'Type error',
+          },
+        }) +
+        '\n',
+    );
+    result = run(INSTALLED, 'update', '--expect', failing, '--yes');
+    rmSync(join(FAKE, 'fail'));
+    assert.equal(result.status, 1, result.stdout + result.stderr);
+    assert.notEqual(readlinkSync(INSTALLED), firstBundle);
+    assert.equal(current().commit, first);
+    assert.ok(!existsSync(`${ROOT}/state/deployment.pending`));
+    const operation = /Operation ([a-f0-9-]+)/.exec(result.stdout)?.[1];
+    assert.ok(operation);
+    const report = JSON.parse(
+      readFileSync(`${ROOT}/state/operations/${operation}.report.json`, 'utf8'),
+    );
+    assert.equal(report.runningCommit, first);
+    assert.equal(report.verificationFailure.firstFailure.name, 'Archive Explorer > [redacted]');
+
+    // Retry with a new approved commit and the installed CLI, then roll back the application.
+    writeFileSync(join(work, 'deploy/bin/fixture-revision'), 'corrected CLI bundle\n');
+    const second = publish('Corrected release');
     result = run(INSTALLED, 'update', '--expect', second, '--yes');
     assert.equal(result.status, 0, result.stdout + result.stderr);
     assert.deepEqual([current().commit, current().previous], [second, first]);

@@ -48,9 +48,29 @@ Completion does not mark owner acceptance.
 
 Use the [ordinary managed command](../../deployment.md#10-updating-from-the-command-line) after the
 bootstrap; omit qualification inputs unless the release actually requires a new package. No
-temporary extraction or reinstall is normally needed. If the first attempt is refused before
-maintenance, correct its reported problem and retry the still-approved commit. If maintenance was
-interrupted, use the report and the same private package:
+temporary extraction or reinstall is normally needed.
+
+### Retry after the first MARS verification failure
+
+Operation `5c30f4e9-4a51-4570-81b6-fc44ed5a1a6b` reached web verification, so its bootstrap had
+already selected the root-owned B5c.3 CLI. The B5c.1 application remained healthy; no maintenance
+checkpoint, migration, publication, or application rollback is needed before retrying. Run the
+installed CLI as `david` on MARS. Set `APPROVED` to the full corrected commit in the handoff and
+enter the existing EmuCat administrator username when prompted:
+
+```bash
+read -r -p 'EmuCat administrator username: ' ADMIN
+sudo /opt/emucat/tooling/bin/emucatctl update --expect "$APPROVED" \
+  --qualification-package /home/david/b5c2-qualification-review.json --admin "$ADMIN"
+```
+
+Do not repeat the bootstrap, transfer the package again, use `--resume` for that operation, or
+edit feature flags. The installed CLI selects the corrected bundle from the newly approved tip.
+Confirm the plan once and enter the application password when asked.
+
+### Interrupted after maintenance began
+
+If maintenance was interrupted, use the report and the same private package:
 
 ```bash
 sudo /opt/emucat/tooling/bin/emucatctl status

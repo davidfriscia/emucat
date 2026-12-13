@@ -539,6 +539,12 @@ summary does not carry private evidence or credentials. The
 [test/production policy](browser-emulation/b5c/b5c3-deployment-policy.md) describes additional restore,
 persistent-layout and infrastructure flags. Do not infer owner functional acceptance from the report.
 
+On a verification failure, the report names the failed target and available log. If web tests ran
+and produced a structured result, it also includes passed/failed test counts and the first failed
+test's file, name and error category. Exception messages and assertion values are not copied into
+the report. Failure reports identify the running commit only when both live image revisions agree;
+otherwise `runningCommit` is `null` and its status is `unknown`.
+
 ### Reapplying application configuration
 
 | Command                              | Purpose                                                                                                                                              |

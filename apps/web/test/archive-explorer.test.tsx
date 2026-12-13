@@ -465,7 +465,8 @@ describe('Archive Explorer', () => {
     );
     const panel = await selectFile('screen.png');
     const image = await panel.findByRole('img', { name: 'Preview of screen.png' });
-    expect(image.getAttribute('src')).toMatch(/^blob:test\//);
+    // The image is committed before the effect attaches its object URL.
+    await waitFor(() => expect(image.getAttribute('src')).toMatch(/^blob:test\//));
     expect(panel.getByText(/PNG, 640 × 480 pixels/)).toBeTruthy();
     expect(
       panel.getByRole('button', { name: 'Fit to the panel' }).getAttribute('aria-pressed'),

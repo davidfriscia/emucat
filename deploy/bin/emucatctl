@@ -578,8 +578,6 @@ on_exit() {
   emit error "$FAIL_CODE" "$FAIL_MESSAGE"
   printf 'error: %s\n' "$FAIL_MESSAGE" >&2
   if [[ ${MANAGED:-0} == 1 ]]; then
-    emit installedCommit "$(current_commit)"
-    emit runningCommit "$(running_revision api "${TARGET:-}" || true)"
     deployment_check FAIL "$FAIL_MESSAGE"
     if [[ ${MAINTENANCE:-0} == 1 ]]; then
       if [[ $ACTIVATION_STARTED == 1 ]]; then
@@ -592,6 +590,7 @@ on_exit() {
     else
       emit rollback not_needed
     fi
+    record_running_after_failure
   else
     restore_previous_release
   fi
@@ -1093,10 +1092,14 @@ cmd_update() {
 
     stage testing
     if [[ $EMUCAT_VERIFY == true ]]; then
-    for component in api web; do
-      "${builder[@]}" --file "$source/deploy/docker/$component.Dockerfile" --target verify "$source" ||
-        fail test_failed "The $component checks failed"
-    done
+      local progress=()
+      if [[ $MANAGED == 1 ]]; then progress=(--progress=plain); fi
+      for component in api web; do
+        if ! "${builder[@]}" "${progress[@]}" --file "$source/deploy/docker/$component.Dockerfile" --target verify "$source"; then
+          if [[ $MANAGED == 1 ]]; then record_verification_failure "$component"; fi
+          fail test_failed "The $component checks failed"
+        fi
+      done
       if [[ $MANAGED == 1 ]]; then deployment_check PASS "Image build and target verification"; fi
     else
       say "Skipped: EMUCAT_VERIFY is not true"

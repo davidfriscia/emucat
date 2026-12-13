@@ -25,6 +25,7 @@ case ${1:-} in
         --target) target=$2; shift ;;
         --tag) tag=$2; shift ;;
         --output) output=$2; shift ;;
+        --file) file=$2; shift ;;
       esac
       shift
     done
@@ -41,6 +42,10 @@ case ${1:-} in
     sleep "$(cat "$fake/build_sleep" 2>/dev/null || echo 0)"
     if [[ $target == runtime && $fail == build ]]; then echo "build failed" >&2; exit 1; fi
     if [[ $target == verify && $fail == verify ]]; then echo "tests failed" >&2; exit 1; fi
+    if [[ $target == verify && ${file:-} == */web.Dockerfile && $fail == web-verify ]]; then
+      cat "$fake/web-verify-output"
+      exit 1
+    fi
     [[ -n $tag ]] && { grep -qx -- "$tag" "$fake/images" || echo "$tag" >>"$fake/images"; }
     exit 0
     ;;
@@ -54,6 +59,10 @@ case ${1:-} in
   inspect)
     if [[ $* == *State.Health* ]]; then
       [[ $fail != unhealthy ]] && echo healthy || echo unhealthy
+      exit 0
+    fi
+    if [[ ${*: -1} == container-web && -f $fake/running-web ]]; then
+      cat "$fake/running-web"
       exit 0
     fi
     cat "$fake/running" 2>/dev/null

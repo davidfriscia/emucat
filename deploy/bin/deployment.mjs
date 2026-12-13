@@ -257,8 +257,10 @@ function report(raw, state) {
     if (key === 'check') checks.push({ at, status: value, reason });
     else if (key === 'error') errors.push({ at, code: value, reason });
     else if (key === 'warning') warnings.push({ at, code: value, reason });
+    else if (key === 'verificationFailure') fields[key] = JSON.parse(value);
     else if (key !== 'pid') fields[key] = value;
   }
+  if (fields.runningCommitStatus === 'unknown') fields.runningCommit = null;
   return {
     ...fields,
     overallStatus:
@@ -276,6 +278,49 @@ function report(raw, state) {
     errors,
     warnings,
   };
+}
+
+function verificationFailure(component, log) {
+  const result = { target: `${component}:verify`, ...(log ? { logPath: log } : {}) };
+  if (component !== 'web' || !log) return result;
+  // Consume only the structured reporter record, not human-readable Vitest or Docker diagnostics.
+  const marker = /^(?:#\d+ \d+(?:\.\d+)? )?EMUCAT_WEB_VERIFY_RESULT (\{.{1,2000}\})$/gm;
+  const output = readBounded(log, 32 * MiB).toString('utf8');
+  for (const [, line] of output.matchAll(marker)) {
+    let summary;
+    try {
+      summary = JSON.parse(line);
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) throw error;
+      continue;
+    }
+    if (
+      !summary ||
+      ![summary.passed, summary.failed].every((n) => Number.isSafeInteger(n) && n >= 0)
+    )
+      continue;
+    const first = summary.firstFailure;
+    return {
+      ...result,
+      passed: summary.passed,
+      failed: summary.failed,
+      ...(summary.failed > 0 &&
+      /^test\/[A-Za-z0-9_/.-]+\.test\.tsx?$/.test(first?.file) &&
+      typeof first?.name === 'string' &&
+      first.name.length <= 240 &&
+      [
+        'Assertion failed',
+        'Type error',
+        'Reference error',
+        'Range error',
+        'Syntax error',
+        'Test failed',
+      ].includes(first.error)
+        ? { firstFailure: { file: first.file, name: first.name, error: first.error } }
+        : {}),
+    };
+  }
+  return result;
 }
 
 async function verifyRestoredMedia(inventory, directory) {
@@ -351,6 +396,9 @@ async function main([command, ...args]) {
       break;
     case 'report':
       console.log(JSON.stringify(report(readBounded(args[0]).toString(), args[1]), null, 2));
+      break;
+    case 'verification-failure':
+      console.log(JSON.stringify(verificationFailure(args[0], args[1])));
       break;
     case 'restore-media':
       await verifyRestoredMedia(args[0], args[1]);
