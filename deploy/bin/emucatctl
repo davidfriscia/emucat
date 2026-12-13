@@ -955,11 +955,10 @@ cmd_update() {
   while (($#)); do
     case $1 in
       --expect|--operation|--requested-by|--qualification-package|--admin|--restore-image|--resume)
-        [[ $# -ge 2 && $2 != --* ]] || abort "$1 requires a value"
         if [[ $1 == --expect ]]; then
-          [[ $2 =~ $COMMIT_RE ]] || abort "--expect must be a full lowercase commit ID"
+          [[ ${2:-} =~ $COMMIT_RE ]] || abort "--expect must be a full lowercase commit ID"
         else
-          [[ -n $2 ]] || abort "$1 requires a value"
+          [[ -n ${2:-} && $2 != --* ]] || abort "$1 requires a value"
         fi
         case $1 in
           --expect) expect=$2 ;;

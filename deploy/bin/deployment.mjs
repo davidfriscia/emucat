@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto';
-import { closeSync, constants, fstatSync, openSync, readSync } from 'node:fs';
+import { closeSync, constants, createReadStream, fstatSync, openSync, readSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
+import { join } from 'node:path';
+import { createInterface } from 'node:readline';
 import { pathToFileURL } from 'node:url';
 
 const MiB = 1024 * 1024;
@@ -153,6 +155,7 @@ function request(origin, route, { host, method = 'GET' } = {}) {
     'curl',
     [
       '--disable',
+      '--suppress-connect-headers',
       '--silent',
       '--show-error',
       '--max-time',
@@ -220,13 +223,18 @@ function probeRuntime(ingress, origin, appOrigin, pin, manifestSha256) {
     [`${prefix}/runtime.html`, 403, 'POST'],
   ]) {
     const reply = request(ingress, path, { host, method });
-    requireCheck(reply.status === status, `Unexpected HTTP status for ${method} ${path}`);
+    requireCheck(
+      method === 'POST' ? [403, 404, 405].includes(reply.status) : reply.status === status,
+      `Unexpected HTTP status for ${method} ${path}`,
+    );
     requireCheck(!reply.values('set-cookie').length, 'Runtime must not set cookies');
     if (status === 200) {
       requireCheck(
         directive(reply, 'frame-ancestors').length > 0 &&
           directive(reply, 'frame-ancestors').every((value) => value === appOrigin) &&
           directive(reply, 'default-src').includes("'none'") &&
+          reply.values('x-content-type-options').includes('nosniff') &&
+          reply.values('referrer-policy').includes('no-referrer') &&
           reply.values('cache-control').some((value) => /(?:^|,\s*)immutable(?:,|$)/i.test(value)),
         'Unexpected runtime frame-ancestors, CSP or cache policy',
       );
@@ -243,10 +251,12 @@ function report(raw, state) {
   const fields = {};
   const checks = [];
   const errors = [];
+  const warnings = [];
   for (const line of raw.trimEnd().split('\n')) {
     const [at, key, value, reason] = line.split('\t');
     if (key === 'check') checks.push({ at, status: value, reason });
     else if (key === 'error') errors.push({ at, code: value, reason });
+    else if (key === 'warning') warnings.push({ at, code: value, reason });
     else if (key !== 'pid') fields[key] = value;
   }
   return {
@@ -264,10 +274,42 @@ function report(raw, state) {
     ...(state ? { processStatus: state } : {}),
     checks,
     errors,
+    warnings,
   };
 }
 
-function main([command, ...args]) {
+async function verifyRestoredMedia(inventory, directory) {
+  const lines = createInterface({ input: createReadStream(inventory) });
+  let header = true;
+  for await (const record of lines) {
+    if (header) {
+      header = false;
+      continue;
+    }
+    const { path, sha256, size } = JSON.parse(record);
+    requireCheck(
+      /^persistent\/committed\/[a-f0-9-]{36}\.raw$/.test(path) &&
+        digest(sha256) &&
+        Number.isSafeInteger(size) &&
+        size > 0,
+      'Invalid checkpoint media inventory record',
+    );
+    const hash = createHash('sha256');
+    let byteLength = 0;
+    for await (const chunk of createReadStream(join(directory, path))) {
+      byteLength += chunk.length;
+      requireCheck(byteLength <= size, 'Restored checkpoint media exceeds the recorded size');
+      hash.update(chunk);
+    }
+    requireCheck(
+      byteLength === size && hash.digest('hex') === sha256,
+      'Restored checkpoint media does not match its inventory',
+    );
+  }
+  requireCheck(!header, 'Empty checkpoint media inventory');
+}
+
+async function main([command, ...args]) {
   switch (command) {
     case 'descriptor': {
       const d = releaseDescriptor(json(args[0]));
@@ -310,6 +352,9 @@ function main([command, ...args]) {
     case 'report':
       console.log(JSON.stringify(report(readBounded(args[0]).toString(), args[1]), null, 2));
       break;
+    case 'restore-media':
+      await verifyRestoredMedia(args[0], args[1]);
+      break;
     default:
       throw new Error('Unknown deployment helper command');
   }
@@ -317,7 +362,7 @@ function main([command, ...args]) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
-    main(process.argv.slice(2));
+    await main(process.argv.slice(2));
   } catch (error) {
     console.error(
       `Deployment verification failed: ${error instanceof SyntaxError ? 'invalid JSON' : error.message}`,

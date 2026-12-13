@@ -1,6 +1,7 @@
 # 0034: Images built on the server, updated on demand by a separate service
 
 **Status:** Accepted. Deployment foundation (infrastructure, between Milestones 6 and 7).
+Partially superseded by [0074](0074-approved-operator-deployments.md) for managed owner CLI updates.
 
 ## Context
 

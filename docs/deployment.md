@@ -491,10 +491,11 @@ files with the same modes (0640 and 0750 under its umask 027). Keep `RestrictSUI
 `emucatctl` runs on the host under this unit must not depend on `openat2()`. What `docker build` runs is
 not affected: it runs in the Docker daemon, outside this unit.
 
-Reinstall it after changing `emucatctl` or the service by running `emucatctl install` again from a newer
-checkout. Updates of the application do not change the tooling: the tooling is root-owned so that the
-deployment account cannot change what it runs. The root-operated install also accepts an export of an
-exact, trusted commit. It keeps existing `app.env`, `deploy.env`, mirror, credentials, data, backups
+After the [B5c.3 bootstrap](browser-emulation/b5c/b5c3-mars-runbook.md), root CLI updates select
+the exact approved release's CLI bundle automatically. The program and unit for the deployment
+service still use `emucatctl install` from an export of an exact, trusted commit when they change.
+Tooling remains root-owned so that the deployment account cannot change what it runs.
+The root-operated install keeps existing `app.env`, `deploy.env`, mirror, credentials, data, backups
 and release state. It builds and replaces the compiled service and its unit, restarts the unit and
 waits for the socket. It does not roll the application containers. Keep a maintenance window free
 of deployment operations during install. The application-updates page cannot update host tooling
@@ -503,36 +504,46 @@ against the release instructions. Do not run `init` again on an existing host.
 
 ## 10. Updating from the command line
 
+Use the **full approved tip** of this host's configured branch. The only ordinary deployment command is:
+
 ```bash
-sudo /opt/emucat/tooling/bin/emucatctl check-update      # fetch and compare, changes nothing
-sudo /opt/emucat/tooling/bin/emucatctl update            # asks for confirmation
-sudo /opt/emucat/tooling/bin/emucatctl status
+sudo /opt/emucat/tooling/bin/emucatctl update --expect "$APPROVED"
 ```
 
-All commands run as `emucat-deploy` (they drop privileges). An update goes through these stages, each
-recorded:
+The root launcher refreshes a changed CLI from that approved Git tree, without reinstalling the service.
+It fetches and exports only as `emucat-deploy`. The deployment itself runs as that account with
+the existing exclusive lock. Read the plan and confirm once. `--yes` is an explicit non-interactive
+approval; `check-update` remains available for discovery if the SHA has not yet been selected. On a
+release with an unapplied private qualification descriptor, add `--qualification-package ABSOLUTE_PATH
+--admin USER` and enter the application password once. Package bytes are read as the invoking user.
+`--password-stdin` is for explicit `--yes` automation; send just the password line from a protected
+source, never put it in shell history, the environment, a file or an argument.
 
 1. **checking_repository**: take the deployment lock (`flock`); a second update is refused with exit code 75.
-2. **fetching_source**: fetch the configured branch into the mirror; with `--expect`, refuse if the
-   branch moved to another commit since it was checked.
-3. **building**: `git archive` the commit, build both images tagged with it.
-4. **testing**: the images' `verify` stage.
-5. **backing_up_database**: a verified dump (section 12). No backup, no update.
-6. **applying_migrations**: the new image's migration runner, before the new containers start.
-7. **starting_services**: `docker compose up` with the new release.
-8. **health_checking**: readiness through the ingress, the app shell, the API, the agent WebSocket
-   handshake, and the image revision labels of the running containers must equal the target commit.
-9. **completed**: the release is recorded in `state/current-release.json`. Old images beyond
+2. **fetching_source**: refuse if the branch moved away from `--expect`; compare release, schema and pins.
+3. **building/testing**: verify pinned runtimes, build both exact images and run the configured verify stages.
+4. **backing_up_database**: quiesce the public API and verify the matched checkpoint (section 12).
+5. **applying_migrations**: run the existing migration command. If needed, publish and verify the
+   exact package with a temporary loopback-only API before starting regular ingress.
+6. **starting_services**: `docker compose up --wait` using the new release.
+7. **health_checking**: process revision, database and public/internal ingress, valid runtime routing,
+   application/runtime security headers and final effective browser flags.
+8. **completed**: the release is recorded in `state/current-release.json`. Old images beyond
    `EMUCAT_KEEP_RELEASES` are removed only now.
 
-The full log is in `state/operations/<id>.log`.
+JSON summaries are in `state/operations/<id>.report.json`; `emucatctl deployment-report <id>`
+reconstructs the report from events, including interrupted work. Admin-initiated output is retained
+in `state/operations/<id>.log`; Compose service logs remain available locally. The machine-readable
+summary does not carry private evidence or credentials. The
+[test/production policy](browser-emulation/b5c/b5c3-deployment-policy.md) describes additional restore,
+persistent-layout and infrastructure flags. Do not infer owner functional acceptance from the report.
 
 ### Reapplying application configuration
 
 | Command                              | Purpose                                                                                                                                              |
 | ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `install`                            | Install or replace root-owned host tooling and the deployment service; retains the application release.                                              |
-| `update [--yes] [--expect COMMIT]`   | Deploy a different commit on the configured branch. When the same commit is already healthy, this does not reload `app.env`.                         |
+| `update --expect COMMIT [--yes]`     | Deploy the approved tip; add `--resume OPERATION` for an incomplete deployment. Does not reload `app.env` on a healthy same-commit check.            |
 | `reconfigure [api] [--yes]`          | Reapply current application configuration to the installed release. No Git fetch, image build or pull, backup, migration, or release-history change. |
 | `rollback-app [--to COMMIT] [--yes]` | Switch to a retained, schema-compatible application release. It does not restore `app.env` or old tooling.                                           |
 
@@ -577,8 +588,34 @@ reachable.
   credentials, private keys).
 
 There is nothing to type: no command, branch, repository or script can be given from the browser.
+Releases requiring a changed CLI bundle, private qualification input or a risk override are refused
+before downtime in the managed update path. Use the owner CLI for those releases. On pre-B5c.3
+tooling, bootstrap from the approved owner handoff rather than invoking the older web update.
 
 ## 12. Backups and recovery
+
+For managed deployments, the pre-update set is the only required checkpoint. The report records the
+previous release and schema, set basename, release/configuration metadata, checksum/archive checks,
+and whether a real disposable restore ran. Keep the `.deployment.json` association with all members
+of the set. Back up the protected host configuration, repository credentials and original mounts
+separately through the normal owner process; the metadata does not copy those secrets.
+
+`--restore-image mariadb:MAJOR.MINOR.PATCH` compares version to the actual server, imports into a
+temporary network-isolated container with no published ports and extracts the matching media into
+private staging. It never restores over the live DB or media. Production schema or declared
+persistent-layout changes require this option; ordinary updates and MARS do not. An integrity-only
+PASS is not evidence of a successful restore.
+
+On a managed failure after quiescence, `status` identifies the incomplete operation. Run the same
+`update --expect COMMIT --resume OPERATION` with the original qualification/risk options. Resume
+rechecks prepared resources and the original checkpoint, verifies uncertain publication before
+retrying, and only skips a previously attempted migration when all target migrations finished.
+If a prior migration is incomplete or incompatible, do not run the previous image or start
+writers: recover the database and its matched browser/application media into clean targets first.
+Use `rollback-app --to PREVIOUS_COMMIT` for schema-compatible application/runtime recovery only.
+It will not undo qualifications or restore media. If the CLI selector itself needs recovery,
+use the approved root-owned bundle or the documented exact-commit bootstrap. Do not bypass
+pending-operation state by substituting a pre-B5c.3 CLI.
 
 Before every update `emucatctl` dumps `emucat-db` with `mariadb-dump --single-transaction --routines
 --triggers --events`, using the application account through a temporary option file (the password never

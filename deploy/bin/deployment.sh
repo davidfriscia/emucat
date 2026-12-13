@@ -177,8 +177,9 @@ managed_init() {
 
 managed_plan() {
   local source=$1 old=$2 pin committed
-  SCHEMA_EXPECTED=$(find "$source/apps/api/migrations" -maxdepth 1 -name '*.sql' -printf '%f\n' |
-    LC_ALL=C sort | tail -n 1)
+  local migrations=("$source/apps/api/migrations/"*.sql)
+  [[ ${#migrations[@]} -gt 0 ]] || fail schema_unknown "The target has no schema head"
+  SCHEMA_EXPECTED=${migrations[-1]##*/}
   SCHEMA_EXPECTED=${SCHEMA_EXPECTED%.sql}
   [[ -n $SCHEMA_EXPECTED ]] || fail schema_unknown "The target has no schema head"
   if [[ -n $old ]]; then
@@ -199,7 +200,9 @@ managed_plan() {
   local migration='no' infrastructure='no' storage='no' agent='unchanged' abi2 abi3
   [[ -z $old || $SCHEMA_BEFORE == "$SCHEMA_EXPECTED" ]] || migration=yes
   if [[ -n $old ]]; then
-    git_repo diff --quiet "$old" "$TARGET" -- deploy/compose.yaml deploy/nginx deploy/docker ||
+    [[ -z $(git_repo diff --name-only --diff-filter=DMRTUXB "$old" "$TARGET" -- apps/api/migrations) ]] ||
+      fail schema_changed "Applied migrations must not be modified, removed or renamed"
+    git_repo diff --quiet "$old" "$TARGET" -- deploy/compose.yaml deploy/nginx deploy/docker deploy/systemd apps/deployer/src ||
       infrastructure=yes
     # Explicitly declared data-layout changes supplement the schema-based risk detection.
     [[ $persistent_change == 0 ]] || storage=yes
@@ -379,6 +382,11 @@ managed_restore() (
     return 1
   remove_db_option_file
   [[ $version == "${restore_image#*:}"-* && $APP_DB_NAME =~ ^[a-zA-Z0-9_-]+$ ]] || return 1
+  if [[ -n $RESUME_EVENTS ]]; then
+    local interrupted="emucat-restore-$resume" label
+    label=$(docker inspect --format '{{index .Config.Labels "emucat.disposable-restore"}}' "$interrupted" 2>/dev/null) || label=''
+    if [[ $label == true ]]; then docker rm -fv "$interrupted" >/dev/null || return 1; fi
+  fi
   id=$(docker run --detach --name "$db" --network none --label emucat.disposable-restore=true \
     --env MARIADB_ALLOW_EMPTY_ROOT_PASSWORD=1 --env "MARIADB_DATABASE=$APP_DB_NAME" "$restore_image") || return 1
   local deadline=$((SECONDS + 90))
@@ -400,13 +408,16 @@ managed_restore() (
       tar -xzf "$base.$part.tar.gz" -C "$DEPLOYMENT_TMP/$part" --no-same-owner --no-same-permissions ||
       return 1
   done
+  if [[ -f $base.browser-media.ndjson ]]; then
+    deployment_helper restore-media "$base.browser-media.ndjson" "$DEPLOYMENT_TMP/browser-media" || return 1
+  fi
   emit restoreVerified true
   emit restoreImage "$restore_image"
   deployment_check PASS "Restored SQL to isolated MariaDB and extracted matched media into staging"
 )
 
 managed_qualification() {
-  local output
+  local output reason
   if [[ $QUALIFICATION_REQUIRED -eq 0 ]]; then
     if [[ -n $DESCRIPTOR ]]; then
       emit qualifications previously_verified "Receipt matches the unchanged release descriptor; no new publication"
@@ -416,7 +427,7 @@ managed_qualification() {
     fi
     return
   fi
-  output=$(
+  if ! output=$(
     { printf '%s\n' "$ADMIN_PASSWORD"; cat -- "$PACKAGE_STAGED"; } |
       compose_for "$TARGET" run --rm --no-deps -T --entrypoint sh api -eu -c '
         export API_HOST=127.0.0.1 LOG_LEVEL=silent
@@ -432,7 +443,14 @@ managed_qualification() {
         node dist/browser-workbench/qualification-cli.js deploy "$@"
       ' qualification "$admin" --approve "${QUALIFICATION[1]}" --impact "${QUALIFICATION[2]}" \
         "${QUALIFICATION[@]:5}"
-  ) || fail qualification_failed "Qualification was refused or unconfirmed; resume with the same package to verify before publication"
+  ); then
+    reason=$(node -e '
+      const raw = require("fs").readFileSync(0, "utf8");
+      const code = raw ? JSON.parse(raw).error?.code : "";
+      if (/^[a-z_]{1,80}$/.test(code ?? "")) console.log(code);
+    ' <<<"$output" 2>/dev/null) || reason=''
+    fail qualification_failed "Qualification was refused or unconfirmed${reason:+ ($reason)}; resume with the same package"
+  fi
   unset ADMIN_PASSWORD
   node -e '
     const r = JSON.parse(process.argv[1]);

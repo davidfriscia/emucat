@@ -155,19 +155,36 @@ test "$(db_sql -BN -e 'SELECT version FROM schema_migrations WHERE finished_at I
 
 # Optionally apply the exact construction import if the older private backup predates it.
 if [[ -r /inputs/proposal.json ]]; then
-  proposal_sha=$(sha256sum /inputs/proposal.json | cut -d' ' -f1)
+  proposal_sha=$(node -p 'require("/inputs/proposal.json").packageSha256')
   "$ctl" import-browser-construction --expect "$proposal_sha" </inputs/proposal.json
 fi
 admin_password=$(random_hex)
-ADMIN_PASSWORD=$admin_password SETUP_TOKEN=$setup_token node --input-type=module -e '
-  const res = await fetch("http://127.0.0.1:35425/api/v1/auth/setup", {
+floppy_sha=$(ADMIN_PASSWORD=$admin_password SETUP_TOKEN=$setup_token node --input-type=module -e '
+  import { createHash, randomUUID } from "node:crypto";
+  const origin = "https://app.b5c3.invalid";
+  const base = "http://127.0.0.1:35425/api/v1";
+  const res = await fetch(`${base}/setup`, {
     method: "POST",
-    headers: {origin: "https://app.b5c3.invalid", "content-type": "application/json"},
+    headers: {origin, "content-type": "application/json"},
     body: JSON.stringify({username:"owner", displayName:"Disposable owner", password:process.env.ADMIN_PASSWORD,
       setupToken:process.env.SETUP_TOKEN}),
   });
   if (res.status !== 201) throw Error(`Disposable setup failed: ${res.status}`);
-'
+  const cookie = res.headers.getSetCookie()[0].split(";", 1)[0];
+  const { csrfToken } = await res.json();
+  const bytes = Buffer.alloc(368640);
+  bytes.write("B5c.3 persistent floppy fixture");
+  const sha256 = createHash("sha256").update(bytes).digest("hex");
+  const id = randomUUID();
+  const save = {media: {kind:"personal-floppy", id, label:"B5c.3 fixture", chs:[40,2,9,512],
+    provenance:{kind:"blank"}}, sha256, expected:null, attempt:randomUUID()};
+  const put = await fetch(`${base}/browser/personal-media/${id}`, {
+    method:"PUT", headers:{origin, cookie, "x-csrf-token":csrfToken, "content-type":"application/octet-stream",
+      "x-emucat-media-save":Buffer.from(JSON.stringify(save)).toString("base64url")}, body:bytes,
+  });
+  if (!put.ok) throw Error(`Disposable floppy save failed: ${put.status}`);
+  console.log(sha256);
+')
 unset setup_token
 prior=$( (printf '%s\n' "$admin_password"; cat /inputs/b5c1.json) |
   "$ctl" qualify-browser-construction dry-run owner)
@@ -180,14 +197,15 @@ test "$(db_sql -BN -e "SELECT COUNT(*) FROM browser_construction_qualification_r
 printf 'gallery fixture\n' >"$root/data/media/b5c3.txt"
 printf 'notes fixture\n' >"$root/data/notes/b5c3.txt"
 cfg=$(sha256sum "$root/config/app.env")
+sed -i 's/^EMUCAT_VERIFY=false$/EMUCAT_VERIFY=true/' "$root/config/deploy.env"
 
 runuser -u b52app -- git --git-dir="$root/source.git" update-ref refs/heads/develop "$target" "$base"
 stage=$(mktemp -d)
-runuser -u b52app -- git -C "$root/repo.git" fetch origin '+refs/heads/develop:refs/remotes/origin/develop'
+"$ctl" check-update >/dev/null
 test "$(runuser -u b52app -- git -C "$root/repo.git" rev-parse refs/remotes/origin/develop)" = "$target"
 runuser -u b52app -- git -C "$root/repo.git" archive "$target" deploy/bin | tar -xf - -C "$stage"
 printf '%s\n' "$admin_password" |
-  "$stage/deploy/bin/emucatctl" update --yes --expect "$target" --admin owner --password-stdin \
+  SUDO_USER=browserowner "$stage/deploy/bin/emucatctl" update --yes --expect "$target" --admin owner --password-stdin \
     --qualification-package /inputs/b5c2.json --restore-image mariadb:10.11.14
 
 test "$(sha256sum "$root/config/app.env")" = "$cfg"
@@ -198,6 +216,20 @@ test "$(db_sql -BN -e "SELECT COUNT(*) FROM browser_construction_qualification_r
 new_digest=$(node -p 'require(process.argv[1]).archiveSha256' /inputs/b5c2.json)
 test "$(db_sql -BN -e "SELECT COUNT(*) FROM browser_construction_qualification_reviews WHERE archive_digest=UNHEX('$new_digest')")" = 24
 test "$(db_sql -BN -e "SELECT COUNT(*) FROM browser_construction_qualification_reviews WHERE archive_digest=UNHEX('$new_digest') AND qualification='validated'")" = 8
+test "$(find "$root/data/browser-media/persistent/committed" -name '*.raw' -exec sha256sum {} \; | cut -d' ' -f1)" = "$floppy_sha"
 "$ctl" status
 test -L "$ctl"
+operation=$(node -p 'require(process.argv[1]).operationId' "$root/state/current-release.json")
+"$ctl" deployment-report "$operation" | node -e '
+  const r = JSON.parse(require("fs").readFileSync(0, "utf8"));
+  if (r.overallStatus !== "completed" || r.from !== process.argv[1] ||
+    r.target !== process.argv[2] || r.installedCommit !== r.target || r.runningCommit !== r.target ||
+    r.schemaBefore !== "0033_browser_nvram" || r.schemaAfter !== r.schemaBefore ||
+    r.qualifications !== "24" || r.featureFlags !== "true/true" || r.services !== "4/4" ||
+    r.restoreVerified !== "true" || !r.backup || r.errors.length) process.exit(1);
+  console.log(JSON.stringify(r, null, 2));
+' "$base" "$target"
+"$ctl" update --yes --expect "$target"
+"$ctl" rollback-app --yes --to "$base"
+test "$(node -p 'require(process.argv[1]).commit' "$root/state/current-release.json")" = "$base"
 echo 'B5c.1 to B5c.2/B5c.3 disposable deployment passed'

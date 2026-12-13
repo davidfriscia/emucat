@@ -17,7 +17,7 @@ docker build --quiet --file "$repo/deploy/docker/deployer.Dockerfile" --target a
   --output "type=local,dest=$(host_path "$artifact")" "$repo" >/dev/null
 node_test=(node --disable-warning=ExperimentalWarning --test --test-concurrency=1)
 docker run --rm --volume "$repo:/src:ro" --workdir /src emucat-deploy-test \
-  "${node_test[@]}" 'apps/deployer/integration/*.test.ts'
+  "${node_test[@]}" 'apps/deployer/integration/*.test.ts' deploy/test/deployment.test.mjs
 docker run --rm --init --user root --volume "$repo:/src:ro" --volume "$(host_path "$artifact"):/artifacts/deployer:ro" \
   --env EMUCAT_TEST_DEPLOYER_ARTIFACT=/artifacts/deployer --workdir /src emucat-deploy-test \
   "${node_test[@]}" apps/deployer/integration/install.test.ts
