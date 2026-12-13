@@ -2,7 +2,9 @@
 
 ## 1. Executive summary
 
-**Verified implementation candidate; not released and not ready for MARS deployment.** Both
+**Do not deploy the candidate.** See [Windows continuation](#22-windows-continuation) for
+the current source, build and qualification status. Sections 1–17 retain the Web handover
+evidence. Both
 reviewed guests retained a selective CMOS preference through destruction of the old runtime and a
 fresh cold boot. The candidate adds disk-independent Local and Server persistence, explicit
 Workbench saves and reset, and a forward-only MariaDB migration. It does not save execution state.
@@ -211,7 +213,31 @@ terminal capture followed by fresh cold boot, not arbitrary warm-reset behavior.
 is its Setup marker, not an editable clock. No claims are made for unreviewed firmware or other
 configurations.
 
-## 18. Deployment instructions — gated, not executable today
+## 18. Gated owner rollout on MARS
+
+These are instructions for a future, explicitly confirmed rollout, not permission to
+deploy a work branch, scratch pin, or partial qualification package. Before any change:
+
+- On Windows, `git fetch origin develop` in EmuCat and verify the delivered full SHA
+  with `git rev-parse origin/develop`; update an existing clean `develop` checkout with
+  `git pull --ff-only origin develop`. In PCjs, `git fetch origin tag pcx86-emucat-abi3-b5c1`
+  and compare `git rev-parse 'pcx86-emucat-abi3-b5c1^{commit}'` with the approved runtime source.
+  Do not check out the handover branch for deployment. Confirm the release is immutable and
+  independently verify its archive and manifest using the tracked EmuCat pin.
+- On the existing MARS release, before switching the shared pin, export the actual
+  attached membership inventory: set `CTL=/opt/emucat/tooling/bin/emucatctl`, create a private
+  `STAGE` directory with `umask 077; STAGE=$(mktemp -d "$HOME/emucat-b5c1.XXXXXXXX")`, and run
+  `sudo "$CTL" export-browser-construction > "$STAGE/live-before.json"`.
+  Compare its exact membership, definition,
+  firmware, disk and existing b41 eligibility to the new package. If the inventory differs
+  from the historical 20 scopes, reconcile it privately and produce fresh passing evidence
+  for any additional previously eligible scope. The historical snapshot is not the live source
+  of truth. Do not copy or relabel b41 review records.
+- Stage the reviewed package at `PACKAGE` under `STAGE`; record its SHA-256 and exact
+  scope list. Keep writers quiesced from the paired checkpoint through post-update
+  qualification and verification. The running resolver validates reviews against its current
+  runtime, so the new package is applied after the switch, not submitted to the old b41 resolver.
+  If the new approvals cannot be applied, do not reopen user access.
 
 1. On the approved Windows x64 build host, recover from the PCjs handover branch using the
    linked handover instructions. Commit with the requested author and committer. Follow the
@@ -234,14 +260,39 @@ configurations.
    Use `CTL=/opt/emucat/tooling/bin/emucatctl`; run `sudo "$CTL" status --json`,
    `sudo "$CTL" check`, and `sudo "$CTL" check-update --json`. Require `develop`, health and
    the expected remote SHA. Record the current deployment SHA and both old runtime digests.
-   Quiesce writers; run `sudo "$CTL" backup` before changing tooling and verify the matching
-   SQL, browser-media and app-media backup set in a disposable restore. Keep configuration copies.
+   Quiesce writers and verify the matching SQL, browser-media and app-media backup set
+   in a disposable restore before updating. Keep protected configuration copies and both
+   previous runtime caches; record the old qualification report and Nginx allowlist.
+
+   ```bash
+   sudo "$CTL" backup
+   # Set SQL_BACKUP to the exact path printed above.
+   BROWSER_BACKUP="${SQL_BACKUP%.sql.gz}.browser-media.tar.gz"
+   APP_BACKUP="${SQL_BACKUP%.sql.gz}.app-media.tar.gz"
+   sudo sh -c 'umask 077; tar -czf "$1" -C /opt/emucat/data media notes' sh "$APP_BACKUP"
+   sudo gzip -t -- "$SQL_BACKUP" "$BROWSER_BACKUP" "$APP_BACKUP"
+   sudo sha256sum --check "${SQL_BACKUP%.sql.gz}.sha256"
+   sudo sh -c 'umask 077; sha256sum -- "$1" > "$1.sha256"' sh "$APP_BACKUP"
+   sudo sha256sum --check "$APP_BACKUP.sha256"
+   ```
+
+   Require the restored checkpoint to end at `0032_browser_server_media` and verify preserved
+   VM/account/storage identities and matching private media inventory before relying on it.
+
 4. Export the verified `APPROVED_COMMIT` from the trusted repository and run
    `sudo bash "$INSTALL_ROOT/deploy/bin/emucatctl" install` as in the runbook. Tooling must
    carry the new ABI 3 manifest schema. Leave runtime origins and ports unchanged; permit the
    new digest in any digest-scoped static proxy allowlist using the existing route and headers.
-   Set `BROWSER_SERVER_PERSISTENCE_ENABLED=true` in `/opt/emucat/config/app.env` only for the
-   intended Server acceptance window. Use `sudo "$CTL" update --expect "$APPROVED_COMMIT"`;
+   The installed tooling renders the inner runtime route from the tracked pin. On the VPS,
+   make the matching digest change only if the existing ABI 3 vhost is digest-scoped; keep the
+   rollback digest ready. Require `sudo nginx -t` before an owner reload. Preserve the existing
+   origins and ports (`emucat-test.dfri.info` / `8095`, `emucat-runtime-test.dfri.info` / `8094`,
+   `emucat-runtime-abi3-test.dfri.info` / `8093`) and the legacy ABI 2 pin. Do not set
+   `BROWSER_CONSTRUCTION_RUNTIME_URL` or a custom pin to bypass the managed values. Leave
+   `BROWSER_SERVER_PERSISTENCE_ENABLED` off during qualification, then enable it only for the
+   intended Server acceptance window via `sudoedit /opt/emucat/config/app.env` and
+   `sudo "$CTL" reconfigure api --yes`. This shared flag also controls existing server disk saves.
+   Use `sudo "$CTL" update --expect "$APPROVED_COMMIT"`;
    the updater applies `0033`, not manual SQL. No Windows Agent update is required.
 
    ```bash
@@ -254,18 +305,31 @@ configurations.
    sudo -u emucat-deploy git -C "$MIRROR" archive "$APPROVED_COMMIT" | sudo tar -xf - -C "$INSTALL_ROOT"
    sudo bash "$INSTALL_ROOT/deploy/bin/emucatctl" install
    sudo "$CTL" check
-   sudo vim /opt/emucat/config/app.env
+   sudo test ! -e /opt/emucat/config/browser-construction-runtime-pin.json
+   sudo test ! -L /opt/emucat/config/browser-construction-runtime-pin.json
    sudo "$CTL" update --expect "$APPROVED_COMMIT"
    ```
 
-5. Confirm `sudo "$CTL" status --json`, HTTPS `/api/v1/ready` and `/api/v1/info`, SQL migration
+5. Before lifting the write freeze, run the exact package through
+   [Qualification Management](../b4-r1/b5/qualification-management.md#cli-preferred-for-automation).
+   Run `qualify-browser-construction dry-run` first, review the canonical package and revision
+   impact digests, then use `qualify-browser-construction publish` with the reviewed `--approve`
+   and `--impact` values. Require final `verified: true`, then confirm Creator and pre-existing VM
+   eligibility against the saved census. Do not reimport the old construction package or republish
+   existing revisions just to change the artifact.
+6. Confirm `sudo "$CTL" status --json`, HTTPS `/api/v1/ready` and `/api/v1/info`, SQL migration
    head `0033_browser_nvram`, and the exact new immutable runtime manifest/CSP at the existing
    isolated MARS origin. Require normal launch of the existing PC/XT and disk-only controls.
+   Verify the digest path through direct Nginx and public HTTPS. The runtime response must have the
+   expected `frame-ancestors`, immutable caching, no application cookie, and return `404` for runtime
+   API and non-allowlisted asset probes. Keep Server writes disabled if acceptance fails.
 
 ## 19. Rollback and recovery instructions
 
 If `0033` has not applied, use `sudo "$CTL" rollback-app --to "$PREVIOUS_COMMIT"` with the
-verified recorded MARS predecessor and its cached runtime. If it has applied, do not reverse
+verified recorded MARS predecessor and its cached b41 and legacy runtime. Restore the prior
+digest-scoped Nginx rule, verify `nginx -t`, reload it, and verify exact runtime URLs and API readiness.
+If `0033` has applied, do not reverse
 migrations or bypass the rollback schema check. Prefer fix-forward with Server writes disabled.
 For rollback requiring database recovery, preserve a verified post-change backup, then follow
 the B5b runbook to restore the verified pre-`0033` SQL and matching media into a separate empty
@@ -290,3 +354,95 @@ Obtain matching signed SHAs, produce and independently verify the Windows artifa
 repin and run the full owner-operated acceptance before promoting the feature. Floppy 720 KiB
 admission and COMPAQ expansion remain B5c.2. No snapshot, RTC offset or wider firmware policy
 is implied.
+
+## 22. Windows continuation
+
+**Release blocked.** No new PCjs tag, draft, or immutable release was created. No
+EmuCat pin was changed and no commit was pushed to `develop`; `origin/develop` remains
+`40989f55ee77a7016233fcc32796cb9c62b5e956`. No deployment or production access occurred.
+
+The two handover refs and their trees matched the manifest. The local EmuCat implementation
+commit is `53a1ea29029b34c6e2ac57666826c7f6877d79b6`, with Workbench/test follow-up
+`8d7ec0e95cfc1ede2806e08cba437c53378fa29d` on `work/b5c1-nvram-app`. The build source is
+PCjs commit `9a6770169ee13b3d44594f5a75ba90bb22c043c6`. All use
+`david <davidfriscia@gmail.com>` as author and committer. The workstation had no configured
+commit signer; neither candidate is signed. No signing or repository setting was changed. To
+close the handover signing gate, use an approved signer with the requested identity on a fresh
+release branch and build twice at that source SHA. The source SHA is in the manifest, so signing
+cannot turn the current archive or review package into the definitive release: verify and
+requalify the resulting new digest before publishing or pinning it.
+
+| Runtime candidate identity | Value                                                              |
+| -------------------------- | ------------------------------------------------------------------ |
+| Filename / length          | `pcx86-emucat-abi3-b5c1.tar`, 684,544 bytes                        |
+| Archive SHA-256            | `eda3bb73d91203de6abce0e4c991950342d720b3622b71acd11d4432292ba721` |
+| Manifest SHA-256           | `61a4fcaa146e3447161b3226d5216c5f1b02c98d3b22ba3cbaa9e26ca897676a` |
+| Checksum sidecar SHA-256   | `b46ecd6b5d0fc4932c69e95278b83ecb3d1ff0ffacea5c7c724123165d0f8032` |
+| Capability profile SHA-256 | `d93512f30266fdce4af71865965d63ad5b8f09251d9d79be9e8e26915575bbed` |
+
+Two independent clean Windows x64 checkouts, npm caches and output directories produced all
+eight files identically using Node 22.22.3, npm 10.9.8, Java 21.0.11+9-LTS-211, pinned
+Gulp, and Java Closure Compiler ADVANCED. Both PCjs verifiers and the EmuCat cached verifier
+accepted the exact candidate. The fork provenance audit recomputed the 22 recipe inputs and
+59 upstream engine inputs. The runtime embeds no private test files or firmware. The deployed
+legacy ABI 2 pin and b41 release are unmodified.
+
+| Windows validation                                                                                                                                                                                                       | Result                                                                                                                                                                                                                                                                                                |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `node --test tools/emucat-runtime/abi3/{contract,nvram,browser}.test.mjs` using the exact candidate, private fixtures and SQL replay                                                                                     | 32 passed, no skips. Both Setup cases completed cold restore; COMPAQ also replayed 40/80 columns and the recovered SQL record.                                                                                                                                                                        |
+| ABI 3 inventory sweep with the verified 88-definition input                                                                                                                                                              | 113 passed; two private-only cases intentionally absent (covered by the private run). All 88 synthetic per-definition outcomes matched the baseline.                                                                                                                                                  |
+| Fork original ABI 1 and ABI 2 suites; b41 archive verification                                                                                                                                                           | 2 passed per legacy suite; b41 verified unchanged.                                                                                                                                                                                                                                                    |
+| `pnpm build:contracts`; `pnpm --filter @emucat/api build`; `pnpm --filter @emucat/api --filter @emucat/web check`; `pnpm --filter @emucat/web build`                                                                     | Passed with pnpm 12.10.1.                                                                                                                                                                                                                                                                             |
+| `pnpm --filter @emucat/api test test/browser-persistence.test.ts test/migrations.test.ts`                                                                                                                                | 66 passed on disposable MariaDB 10.11.14, including populated migration, owner isolation, concurrent revision checks and tombstones.                                                                                                                                                                  |
+| `node apps/api/scripts/b5c1-check-nvram-sql-recovery.mjs CONTAINER NEW_OUTPUT`                                                                                                                                           | Passed. Verified logical SQL dump/restore preserved the record and idempotent receipt; the recovered record booted on the exact candidate.                                                                                                                                                            |
+| `pnpm --filter @emucat/web test test/workbench-media-session.test.tsx test/workbench-focus.test.tsx test/pcx86-abi3-transport.test.ts`; `pnpm --filter @emucat/web test:browser e2e/browser-local-media.browser.test.ts` | 9 Workbench tests and 6 real Chromium OPFS tests passed.                                                                                                                                                                                                                                              |
+| `node --test deploy/test/browser-runtime.test.mjs`; `node scripts/check-pcx86-abi3-contracts.mjs PCJS_CHECKOUT CANDIDATE_SHA`                                                                                            | 6 passed; optional actual preview archive case skipped; seven vendored PCjs artifacts match byte-for-byte.                                                                                                                                                                                            |
+| `pnpm --filter @emucat/api test:e2e e2e/browser-construction.e2e.test.ts -t 'persists guest CMOS'`                                                                                                                       | Passed on retry after separating the new storage panel's accessible label from the machine-state readout. Real IBM AT Setup, Local save and reload, authenticated Server save, isolated browser profile restore, and Both reset; Server HDD state did not change.                                     |
+| Same E2E file with `-t 'publishes and recovers'`                                                                                                                                                                         | Passed the synthetic administrative batch on the new archive and disposable MariaDB only.                                                                                                                                                                                                             |
+| `pnpm --filter @emucat/api test:e2e e2e/browser-workbench.e2e.test.ts` with the independently pinned ABI 2 and real DOS fixture                                                                                          | Passed the existing EmuCat legacy Workbench scenario.                                                                                                                                                                                                                                                 |
+| `pnpm --filter @emucat/api test:e2e e2e/browser-qualification.e2e.test.ts` with the candidate pin, selected historical scopes and SPKI-pinned local Nginx                                                                | 16 Experimental scopes have fresh positive evidence: eight calibrated native BASIC/input runs (one required an isolated retry) and eight reviewed floppy-only bootstrap runs. Other no-media observations did not show a calibrated milestone; all diagnostic runs produced the boot/input challenge. |
+
+The Experimental-only qualification package
+`e7c79d9eabc5d1b1fd4cbd5e6b07de3a68e1efa4fbfd2ddbd3094165f860cc74`
+passed an authenticated and repeatable dry run on a disposable B3-populated MariaDB:
+16 exact new-artifact scopes, zero reviews written. Its bootstrap PNGs, generated floppy hashes
+and inverse challenge tiles were checked independently before normalization. It is not a
+deployment package by itself and cannot replace the b41 Validated scopes.
+
+No commands in the owner rollout were run. The available owner-sourced MARS census is a historical
+pre-qualification backup snapshot; the actual current eligibility must still be checked before
+switching the shared pin.
+
+All four historical Validated scopes passed fresh L3 authenticated installs, writable HDD
+capture and marker readback after cold boot with the new archive. The IBM AT also passed
+a matched SQL and browser-media restore into a fresh disposable database and directory and
+read its HDD marker from a clean browser profile. Initial AT/DeskPro attempts hit a duplicate
+accessible-label match; initial AT and XT debugger save/reload attempts timed out in the test
+harness. The successful repeats retained the same guest, media, archive, safety checks and
+readback criteria. The standalone fixture-based restore did not run `emucatctl backup` on MARS.
+
+| L3 exact scope                                                      | Passing record SHA-256                                             |
+| ------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| IBM XT CGA 640 KiB debugger, `config-e39dd56afe9aff40c023`          | `e8e7dcaa02186827a318dde4a68da546787f7a6c760ba1d8f5ed4364ce6013b7` |
+| IBM XT CGA 256 KiB, `config-751309fcea71e47f947a`                   | `b071f3ecd8650d7c542c923340c394284c4361a8bdf6b45d4e9628bf90bc09a0` |
+| IBM AT Rev 3 CGA 640 KiB, `config-5a2e2e047c85384d3669`             | `5d0582a4aa7c54a714e039a2c9598db63d9f56da020d408e4ee98376c1fda67a` |
+| COMPAQ DeskPro 386 Rev F CGA 640 KiB, `config-9079d37a7a78cdae6827` | `afaf27cec8dcfd2818cb33c4eda946f4cdba82566db04311e1e73edf59b561bd` |
+
+`pcx86:construction prepare-qualification` emitted the full candidate-only review
+`b5c1-qualification-review.json`, SHA-256
+`6ed4e3086a08282e704f044ac0b3c7ec787f84a4a3c11b122259791cd8411964`.
+The authenticated dry run returned 16 Experimental and four Validated entries with no
+conflict or writes. A second disposable rehearsal applied that exact package through the
+protected batch endpoint, repeated the dry run in verified state, and checked all 20 exact
+memberships in Creator. No old review was reused. The JSON, record hashes, and private screenshots are retained under the
+local session's `files/b5c1-private`; none were committed or uploaded. Do not apply this
+package to an artifact with a different digest or publish it on a live target.
+
+`bash deploy/test/compose-smoke.sh` passed 63 checks: production API and web images, all 33
+migrations and an idempotent retry, host HTTP, packaged compiler/audit/import, container
+isolation and persisted media/configuration across replacement. The fork supplemental B3
+browser sweep exceeded its existing monolithic 120-second limit; both disjoint 44-definition
+shards passed 91 checks each, exercising all 88 definitions. These checks complement the L3
+restore and the exact SQL-to-COMPAQ NVRAM replay. A true managed host restore after the final
+repin, release download/reacquisition, live MARS acceptance, and the optional preview case
+remain unperformed. No Agent, native archives or native wire changes are needed.
