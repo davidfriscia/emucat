@@ -227,25 +227,36 @@ prepare_software_library() {
   marker=$path/.emucat-software-library
   [[ $(realpath -m -- "$path") == "$path" && $path != / &&
      $EMUCAT_ROOT != "$path" && $EMUCAT_ROOT != "$path/"* ]] ||
-    fail software_repository_invalid "The Software Library must be a canonical, separate directory"
+    abort "The Software Library must be a canonical, separate directory"
   case "$path/" in
     "$DATA_DIR/"*|"$CONFIG_DIR/"*|"$STATE/"*|"$TOOLING/"*|"$RELEASES/"*|"$REPO/"*|"$BACKUP_DIR/"*)
-      fail software_repository_invalid "The Software Library must not overlap managed application data" ;;
+      abort "The Software Library must not overlap managed application data" ;;
   esac
   if [[ $provision == yes && $path == "$EMUCAT_ROOT/software-library" ]]; then
     if [[ ! -e $path && ! -L $path ]]; then
       install -d -o "$EMUCAT_APP_UID" -g "$EMUCAT_APP_GID" -m 0750 -- "$path" ||
-        fail software_repository_invalid "Cannot create the Software Library"
+        abort "Cannot create the Software Library"
     fi
     if [[ -d $path && ! -L $path && ! -e $marker && ! -L $marker ]]; then
       runuser -u "$EMUCAT_APP_USER" -- bash -c 'set -o noclobber; umask 027; printf "emucat-software-library-v1\n" >"$1"' bash "$marker" ||
-        fail software_repository_invalid "Cannot initialize the Software Library marker"
+        abort "Cannot initialize the Software Library marker"
     fi
   fi
   [[ -d $path && ! -L $path && -f $marker && ! -L $marker ]] &&
     runuser -u "$EMUCAT_APP_USER" -- bash -c \
       'test -r "$1" -a -w "$1" -a -x "$1" && cmp -s -- "$2" <(printf "emucat-software-library-v1\n")' bash "$path" "$marker" ||
-    fail software_repository_invalid "The Software Library is not mounted, writable, or initialized"
+    abort "The Software Library is not mounted, writable, or initialized"
+}
+
+verify_software_library_mount() {
+  compose_for "$1" run --rm --no-deps -T --entrypoint node api --input-type=module -e '
+    import { access } from "node:fs/promises";
+    import { constants } from "node:fs";
+    import { SoftwareFilesystem } from "./dist/browser-library/software/filesystem.js";
+    const root = process.env.BROWSER_SOFTWARE_LIBRARY_PATH;
+    await new SoftwareFilesystem(root).rootFingerprint();
+    await access(root, constants.R_OK | constants.W_OK | constants.X_OK);
+  ' </dev/null
 }
 
 load_app_database() {
@@ -1142,6 +1153,10 @@ cmd_update() {
   else
     verify_cached_runtime "$TARGET" || fail runtime_acquisition_failed "Prepared runtime failed re-verification"
     deployment_check SKIP "Resume reuses verified release preparation and available images"
+  fi
+  if [[ -f $source/apps/api/migrations/0034_browser_software_filesystem.sql ]]; then
+    verify_software_library_mount "$TARGET" ||
+      fail software_repository_invalid "The Software Library bind mount is unavailable to the API user"
   fi
   emit prepared true
 

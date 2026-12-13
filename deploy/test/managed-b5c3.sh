@@ -129,6 +129,7 @@ chown -R 1413:1411 "$root/data"
 if [[ -n $filesystem_target ]]; then
   seed="$root/software-library/Filesystem fixture/1.0/Standard/Installation Disks"
   install -d -o 1413 -g 1411 -m 0750 "$root/software-library"
+  runuser -u browserowner -- bash -c 'umask 027; printf "emucat-software-library-v1\n" >"$1"' bash "$root/software-library/.emucat-software-library"
   runuser -u browserowner -- mkdir -p -- "$seed"
   runuser -u browserowner -- dd if=/dev/zero of="$seed/Disk 1.img" bs=1024 count=360 status=none
 fi

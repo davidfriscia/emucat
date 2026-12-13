@@ -14,8 +14,16 @@ has an interrupted B5c.3 operation, follow the relevant
 [B5c.3 bootstrap/recovery branch](../b5c/b5c3-mars-runbook.md). Do not fabricate a receipt
 or skip a package request.
 
-By default the CLI prepares `/opt/emucat/software-library` for the configured API account
-(`david:david`, `1000:1000` on MARS), with permissions `0750`. Existing files in it are retained.
+**First filesystem rollout only:** the installed B5c.3 CLI can refresh itself but does not
+yet provision this bind mount before dropping privileges. For the default local directory,
+prepare it once as follows. Existing files are retained.
+
+```bash
+sudo install -d -o david -g david -m 0750 /opt/emucat/software-library
+sudo -u david bash -c 'set -o noclobber; umask 027; test -f "$1" || printf "emucat-software-library-v1\n" >"$1"' \
+  bash /opt/emucat/software-library/.emucat-software-library
+```
+
 For a separate volume or NAS, mount it before applying the change; verify ownership/access and
 write the [repository marker](filesystem-library.md#layout-and-ingest) on the volume itself.
 Only for this custom arrangement set `EMUCAT_SOFTWARE_LIBRARY_DIR` in

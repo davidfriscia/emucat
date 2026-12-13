@@ -17,7 +17,10 @@ import {
 } from '@emucat/contracts';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { digest } from '../src/browser-library/software/assets.js';
-import { SOFTWARE_ROOT_MARKER } from '../src/browser-library/software/filesystem.js';
+import {
+  SOFTWARE_ROOT_MARKER,
+  SoftwareFilesystem,
+} from '../src/browser-library/software/filesystem.js';
 import { getMountAsset, listMounts } from '../src/browser-library/software/store.js';
 import { bindReference } from '../src/browser-workbench/reference-store.js';
 import {
@@ -627,4 +630,81 @@ it('validates overrides, preserves labels across rename, and requires physical c
   const removed = await admin.request({ method: 'DELETE', url: `${deletePath}&physical=true` });
   expect(removed.statusCode, removed.body).toBe(204);
   await expect(readFile(path)).rejects.toMatchObject({ code: 'ENOENT' });
+});
+
+it('does not guess between duplicates and lets the owner explicitly relocate an orphan', async () => {
+  const folder = join(softwareRoot, 'Duplicates', '1.0', 'Standard', 'Setup');
+  await mkdir(folder, { recursive: true });
+  const bytes = Buffer.alloc(368_640, 0x96);
+  const old = join(folder, 'Unique original.img');
+  await writeFile(old, bytes);
+  await scan();
+  const [original] = await catalogImages('Unique original');
+  expect(original?.asset.sha256).toBe(digest(bytes));
+  await unlink(old);
+  await writeFile(join(folder, 'Candidate 1.img'), bytes);
+  await writeFile(join(folder, 'Candidate 2.img'), bytes);
+  const ambiguous = await scan();
+  expect(ambiguous.counts).toMatchObject({ relocated: 0, orphaned: 1, newItems: 2 });
+  expect(ambiguous.messages).toContain(
+    'Ambiguous relocation: Duplicates/1.0/Standard/Setup/Candidate 1.img',
+  );
+  const [orphan] = await catalogImages('Unique original');
+  const [replacement, duplicate] = await catalogImages('Candidate');
+  expect(orphan?.location?.availability).toBe('orphaned');
+  expect(replacement?.id).not.toBe(duplicate?.id);
+  vi.setSystemTime(Date.now() + 65_000);
+  try {
+    const result = await admin.request({
+      method: 'POST',
+      url: `${adminUrl}/images/${orphan!.id}/reconcile`,
+      payload: { revision: orphan!.revision, replacementId: replacement!.id },
+    });
+    expect(result.statusCode, result.body).toBe(200);
+    expect(browserSoftwareRecordSchema.parse(result.json())).toMatchObject({
+      id: original!.id,
+      asset: original!.asset,
+      location: { availability: 'available', relativePath: replacement!.location!.relativePath },
+    });
+  } finally {
+    vi.useRealTimers();
+  }
+  expect(await readFile(join(folder, 'Candidate 1.img'))).toEqual(bytes);
+  expect(await readFile(join(folder, 'Candidate 2.img'))).toEqual(bytes);
+});
+
+it('exposes a durable running scan and refuses parallel scans and upload writes', async () => {
+  const fsInventory = SoftwareFilesystem.prototype.inventory;
+  let finish!: () => void;
+  const held = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  const inventory = vi
+    .spyOn(SoftwareFilesystem.prototype, 'inventory')
+    .mockImplementationOnce(async function (this: SoftwareFilesystem) {
+      await held;
+      return fsInventory.call(this);
+    });
+  const start = () =>
+    admin.request({ method: 'POST', url: `${adminUrl}/scans`, payload: { verify: false } });
+  try {
+    expect((await start()).statusCode).toBe(202);
+    expect((await overview()).scans.some(({ status }) => status === 'running')).toBe(true);
+    expect((await start()).statusCode).toBe(409);
+    const upload = await admin.request({
+      method: 'POST',
+      url: `${adminUrl}/import`,
+      payload: {
+        mode: 'commit',
+        images: [image('Concurrent upload', Buffer.alloc(368_640), floppy360)],
+      },
+    });
+    expect(upload.statusCode, upload.body).toBe(409);
+  } finally {
+    finish();
+    inventory.mockRestore();
+  }
+  await vi.waitFor(async () =>
+    expect((await overview()).scans.some(({ status }) => status === 'running')).toBe(false),
+  );
 });

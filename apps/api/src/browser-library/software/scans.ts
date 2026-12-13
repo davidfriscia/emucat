@@ -82,6 +82,7 @@ interface ScanRow extends RowDataPacket {
 export class SoftwareScans {
   private occupied = false;
   private pending: Promise<void> | undefined;
+  private activeId: string | undefined;
   private timer: NodeJS.Timeout | undefined;
   private ticking: Promise<void> | undefined;
   private closing = false;
@@ -162,15 +163,18 @@ export class SoftwareScans {
         COUNT(CASE WHEN l.diagnostic IN ('ambiguous','unrecognized','inconsistent') THEN 1 END) AS unrecognized
         FROM browser_software_records r JOIN browser_software_locations l ON l.record_id = r.id`),
     ]);
+    const scans = rows
+      .map(({ report }) => this.decode(report))
+      .sort((a, b) => b.startedAt.localeCompare(a.startedAt));
+    if (scans.some(({ id, status }) => id === this.activeId && status !== 'running'))
+      await this.pending;
     return {
       root: this.fs.root,
       available,
       settings,
       totals,
       nextScanAt: nextSoftwareScan(settings, new Date(), scheduled),
-      scans: rows
-        .map(({ report }) => this.decode(report))
-        .sort((a, b) => b.startedAt.localeCompare(a.startedAt)),
+      scans,
     };
   }
 
@@ -208,6 +212,7 @@ export class SoftwareScans {
       throw error;
     }
     const initial = structuredClone(report);
+    this.activeId = report.id;
     this.pending = this.run(report, verify)
       .catch((error: unknown) => {
         this.log.error(
@@ -217,6 +222,7 @@ export class SoftwareScans {
       })
       .finally(() => {
         this.occupied = false;
+        this.activeId = undefined;
         this.pending = undefined;
       });
     return initial;

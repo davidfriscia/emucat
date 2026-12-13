@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
+import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
+import process from 'node:process';
 import { setTimeout } from 'node:timers/promises';
 
 const base = 'http://127.0.0.1:35425/api/v1';
 const origin = 'https://app.b5c3.invalid';
-const login = await fetch(`${base}/auth/login`, {
+const login = await globalThis.fetch(`${base}/auth/login`, {
   method: 'POST',
   headers: { origin, 'content-type': 'application/json' },
   body: JSON.stringify({ username: 'owner', password: process.env.ADMIN_PASSWORD }),
@@ -13,7 +15,7 @@ assert.equal(login.status, 200);
 const cookie = login.headers.getSetCookie()[0].split(';', 1)[0];
 const { csrfToken } = await login.json();
 async function request(path, method = 'GET', body, expected = 200) {
-  const response = await fetch(`${base}/browser/software${path}`, {
+  const response = await globalThis.fetch(`${base}/browser/software${path}`, {
     method,
     headers: { origin, cookie, 'x-csrf-token': csrfToken, 'content-type': 'application/json' },
     ...(body ? { body: JSON.stringify(body) } : {}),

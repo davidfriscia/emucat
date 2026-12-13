@@ -26,7 +26,8 @@ only in the API at `/data/software-library`. An existing disk or NAS can be sele
 from other managed storage, and writable to the API user. It must contain
 `.emucat-software-library` with the exact text `emucat-software-library-v1` and one newline.
 For a separate mount create the marker **on the mounted volume**, never in its empty backing
-mountpoint. A default local directory is initialized on first rollout. Changing only the volume
+mountpoint. The first rollout from a pre-filesystem CLI requires one-time initialization of
+the default local directory; see the [rollout](rollout.md). Changing only the volume
 does not rewrite database paths. The overview shows the API-side path, not host filesystem access.
 
 ```text

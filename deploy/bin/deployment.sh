@@ -36,7 +36,7 @@ approved_fetch() {
 }
 
 root_update() (
-  local expect='' arg tree target staged selected link
+  local expect='' arg tree target staged selected link provision old
   while (($#)); do
     arg=$1; shift
     if [[ $arg == --expect ]]; then expect=${1:-}; break; fi
@@ -57,6 +57,15 @@ root_update() (
   [[ $target == "$expect" ]] || abort "configured branch head does not match the approved commit"
   tree=$(git_repo rev-parse "$target:deploy/bin") || abort "target has no CLI bundle"
   [[ $tree =~ $COMMIT_RE ]] || abort "invalid CLI tree identity"
+  if declare -F prepare_software_library >/dev/null &&
+    git_repo cat-file -e "$target:apps/api/migrations/0034_browser_software_filesystem.sql" 2>/dev/null; then
+    provision=no
+    old=$(current_commit)
+    if [[ -z $old ]] || ! grep -Fxq 0034_browser_software_filesystem "$RELEASES/$old/migrations.txt"; then
+      provision=yes
+    fi
+    prepare_software_library "$provision"
+  fi
   selected=$TOOLING/cli/$tree
   if [[ ! -d $selected ]]; then
     install -d -m 0755 -- "$TOOLING/cli"
@@ -348,11 +357,6 @@ managed_plan() {
   say "Server persistence: ${BROWSER_SERVER_PERSISTENCE_ENABLED:-false} (unchanged)"
   [[ -z $RESUME_EVENTS ]] || say "Resuming operation: $resume"
   [[ $yes == 1 || -n $requested_operation ]] || confirm "Proceed with deployment?"
-  if [[ $software_library == yes ]]; then
-    local provision=no
-    [[ -n $old && $software_reset == no ]] || provision=yes
-    prepare_software_library "$provision"
-  fi
   if [[ $QUALIFICATION_REQUIRED -eq 1 ]]; then
     { set +x; } 2>/dev/null
     if [[ $password_stdin == 1 ]]; then
