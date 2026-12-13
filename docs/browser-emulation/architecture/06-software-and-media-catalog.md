@@ -1,5 +1,9 @@
 # Software, media and personal library (WS05–WS06)
 
+The approved B5d implementation supersedes the original ingest and catalog asset-storage
+proposal below. See [ADR 0075](../../decisions/0075-filesystem-software-library.md) and the
+[filesystem operating specification](../b5d-b5e/filesystem-library.md).
+
 **S [W4].** ADD-01/06/08/10 and the Workbench catalog adapter show owner-supplied test images, collection-first navigation and drive validation. This is not an existing EmuCat catalog service.
 
 ```mermaid

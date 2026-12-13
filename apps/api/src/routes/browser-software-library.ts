@@ -4,12 +4,16 @@ import {
   browserSoftwareImportSchema,
   browserSoftwareKindSchema,
   browserSoftwareQuerySchema,
+  browserSoftwareReconcileSchema,
+  browserSoftwareScanRequestSchema,
+  browserSoftwareScanSettingsSchema,
   browserVmIdentitySchema,
   deleteBrowserSoftwareRevisionSchema,
   saveBrowserSoftwareRecordSchema,
   saveBrowserSoftwareSetItemsSchema,
   type BrowserSoftwareImport,
   type BrowserSoftwareKind,
+  type BrowserSoftwareScanSettings,
   type BrowserVmIdentity,
   type SaveBrowserSoftwareRecord,
   type SaveBrowserSoftwareSetItems,
@@ -23,20 +27,28 @@ import {
   requireSession,
   sessionOf,
 } from '../auth/guards.js';
-import { readSoftwareAsset } from '../browser-library/software/assets.js';
-import { importSoftware } from '../browser-library/software/import.js';
+import { SoftwareFilesystem } from '../browser-library/software/filesystem.js';
 import {
-  deleteRecord,
+  deleteFilesystemRecord,
+  mapFilesystemError,
+  reconcileMedia,
+  saveFilesystemRecord,
+} from '../browser-library/software/mutations.js';
+import { SoftwareScans } from '../browser-library/software/scans.js';
+import { createCollection, importSoftware } from '../browser-library/software/uploads.js';
+import {
+  REFERENCE_IMAGE_ID,
   getMountAsset,
   listMounts,
   listSoftware,
-  reconcileReference,
-  saveRecord,
+  referenceMount,
+  getRecord,
   saveSetItems,
 } from '../browser-library/software/store.js';
-import { findOwnedReference } from '../browser-workbench/reference-store.js';
+import { findOwnedReference, readReferenceAsset } from '../browser-workbench/reference-store.js';
 import { findOwnedVmBinding, resolveSelection } from '../browser-workbench/hardware-resolution.js';
 import { ApiError } from '../errors.js';
+import { withTransaction } from '../db/pool.js';
 import { UploadGate } from '../media/uploads.js';
 import type { BrowserDependencies } from './browser.js';
 
@@ -46,6 +58,8 @@ const recordParams = z.strictObject({
   id: browserSoftwareIdSchema,
 });
 const setParams = z.strictObject({ setId: browserSoftwareIdSchema });
+const imageParams = z.strictObject({ imageId: browserSoftwareIdSchema });
+const collectionInput = browserSoftwareImportSchema.shape.collection.unwrap();
 const query = { querystring: browserSoftwareQuerySchema };
 const batchBodyLimit = Math.ceil(BROWSER_SOFTWARE_MAX_BATCH_BYTES / 3) * 4 + 128 * 1024;
 
@@ -55,12 +69,30 @@ export function registerBrowserSoftwareLibraryRoutes(
     BrowserDependencies,
     'pool' | 'session' | 'cookie' | 'publicOrigin' | 'browserConstructionRuntime'
   >,
-  { mediaRoot, workbenchEnabled }: { mediaRoot: string; workbenchEnabled: boolean },
+  {
+    mediaRoot,
+    softwareRoot,
+    workbenchEnabled,
+    schedule,
+  }: {
+    mediaRoot: string;
+    softwareRoot: string;
+    workbenchEnabled: boolean;
+    schedule: boolean;
+  },
 ): void {
   const { pool, publicOrigin } = dependencies;
   const importGate = new UploadGate(2);
   const privateRead = requireSameOrigin(publicOrigin, true);
   const readGate = new UploadGate(8);
+  const fs = new SoftwareFilesystem(softwareRoot);
+  const scans = new SoftwareScans(pool, fs, parent.log);
+  if (schedule)
+    parent.addHook('onReady', async () => {
+      scans.schedule();
+    });
+  parent.addHook('onClose', () => scans.close());
+  const write = <T>(run: () => Promise<T>) => scans.serialized(run).catch(mapFilesystemError);
   const reading = new WeakSet<FastifyRequest>();
   const releaseRead = async (request: FastifyRequest) => {
     if (reading.delete(request)) readGate.leave();
@@ -96,15 +128,14 @@ export function registerBrowserSoftwareLibraryRoutes(
           'The bound construction is unavailable',
         );
       return {
-        reference: false,
+        reference: null,
         drives: construction.media.floppy.slots.map((slot) => slot.supportedGeometries),
       };
     }
-    if (owned) return { reference: false };
     const binding = await findOwnedReference(pool, owner, request.params);
+    if (owned && !binding) return { reference: null };
     if (!binding) throw new ApiError(404, 'vm_not_found', 'Virtual machine not found');
-    await reconcileReference(pool, binding.install_sha256);
-    return { reference: true };
+    return { reference: binding.install_sha256 };
   }
 
   void parent.register(
@@ -122,7 +153,19 @@ export function registerBrowserSoftwareLibraryRoutes(
           { schema: { params: browserVmIdentitySchema, ...query } },
           async (request) => {
             const { reference, drives } = await requireBinding(request);
-            return listMounts(pool, mediaRoot, request.query, reference, drives);
+            const bound = reference
+              ? referenceMount(
+                  reference,
+                  await readReferenceAsset(mediaRoot, 'install', reference).then(
+                    () => true,
+                    (err: unknown) => {
+                      request.log.warn({ err }, 'Bound reference floppy is unavailable');
+                      return false;
+                    },
+                  ),
+                )
+              : null;
+            return listMounts(pool, fs, request.query, bound, drives);
           },
         );
         api.get<{ Params: BrowserVmIdentity & { imageId: string } }>(
@@ -133,8 +176,11 @@ export function registerBrowserSoftwareLibraryRoutes(
             onRequestAbort: releaseRead,
           },
           async (request, reply) => {
-            const { drives } = await requireBinding(request);
-            const asset = await getMountAsset(pool, request.params.imageId, drives);
+            const { drives, reference } = await requireBinding(request);
+            const isReference = request.params.imageId === REFERENCE_IMAGE_ID && reference;
+            const asset = isReference
+              ? null
+              : await getMountAsset(pool, request.params.imageId, drives);
             if (!readGate.tryEnter())
               throw new ApiError(
                 503,
@@ -144,7 +190,10 @@ export function registerBrowserSoftwareLibraryRoutes(
             reading.add(request);
             let bytes: Buffer;
             try {
-              bytes = await readSoftwareAsset(mediaRoot, asset);
+              if (isReference) bytes = await readReferenceAsset(mediaRoot, 'install', isReference);
+              else if (asset)
+                bytes = await fs.readMountable(asset.relativePath, asset.size, asset.sha256);
+              else throw new Error('Software media identity is missing');
             } catch (error) {
               const safeCode =
                 error && typeof error === 'object' && 'code' in error
@@ -162,7 +211,7 @@ export function registerBrowserSoftwareLibraryRoutes(
             }
             return reply
               .type('application/octet-stream')
-              .header('content-length', asset.size)
+              .header('content-length', bytes.length)
               .header('x-content-type-options', 'nosniff')
               .send(bytes);
           },
@@ -172,31 +221,78 @@ export function registerBrowserSoftwareLibraryRoutes(
       void api.register(
         async (admin) => {
           admin.addHook('onRequest', requireAdmin);
+          admin.get('/overview', async () => scans.overview());
+          admin.post<{ Body: z.output<typeof browserSoftwareScanRequestSchema> }>(
+            '/scans',
+            { schema: { body: browserSoftwareScanRequestSchema } },
+            async (request, reply) => reply.code(202).send(await scans.start(request.body.verify)),
+          );
+          admin.put<{ Body: BrowserSoftwareScanSettings }>(
+            '/settings',
+            { schema: { body: browserSoftwareScanSettingsSchema } },
+            async (request) => scans.updateSettings(request.body),
+          );
+          admin.post<{ Body: NonNullable<BrowserSoftwareImport['collection']> }>(
+            '/collections',
+            { schema: { body: collectionInput } },
+            async (request, reply) => {
+              const set = await write(() =>
+                withTransaction(pool, async (db) =>
+                  getRecord(db, 'set', (await createCollection(db, request.body)).setId),
+                ),
+              );
+              return reply.code(201).send(set);
+            },
+          );
+          admin.post<{
+            Params: { imageId: string };
+            Body: z.output<typeof browserSoftwareReconcileSchema>;
+          }>(
+            '/images/:imageId/reconcile',
+            { schema: { params: imageParams, body: browserSoftwareReconcileSchema } },
+            async (request) =>
+              write(() =>
+                reconcileMedia(
+                  pool,
+                  fs,
+                  request.params.imageId,
+                  request.body.revision,
+                  request.body.replacementId,
+                ),
+              ),
+          );
           admin.get<{ Querystring: z.output<typeof browserSoftwareQuerySchema> }>(
             '/',
             { schema: query },
-            async (request) => listSoftware(pool, mediaRoot, request.query),
+            async (request) => listSoftware(pool, request.query),
           );
           admin.post<{ Body: SaveBrowserSoftwareRecord }>(
             '/records',
             { schema: { body: saveBrowserSoftwareRecordSchema } },
             async (request, reply) => {
-              const result = await saveRecord(pool, request.body);
+              const result = await write(() =>
+                saveFilesystemRecord(pool, fs, request.body, request.log),
+              );
               return reply.status(request.body.id ? 200 : 201).send(result);
             },
           );
           admin.delete<{
             Params: { kind: BrowserSoftwareKind; id: string };
-            Querystring: { revision: number };
+            Querystring: z.output<typeof deleteBrowserSoftwareRevisionSchema>;
           }>(
             '/records/:kind/:id',
             { schema: { params: recordParams, querystring: deleteBrowserSoftwareRevisionSchema } },
             async (request, reply) => {
-              await deleteRecord(
-                pool,
-                request.params.kind,
-                request.params.id,
-                request.query.revision,
+              await write(() =>
+                deleteFilesystemRecord(
+                  pool,
+                  fs,
+                  request.params.kind,
+                  request.params.id,
+                  request.query.revision,
+                  request.query.physical === 'true',
+                  request.log,
+                ),
               );
               return reply.status(204).send();
             },
@@ -204,7 +300,7 @@ export function registerBrowserSoftwareLibraryRoutes(
           admin.put<{ Params: { setId: string }; Body: SaveBrowserSoftwareSetItems }>(
             '/sets/:setId/items',
             { schema: { params: setParams, body: saveBrowserSoftwareSetItemsSchema } },
-            async (request) => saveSetItems(pool, request.params.setId, request.body),
+            async (request) => write(() => saveSetItems(pool, request.params.setId, request.body)),
           );
           const admitted = new WeakSet<FastifyRequest>();
           admin.post<{ Body: BrowserSoftwareImport }>(
@@ -229,7 +325,7 @@ export function registerBrowserSoftwareLibraryRoutes(
               },
             },
             async (request, reply) => {
-              const result = await importSoftware(pool, mediaRoot, request.body);
+              const result = await write(() => importSoftware(pool, fs, request.body));
               return reply.status(result.committed ? 201 : 200).send(result);
             },
           );

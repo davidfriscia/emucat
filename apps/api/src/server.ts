@@ -45,6 +45,7 @@ async function main(): Promise<void> {
   const browser: BrowserDependencies = {
     browserEmulationEnabled: config.browserEmulationEnabled,
     browserLibraryMediaRoot: config.browserMediaPath,
+    browserSoftwareRoot: config.browserSoftwareLibraryPath,
     browserServerPersistenceEnabled: config.browserServerPersistenceEnabled,
     browserConstructionRuntime: constructionRuntime,
     browserWorkbench:

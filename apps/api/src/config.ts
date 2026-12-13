@@ -40,6 +40,7 @@ const envSchema = z.object({
   BROWSER_CONSTRUCTION_PIN_PATH: emptyAsUndefined(z.string().min(1).optional()),
   BROWSER_CONSTRUCTION_ARCHIVE_PATH: emptyAsUndefined(z.string().min(1).optional()),
   BROWSER_MEDIA_PATH: z.string().min(1).default('var/browser-media'),
+  BROWSER_SOFTWARE_LIBRARY_PATH: z.string().min(1).default('var/software-library'),
   DB_HOST: z.string().min(1).default('127.0.0.1'),
   DB_PORT: z.coerce.number().int().min(1).max(65535).default(3307),
   DB_NAME: z.string().min(1).default('emucat'),
@@ -203,6 +204,7 @@ export interface Config {
   browserRuntimeProtocol: 1 | 2;
   browserConstructionRuntime: { url: string; pinPath: string; archivePath: string } | undefined;
   browserMediaPath: string;
+  browserSoftwareLibraryPath: string;
   browserServerPersistenceEnabled: boolean;
   database: {
     host: string;
@@ -314,6 +316,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
           }
         : undefined,
     browserMediaPath: absolute(values.BROWSER_MEDIA_PATH),
+    browserSoftwareLibraryPath: absolute(values.BROWSER_SOFTWARE_LIBRARY_PATH),
     browserServerPersistenceEnabled: values.BROWSER_SERVER_PERSISTENCE_ENABLED,
     database: {
       host: values.DB_HOST,

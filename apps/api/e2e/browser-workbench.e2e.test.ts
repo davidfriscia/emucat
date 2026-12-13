@@ -1,7 +1,7 @@
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -103,6 +103,16 @@ async function seedSoftware(admin: TestClient) {
     { name: 'Unsupported geometry', fill: 51, cylinders: 80, heads: 1 },
   ].map(({ name, fill, cylinders, heads }) => {
     const bytes = Buffer.alloc(368_640, fill);
+    if (heads === 1) {
+      bytes[0] = 0xeb;
+      bytes[2] = 0x90;
+      bytes.writeUInt16LE(512, 11);
+      bytes.writeUInt16LE(1, 14);
+      bytes.writeUInt16LE(720, 19);
+      bytes[21] = 0xf9;
+      bytes.writeUInt16LE(9, 24);
+      bytes.writeUInt16LE(heads, 26);
+    }
     return {
       name,
       label: null,
@@ -156,6 +166,11 @@ it.skipIf(!localDos && !process.env.EMUCAT_B2_RUNTIME_ARCHIVE)(
       const cache = join(work, 'runtime');
       const mediaRoot = join(work, 'media');
       await Promise.all([mkdir(cache), mkdir(mediaRoot)]);
+      await mkdir(join(mediaRoot, 'software-library'));
+      await writeFile(
+        join(mediaRoot, 'software-library', '.emucat-software-library'),
+        'emucat-software-library-v1\n',
+      );
       const digest = stageRuntime(archive, pin, cache);
       const listening = once(gateway, 'listening');
       gateway.listen(0, '127.0.0.1');

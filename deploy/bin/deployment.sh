@@ -258,6 +258,14 @@ managed_plan() {
   emit schemaExpected "$SCHEMA_EXPECTED"
 
   local migration='no' infrastructure='no' storage='no' agent='unchanged' abi2 abi3
+  local software_library=no software_reset=no
+  if [[ -f $source/apps/api/migrations/0034_browser_software_filesystem.sql ]]; then
+    software_library=yes
+    if [[ -n $old ]] && ! grep -Fxq 0034_browser_software_filesystem "$RELEASES/$old/migrations.txt"; then
+      software_reset=yes
+      storage=yes
+    fi
+  fi
   [[ -z $old || $SCHEMA_BEFORE == "$SCHEMA_EXPECTED" ]] || migration=yes
   if [[ -n $old ]]; then
     [[ -z $(git_repo diff --name-only --diff-filter=DMRTUXB "$old" "$TARGET" -- apps/api/migrations) ]] ||
@@ -275,6 +283,7 @@ managed_plan() {
   emit infrastructureChange "$infrastructure"
   emit schemaMigration "$migration"
   emit persistentStorageChange "$storage"
+  emit softwareLibraryReset "$software_reset"
   emit windowsAgent "$agent"
   local flags="${BROWSER_EMULATION_ENABLED:-false}/${BROWSER_SERVER_PERSISTENCE_ENABLED:-false}"
   if [[ -n $old && -z $RESUME_EVENTS ]]; then
@@ -332,9 +341,18 @@ managed_plan() {
   say "Backup:             $([[ -n $old ]] && echo required || echo 'not applicable to an empty installation')"
   say "Disposable restore: ${restore_image:-not required by policy}"
   say "Infrastructure:     $infrastructure"
+  if [[ $software_library == yes ]]; then
+    say "Software Library:   $EMUCAT_SOFTWARE_LIBRARY_DIR -> /data/software-library (private bind mount)"
+    say "Library reset:      $([[ $software_reset == yes ]] && echo 'one time: legacy catalog only; legacy bytes retained' || echo 'not required')"
+  fi
   say "Server persistence: ${BROWSER_SERVER_PERSISTENCE_ENABLED:-false} (unchanged)"
   [[ -z $RESUME_EVENTS ]] || say "Resuming operation: $resume"
   [[ $yes == 1 || -n $requested_operation ]] || confirm "Proceed with deployment?"
+  if [[ $software_library == yes ]]; then
+    local provision=no
+    [[ -n $old && $software_reset == no ]] || provision=yes
+    prepare_software_library "$provision"
+  fi
   if [[ $QUALIFICATION_REQUIRED -eq 1 ]]; then
     { set +x; } 2>/dev/null
     if [[ $password_stdin == 1 ]]; then

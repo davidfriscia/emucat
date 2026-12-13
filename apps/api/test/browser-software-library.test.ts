@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, rename, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   browserFloppyShapes,
@@ -7,6 +7,7 @@ import {
   browserSoftwareAdminPageSchema,
   browserSoftwareImportResultSchema,
   browserSoftwareQuerySchema,
+  browserSoftwareOverviewSchema,
   browserSoftwareRecordSchema,
   browserSoftwareWorkbenchPageSchema,
   browserLaunchSchema,
@@ -14,8 +15,9 @@ import {
   type BrowserSoftwareImport,
   type SaveBrowserSoftwareRecord,
 } from '@emucat/contracts';
-import { afterAll, beforeAll, expect, it } from 'vitest';
+import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { digest } from '../src/browser-library/software/assets.js';
+import { SOFTWARE_ROOT_MARKER } from '../src/browser-library/software/filesystem.js';
 import { getMountAsset, listMounts } from '../src/browser-library/software/store.js';
 import { bindReference } from '../src/browser-workbench/reference-store.js';
 import {
@@ -42,6 +44,7 @@ const reference = {
 
 let context: BrowserTestContext;
 let root: string;
+let softwareRoot: string;
 let admin: TestClient;
 let owner: TestClient;
 let anonymous: TestClient;
@@ -53,6 +56,9 @@ beforeAll(async () => {
   expect((await auth.setup()).statusCode).toBe(201);
   root = join(context.storageRoot, 'software-assets');
   await mkdir(root);
+  softwareRoot = join(root, 'software-library');
+  await mkdir(softwareRoot);
+  await writeFile(join(softwareRoot, SOFTWARE_ROOT_MARKER), 'emucat-software-library-v1\n');
   const routeApp = await context.buildAnother({
     browserEmulationEnabled: true,
     browserWorkbench: {
@@ -116,7 +122,7 @@ async function batch(payload: BrowserSoftwareImport, expected: number) {
   return browserSoftwareImportResultSchema.parse(result.json());
 }
 
-it('reconciles the exact existing B2 media once and gates both views before access', async () => {
+it('serves the exact bound B2 media without re-creating the legacy catalog and gates access', async () => {
   expect((await anonymous.get(adminUrl)).statusCode).toBe(401);
   expect((await owner.get(adminUrl)).statusCode).toBe(403);
   expect((await adminOnly.get(adminUrl)).statusCode).toBe(200);
@@ -134,7 +140,8 @@ it('reconciles the exact existing B2 media once and gates both views before acce
     (await owner.get(vm.replace(/\/library$/, '/launch'))).json(),
   );
   expect(listing.reference?.image.sha256).toBe(launch.assets.install.sha256);
-  const referenceImage = listing.items.find(({ image }) => image.id === listing.referenceImageId);
+  expect(listing.items).toEqual([]);
+  const referenceImage = listing.reference;
   expect(referenceImage?.image).toMatchObject({
     availability: 'available',
     capacity: 360,
@@ -177,7 +184,19 @@ it('creates a complete ordered collection atomically and reports duplicate title
   ).toBe('digest_mismatch');
   expect(await titles()).toEqual([]);
   const result = await batch({ mode: 'commit', collection, images }, 201);
-  expect(result).toMatchObject({ committed: true, revision: 1, setId: expect.any(String) });
+  expect(result).toMatchObject({ committed: true, revision: 3, setId: expect.any(String) });
+  expect(
+    await readFile(
+      join(
+        softwareRoot,
+        'Atomic fixture',
+        '1.0',
+        'English edition',
+        'Two disks',
+        'Atomic first disk.img',
+      ),
+    ),
+  ).toEqual(Buffer.from(images[0]!.base64, 'base64'));
   expect(await titles()).toHaveLength(1);
   const mounted = browserSoftwareWorkbenchPageSchema.parse(
     (await owner.get(`${vm}?parentId=${result.setId}`)).json(),
@@ -227,10 +246,11 @@ it('supports hierarchy, search/facets, batch preview/commit, ordering, retiremen
     metadata: {},
   });
   const one = image('Synthetic 1200', Buffer.alloc(1_228_800, 0x12), floppy1200);
-  const wrong = image('Same size, wrong CHS', Buffer.alloc(368_640, 0x14), {
-    ...floppy360,
-    cylinders: 80,
+  const wrong = image('Synthetic 160', Buffer.alloc(163_840, 0x14), {
+    cylinders: 40,
     heads: 1,
+    sectorsPerTrack: 8,
+    bytesPerSector: 512,
   });
   const body = { setId: set.id, revision: set.revision, images: [one, wrong] };
 
@@ -263,12 +283,16 @@ it('supports hierarchy, search/facets, batch preview/commit, ordering, retiremen
   const committed = await batch({ ...body, mode: 'commit' }, 201);
   const firstId = committed.items[0]!.imageId!;
   const secondId = committed.items[1]!.imageId!;
-  expect(committed.revision).toBe(2);
+  expect(committed.revision).toBe(3);
   const paths = `${vm}?language=it&format=raw&q=Synthetic&limit=1`;
   const firstPage = browserSoftwareWorkbenchPageSchema.parse((await owner.get(paths)).json());
   expect(firstPage).toMatchObject({
     nextOffset: 1,
-    items: [{ image: { id: firstId, capacity: 1200 } }],
+    items: [
+      {
+        image: { id: secondId, capacity: null, availability: 'incompatible', compatibleDrives: [] },
+      },
+    ],
   });
   const secondPage = browserSoftwareWorkbenchPageSchema.parse(
     (await owner.get(`${paths}&offset=1`)).json(),
@@ -277,7 +301,7 @@ it('supports hierarchy, search/facets, batch preview/commit, ordering, retiremen
     nextOffset: null,
     items: [
       {
-        image: { id: secondId, capacity: null, availability: 'incompatible', compatibleDrives: [] },
+        image: { id: firstId, capacity: 1200 },
       },
     ],
   });
@@ -290,8 +314,8 @@ it('supports hierarchy, search/facets, batch preview/commit, ordering, retiremen
 
   const orderUrl = `${adminUrl}/sets/${set.id}/items`;
   const items = [
-    { imageId: secondId, label: 'First now' },
-    { imageId: firstId, label: null },
+    { imageId: firstId, label: 'First now' },
+    { imageId: secondId, label: null },
   ];
   expect(
     (await admin.request({ method: 'PUT', url: orderUrl, payload: { revision: 1, items } }))
@@ -302,14 +326,14 @@ it('supports hierarchy, search/facets, batch preview/commit, ordering, retiremen
       await admin.request({
         method: 'PUT',
         url: orderUrl,
-        payload: { revision: 2, items: [items[0], items[0]] },
+        payload: { revision: 3, items: [items[0], items[0]] },
       })
     ).statusCode,
   ).toBe(409);
   const ordered = await admin.request({
     method: 'PUT',
     url: orderUrl,
-    payload: { revision: 2, items },
+    payload: { revision: 3, items },
   });
   expect(ordered.statusCode, ordered.body).toBe(200);
   expect(
@@ -317,8 +341,8 @@ it('supports hierarchy, search/facets, batch preview/commit, ordering, retiremen
       .parse((await owner.get(`${vm}?language=it`)).json())
       .items.map(({ item, image }) => [item.ordinal, item.label, image.id]),
   ).toEqual([
-    [1, 'First now', secondId],
-    [2, null, firstId],
+    [1, 'First now', firstId],
+    [2, null, secondId],
   ]);
   expect(
     (
@@ -345,10 +369,18 @@ it('supports hierarchy, search/facets, batch preview/commit, ordering, retiremen
   ).toHaveLength(1);
 });
 
-it('reuses immutable bytes, distinguishes logical duplicates, and serves no tampered or partial batch', async () => {
+it('refuses filename collisions, leaves originals untouched and does not serve tampered media', async () => {
   const b2 = image('Secondary B2 logical image', reference.assets.install, floppy360);
   const badImage = image('Blocked media', Buffer.alloc(368_640, 0x99), floppy360);
-  const corrupt = join(root, 'library', `${badImage.sha256}.bin`);
+  const uploadDirectory = join(
+    softwareRoot,
+    'Imported Software',
+    'Unspecified',
+    'Standard',
+    'Installation Disks',
+  );
+  await mkdir(uploadDirectory, { recursive: true });
+  const corrupt = join(uploadDirectory, badImage.metadata.originalFilename);
   await writeFile(corrupt, Buffer.alloc(368_640, 0x98));
   const failed = await admin.request({
     method: 'POST',
@@ -356,30 +388,37 @@ it('reuses immutable bytes, distinguishes logical duplicates, and serves no tamp
     payload: { mode: 'commit', images: [b2, badImage] },
   });
 
-  expect(failed.statusCode, failed.body).toBe(503);
+  expect(failed.statusCode, failed.body).toBe(200);
+  expect(browserSoftwareImportResultSchema.parse(failed.json()).items[1]?.conflict).toBe(
+    'duplicate_name',
+  );
   expect(
     browserSoftwareAdminPageSchema.parse(
       (await admin.get(`${adminUrl}?kind=image&q=Secondary`)).json(),
     ).items,
   ).toEqual([]);
   const [previewItem] = (await batch({ mode: 'preview', images: [b2] }, 200)).items;
-  expect(previewItem).toMatchObject({ duplicateAsset: true, conflict: null, imageId: null });
+  expect(previewItem).toMatchObject({ conflict: null, imageId: null });
   await batch({ mode: 'commit', images: [b2] }, 201);
   const duplicate = await batch({ mode: 'commit', images: [b2] }, 200);
   expect(duplicate.items[0]).toMatchObject({
-    duplicateAsset: true,
     conflict: 'duplicate_name',
     imageId: null,
   });
   expect(await readFile(corrupt)).toEqual(Buffer.alloc(368_640, 0x98));
   const page = browserSoftwareWorkbenchPageSchema.parse((await owner.get(vm)).json());
-  expect(page.items.some(({ image }) => image.name === b2.name)).toBe(false);
-  const standalone = page.standaloneImages.find(({ name }) => name === b2.name);
-  expect(standalone).toMatchObject({
+  const imageRecord = page.items.find(({ image }) => image.name === b2.name)?.image;
+  expect(imageRecord).toMatchObject({
     availability: 'available',
     originalFilename: `${b2.name}.img`,
   });
-  expect((await owner.get(`${vm}/${standalone!.id}`)).rawPayload).toEqual(reference.assets.install);
+  expect((await owner.get(`${vm}/${imageRecord!.id}`)).rawPayload).toEqual(
+    reference.assets.install,
+  );
+  const imported = join(uploadDirectory, b2.metadata.originalFilename);
+  await writeFile(imported, Buffer.alloc(368_640, 0x11));
+  expect((await owner.get(`${vm}/${imageRecord!.id}`)).statusCode).toBe(503);
+  await writeFile(imported, reference.assets.install);
   const filtered = browserSoftwareWorkbenchPageSchema.parse(
     (await owner.get(`${vm}?q=unmatched&offset=500`)).json(),
   );
@@ -396,28 +435,39 @@ it('reuses immutable bytes, distinguishes logical duplicates, and serves no tamp
 it('lists 720 KiB immutable media only for a bay admitting its exact CHS', async () => {
   const raw = Buffer.alloc(737_280, 0x45);
   const disk = image('Synthetic 720 KiB', raw, { ...floppy360, cylinders: 80 });
-  const wrong = image('Synthetic 720 KiB wrong CHS', raw, { ...floppy360, heads: 4 });
+  const wrongBytes = Buffer.from(raw);
+  wrongBytes[0] = 0xeb;
+  wrongBytes[2] = 0x90;
+  wrongBytes.writeUInt16LE(512, 11);
+  wrongBytes.writeUInt16LE(1, 14);
+  wrongBytes.writeUInt16LE(1440, 19);
+  wrongBytes[21] = 0xf9;
+  wrongBytes.writeUInt16LE(9, 24);
+  wrongBytes.writeUInt16LE(4, 26);
+  const wrong = image('Synthetic 720 KiB wrong CHS', wrongBytes, { ...floppy360, heads: 4 });
   const stored = await batch({ mode: 'commit', images: [disk, wrong] }, 201);
   const [exact, mismatch] = stored.items.map(({ imageId }) => imageId);
   if (!exact || !mismatch) throw new Error('Expected both shapes in the private library.');
   const drives = [[browserFloppyShapes[360]], [browserFloppyShapes[360], browserFloppyShapes[720]]];
   const query = browserSoftwareQuerySchema.parse({ q: 'Synthetic 720 KiB' });
-  const result = await listMounts(context.pool, root, query, false, drives);
-  expect(browserSoftwareWorkbenchPageSchema.parse(result).standaloneImages).toEqual([
-    expect.objectContaining({
-      id: exact,
-      capacity: 720,
-      compatibleDrives: [1],
-      availability: 'available',
-    }),
-    expect.objectContaining({
-      id: mismatch,
-      capacity: null,
-      compatibleDrives: [],
-      availability: 'incompatible',
-    }),
-  ]);
-  await expect(getMountAsset(context.pool, exact, drives)).resolves.toEqual({
+  const result = await listMounts(context.pool, softwareRoot, query, false, drives);
+  expect(browserSoftwareWorkbenchPageSchema.parse(result).items.map(({ image }) => image)).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        id: exact,
+        capacity: 720,
+        compatibleDrives: [1],
+        availability: 'available',
+      }),
+      expect.objectContaining({
+        id: mismatch,
+        capacity: null,
+        compatibleDrives: [],
+        availability: 'incompatible',
+      }),
+    ]),
+  );
+  await expect(getMountAsset(context.pool, exact, drives)).resolves.toMatchObject({
     size: raw.length,
     sha256: disk.sha256,
   });
@@ -425,4 +475,156 @@ it('lists 720 KiB immutable media only for a bay admitting its exact CHS', async
     code: 'software_incompatible',
   });
   expect((await owner.get(`${vm}/${exact}`)).statusCode).toBe(422);
+});
+
+async function overview() {
+  const response = await admin.get(`${adminUrl}/overview`);
+  expect(response.statusCode, response.body).toBe(200);
+  return browserSoftwareOverviewSchema.parse(response.json());
+}
+
+async function scan({ settle = true, verify = false } = {}) {
+  const now = Date.now();
+  if (settle) vi.setSystemTime(now + 65_000);
+  try {
+    const response = await admin.request({
+      method: 'POST',
+      url: `${adminUrl}/scans`,
+      payload: { verify },
+    });
+    expect(response.statusCode, response.body).toBe(202);
+    const { id } = response.json<{ id: string }>();
+    return await vi.waitFor(
+      async () => {
+        const report = (await overview()).scans.find((entry) => entry.id === id);
+        if (!report || report.status === 'running') throw new Error('Scan is still running');
+        return report;
+      },
+      { timeout: 15_000, interval: 50 },
+    );
+  } finally {
+    vi.useRealTimers();
+  }
+}
+
+const catalogImages = async (q: string) =>
+  browserSoftwareAdminPageSchema
+    .parse((await admin.get(`${adminUrl}?kind=image&q=${encodeURIComponent(q)}`)).json())
+    .items.flatMap((row) => (row.kind === 'image' ? [row] : []));
+
+it('incrementally inventories a filesystem tree, retains IDs, detects edits and preserves a renamed subtree', async () => {
+  const paths = ['Scanned collection', '3.3', 'OEM', 'Setup'] as const;
+  const directory = join(softwareRoot, ...paths);
+  await mkdir(directory, { recursive: true });
+  await mkdir(join(softwareRoot, 'Unused release', 'No files'), { recursive: true });
+  await writeFile(join(softwareRoot, 'malformed.img'), Buffer.alloc(3));
+  const initial = Buffer.alloc(368_640, 0x71);
+  const second = Buffer.alloc(368_640, 0x72);
+  const first = join(directory, 'Scanned disk 2.img');
+  await writeFile(first, initial);
+  await writeFile(join(directory, 'Scanned disk 10.img'), second);
+  await writeFile(join(directory, 'download.partial'), Buffer.alloc(3));
+  const deferred = await scan({ settle: false });
+  expect(deferred.counts.deferred).toBeGreaterThanOrEqual(2);
+  expect(await catalogImages('Scanned disk')).toEqual([]);
+  const discovered = await scan();
+  expect(discovered.status, JSON.stringify(discovered)).toBe('completed');
+  expect(discovered.counts).toMatchObject({ collections: 1, releases: 1 });
+  expect(discovered.counts.newItems).toBeGreaterThanOrEqual(2);
+  const known = await catalogImages('Scanned disk');
+  expect(known).toHaveLength(2);
+  const original = known.find(({ name }) => name.includes(' 2.'))!;
+  const mount = browserSoftwareWorkbenchPageSchema.parse(
+    (await owner.get(`${vm}?q=Scanned`)).json(),
+  );
+  expect(mount.items.map(({ image }) => image.originalFilename)).toEqual([
+    'Scanned disk 2.img',
+    'Scanned disk 10.img',
+  ]);
+  expect((await owner.get(`${vm}/${original.id}`)).rawPayload).toEqual(initial);
+  const unchanged = await scan();
+  expect(unchanged.counts).toMatchObject({ newItems: 0, processed: 0, relocated: 0 });
+
+  const replacement = Buffer.alloc(initial.length, 0x73);
+  await writeFile(first, replacement);
+  expect((await scan()).counts.modified).toBe(1);
+  expect((await catalogImages('Scanned disk 2'))[0]).toMatchObject({
+    asset: original.asset,
+    location: { availability: 'modified' },
+  });
+  expect((await owner.get(`${vm}/${original.id}`)).statusCode).toBe(409);
+  await writeFile(first, initial);
+  expect((await scan()).counts.restored).toBe(1);
+  await unlink(first);
+  expect((await scan()).counts.orphaned).toBe(1);
+  expect((await catalogImages('Scanned disk 2'))[0]).toMatchObject({
+    id: original.id,
+    location: { availability: 'orphaned' },
+  });
+  await writeFile(first, initial);
+  expect((await scan()).counts.restored).toBe(1);
+  const newQuality = 'Renamed collection';
+  await rename(join(softwareRoot, paths[0]), join(softwareRoot, newQuality));
+  expect((await scan()).counts.relocated).toBe(2);
+  expect((await catalogImages('Scanned disk 2'))[0]).toMatchObject({
+    id: original.id,
+    location: { relativePath: `${newQuality}/3.3/OEM/Setup/Scanned disk 2.img` },
+  });
+  expect(
+    browserSoftwareWorkbenchPageSchema.parse((await owner.get(`${vm}?q=Scanned`)).json()).items[0]
+      ?.title.id,
+  ).toBe(mount.items[0]?.title.id);
+
+  const marker = join(softwareRoot, SOFTWARE_ROOT_MARKER);
+  await unlink(marker);
+  try {
+    expect((await scan()).status).toBe('failed');
+    expect((await overview()).available).toBe(false);
+    expect((await catalogImages('Scanned disk 2'))[0]?.location?.availability).toBe('available');
+  } finally {
+    await writeFile(marker, 'emucat-software-library-v1\n');
+  }
+});
+
+it('validates overrides, preserves labels across rename, and requires physical confirmation for deletion', async () => {
+  const bytes = Buffer.alloc(368_640, 0x88);
+  const result = await batch(
+    { mode: 'commit', images: [image('Manage me', bytes, floppy360)] },
+    201,
+  );
+  const [record] = await catalogImages('Manage me');
+  expect(record?.id).toBe(result.items[0]?.imageId);
+  const current = record!;
+  const { id, revision, metadata } = current;
+  const patch = {
+    id,
+    revision,
+    parentId: null,
+    kind: 'image' as const,
+    name: 'Manage me',
+    status: 'published' as const,
+    metadata: { ...metadata, originalFilename: 'Renamed media.img' },
+  };
+  const invalid = await admin.request({
+    method: 'POST',
+    url: `${adminUrl}/records`,
+    payload: { ...patch, metadata: { ...metadata, geometry: { ...floppy360, heads: 1 } } },
+  });
+  expect(invalid.statusCode).toBe(422);
+  const renamed = await admin.request({
+    method: 'POST',
+    url: `${adminUrl}/records`,
+    payload: patch,
+  });
+  expect(renamed.statusCode, renamed.body).toBe(200);
+  const entry = browserSoftwareRecordSchema.parse(renamed.json());
+  if (entry.kind !== 'image' || !entry.location) throw new Error('Expected a catalogued file');
+  const path = join(softwareRoot, ...entry.location.relativePath.split('/'));
+  expect(await readFile(path)).toEqual(bytes);
+  const deletePath = `${adminUrl}/records/image/${id}?revision=${entry.revision}`;
+  expect((await admin.request({ method: 'DELETE', url: deletePath })).statusCode).toBe(409);
+  expect(await readFile(path)).toEqual(bytes);
+  const removed = await admin.request({ method: 'DELETE', url: `${deletePath}&physical=true` });
+  expect(removed.statusCode, removed.body).toBe(204);
+  await expect(readFile(path)).rejects.toMatchObject({ code: 'ENOENT' });
 });

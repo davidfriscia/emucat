@@ -82,7 +82,8 @@ sed "s/CHANGE_ME/$app_password/" "$repo/deploy/sql/bootstrap.sql" |
 # EMUCAT_ROOT/data/transfers and EMUCAT_ROOT/config/repository-ssh (empty: no server repository key).
 root=$work/opt/emucat
 mkdir -p "$root/config" "$root/config/repository-ssh" "$root/data/media" "$root/data/notes" "$root/data/browser-media" \
-  "$root/data/transfers" "$work/socket"
+  "$root/data/transfers" "$root/software-library" "$work/socket"
+printf 'emucat-software-library-v1\n' >"$root/software-library/.emucat-software-library"
 printf 'smoke-test-deployer-token-0123456789abcdef\n' >"$root/config/deployer.token"
 setup_token=smoke-setup-token-$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')
 public_origin=https://emucat-smoke.example.test
@@ -104,13 +105,14 @@ EOF
 http_port=$((40000 + RANDOM % 10000))
 export EMUCAT_PROJECT=$project EMUCAT_RELEASE=$release EMUCAT_ENVIRONMENT=test
 export EMUCAT_APP_ENV_FILE EMUCAT_MEDIA_DIR EMUCAT_NOTES_DIR EMUCAT_BROWSER_MEDIA_DIR EMUCAT_SOCKET_DIR EMUCAT_DEPLOYER_TOKEN_FILE \
-  EMUCAT_TRANSFERS_DIR EMUCAT_REPOSITORY_SSH_DIR
+  EMUCAT_TRANSFERS_DIR EMUCAT_REPOSITORY_SSH_DIR EMUCAT_SOFTWARE_LIBRARY_DIR
 EMUCAT_TRANSFERS_DIR=$(host_path "$root/data/transfers")
 EMUCAT_REPOSITORY_SSH_DIR=$(host_path "$root/config/repository-ssh")
 EMUCAT_APP_ENV_FILE=$(host_path "$root/config/app.env")
 EMUCAT_MEDIA_DIR=$(host_path "$root/data/media")
 EMUCAT_NOTES_DIR=$(host_path "$root/data/notes")
 EMUCAT_BROWSER_MEDIA_DIR=$(host_path "$root/data/browser-media")
+EMUCAT_SOFTWARE_LIBRARY_DIR=$(host_path "$root/software-library")
 EMUCAT_SOCKET_DIR=$(host_path "$work/socket")
 EMUCAT_DEPLOYER_TOKEN_FILE=$(host_path "$root/config/deployer.token")
 # The socket group (any GID other than the application's) and the application account, david:david on the
@@ -151,7 +153,7 @@ check "a second migration run is a no-op (retrying is safe)" has "$migrate_again
 check "the migration container runs as 1000:1000" \
   test "$(compose run --rm --no-deps -T api sh -c 'echo $(id -u):$(id -g)' 2>/dev/null | tr -d '\r')" = 1000:1000
 for variable in EMUCAT_APP_ENV_FILE EMUCAT_MEDIA_DIR EMUCAT_NOTES_DIR EMUCAT_BROWSER_MEDIA_DIR EMUCAT_DEPLOYER_TOKEN_FILE \
-  EMUCAT_TRANSFERS_DIR EMUCAT_REPOSITORY_SSH_DIR; do
+  EMUCAT_TRANSFERS_DIR EMUCAT_REPOSITORY_SSH_DIR EMUCAT_SOFTWARE_LIBRARY_DIR; do
   check "Compose has no default for $variable (no fallback outside EMUCAT_ROOT)" bash -c \
     "! env -u $variable docker compose --file '$repo/deploy/compose.yaml' config --quiet 2>/dev/null"
 done

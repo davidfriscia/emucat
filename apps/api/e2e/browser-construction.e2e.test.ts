@@ -759,6 +759,16 @@ async function seedSoftware(
     { name: 'Equal length, wrong geometry', cylinders: 80, heads: 1, fill: 30 },
   ].map(({ name, cylinders, heads, fill }) => {
     const bytes = Buffer.alloc(368_640, fill);
+    if (heads === 1) {
+      bytes[0] = 0xeb;
+      bytes[2] = 0x90;
+      bytes.writeUInt16LE(512, 11);
+      bytes.writeUInt16LE(1, 14);
+      bytes.writeUInt16LE(720, 19);
+      bytes[21] = 0xf9;
+      bytes.writeUInt16LE(9, 24);
+      bytes.writeUInt16LE(heads, 26);
+    }
     return {
       name,
       label: null,
@@ -785,7 +795,7 @@ async function seedSoftware(
       sha256: sha256(bytes),
       base64: bytes.toString('base64'),
       metadata: {
-        originalFilename: 'reference.img',
+        originalFilename: `${name}.img`,
         mediaKind: 'floppy',
         format: 'raw',
         geometry: { cylinders, heads, sectorsPerTrack, bytesPerSector },
@@ -1114,6 +1124,11 @@ it.skipIf(!realDos && (!archive || !inventory))(
       const staticDir = join(work, 'static');
       const mediaRoot = join(work, 'media');
       await Promise.all([mkdir(staticDir), mkdir(mediaRoot)]);
+      await mkdir(join(mediaRoot, 'software-library'));
+      await writeFile(
+        join(mediaRoot, 'software-library', '.emucat-software-library'),
+        'emucat-software-library-v1\n',
+      );
       await chmod(staticDir, 0o755);
       const { archive: asset, manifest, runtimeOrigin, ...previewPin } = preview;
       expect(manifest).toBe('./manifest.example.json');

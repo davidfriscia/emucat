@@ -1313,6 +1313,11 @@ Found during this analysis; historical documents were not edited.
 
 ## 24. Code navigation guide
 
+For the private, filesystem-backed Software Library, see [ADR 0075](decisions/0075-filesystem-software-library.md)
+and the [B5d operating specification](browser-emulation/b5d-b5e/filesystem-library.md). Scan,
+reconciliation and mutations are in `apps/api/src/browser-library/software`; the real database
+and filesystem suites are `browser-software-library.test.ts` and `software-filesystem.test.ts`.
+
 | Task                                        | Source                                                                                                                                                                                                                       | Tests                                                                                                                                        | ADRs / docs                                                                   |
 | ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
 | Add or modify an API endpoint               | `apps/api/src/routes/<group>.ts` (guards, schemas), service in `apps/api/src/<domain>/`, wire in [`routes/browser.ts`](../apps/api/src/routes/browser.ts); client in [`apps/web/src/api.ts`](../apps/web/src/api.ts)         | `apps/api/test/<area>.test.ts` (`test-database.ts`, `route-paths.ts`); `apps/web/test/mock-api.tsx`                                          | [api.md](api.md), [authentication](authentication.md)                         |

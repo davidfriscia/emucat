@@ -50,6 +50,7 @@ services:
       STORAGE_PATH: /data/storage
       NOTES_PATH: /data/notes
       BROWSER_MEDIA_PATH: /data/browser-media
+      BROWSER_SOFTWARE_LIBRARY_PATH: /data/software-library
       LOG_PRETTY: 'false'
       EMUCAT_ENVIRONMENT: ${EMUCAT_ENVIRONMENT:?set EMUCAT_ENVIRONMENT}
       # Only the web container can connect, so it is the only proxy believed.
@@ -83,6 +84,11 @@ services:
       - type: bind
         source: ${EMUCAT_BROWSER_MEDIA_DIR:?set EMUCAT_BROWSER_MEDIA_DIR; run emucatctl install from this release}
         target: /data/browser-media
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${EMUCAT_SOFTWARE_LIBRARY_DIR:?set EMUCAT_SOFTWARE_LIBRARY_DIR using emucatctl}
+        target: /data/software-library
         bind:
           create_host_path: false
       # A directory holding only the socket, so that a restarted service's new socket is seen.

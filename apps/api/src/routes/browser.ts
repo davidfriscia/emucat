@@ -1,4 +1,5 @@
 import cookie from '@fastify/cookie';
+import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import type { Pool } from 'mysql2/promise';
 import type { AgentHub } from '../agents/hub.js';
@@ -66,6 +67,7 @@ export interface BrowserDependencies {
   browserWorkbench?: { runtimeUrl: string; mediaRoot: string; protocol?: 1 | 2 } | undefined;
   browserConstructionRuntime?: ConstructionRuntime | undefined;
   browserLibraryMediaRoot?: string | undefined;
+  browserSoftwareRoot?: string | undefined;
   browserServerPersistenceEnabled?: boolean;
   storage: MediaStorage;
   /** Per-VM Markdown notes (decision 0053). Without it, the notes routes answer 503 notes_unavailable. */
@@ -158,6 +160,8 @@ export async function registerBrowserRoutes(
       });
       registerBrowserSoftwareLibraryRoutes(api, dependencies, {
         mediaRoot,
+        softwareRoot: dependencies.browserSoftwareRoot ?? join(mediaRoot, 'software-library'),
+        schedule: dependencies.browserSoftwareRoot !== undefined,
         workbenchEnabled: Boolean(
           dependencies.browserWorkbench || dependencies.browserConstructionRuntime,
         ),

@@ -303,6 +303,7 @@ describe('migration runner', () => {
           '0031_browser_local_storage_identity',
           '0032_browser_server_media',
           '0033_browser_nvram',
+          '0034_browser_software_filesystem',
         ]);
         expect(await vmSnapshot()).toEqual(before);
         const [identity] = await db.query(
@@ -366,6 +367,7 @@ describe('migration runner', () => {
           '0031_browser_local_storage_identity',
           '0032_browser_server_media',
           '0033_browser_nvram',
+          '0034_browser_software_filesystem',
         ]);
         expect(await snapshot()).toEqual(before);
         await db.execute('DELETE FROM browser_reference_bindings WHERE vm_name = ?', [
@@ -375,6 +377,97 @@ describe('migration runner', () => {
         expect(
           (await db.query('SELECT rights_reference FROM browser_reference_bindings'))[0],
         ).toEqual([{ rights_reference: null }]);
+      } finally {
+        await db.end();
+      }
+    });
+
+    it('resets only the legacy Software Library once and preserves independent cloned-media provenance', async () => {
+      for (const migration of (await loadMigrations()).filter(({ version }) => version < '0034')) {
+        await writeFile(join(directory, `${migration.version}.sql`), migration.sql);
+      }
+      expect((await migrate(scratch.options, directory)).applied.at(-1)).toBe('0033_browser_nvram');
+      const db = scratch.createPool();
+      try {
+        const owner = randomUUID();
+        const identity = hash('a');
+        await db.execute(
+          "INSERT INTO users (id, username, display_name, role, password_hash) VALUES (?, 'owner', 'Owner', 'user', 'synthetic')",
+          [owner],
+        );
+        await seedBrowserVm(db, owner);
+        await db.execute(`INSERT INTO browser_software_assets VALUES (?, 368640)`, [identity]);
+        await db.execute(
+          `INSERT INTO browser_software_records (id, kind, parent_id, parent_kind, name, status, metadata, asset_sha256) VALUES
+          ('old-title', 'title', NULL, NULL, 'Old title', 'published', '{}', NULL),
+          ('old-release', 'release', 'old-title', 'title', 'Old release', 'published', '{}', NULL),
+          ('old-distribution', 'distribution', 'old-release', 'release', 'Old distribution', 'published', '{}', NULL),
+          ('old-set', 'set', 'old-distribution', 'distribution', 'Old set', 'published', '{}', NULL),
+          ('old-image', 'image', NULL, NULL, 'Old image', 'published', '{}', ?)`,
+          [identity],
+        );
+        await db.execute(
+          "INSERT INTO browser_software_set_items (id, set_id, image_id, ordinal) VALUES ('old-item', 'old-set', 'old-image', 1)",
+        );
+        const mediaId = randomUUID();
+        const media = {
+          kind: 'personal-floppy',
+          id: mediaId,
+          chs: [40, 2, 9, 512],
+          label: 'Retained copy',
+          provenance: {
+            kind: 'library',
+            imageId: 'old-image',
+            releaseId: 'old-release',
+            sha256: identity,
+          },
+        };
+        await db.execute(
+          `INSERT INTO browser_server_media
+          (owner_id, kind, media_id, revision, metadata, file_id, sha256, byte_length)
+          VALUES (?, 'personal-floppy', ?, UUID(), ?, UUID(), ?, 368640)`,
+          [owner, mediaId, JSON.stringify(media), identity],
+        );
+        await db.execute(
+          `INSERT INTO browser_reference_bindings
+          (emulator_type, vm_name, package_sha256, bios_sha256, cga_sha256, install_sha256)
+          VALUES ('pcjs', ?, ?, ?, ?, ?)`,
+          [BROWSER_FIXTURE_NAME, identity, identity, identity, identity],
+        );
+        const externalTables = [
+          'virtual_machines',
+          'browser_vms',
+          'users',
+          'browser_reference_bindings',
+          'browser_server_media',
+          'browser_storage_namespace',
+          'browser_machine_construction_definitions',
+          'vm_media',
+        ];
+        const snapshot = () =>
+          Promise.all(
+            externalTables.map(async (table) => (await db.query(`SELECT * FROM ${table}`))[0]),
+          );
+        const before = await snapshot();
+        expect((await migrate(scratch.options)).applied).toEqual([
+          '0034_browser_software_filesystem',
+        ]);
+        expect(await snapshot()).toEqual(before);
+        for (const table of [
+          'browser_software_records',
+          'browser_software_set_items',
+          'browser_software_assets',
+        ])
+          expect((await db.query(`SELECT * FROM ${table}`))[0]).toEqual([]);
+        await db.execute(`INSERT INTO browser_software_records (id, kind, name, status, metadata)
+          VALUES ('new-title', 'title', 'New title', 'published', '{}')`);
+        await db.execute(
+          "INSERT INTO browser_software_locations (record_id, relative_path) VALUES ('new-title', 'New title')",
+        );
+        expect((await migrate(scratch.options)).applied).toEqual([]);
+        expect((await db.query('SELECT record_id FROM browser_software_locations'))[0]).toEqual([
+          { record_id: 'new-title' },
+        ]);
       } finally {
         await db.end();
       }

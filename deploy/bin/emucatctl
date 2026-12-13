@@ -173,7 +173,7 @@ load_config() {
 
   # Everything Compose substitutes into compose.yaml. The file and directory paths are derived.
   export EMUCAT_PROJECT EMUCAT_ENVIRONMENT EMUCAT_APP_ENV_FILE EMUCAT_DEPLOYER_TOKEN_FILE EMUCAT_MEDIA_DIR EMUCAT_NOTES_DIR \
-    EMUCAT_BROWSER_MEDIA_DIR \
+    EMUCAT_BROWSER_MEDIA_DIR EMUCAT_SOFTWARE_LIBRARY_DIR \
     EMUCAT_SOCKET_DIR EMUCAT_SOCKET_GID EMUCAT_APP_UID EMUCAT_APP_GID EMUCAT_BIND_ADDRESS EMUCAT_HTTP_PORT \
     EMUCAT_TRUSTED_PROXIES EMUCAT_DB_HOST_GATEWAY EMUCAT_EDGE_SUBNET EMUCAT_INTERNAL_SUBNET EMUCAT_DATABASE_SUBNET \
     EMUCAT_API_MEMORY_LIMIT EMUCAT_TRANSFERS_DIR EMUCAT_REPOSITORY_SSH_DIR EMUCAT_REPOSITORY_SSH_KEY \
@@ -181,7 +181,7 @@ load_config() {
     EMUCAT_REPOSITORY_SSH_KNOWN_HOSTS EMUCAT_REPOSITORY_SSH_PASSPHRASE EMUCAT_REPOSITORY_SUBNET
 }
 
-# The one place that says where things live. Nothing persistent is outside EMUCAT_ROOT.
+# The default layout (the owner may set a separate Software Library root).
 #   tooling/     root-owned emucatctl, deployment service and unit template (written by install only)
 #   repo.git/    bare mirror of the configured branch
 #   releases/    each deployed release's compose.yaml and migration list, and history.tsv
@@ -213,10 +213,39 @@ layout_paths() {
   readonly EMUCAT_MEDIA_DIR=$DATA_DIR/media
   readonly EMUCAT_NOTES_DIR=$DATA_DIR/notes
   readonly EMUCAT_BROWSER_MEDIA_DIR=$DATA_DIR/browser-media
+  : "${EMUCAT_SOFTWARE_LIBRARY_DIR:=$EMUCAT_ROOT/software-library}"
+  require_absolute EMUCAT_SOFTWARE_LIBRARY_DIR
+  readonly EMUCAT_SOFTWARE_LIBRARY_DIR
   readonly EMUCAT_TRANSFERS_DIR=$DATA_DIR/transfers
   readonly EMUCAT_REPOSITORY_SSH_DIR=$CONFIG_DIR/repository-ssh
   readonly REPOSITORY_SSH_MOUNT=/run/secrets/repository-ssh
   readonly REPOSITORY_SSH_KEY_NAME=id_ed25519
+}
+
+prepare_software_library() {
+  local provision=$1 path=$EMUCAT_SOFTWARE_LIBRARY_DIR marker
+  marker=$path/.emucat-software-library
+  [[ $(realpath -m -- "$path") == "$path" && $path != / &&
+     $EMUCAT_ROOT != "$path" && $EMUCAT_ROOT != "$path/"* ]] ||
+    fail software_repository_invalid "The Software Library must be a canonical, separate directory"
+  case "$path/" in
+    "$DATA_DIR/"*|"$CONFIG_DIR/"*|"$STATE/"*|"$TOOLING/"*|"$RELEASES/"*|"$REPO/"*|"$BACKUP_DIR/"*)
+      fail software_repository_invalid "The Software Library must not overlap managed application data" ;;
+  esac
+  if [[ $provision == yes && $path == "$EMUCAT_ROOT/software-library" ]]; then
+    if [[ ! -e $path && ! -L $path ]]; then
+      install -d -o "$EMUCAT_APP_UID" -g "$EMUCAT_APP_GID" -m 0750 -- "$path" ||
+        fail software_repository_invalid "Cannot create the Software Library"
+    fi
+    if [[ -d $path && ! -L $path && ! -e $marker && ! -L $marker ]]; then
+      runuser -u "$EMUCAT_APP_USER" -- bash -c 'set -o noclobber; umask 027; printf "emucat-software-library-v1\n" >"$1"' bash "$marker" ||
+        fail software_repository_invalid "Cannot initialize the Software Library marker"
+    fi
+  fi
+  [[ -d $path && ! -L $path && -f $marker && ! -L $marker ]] &&
+    runuser -u "$EMUCAT_APP_USER" -- bash -c \
+      'test -r "$1" -a -w "$1" -a -x "$1" && cmp -s -- "$2" <(printf "emucat-software-library-v1\n")' bash "$path" "$marker" ||
+    fail software_repository_invalid "The Software Library is not mounted, writable, or initialized"
 }
 
 load_app_database() {

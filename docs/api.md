@@ -5,6 +5,18 @@ Zod schemas in [`packages/contracts`](../packages/contracts): [`auth.ts`](../pac
 [`catalog.ts`](../packages/contracts/src/catalog.ts) and [`registration.ts`](../packages/contracts/src/registration.ts). The agent's WebSocket is described in the
 [protocol](protocol.md).
 
+## Private Software Library filesystem operations
+
+The administrator API at `/api/v1/browser/software` provides `GET /overview`,
+`POST /scans` (`{ "verify": false }`, returns `202` with an operation ID), `PUT /settings`,
+`POST /collections`, and `POST /images/:imageId/reconcile`. Reconciliation uses the image's
+current `revision`, and optional `replacementId` for a verified relocation. An ongoing scan
+refuses concurrent catalog writes with `409 software_library_busy`. Use `/overview` to recover
+scan progress after refresh. `DELETE /records/image/:id` removes an orphan entry by revision;
+an available file requires the additional explicit `physical=true` query parameter. Workbench
+reads remain private and verify original bytes against the catalog identity. See
+[filesystem operation semantics](browser-emulation/b5d-b5e/filesystem-library.md).
+
 ## Conventions
 
 **Errors** all have one shape, with a stable `code` for programs and a `requestId` for the logs:

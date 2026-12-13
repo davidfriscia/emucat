@@ -79,5 +79,6 @@ file for a new decision. To change one, add a new record that supersedes it.
 | [0072](0072-browser-hardware-launch-eligibility.md)     | Separate browser hardware qualification from launch eligibility                |
 | [0073](0073-pcx86-machine-construction-definitions.md)  | Separate PCx86 construction from hardware catalog identity                     |
 | [0074](0074-approved-operator-deployments.md)           | Approved host CLI refresh, one managed checkpoint and controlled publication   |
+| [0075](0075-filesystem-software-library.md)             | Filesystem-backed private Software Library and separate content backups        |
 
 [tech-licensing]: 0071-separate-technical-development-and-licensing.md
