@@ -1,4 +1,11 @@
 import { join } from 'node:path';
+import { createHash, randomUUID } from 'node:crypto';
+import {
+  nvramDigestInput,
+  PCX86_NVRAM_CODEC,
+  type BrowserNvram,
+  type BrowserNvramTarget,
+} from '@emucat/contracts';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { chromium, type Browser, type Page } from 'playwright-core';
@@ -64,6 +71,98 @@ async function save(page: Page, marker: number, expected: string | null) {
     { config: fixture, marker, expected },
   );
 }
+
+it('retains NVRAM without disks, recovers an interrupted save and keeps a reset revision across reload', async () => {
+  const target: BrowserNvramTarget = {
+    codec: PCX86_NVRAM_CODEC,
+    vmId: randomUUID(),
+    definitionDigest: 'b9dab88ea3768d788dbac6feaa95b29f1610291742b0fc7e8fdcab99cdb46b2f',
+    biosSha256: '834ce0ae3865e1be69c81eaedf32e7d663b4927c29dcea38748659bf15da4d43',
+  };
+  const { codec, definitionDigest, biosSha256 } = target;
+  const data: BrowserNvram = { codec, definitionDigest, biosSha256, value: 1, sha256: '' };
+  data.sha256 = createHash('sha256').update(nvramDigestInput(target, data)).digest('hex');
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage();
+    await open(page);
+    const input = { target, record: data, expected: null, attempt: randomUUID() };
+    const first = await page.evaluate(
+      async ({ fixture, input }) => {
+        const repo = new window.LocalMediaRepository(fixture.deploy, fixture.account);
+        const saved = await repo.saveNvram(input);
+        return { saved, retry: await repo.saveNvram(input) };
+      },
+      { fixture, input },
+    );
+    expect(first.retry).toEqual(first.saved);
+    await open(page);
+    const after = await page.evaluate(
+      async ({ fixture, input, saved }) => {
+        const repo = new window.LocalMediaRepository(fixture.deploy, fixture.account);
+        const other = new window.LocalMediaRepository(fixture.deploy, fixture.otherAccount);
+        const original = FileSystemFileHandle.prototype.createWritable;
+        FileSystemFileHandle.prototype.createWritable = function () {
+          throw new DOMException('Injected quota failure', 'QuotaExceededError');
+        };
+        try {
+          await repo
+            .saveNvram({
+              ...input,
+              record: null,
+              attempt: crypto.randomUUID(),
+              expected: saved.revision,
+            })
+            .then(
+              () => {
+                throw Error('Interrupted save unexpectedly succeeded');
+              },
+              (error: DOMException) => {
+                if (error.name !== 'QuotaExceededError') throw error;
+              },
+            );
+        } finally {
+          FileSystemFileHandle.prototype.createWritable = original;
+        }
+        const interrupted = await repo.discoverNvram(input.target).then(
+          () => null,
+          (error: { code: string; revision: string }) =>
+            error.code === 'unknown' ? error.revision : null,
+        );
+        if (!interrupted) throw Error('Interrupted publication was indistinguishable from absence');
+        await repo.recoverNvram(input.target, interrupted);
+        const before = await repo.discoverNvram(input.target);
+        const reset = await repo.saveNvram({
+          ...input,
+          record: null,
+          attempt: crypto.randomUUID(),
+          expected: saved.revision,
+        });
+        const stale = await repo
+          .saveNvram({ ...input, expected: saved.revision, attempt: crypto.randomUUID() })
+          .then(
+            () => 'unexpected success',
+            (error: { code: string }) => error.code,
+          );
+        return { before, reset, stale, other: await other.discoverNvram(input.target) };
+      },
+      { fixture, input, saved: first.saved },
+    );
+    expect(after.before?.record).toEqual(data);
+    expect(after.other).toBeNull();
+    expect(after.stale).toBe('conflict');
+    await open(page);
+    expect(
+      await page.evaluate(
+        ({ fixture, target }) =>
+          new window.LocalMediaRepository(fixture.deploy, fixture.account).discoverNvram(target),
+        { fixture, target },
+      ),
+    ).toEqual({ target, revision: after.reset.revision, record: null });
+  } finally {
+    await context.close();
+  }
+});
 
 it('keeps OPFS revisions across reload, isolates accounts/profiles and arbitrates concurrent saves', async () => {
   const context = await browser.newContext();

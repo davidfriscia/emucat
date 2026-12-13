@@ -6,6 +6,10 @@ import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import {
   BROWSER_PERSISTENT_IMAGE_BYTES,
+  PCX86_NVRAM_CODEC,
+  nvramDigestInput,
+  type BrowserNvram,
+  type BrowserNvramTarget,
   canonicalPcx86Json,
   persistentHardDiskBinding,
   browserWorkbenchLaunchSchema,
@@ -14,12 +18,14 @@ import {
 } from '@emucat/contracts';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { bindReference } from '../src/browser-workbench/reference-store.js';
+import { BrowserNvramStore } from '../src/browser-workbench/browser-nvram.js';
 import {
   collectPersistentMedia,
   verifyPersistentMedia,
 } from '../src/browser-workbench/persistent-media-maintenance.js';
 import { startBrowserApp, TestClient, type BrowserTestContext } from './browser-app.js';
 import { BROWSER_FIXTURE_NAME, seedBrowserVm } from './browser-vm-fixture.js';
+import type { RowDataPacket } from 'mysql2/promise';
 
 const sha256 = (value: string | Buffer) => createHash('sha256').update(value).digest('hex');
 const browserVm = `/browser/vms/pcjs/${encodeURIComponent(BROWSER_FIXTURE_NAME)}`;
@@ -94,6 +100,78 @@ const committed = (response: Awaited<ReturnType<TestClient['request']>>) => {
   expect(response.statusCode, response.body).toBe(200);
   return persistentSaveReceiptSchema.parse(response.json());
 };
+
+it('keeps only the current battery record, arbitrates saves and prevents reset resurrection', async () => {
+  const [[vm]] = await context.pool.execute<(RowDataPacket & { id: string; owner: string })[]>(
+    'SELECT storage_id AS id, owner_user_id AS owner FROM browser_vms WHERE vm_name = ?',
+    [BROWSER_FIXTURE_NAME],
+  );
+  if (!vm) throw new Error('Browser VM fixture is missing');
+  const target: BrowserNvramTarget = {
+    codec: PCX86_NVRAM_CODEC,
+    vmId: vm.id,
+    definitionDigest: 'b9dab88ea3768d788dbac6feaa95b29f1610291742b0fc7e8fdcab99cdb46b2f',
+    biosSha256: '834ce0ae3865e1be69c81eaedf32e7d663b4927c29dcea38748659bf15da4d43',
+  };
+  const { codec, definitionDigest, biosSha256 } = target;
+  const record: BrowserNvram = { codec, definitionDigest, biosSha256, value: 1, sha256: '' };
+  record.sha256 = sha256(nvramDigestInput(target, record));
+  const store = new BrowserNvramStore(context.pool);
+  expect(await store.current(vm.owner, target)).toBeNull();
+  expect((await owner.get(`${browserVm}/nvram/${vm.id}`)).statusCode).toBe(404);
+  expect((await other.get(`${browserVm}/nvram/${vm.id}`)).statusCode).toBe(404);
+  const first = { target, attempt: randomUUID(), expected: null, record };
+  const alternatives = await Promise.allSettled([
+    store.save(vm.owner, target, first),
+    store.save(vm.owner, target, { ...first, attempt: randomUUID() }),
+  ]);
+  expect(alternatives.filter(({ status }) => status === 'fulfilled')).toHaveLength(1);
+  const winner = alternatives.find((entry) => entry.status === 'fulfilled')!.value;
+  expect(await store.save(vm.owner, target, { ...first, attempt: winner.attempt })).toEqual(winner);
+  expect(await store.current(randomUUID(), target)).toBeNull();
+  await expect(store.save(randomUUID(), target, first)).rejects.toMatchObject({ statusCode: 404 });
+  await expect(
+    store.save(vm.owner, target, {
+      ...first,
+      target: { ...target, vmId: randomUUID() },
+    }),
+  ).rejects.toMatchObject({ statusCode: 422 });
+  const reset = await store.save(vm.owner, target, {
+    target,
+    attempt: randomUUID(),
+    expected: winner.revision,
+    record: null,
+  });
+  expect(await store.current(vm.owner, target)).toEqual({
+    target,
+    revision: reset.revision,
+    record: null,
+  });
+  await expect(
+    store.save(vm.owner, target, {
+      ...first,
+      attempt: randomUUID(),
+      expected: winner.revision,
+    }),
+  ).rejects.toMatchObject({ statusCode: 412 });
+  const restored = await store.save(vm.owner, target, {
+    ...first,
+    attempt: randomUUID(),
+    expected: reset.revision,
+  });
+  await context.pool.execute(
+    'UPDATE browser_nvram SET record = JSON_SET(record, "$.sha256", ?) WHERE vm_id = ?',
+    ['0'.repeat(64), vm.id],
+  );
+  await expect(store.current(vm.owner, target)).rejects.toMatchObject({ statusCode: 503 });
+  await expect(
+    store.save(vm.owner, target, {
+      ...first,
+      attempt: randomUUID(),
+      expected: restored.revision,
+    }),
+  ).rejects.toMatchObject({ statusCode: 503 });
+});
 
 it('publishes a bounded RAW HDD and masks private metadata, receipts and downloads', async () => {
   const launch = browserWorkbenchLaunchSchema.parse(

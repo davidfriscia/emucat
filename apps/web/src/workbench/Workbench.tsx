@@ -457,7 +457,10 @@ export function Workbench({
     guest.pending ||
     ['Starting', 'Running', 'Paused', 'Stopping', 'Faulted'].includes(guest.state) ||
     (guest.state === 'Stopped' &&
-      (!repository || untrackedFixedDisk || guest.storageRows.some(({ dirty }) => dirty)));
+      (!repository ||
+        untrackedFixedDisk ||
+        guest.nvram?.dirty ||
+        guest.storageRows.some(({ dirty }) => dirty)));
 
   function changeDisk(bay: DriveIndex, next: CollectionMember | null) {
     const mounted = guest.drives[bay].mounted;
@@ -626,10 +629,11 @@ export function Workbench({
       .filter((row) => guest.mediaState(row) !== 'Unchanged')
       .map(({ media }) => (media.kind === 'hard-disk' ? 'Hard disk' : media.label));
     if (untrackedFixedDisk) unsaved.unshift('Hard disk (volatile)');
+    if (guest.nvram?.dirty) unsaved.push('NVRAM');
     if (
       hasVolatileSession &&
       !window.confirm(
-        `Close Session? Unsaved disk changes will be lost.${unsaved.length ? `\n\n${unsaved.join('\n')}` : ''}\n\nCancel to review Storage Manager.`,
+        `Close Session? Unsaved changes will be lost.${unsaved.length ? `\n\n${unsaved.join('\n')}` : ''}\n\nCancel to review Storage Manager.`,
       )
     )
       return;
@@ -896,7 +900,9 @@ export function Workbench({
               </button>
             </div>
             <div className="wb-actions">
-              {repository && <button onClick={() => open('storage')}>Storage Manager</button>}
+              {(repository || guest.nvram) && (
+                <button onClick={() => open('storage')}>Storage Manager</button>
+              )}
               <button
                 disabled={guest.pending || !hasGuest}
                 onClick={() => {
@@ -1100,7 +1106,8 @@ export function Workbench({
             windowSizes.pool,
             <SessionMediaPool guest={guest} insert={(member) => changeDisk(drive, member)} />,
           )}
-        {repository && tool('storage', windowSizes.storage, <StorageManager guest={guest} />)}
+        {(repository || guest.nvram) &&
+          tool('storage', windowSizes.storage, <StorageManager guest={guest} />)}
       </div>
       <footer className="wb-taskbar">
         <Menu label="Tools" up>
@@ -1115,7 +1122,7 @@ export function Workbench({
           ))}
         <span aria-label="Session status">
           {guest.state} ·{' '}
-          {repository && guest.storageRows.some(({ dirty }) => dirty)
+          {guest.nvram?.dirty || (repository && guest.storageRows.some(({ dirty }) => dirty))
             ? 'Unsaved media'
             : 'Volatile'}
         </span>

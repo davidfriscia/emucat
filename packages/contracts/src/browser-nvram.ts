@@ -1,0 +1,112 @@
+import { z } from 'zod';
+import type { Pcx86ConstructionDefinition } from './pcx86-construction.js';
+
+export const PCX86_NVRAM_CODEC = 'pcx86-at-cmos-v1';
+const digest = z.string().regex(/^[0-9a-f]{64}$/);
+const identity = {
+  codec: z.literal(PCX86_NVRAM_CODEC),
+  definitionDigest: digest,
+  biosSha256: digest,
+};
+export const browserNvramSchema = z.strictObject({
+  ...identity,
+  value: z.union([z.literal(1), z.literal(2)]),
+  sha256: digest,
+});
+export const browserNvramTargetSchema = z.strictObject({ ...identity, vmId: z.uuid() });
+export const browserNvramRevisionSchema = z.strictObject({
+  target: browserNvramTargetSchema,
+  revision: z.uuid(),
+  record: browserNvramSchema.nullable(),
+});
+export const browserNvramSaveSchema = z.strictObject({
+  target: browserNvramTargetSchema,
+  expected: z.uuid().nullable(),
+  attempt: z.uuid(),
+  record: browserNvramSchema.nullable(),
+});
+export const browserNvramReceiptSchema = browserNvramRevisionSchema.extend({ attempt: z.uuid() });
+export const browserNvramSourceSchema = z.strictObject({
+  current: browserNvramRevisionSchema.nullable(),
+});
+export type BrowserNvram = z.infer<typeof browserNvramSchema>;
+export type BrowserNvramTarget = z.infer<typeof browserNvramTargetSchema>;
+export type BrowserNvramSave = z.infer<typeof browserNvramSaveSchema>;
+export type BrowserNvramReceipt = z.infer<typeof browserNvramReceiptSchema>;
+export type BrowserNvramRevision = z.infer<typeof browserNvramRevisionSchema>;
+
+const reviewed = {
+  b9dab88ea3768d788dbac6feaa95b29f1610291742b0fc7e8fdcab99cdb46b2f: {
+    chipset: 'deskpro386',
+    bios: '834ce0ae3865e1be69c81eaedf32e7d663b4927c29dcea38748659bf15da4d43',
+    max: 2,
+  },
+  ccef5f4323bb5d3f77800af5fa0df98bf801d1c5ab51d9c89c0bdb7c02e1d398: {
+    chipset: '5170',
+    bios: '872febf7d7034bfadf72ed1936e06600eca72456b9ded41d15b7a284de20337d',
+    max: 1,
+  },
+} as const;
+const cga = '37527f661580e5a09710051cec67422abfadf31c61b841537a91e7f27be19304';
+
+function policy(definition: string) {
+  return Object.hasOwn(reviewed, definition) ? reviewed[definition as keyof typeof reviewed] : null;
+}
+
+export function browserNvramTarget(launch: {
+  runtime: { nvramCodec?: typeof PCX86_NVRAM_CODEC | undefined };
+  storageIdentity?: { vmId: string } | undefined;
+  definition: Pcx86ConstructionDefinition;
+  firmware: readonly { role: string; decoded: { sha256: string } }[];
+}): BrowserNvramTarget | null {
+  const { runtime, storageIdentity, definition, firmware } = launch;
+  const board = policy(definition.digest);
+  const chipset = definition.components.find((part) => part.type === 'chipset');
+  if (
+    !board ||
+    runtime.nvramCodec !== PCX86_NVRAM_CODEC ||
+    !storageIdentity ||
+    chipset?.model !== board.chipset ||
+    firmware.length !== 2 ||
+    !firmware.some((row) => row.role === 'video-font' && row.decoded.sha256 === cga) ||
+    !firmware.some((row) => row.role === 'bios' && row.decoded.sha256 === board.bios)
+  )
+    return null;
+  return {
+    codec: PCX86_NVRAM_CODEC,
+    vmId: storageIdentity.vmId,
+    definitionDigest: definition.digest,
+    biosSha256: board.bios,
+  };
+}
+
+export function sameNvramTarget(a: BrowserNvramTarget, b: BrowserNvramTarget) {
+  return (
+    a.vmId === b.vmId &&
+    a.codec === b.codec &&
+    a.definitionDigest === b.definitionDigest &&
+    a.biosSha256 === b.biosSha256
+  );
+}
+
+export function nvramDigestInput(target: BrowserNvramTarget, record: BrowserNvram) {
+  const board = policy(target.definitionDigest);
+  if (
+    !board ||
+    target.codec !== record.codec ||
+    target.definitionDigest !== record.definitionDigest ||
+    target.biosSha256 !== board.bios ||
+    target.biosSha256 !== record.biosSha256 ||
+    record.value > board.max
+  )
+    throw new Error('NVRAM does not match the machine binding and firmware.');
+  return `${record.codec}:${record.definitionDigest}:${record.biosSha256}:${record.value}`;
+}
+
+export async function verifyBrowserNvram(target: BrowserNvramTarget, record: BrowserNvram | null) {
+  if (!record) return;
+  const bytes = new TextEncoder().encode(nvramDigestInput(target, record));
+  const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+  const actual = Array.from(hash, (byte) => byte.toString(16).padStart(2, '0')).join('');
+  if (actual !== record.sha256) throw new Error('NVRAM did not pass SHA-256 verification.');
+}

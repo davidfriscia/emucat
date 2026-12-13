@@ -1,4 +1,9 @@
-import type { ConstructionBrowserLaunch, Pcx86FirmwareRole, Pcx86Machine } from '@emucat/contracts';
+import type {
+  BrowserNvram,
+  ConstructionBrowserLaunch,
+  Pcx86FirmwareRole,
+  Pcx86Machine,
+} from '@emucat/contracts';
 
 export type DriveIndex = 0 | 1 | 2 | 3;
 export const driveIndices: readonly DriveIndex[] = [0, 1, 2, 3];
@@ -97,6 +102,7 @@ export type ConstructionMachineInput = {
   construction: ConstructionBrowserLaunch;
   firmware: ReadonlyMap<string, ArrayBuffer>;
   disk?: ArrayBuffer;
+  nvram?: BrowserNvram;
   bays: readonly (Floppy | null)[];
 };
 export type MachineInput = LegacyMachineInput | ConstructionMachineInput;
@@ -116,7 +122,12 @@ export interface WorkbenchAdapter {
   ): Promise<WorkbenchStatus & { floppyExport?: FloppyExport }>;
   captureStable(): Promise<
     | { busy: true; paused?: WorkbenchStatus; message?: string }
-    | { busy: false; image?: ArrayBuffer; floppies?: readonly FloppyExport[] }
+    | {
+        busy: false;
+        image?: ArrayBuffer;
+        floppies?: readonly FloppyExport[];
+        nvram?: BrowserNvram | null;
+      }
   >;
   selectDisplay?(id: string): Promise<WorkbenchStatus>;
   mouse?(dx: number, dy: number, buttons: number): Promise<void>;

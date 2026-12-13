@@ -1,8 +1,13 @@
-import { webcrypto } from 'node:crypto';
+import { createHash, webcrypto } from 'node:crypto';
 import { act, renderHook, waitFor } from '@testing-library/react';
+import { nvramDigestInput, PCX86_NVRAM_CODEC, pcx86ConstructionSchema } from '@emucat/contracts';
 import type {
   BrowserLaunch,
+  BrowserNvram,
+  BrowserNvramRevision,
+  BrowserNvramSave,
   BrowserVmIdentity,
+  ConstructionBrowserLaunch,
   DynamicBrowserLaunch,
   PersistentSave,
 } from '@emucat/contracts';
@@ -18,11 +23,15 @@ import {
 import { personalMember } from '../src/workbench/personal-media';
 import { useWorkbenchSession } from '../src/workbench/session';
 import { ApiRequestError } from '../src/api';
+import construction from '../../../packages/contracts/fixtures/pcx86-construction/ibm-at-5170.json';
 
 const mocks = vi.hoisted(() => ({
   load: vi.fn(),
   discoverServer: vi.fn(),
   saveServer: vi.fn(),
+  discoverNvram: vi.fn(),
+  saveNvram: vi.fn(),
+  abi3: vi.fn(),
   adapter: vi.fn(),
   Refusal: class WorkbenchRefusal extends Error {},
 }));
@@ -30,9 +39,13 @@ vi.mock('../src/api', async (original) => ({
   ...(await original<typeof import('../src/api')>()),
   fetchBrowserAsset: mocks.load,
   fetchDynamicBrowserAsset: mocks.load,
+  fetchConstructionBrowserAsset: mocks.load,
+  discoverBrowserServerNvram: mocks.discoverNvram,
+  saveBrowserServerNvram: mocks.saveNvram,
   discoverBrowserServerMedia: mocks.discoverServer,
   saveBrowserServerMedia: mocks.saveServer,
 }));
+vi.mock('../src/workbench/pcx86-abi3-adapter', () => ({ PCx86Abi3Adapter: mocks.abi3 }));
 vi.mock('../src/workbench/pcx86-adapter', () => ({
   PCx86Adapter: mocks.adapter,
   WorkbenchRefusal: mocks.Refusal,
@@ -57,6 +70,181 @@ function member(id: string, capacity: 360 | 1200): CollectionMember {
     collection: null,
   };
 }
+
+it('retains diskless NVRAM across Stop and Start, and retries only the uncertain destination', async () => {
+  vi.stubGlobal('crypto', webcrypto);
+  const target = {
+    codec: PCX86_NVRAM_CODEC,
+    vmId: webcrypto.randomUUID(),
+    definitionDigest: 'ccef5f4323bb5d3f77800af5fa0df98bf801d1c5ab51d9c89c0bdb7c02e1d398',
+    biosSha256: '872febf7d7034bfadf72ed1936e06600eca72456b9ded41d15b7a284de20337d',
+  } as const;
+  const { vmId, ...identity } = target;
+  const nvram: BrowserNvram = { ...identity, value: 1, sha256: '' };
+  nvram.sha256 = createHash('sha256').update(nvramDigestInput(target, nvram)).digest('hex');
+  const hash = 'a'.repeat(64);
+  const origin = 'https://runtime.example.test';
+  const vm = { emulatorType: 'pcjs', vmName: 'Diskless' } as const;
+  const storageIdentity = { deploymentId: webcrypto.randomUUID(), vmId };
+  const definition = pcx86ConstructionSchema.parse(construction);
+  const launch: ConstructionBrowserLaunch = {
+    kind: 'pcx86-construction',
+    vm,
+    storageIdentity,
+    serverPersistence: true,
+    binding: {
+      profileId: 'profile-fixture',
+      revision: 1,
+      tupleId: 'config-fixture',
+      definitionDigest: target.definitionDigest,
+    },
+    title: 'Diskless',
+    qualification: 'validated',
+    engineVersion: '2.30',
+    runtime: {
+      url: `${origin}/${hash}/runtime.html`,
+      origin,
+      protocol: 3,
+      adapter: 3,
+      release: 'pcx86-emucat-abi3-fixture',
+      sourceRepository: 'davidfriscia/pcjs',
+      sourceRevision: 'a'.repeat(40),
+      engineBaseline: definition.engine.revision,
+      archiveBytes: 1,
+      archiveSha256: hash,
+      manifestSha256: hash,
+      profile: { id: 'pcx86-2.30-construction-abi3', version: 1, sha256: hash },
+      nvramCodec: PCX86_NVRAM_CODEC,
+    },
+    definition: { ...definition, digest: target.definitionDigest },
+    firmware: definition.firmware.map(({ id, role, consumer, sourcePath, format }) => ({
+      use: id,
+      role,
+      consumer,
+      sourcePath,
+      format,
+      assetId: 'firmware-fixture',
+      sourceRevision: definition.source.revision,
+      originalBytes: 1,
+      originalSha256: hash,
+      decoded: {
+        bytes: 1,
+        sha256:
+          role === 'bios'
+            ? target.biosSha256
+            : '37527f661580e5a09710051cec67422abfadf31c61b841537a91e7f27be19304',
+      },
+    })),
+    media: { hardDisk: null, floppy: { controller: 'fdc', slots: [] } },
+    budgets: {
+      ramBytes: 1,
+      firmwareBytes: 1,
+      floppyBytes: 1,
+      hardDiskBytes: 1,
+      selectedMediaBytes: 1,
+      transferBytes: 1,
+      captureBytes: 1,
+      screenshotBytes: 1,
+    },
+  };
+  const repo = new LocalMediaRepository(storageIdentity.deploymentId, webcrypto.randomUUID());
+  vi.spyOn(repo, 'canWrite', 'get').mockReturnValue(true);
+  let local: BrowserNvramRevision | null = null;
+  let server: BrowserNvramRevision | null = null;
+  vi.spyOn(repo, 'discoverNvram').mockImplementation(async () => local);
+  const saveLocal = vi
+    .spyOn(repo, 'saveNvram')
+    .mockImplementation(async ({ target, record, attempt }) => {
+      local = { target, revision: webcrypto.randomUUID(), record };
+      return { ...local, attempt };
+    });
+  mocks.discoverNvram.mockImplementation(async () => ({ current: server }));
+  mocks.saveNvram
+    .mockReset()
+    .mockImplementationOnce(async (_vm, write: BrowserNvramSave) => {
+      server = { target: write.target, revision: webcrypto.randomUUID(), record: write.record };
+      throw new ApiRequestError(0, 'network_error', 'Response lost');
+    })
+    .mockImplementation(async (_vm, write: BrowserNvramSave) => ({
+      ...server,
+      attempt: write.attempt,
+    }));
+  const running: WorkbenchStatus = {
+    state: 'running',
+    running: true,
+    busy: false,
+    aborted: false,
+    width: 1,
+    height: 1,
+    mode: null,
+    leds: null,
+    drives: [],
+  };
+  const initialize = vi.fn();
+  mocks.abi3.mockImplementation(function () {
+    return {
+      initialize,
+      start: async () => running,
+      status: async () => running,
+      releaseAll: async () => {},
+      dispose: vi.fn(),
+      captureStable: async () => ({ busy: false, nvram }),
+    };
+  });
+  mocks.load.mockResolvedValue(new ArrayBuffer(1));
+  const frame = { current: document.createElement('div') };
+  const library = { members: [], reference: null, readDisk: vi.fn() };
+  const { result } = renderHook(() => useWorkbenchSession(vm, launch, frame, library, repo));
+  act(() => result.current.start());
+  await waitFor(() => expect(result.current.state).toBe('Running'));
+  expect(initialize.mock.lastCall?.[0]?.nvram).toBeUndefined();
+  act(() => result.current.stop());
+  await waitFor(() => expect(result.current.state).toBe('Stopped'));
+  expect(result.current.storageRows).toHaveLength(0);
+  expect(result.current.nvram?.dirty).toBe(true);
+  expect(saveLocal).not.toHaveBeenCalled();
+  act(() => result.current.start());
+  await waitFor(() => expect(result.current.state).toBe('Running'));
+  expect(initialize.mock.lastCall?.[0]?.nvram).toEqual(nvram);
+  act(() => result.current.stop());
+  await waitFor(() => expect(result.current.state).toBe('Stopped'));
+  act(() => result.current.nvram?.save('both'));
+  await waitFor(() => expect(result.current.nvram?.copy?.failures.server).toBe('Response lost'));
+  expect(result.current.nvram?.copy?.sources.local).toMatchObject({
+    state: 'verified',
+    current: { record: nvram },
+  });
+  act(() => result.current.nvram?.save('server'));
+  await waitFor(() => expect(result.current.nvram?.dirty).toBe(false));
+  expect(saveLocal).toHaveBeenCalledTimes(1);
+  expect(mocks.saveNvram.mock.calls).toHaveLength(2);
+  expect(mocks.saveNvram.mock.calls[0]![1]).toEqual(mocks.saveNvram.mock.calls[1]![1]);
+
+  const confirmed = vi.spyOn(window, 'confirm').mockReturnValue(true);
+  try {
+    act(() => result.current.nvram?.reset());
+    expect(result.current.nvram?.dirty).toBe(true);
+    act(() => result.current.nvram?.save('local'));
+    await waitFor(() =>
+      expect(result.current.nvram?.copy?.sources.local).toMatchObject({
+        state: 'verified',
+        current: { record: null },
+      }),
+    );
+    const reopened = renderHook(() => useWorkbenchSession(vm, launch, frame, library, repo));
+    act(() => reopened.result.current.start());
+    await waitFor(() =>
+      expect(reopened.result.current.message).toMatch(/Review the verified NVRAM sources/),
+    );
+    act(() => reopened.result.current.nvram?.choose('initial'));
+    await waitFor(() => expect(reopened.result.current.state).toBe('Running'));
+    expect(initialize.mock.lastCall?.[0]?.nvram).toBeUndefined();
+    expect(saveLocal).toHaveBeenCalledTimes(2);
+    expect(mocks.saveNvram.mock.calls).toHaveLength(2);
+  } finally {
+    confirmed.mockRestore();
+  }
+});
 
 it('retains mounted media on controller refusal and installs only verified read-only floppies', async () => {
   const reference = member('reference', 360);
@@ -84,6 +272,7 @@ it('retains mounted media on controller refusal and installs only verified read-
       status: async () => running,
     };
   });
+  mocks.load.mockClear();
   mocks.load.mockResolvedValue(new ArrayBuffer(1));
   const readDisk = vi.fn(async ({ size }: CollectionMember['disk']) => new ArrayBuffer(size));
   const library = { members: [reference, second], reference, readDisk };

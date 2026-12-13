@@ -37,6 +37,7 @@ export * from './archive-preview.js';
 export * from './disk-explorer.js';
 export * from './browser-workbench.js';
 export * from './browser-persistence.js';
+export * from './browser-nvram.js';
 export * from './pcx86-abi3-wire.js';
 export * from './pcx86-abi3-initialization.js';
 export * from './browser-vm-creator.js';

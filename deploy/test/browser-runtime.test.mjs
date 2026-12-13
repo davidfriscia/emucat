@@ -182,6 +182,13 @@ test('verifies the ABI 3 schema, canonical profile, exact source and six-file al
   }
 });
 
+test('verifies the advertised ABI 3 NVRAM codec without relaxing manifest validation', () => {
+  const good = abi3Bundle({ ...productionAbi3, nvramCodec: 'pcx86-at-cmos-v1' });
+  assert.equal(verifyBundle(good.archive, good.pin).size, 6);
+  const unknown = abi3Bundle({ ...productionAbi3, nvramCodec: 'unknown' });
+  assert.throws(() => verifyBundle(unknown.archive, unknown.pin), /incompatible/);
+});
+
 test(
   'the actual pinned ABI 3 preview verifies only through the explicit test path',
   {
