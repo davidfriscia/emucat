@@ -73,7 +73,7 @@ gates admission. See the [storage implementation](browser-emulation/b4-r1/b5/b5b
 The [B5b.1 deployment tooling update](browser-emulation/b4-r1/b5/b5b1-completion-report.md) adds
 `emucatctl reconfigure [api] [--yes]` to reconcile `app.env` on the installed release without a
 new application deployment. Host tooling installation and MARS acceptance remain owner operations.
-The [B5c.1 candidate report](browser-emulation/b5c/b5c1-non-volatile-state-persistence-completion-report.md)
+The [B5c.1 release report](browser-emulation/b5c/b5c1-non-volatile-state-persistence-completion-report.md)
 maps the separate battery-state codec, Workbench and OPFS handling, and MariaDB migration
 `0033_browser_nvram`. It records real guest evidence but does not activate the capability in b41
 or authorize use of the private test bundle as a release.

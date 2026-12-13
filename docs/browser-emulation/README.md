@@ -33,7 +33,7 @@ qualification evidence and the current v1 package requirements are not changed b
 - **B5b persistence:** [Storage model](b4-r1/b5/b5b-server-persistence.md),
   [HDD capacity](b4-r1/b5/b5b-hdd-capacity-assessment.md), and
   [verification and MARS runbook](b4-r1/b5/b5b-completion-report.md).
-- **B5c.1 NVRAM candidate:** [Selective CMOS evidence, storage behavior, and release gates](b5c/b5c1-non-volatile-state-persistence-completion-report.md).
+- **B5c.1 NVRAM:** [Selective CMOS evidence, immutable runtime, and owner rollout](b5c/b5c1-non-volatile-state-persistence-completion-report.md).
   The existing b41 runtime remains disk-only.
 
 Accepted ADRs: [0067 dual execution](../decisions/0067-dual-vm-execution-model.md), [0068 private first](../decisions/0068-private-first-browser-execution.md), [0069 explicit persistence](../decisions/0069-explicit-browser-media-persistence.md). **S** inspected source/artifact; **R** prior report/test (not rerun); **O** owner-verified; **P** approved design direction or proposed implementation detail, not an implemented result; **A** assumption; **U** unverified or missing. Historical paths are provenance, not runtime dependencies.

@@ -2,9 +2,9 @@
 
 ## 1. Executive summary
 
-**Do not deploy the candidate.** See [Windows continuation](#22-windows-continuation) for
-the current source, build and qualification status. Sections 1–17 retain the Web handover
-evidence. Both
+**The runtime is published and independently verified; MARS rollout remains owner-operated.**
+See [release verification](#22-windows-release-verification) for the final evidence.
+Sections 1–17 retain the Web handover evidence. Both
 reviewed guests retained a selective CMOS preference through destruction of the old runtime and a
 fresh cold boot. The candidate adds disk-independent Local and Server persistence, explicit
 Workbench saves and reset, and a forward-only MariaDB migration. It does not save execution state.
@@ -213,10 +213,12 @@ terminal capture followed by fresh cold boot, not arbitrary warm-reset behavior.
 is its Setup marker, not an editable clock. No claims are made for unreviewed firmware or other
 configurations.
 
-## 18. Gated owner rollout on MARS
+## 18. Owner rollout on MARS
 
-These are instructions for a future, explicitly confirmed rollout, not permission to
-deploy a work branch, scratch pin, or partial qualification package. Before any change:
+These are instructions for the owner, not a record of deployment. Do not deploy a work
+branch, scratch pin, or partial qualification package. Use the full `develop` SHA
+in the delivery message as `APPROVED_COMMIT`; this document cannot contain the SHA of
+its own commit.
 
 - On Windows, `git fetch origin develop` in EmuCat and verify the delivered full SHA
   with `git rev-parse origin/develop`; update an existing clean `develop` checkout with
@@ -224,42 +226,56 @@ deploy a work branch, scratch pin, or partial qualification package. Before any 
   and compare `git rev-parse 'pcx86-emucat-abi3-b5c1^{commit}'` with the approved runtime source.
   Do not check out the handover branch for deployment. Confirm the release is immutable and
   independently verify its archive and manifest using the tracked EmuCat pin.
-- On the existing MARS release, before switching the shared pin, export the actual
+- The read-only census verified MARS on `740f309d70a8362909c7782dbc0eefe8313a170d`.
+  Before switching the shared pin, confirm that this is still the healthy running release
+  and that neither the catalog nor the qualification ledger has changed. Export the actual
   attached membership inventory: set `CTL=/opt/emucat/tooling/bin/emucatctl`, create a private
   `STAGE` directory with `umask 077; STAGE=$(mktemp -d "$HOME/emucat-b5c1.XXXXXXXX")`, and run
   `sudo "$CTL" export-browser-construction > "$STAGE/live-before.json"`.
+  Check its canonical hash with `jq -er .snapshotSha256 "$STAGE/live-before.json"`:
+  the verified snapshot is `727ff4c6b1e538c74204daed70f4599870d59a354da3ac1c7d303bf2ebeb9a27`.
   Compare its exact membership, definition,
   firmware, disk and existing b41 eligibility to the new package. If the inventory differs
-  from the historical 20 scopes, reconcile it privately and produce fresh passing evidence
-  for any additional previously eligible scope. The historical snapshot is not the live source
-  of truth. Do not copy or relabel b41 review records.
-- Stage the reviewed package at `PACKAGE` under `STAGE`; record its SHA-256 and exact
-  scope list. Keep writers quiesced from the paired checkpoint through post-update
+  from the verified 20 scopes, reconcile it privately and produce fresh passing evidence
+  for any additional previously eligible scope. The catalog export alone does not include
+  reviews or VM bindings; repeat the §22 census supplement if there have been qualification
+  or VM changes. Do not copy or relabel b41 review records.
+- Stage `b5c1-qualification-review.json` at `PACKAGE` under `STAGE`. Its SHA-256 is
+  `6ed4e3086a08282e704f044ac0b3c7ec787f84a4a3c11b122259791cd8411964`. Keep writers
+  quiesced from the paired checkpoint through post-update
   qualification and verification. The running resolver validates reviews against its current
   runtime, so the new package is applied after the switch, not submitted to the old b41 resolver.
   If the new approvals cannot be applied, do not reopen user access.
 
-1. On the approved Windows x64 build host, recover from the PCjs handover branch using the
-   linked handover instructions. Commit with the requested author and committer. Follow the
-   [production runtime recipe](../b4-r1/b5/runtime-release.md)
-   using Node 22.22.3, npm 10.9.8 and Java 21.0.11+9-LTS-211. Build
-   `--abi3-release pcx86-emucat-abi3-b5c1` into two fresh directories, compare bytes, and
-   run the fork verifier and isolated guest suite against those exact bytes. Stage and publish
-   only after checking immutability and qualification. Download and verify the public archive
-   with both verifiers. Do not reuse b41 or the private test bundle.
-2. Recover the EmuCat implementation from its handover branch onto the updated `develop` as
-   described in the handover instructions. Update
-   `deploy/browser-construction-runtime-pin.json` to the exact verified new archive and
-   manifest digests, sizes, release and fork SHA. Run the reviewed
-   [qualification batch procedure](../b4-r1/b5/qualification-management.md) for the new artifact
-   without inheriting b41 reviews. Verify that existing supported VM scopes stay launchable
-   before replacing the shared pin. Run a matched disposable Workbench/Server/backup rehearsal.
-   Commit and push `develop` only. Until the exact new commit and runtime pin exist, **stop**.
-3. On MARS, with the verified SHA recorded as `APPROVED_COMMIT`, follow the existing
+1. On Windows, verify the public release and transfer only the exact qualification JSON.
+   The archive is acquired by `emucatctl` from the tracked pin; do not copy private
+   fixtures, a local pin override, or runtime cache to MARS. From the clean EmuCat
+   `develop` checkout and with the owner's existing SSH destination set:
+
+   ```powershell
+   $Tools = 'C:\Users\david\.copilot\session-state\86498d1f-8934-4a0f-9699-f35462e98c89\files'
+   $Package = Join-Path $Tools 'b5c1-private\full-review\b5c1-qualification-review.json'
+   $Expected = '6ed4e3086a08282e704f044ac0b3c7ec787f84a4a3c11b122259791cd8411964'
+   if ((Get-FileHash -LiteralPath $Package).Hash -ne $Expected) { throw 'Qualification package changed' }
+   $Cache = Join-Path $env:LOCALAPPDATA ('EmuCat\B5c1-runtime-check-' + [guid]::NewGuid().ToString('N'))
+   New-Item -ItemType Directory -Path $Cache -ErrorAction Stop | Out-Null
+   fnm exec --using=22.22.3 node deploy\bin\browser-runtime.mjs acquire deploy\browser-construction-runtime-pin.json $Cache
+   if ($LASTEXITCODE) { throw 'Runtime acquisition failed' }
+   fnm exec --using=22.22.3 node deploy\bin\browser-runtime.mjs verify deploy\browser-construction-runtime-pin.json $Cache
+   if ($LASTEXITCODE) { throw 'Runtime verification failed' }
+   # Set $Mars to the existing verified SSH alias or user@host and $RemoteStage to STAGE.
+   scp.exe -o StrictHostKeyChecking=yes $Package "${Mars}:$RemoteStage/"
+   if ($LASTEXITCODE) { throw 'Private qualification transfer failed' }
+   ```
+
+2. On MARS, with the verified SHA recorded as `APPROVED_COMMIT`, follow the existing
    [MARS B5b checkpoint and deployment procedure](../b4-r1/b5/b5b-completion-report.md).
    Use `CTL=/opt/emucat/tooling/bin/emucatctl`; run `sudo "$CTL" status --json`,
    `sudo "$CTL" check`, and `sudo "$CTL" check-update --json`. Require `develop`, health and
-   the expected remote SHA. Record the current deployment SHA and both old runtime digests.
+   the expected remote SHA. The last verified predecessor is
+   `PREVIOUS_COMMIT=740f309d70a8362909c7782dbc0eefe8313a170d`.
+   Record the deployed SHA and both old runtime digests: the b41 digest appears in
+   §22 and legacy ABI 2 remains `39b1be28e305199178adb2235ac1fb57685e37687153ebddc53d31ffc895c535`.
    Quiesce writers and verify the matching SQL, browser-media and app-media backup set
    in a disposable restore before updating. Keep protected configuration copies and both
    previous runtime caches; record the old qualification report and Nginx allowlist.
@@ -279,7 +295,7 @@ deploy a work branch, scratch pin, or partial qualification package. Before any 
    Require the restored checkpoint to end at `0032_browser_server_media` and verify preserved
    VM/account/storage identities and matching private media inventory before relying on it.
 
-4. Export the verified `APPROVED_COMMIT` from the trusted repository and run
+3. Export the verified `APPROVED_COMMIT` from the trusted repository and run
    `sudo bash "$INSTALL_ROOT/deploy/bin/emucatctl" install` as in the runbook. Tooling must
    carry the new ABI 3 manifest schema. Leave runtime origins and ports unchanged; permit the
    new digest in any digest-scoped static proxy allowlist using the existing route and headers.
@@ -295,9 +311,33 @@ deploy a work branch, scratch pin, or partial qualification package. Before any 
    Use `sudo "$CTL" update --expect "$APPROVED_COMMIT"`;
    the updater applies `0033`, not manual SQL. No Windows Agent update is required.
 
+   Preserve these assignments. Do not copy deployment credentials into the exported
+   inventory or qualification package.
+
+   ```dotenv
+   # app.env
+   BROWSER_EMULATION_ENABLED=true
+   BROWSER_SERVER_PERSISTENCE_ENABLED=false
+   PUBLIC_ORIGIN=https://emucat-test.dfri.info
+   BROWSER_RUNTIME_ORIGIN=https://emucat-runtime-test.dfri.info
+   BROWSER_CONSTRUCTION_RUNTIME_ORIGIN=https://emucat-runtime-abi3-test.dfri.info
+   ```
+
+   ```dotenv
+   # deploy.env
+   EMUCAT_ENVIRONMENT=test
+   EMUCAT_BRANCH=develop
+   EMUCAT_BIND_ADDRESS=10.0.0.2
+   EMUCAT_HTTP_PORT=8095
+   EMUCAT_BROWSER_RUNTIME_PORT=8094
+   EMUCAT_BROWSER_CONSTRUCTION_RUNTIME_PORT=8093
+   ```
+
    ```bash
    MIRROR=/opt/emucat/repo.git
    test "$(hostname -s | tr '[:lower:]' '[:upper:]')" = MARS
+   PACKAGE="$STAGE/b5c1-qualification-review.json"
+   printf '%s  %s\n' 6ed4e3086a08282e704f044ac0b3c7ec787f84a4a3c11b122259791cd8411964 "$PACKAGE" | sha256sum --check
    test "$(sudo -u emucat-deploy git -C "$MIRROR" rev-parse refs/remotes/origin/develop)" = "$APPROVED_COMMIT"
    sudo -u emucat-deploy git -C "$MIRROR" merge-base --is-ancestor "$PREVIOUS_COMMIT" "$APPROVED_COMMIT"
    INSTALL_ROOT=$(sudo mktemp -d /var/tmp/emucat-b5c1-install.XXXXXX)
@@ -310,19 +350,68 @@ deploy a work branch, scratch pin, or partial qualification package. Before any 
    sudo "$CTL" update --expect "$APPROVED_COMMIT"
    ```
 
-5. Before lifting the write freeze, run the exact package through
+4. Before lifting the write freeze, run the exact package through
    [Qualification Management](../b4-r1/b5/qualification-management.md#cli-preferred-for-automation).
    Run `qualify-browser-construction dry-run` first, review the canonical package and revision
    impact digests, then use `qualify-browser-construction publish` with the reviewed `--approve`
    and `--impact` values. Require final `verified: true`, then confirm Creator and pre-existing VM
    eligibility against the saved census. Do not reimport the old construction package or republish
    existing revisions just to change the artifact.
-6. Confirm `sudo "$CTL" status --json`, HTTPS `/api/v1/ready` and `/api/v1/info`, SQL migration
+
+   ```bash
+   umask 077
+   set -o pipefail
+   sudo -v
+   qualification_input() {
+     local password
+     IFS= read -r -s -p 'EmuCat administrator password: ' password </dev/tty || return 1
+     printf '\n' >/dev/tty
+     printf '%s\n' "$password"
+     unset password
+     cat -- "$PACKAGE"
+   }
+   qualification_input | sudo -n "$CTL" qualify-browser-construction dry-run "$ADMIN_USER" \
+     > "$STAGE/dry-run.json"
+   jq '{packageSha256, revisionImpactSha256, verified, canPublish, conflicts, entries, revisions}' \
+     "$STAGE/dry-run.json"
+   # Review the exact plan. Set APPROVED_SHA and IMPACT_SHA to the reviewed digests.
+   qualification_input | sudo -n "$CTL" qualify-browser-construction publish "$ADMIN_USER" \
+     --approve "$APPROVED_SHA" --impact "$IMPACT_SHA" > "$STAGE/publication.json"
+   jq -e '.verified == true and .canPublish == false' "$STAGE/publication.json"
+   ```
+
+   Set `ADMIN_USER` to the intended administrator before running these commands. If the
+   dry run is already verified, do not publish again. If publication cannot be confirmed,
+   rerun the dry run for the same package and resolve only the remaining operations.
+
+5. Confirm `sudo "$CTL" status --json`, HTTPS `/api/v1/ready` and `/api/v1/info`, SQL migration
    head `0033_browser_nvram`, and the exact new immutable runtime manifest/CSP at the existing
    isolated MARS origin. Require normal launch of the existing PC/XT and disk-only controls.
    Verify the digest path through direct Nginx and public HTTPS. The runtime response must have the
    expected `frame-ancestors`, immutable caching, no application cookie, and return `404` for runtime
    API and non-allowlisted asset probes. Keep Server writes disabled if acceptance fails.
+
+   ```bash
+   ABI3=eda3bb73d91203de6abce0e4c991950342d720b3622b71acd11d4432292ba721
+   APP=https://emucat-test.dfri.info
+   RUNTIME=https://emucat-runtime-abi3-test.dfri.info
+   curl -fsS "$APP/api/v1/ready"
+   curl -fsS "$APP/api/v1/info"
+   curl -fsSI "$RUNTIME/$ABI3/runtime.html"
+   curl -fsS "$RUNTIME/$ABI3/manifest.json" | sha256sum
+   test "$(curl -sS -o /dev/null -w '%{http_code}' "$RUNTIME/api/v1/ready")" = 404
+   test "$(curl -sS -o /dev/null -w '%{http_code}' "$RUNTIME/$ABI3/not-an-asset")" = 404
+   ```
+
+   The public manifest hash must equal the §22 value. Also verify the legacy origin and
+   both `frame-src` entries, and inspect the applied migration using the restricted DBA
+   query in the B5b runbook. Do not assume a ready response proves runtime isolation.
+   For Server acceptance, set `BROWSER_SERVER_PERSISTENCE_ENABLED=true` using `sudoedit`,
+   then run `sudo "$CTL" reconfigure api --yes` and repeat readiness. For the disabled
+   control, set the flag to `false` and use the same command. Keep unrelated writers quiesced
+   until qualification and acceptance succeed.
+   After acceptance, take a new matched backup with `sudo "$CTL" backup` and verify its
+   checksum sidecar. Retain the pre-`0033` checkpoint independently.
 
 ## 19. Rollback and recovery instructions
 
@@ -350,29 +439,30 @@ and health before switching. No OPFS clearing or NVRAM file restore is required.
 
 ## 21. Follow-up items
 
-Obtain matching signed SHAs, produce and independently verify the Windows artifact, qualify the
-repin and run the full owner-operated acceptance before promoting the feature. Floppy 720 KiB
+Run the full owner-operated MARS acceptance before promoting the feature. Floppy 720 KiB
 admission and COMPAQ expansion remain B5c.2. No snapshot, RTC offset or wider firmware policy
 is implied.
 
-## 22. Windows continuation
+## 22. Windows release verification
 
-**Release blocked.** No new PCjs tag, draft, or immutable release was created. No
-EmuCat pin was changed and no commit was pushed to `develop`; `origin/develop` remains
-`40989f55ee77a7016233fcc32796cb9c62b5e956`. No deployment or production access occurred.
+**Published:** [pcx86-emucat-abi3-b5c1](https://github.com/davidfriscia/pcjs/releases/tag/pcx86-emucat-abi3-b5c1)
+is immutable (GitHub release `480250502`, published `2026-12-13T09:16:04Z`).
+The EmuCat ABI 3 pin uses that release. The verified artifact and all historical releases
+remain intact. No deployment, configuration edits, or target qualification writes occurred.
 
 The two handover refs and their trees matched the manifest. The local EmuCat implementation
 commit is `53a1ea29029b34c6e2ac57666826c7f6877d79b6`, with Workbench/test follow-up
 `8d7ec0e95cfc1ede2806e08cba437c53378fa29d` on `work/b5c1-nvram-app`. The build source is
 PCjs commit `9a6770169ee13b3d44594f5a75ba90bb22c043c6`. All use
-`david <davidfriscia@gmail.com>` as author and committer. The workstation had no configured
-commit signer; neither candidate is signed. No signing or repository setting was changed. To
-close the handover signing gate, use an approved signer with the requested identity on a fresh
-release branch and build twice at that source SHA. The source SHA is in the manifest, so signing
-cannot turn the current archive or review package into the definitive release: verify and
-requalify the resulting new digest before publishing or pinning it.
+`david <davidfriscia@gmail.com>` as author and committer. The owner confirmed that
+cryptographic Git signing is not a project requirement. The local identity, clean source,
+build provenance and artifact gates remain distinct. The exact PCjs commit was pushed to
+`work/b5c1-nvram-runtime`; its immutable release tag points directly to that commit.
+The published assets were fetched into two fresh local locations and checked by the
+fork verifier and the EmuCat acquire/verify path. No rebuild or hardware requalification
+was needed: the downloaded archive, sidecar and manifest match the already qualified bytes.
 
-| Runtime candidate identity | Value                                                              |
+| Published runtime identity | Value                                                              |
 | -------------------------- | ------------------------------------------------------------------ |
 | Filename / length          | `pcx86-emucat-abi3-b5c1.tar`, 684,544 bytes                        |
 | Archive SHA-256            | `eda3bb73d91203de6abce0e4c991950342d720b3622b71acd11d4432292ba721` |
@@ -402,6 +492,14 @@ legacy ABI 2 pin and b41 release are unmodified.
 | `pnpm --filter @emucat/api test:e2e e2e/browser-workbench.e2e.test.ts` with the independently pinned ABI 2 and real DOS fixture                                                                                          | Passed the existing EmuCat legacy Workbench scenario.                                                                                                                                                                                                                                                 |
 | `pnpm --filter @emucat/api test:e2e e2e/browser-qualification.e2e.test.ts` with the candidate pin, selected historical scopes and SPKI-pinned local Nginx                                                                | 16 Experimental scopes have fresh positive evidence: eight calibrated native BASIC/input runs (one required an isolated retry) and eight reviewed floppy-only bootstrap runs. Other no-media observations did not show a calibrated milestone; all diagnostic runs produced the boot/input challenge. |
 
+With the **tracked pin and independently downloaded immutable archive**, the authenticated
+Workbench NVRAM scenario passed again on disposable MariaDB and Chromium: Local save and
+reload, Server save, a separate browser profile, and Both reset. The final qualification
+rehearsal used the same pin and the exact MARS-matched package: 20 dry-run rows, verified
+publication and all 20 advertised scopes in Creator, on a disposable database only.
+The deployment verifier passed six checks with its optional preview case skipped;
+the default fork contract check matched all seven vendored files against the tracked pin.
+
 The Experimental-only qualification package
 `e7c79d9eabc5d1b1fd4cbd5e6b07de3a68e1efa4fbfd2ddbd3094165f860cc74`
 passed an authenticated and repeatable dry run on a disposable B3-populated MariaDB:
@@ -409,9 +507,20 @@ passed an authenticated and repeatable dry run on a disposable B3-populated Mari
 and inverse challenge tiles were checked independently before normalization. It is not a
 deployment package by itself and cannot replace the b41 Validated scopes.
 
-No commands in the owner rollout were run. The available owner-sourced MARS census is a historical
-pre-qualification backup snapshot; the actual current eligibility must still be checked before
-switching the shared pin.
+The authorized read-only MARS census verified `test` / `develop`, app
+`740f309d70a8362909c7782dbc0eefe8313a170d`, healthy ingress and active b41
+archive `f31da9d0b3590088cca104ab41b07178b9064c8f8ab4cf71ea56944ba301e7ad`.
+The installed API exporter reported 130 tuples, 133 memberships (85 exact attachments),
+357 firmware uses and 96 disk associations. Its canonical catalog SHA-256 was
+`727ff4c6b1e538c74204daed70f4599870d59a354da3ac1c7d303bf2ebeb9a27`.
+The matching read-only ledger supplement reported 16 Experimental and four Validated
+b41 reviews and one existing ABI 3 VM, all covered by the new package with no
+scope, firmware, disk, status or previous-review mismatch. The API exporter's checksum
+and transport hashes were verified on Windows. The export used the existing Docker
+access and API user with `READ ONLY` transactions and the deployment service's status GET;
+it did not require interactive sudo or restart anything. The private evidence is in
+`files/mars-live-census-cce44efd` in the same local session as the package.
+Only the temporary export files were removed from MARS; no owner rollout commands were run.
 
 All four historical Validated scopes passed fresh L3 authenticated installs, writable HDD
 capture and marker readback after cold boot with the new archive. The IBM AT also passed
@@ -436,13 +545,15 @@ conflict or writes. A second disposable rehearsal applied that exact package thr
 protected batch endpoint, repeated the dry run in verified state, and checked all 20 exact
 memberships in Creator. No old review was reused. The JSON, record hashes, and private screenshots are retained under the
 local session's `files/b5c1-private`; none were committed or uploaded. Do not apply this
-package to an artifact with a different digest or publish it on a live target.
+package to an artifact with a different digest or publish it on a live target before the
+owner verifies and explicitly approves the post-update dry run.
 
 `bash deploy/test/compose-smoke.sh` passed 63 checks: production API and web images, all 33
 migrations and an idempotent retry, host HTTP, packaged compiler/audit/import, container
 isolation and persisted media/configuration across replacement. The fork supplemental B3
 browser sweep exceeded its existing monolithic 120-second limit; both disjoint 44-definition
 shards passed 91 checks each, exercising all 88 definitions. These checks complement the L3
-restore and the exact SQL-to-COMPAQ NVRAM replay. A true managed host restore after the final
-repin, release download/reacquisition, live MARS acceptance, and the optional preview case
-remain unperformed. No Agent, native archives or native wire changes are needed.
+restore and the exact SQL-to-COMPAQ NVRAM replay. A managed host restore and live MARS
+acceptance remain owner checks. The optional preview case was not run; production
+verification used the actual immutable archive. No Agent, native archives or native wire
+changes are needed.
