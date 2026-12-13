@@ -78,6 +78,7 @@ chown -R 1411:1412 "$root/source.git"
 install -d -o 1411 -g 1412 "$root/repo.git"
 runuser -u b52app -- git clone --bare --no-hardlinks -b develop "$root/source.git" "$root/repo.git"
 git --git-dir="$root/source.git" archive "$base:deploy/bin" | tar -xf - -C "$root/tooling/bin"
+if [[ -d /inputs/deployer ]]; then cp -R -- /inputs/deployer "$root/tooling/deployer"; fi
 chmod -R a+rX "$root/tooling"
 
 random_hex() { node -e 'process.stdout.write(require("node:crypto").randomBytes(24).toString("hex"))'; }
@@ -196,6 +197,7 @@ prior_digest=$(node -p 'require(process.argv[1]).archiveSha256' /inputs/b5c1.jso
 test "$(db_sql -BN -e "SELECT COUNT(*) FROM browser_construction_qualification_reviews WHERE archive_digest=UNHEX('$prior_digest')")" = 20
 printf 'gallery fixture\n' >"$root/data/media/b5c3.txt"
 printf 'notes fixture\n' >"$root/data/notes/b5c3.txt"
+chown 1413:1411 "$root/data/media/b5c3.txt" "$root/data/notes/b5c3.txt"
 cfg=$(sha256sum "$root/config/app.env")
 sed -i 's/^EMUCAT_VERIFY=false$/EMUCAT_VERIFY=true/' "$root/config/deploy.env"
 

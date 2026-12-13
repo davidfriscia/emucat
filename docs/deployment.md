@@ -532,8 +532,9 @@ source, never put it in shell history, the environment, a file or an argument.
    `EMUCAT_KEEP_RELEASES` are removed only now.
 
 JSON summaries are in `state/operations/<id>.report.json`; `emucatctl deployment-report <id>`
-reconstructs the report from events, including interrupted work. Admin-initiated output is retained
-in `state/operations/<id>.log`; Compose service logs remain available locally. The machine-readable
+reconstructs the report from events, including interrupted work. Admin-initiated output and
+sanitized owner image-build diagnostics are in `state/operations/<id>.log`; Compose service logs
+remain available locally. The machine-readable
 summary does not carry private evidence or credentials. The
 [test/production policy](browser-emulation/b5c/b5c3-deployment-policy.md) describes additional restore,
 persistent-layout and infrastructure flags. Do not infer owner functional acceptance from the report.

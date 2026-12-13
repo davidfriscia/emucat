@@ -326,10 +326,8 @@ describe('the deployment service unit', () => {
       ctlText,
       /install -m 0644 "\$source\/deploy\/systemd\/emucat-deployer\.service" "\$staged\/systemd\/"/,
     );
-    assert.match(
-      ctlText,
-      /install -m 0755 "\$source\/deploy\/bin\/emucatctl" "\$staged\/bin\/emucatctl"/,
-    );
+    assert.match(ctlText, /cp -R -- "\$source\/deploy\/bin\/\." "\$staged\/bin\/"/);
+    assert.match(ctlText, /chmod 0755 -- "\$staged" "\$staged\/bin\/emucatctl"/);
     assert.match(ctlText, /"\$TOOLING\/systemd\/emucat-deployer\.service" >"\$unit\.tmp"/);
   });
 });

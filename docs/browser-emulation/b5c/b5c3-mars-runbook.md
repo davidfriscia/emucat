@@ -24,7 +24,8 @@ Set `APPROVED` to the handoff SHA and `ADMIN` to your EmuCat administrator usern
 ```bash
 sudo bash -c '
   set -Eeuo pipefail
-  [[ $1 =~ ^[0-9a-f]{40}$ && ${HOSTNAME^^} == MARS* ]]
+  host=$(hostname -s)
+  [[ $1 =~ ^[0-9a-f]{40}$ && ${host^^} == MARS ]]
   root=/opt/emucat
   "$root/tooling/bin/emucatctl" check-update >/dev/null
   repo=(runuser -u emucat-deploy -- git -C "$root/repo.git")

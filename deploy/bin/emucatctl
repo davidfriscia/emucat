@@ -1078,12 +1078,14 @@ cmd_update() {
   if [[ $MANAGED == 1 ]]; then managed_plan "$source" "$PREVIOUS_RELEASE"; fi
 
   stage building "API and web images"
+  local builder=(docker build)
+  if [[ $MANAGED == 1 ]]; then builder=(managed_build); fi
   if [[ -z $RESUME_EVENTS || $(event_value "$RESUME_EVENTS" prepared) != true ]] ||
     ! image_exists "emucat-api:$TARGET" || ! image_exists "emucat-web:$TARGET"; then
     prepare_browser_runtime "$source" "$RELEASES/$TARGET"
     started=$(now_iso)
     for component in api web; do
-    docker build --file "$source/deploy/docker/$component.Dockerfile" --target runtime \
+    "${builder[@]}" --file "$source/deploy/docker/$component.Dockerfile" --target runtime \
       --tag "emucat-$component:$TARGET" --build-arg "EMUCAT_COMMIT=$TARGET" \
       --build-arg "EMUCAT_BUILD_TIME=$started" "$source" ||
       fail build_failed "The $component image did not build"
@@ -1092,7 +1094,7 @@ cmd_update() {
     stage testing
     if [[ $EMUCAT_VERIFY == true ]]; then
     for component in api web; do
-      docker build --file "$source/deploy/docker/$component.Dockerfile" --target verify "$source" ||
+      "${builder[@]}" --file "$source/deploy/docker/$component.Dockerfile" --target verify "$source" ||
         fail test_failed "The $component checks failed"
     done
       if [[ $MANAGED == 1 ]]; then deployment_check PASS "Image build and target verification"; fi

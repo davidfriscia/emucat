@@ -98,6 +98,35 @@ deployment_check() {
   say "$status: $*"
 }
 
+managed_build() {
+  if [[ -n $requested_operation ]]; then
+    docker build "$@" </dev/null
+  elif [[ -f $TOOLING/deployer/sanitize.js ]]; then
+    local log=$OPERATIONS/$OPERATION_ID.log
+    emit log "${log##*/}"
+    docker build "$@" </dev/null 2>&1 | node --input-type=module -e '
+      import { readFileSync } from "node:fs";
+      import { pathToFileURL } from "node:url";
+      const { createSanitizer, secretValues } = await import(pathToFileURL(process.argv[1]));
+      const values = new Map(readFileSync(process.argv[2], "utf8").split(/\r?\n/)
+        .filter((line) => /^[A-Z_][A-Z0-9_]*=/.test(line))
+        .map((line) => [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)]));
+      const sanitize = createSanitizer(secretValues(values));
+      const chunks = [];
+      const limit = 4 * 1024 * 1024;
+      let size = 0;
+      for await (const chunk of process.stdin) {
+        if (size < limit) chunks.push(chunk.subarray(0, limit - size));
+        size += chunk.length;
+      }
+      console.log(sanitize(Buffer.concat(chunks).toString("utf8")));
+      if (size > limit) console.log("Build log truncated");
+    ' "$TOOLING/deployer/sanitize.js" "$EMUCAT_APP_ENV_FILE" >>"$log"
+  else
+    docker build --quiet "$@" </dev/null >/dev/null
+  fi
+}
+
 managed_init() {
   local current=$1 requested_operation=$2 descriptor=$3
   local tree host
@@ -115,11 +144,13 @@ managed_init() {
   fi
   host=$(hostname -s)
   case ${host^^} in
-    MARS) [[ $EMUCAT_ENVIRONMENT == test && $EMUCAT_BRANCH == develop ]] ||
+    MARS) [[ $EMUCAT_ENVIRONMENT == test && $EMUCAT_BRANCH == develop && -n $PUBLIC_ORIGIN ]] ||
       fail environment_mismatch "MARS requires the test policy and develop branch" ;;
-    MOON) [[ $EMUCAT_ENVIRONMENT == production && $EMUCAT_BRANCH == main ]] ||
+    MOON) [[ $EMUCAT_ENVIRONMENT == production && $EMUCAT_BRANCH == main && -n $PUBLIC_ORIGIN ]] ||
       fail environment_mismatch "MOON requires the production policy and main branch" ;;
   esac
+  [[ -z $PUBLIC_ORIGIN || $PUBLIC_ORIGIN =~ ^https://[a-z0-9.-]+(:[0-9]{1,5})?$ ]] ||
+    fail configuration_invalid "PUBLIC_ORIGIN must be an HTTPS origin without credentials or a path"
   emit environment "$EMUCAT_ENVIRONMENT"
   emit hostname "$host"
   emit branch "$EMUCAT_BRANCH"
@@ -216,7 +247,12 @@ managed_plan() {
   emit schemaMigration "$migration"
   emit persistentStorageChange "$storage"
   emit windowsAgent "$agent"
-  emit featureFlagsBefore "${BROWSER_EMULATION_ENABLED:-false}/${BROWSER_SERVER_PERSISTENCE_ENABLED:-false}" "approved host configuration"
+  local flags="${BROWSER_EMULATION_ENABLED:-false}/${BROWSER_SERVER_PERSISTENCE_ENABLED:-false}"
+  if [[ -n $old && -z $RESUME_EVENTS ]]; then
+    [[ $(running_revision api "$old") == "$old" && $(runtime_flags "$old") == "$flags" ]] ||
+      fail feature_flag_failed "The running API and saved browser configuration differ; reconcile the installed release first"
+  fi
+  emit featureFlagsBefore "$flags" "browser emulation/server persistence"
   if [[ -n $old && $EMUCAT_ENVIRONMENT == production &&
     ( $migration == yes || $storage == yes ) && -z $restore_image ]]; then
     fail restore_required "Production schema/storage migrations require --restore-image with a matching disposable MariaDB image"
@@ -246,7 +282,10 @@ managed_plan() {
     fi
   fi
   abi2=$(runtime_plan browser-runtime-pin.json "$source" "$old")
-  abi3=$(runtime_plan browser-construction-runtime-pin.json "$source" "$old")
+  abi3='not enabled'
+  if [[ -n $BROWSER_CONSTRUCTION_RUNTIME_ORIGIN ]]; then
+    abi3=$(runtime_plan browser-construction-runtime-pin.json "$source" "$old")
+  fi
   say ""
   say "EmuCat deployment plan"
   say "Environment:        $(hostname -s) / $EMUCAT_ENVIRONMENT ($EMUCAT_BRANCH)"
@@ -268,6 +307,7 @@ managed_plan() {
   [[ -z $RESUME_EVENTS ]] || say "Resuming operation: $resume"
   [[ $yes == 1 || -n $requested_operation ]] || confirm "Proceed with deployment?"
   if [[ $QUALIFICATION_REQUIRED -eq 1 ]]; then
+    { set +x; } 2>/dev/null
     if [[ $password_stdin == 1 ]]; then
       IFS= read -r ADMIN_PASSWORD || fail qualification_auth_required "Cannot read the administrator password"
     else
@@ -461,6 +501,14 @@ managed_qualification() {
   deployment_check PASS "Exact qualification publication and repeat verification"
 }
 
+runtime_flags() {
+  compose_for "$1" exec -T api node --input-type=module -e '
+    import {loadConfig} from "./dist/config.js";
+    const c = loadConfig();
+    console.log(`${Boolean(c.browserEmulationEnabled)}/${Boolean(c.browserServerPersistenceEnabled)}`);
+  ' </dev/null
+}
+
 managed_postflight() {
   local component file origin ingress digest manifest total=2
   for component in api web; do
@@ -513,11 +561,7 @@ managed_postflight() {
     deployment_check SKIP "Public application ingress: no PUBLIC_ORIGIN configured"
   fi
   local flags
-  flags=$(compose_for "$TARGET" exec -T api node --input-type=module -e '
-    import {loadConfig} from "./dist/config.js";
-    const c = loadConfig();
-    console.log(`${c.browserEmulationEnabled}/${c.browserServerPersistenceEnabled}`);
-  ' </dev/null) || fail feature_flag_failed "Cannot check the running API's feature flags"
+  flags=$(runtime_flags "$TARGET") || fail feature_flag_failed "Cannot check the running API's feature flags"
   [[ $flags == "${BROWSER_EMULATION_ENABLED:-false}/${BROWSER_SERVER_PERSISTENCE_ENABLED:-false}" ]] ||
     fail feature_flag_failed "The running API's feature flags differ from the approved starting configuration"
   emit featureFlags "$flags" "browser emulation/server persistence"
