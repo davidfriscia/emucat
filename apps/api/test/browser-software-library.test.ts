@@ -21,6 +21,7 @@ import {
   SOFTWARE_ROOT_MARKER,
   SoftwareFilesystem,
 } from '../src/browser-library/software/filesystem.js';
+import { SoftwareScans } from '../src/browser-library/software/scans.js';
 import { getMountAsset, listMounts } from '../src/browser-library/software/store.js';
 import { bindReference } from '../src/browser-workbench/reference-store.js';
 import {
@@ -707,4 +708,42 @@ it('exposes a durable running scan and refuses parallel scans and upload writes'
   await vi.waitFor(async () =>
     expect((await overview()).scans.some(({ status }) => status === 'running')).toBe(false),
   );
+});
+
+it('persists one scheduled attempt across restart, supports manual override and records a missing repository', async () => {
+  const fs = new SoftwareFilesystem(softwareRoot);
+  const original = new SoftwareScans(context.pool, fs, context.app.log);
+  const restarted = new SoftwareScans(context.pool, fs, context.app.log);
+  const marker = join(softwareRoot, SOFTWARE_ROOT_MARKER);
+  await unlink(marker);
+  vi.setSystemTime(new Date('2026-11-04T04:00:00Z'));
+  try {
+    const settings = { enabled: true, localTime: '04:00', timeZone: 'Europe/Rome' };
+    expect(await original.updateSettings(settings)).toEqual(settings);
+    original.schedule();
+    const scheduled = await vi.waitFor(async () => {
+      const { scans } = await original.overview();
+      const scheduled = scans.find(({ trigger }) => trigger === 'scheduled');
+      expect(scheduled?.status).toBe('failed');
+      return scheduled!;
+    });
+    await original.close();
+    restarted.schedule();
+    await restarted.close();
+    const after = await overview();
+    expect(after.scans.filter(({ trigger }) => trigger === 'scheduled')).toEqual([scheduled]);
+    expect(after.nextScanAt).toBe('2026-11-05T03:00:00.000Z');
+    const disabled = await admin.request({
+      method: 'PUT',
+      url: `${adminUrl}/settings`,
+      payload: { ...settings, enabled: false },
+    });
+    expect(disabled.statusCode, disabled.body).toBe(200);
+    expect((await overview()).nextScanAt).toBeNull();
+    expect((await scan({ settle: false })).status).toBe('failed');
+  } finally {
+    await Promise.all([original.close(), restarted.close()]);
+    vi.useRealTimers();
+    await writeFile(marker, 'emucat-software-library-v1\n');
+  }
 });

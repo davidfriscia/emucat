@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { BrowserSoftwareLibraryPage } from '../src/pages/BrowserSoftwareLibrary';
-import { mockApi, resetApiState } from './mock-api';
+import { apiError, mockApi, Reply, resetApiState } from './mock-api';
 
 const settings = { enabled: true, localTime: '04:00', timeZone: 'Europe/Rome' };
 const baseOverview = {
@@ -178,5 +178,75 @@ it('registers a collection with implicit levels without showing a draft or geome
       distribution: { name: 'Standard' },
       set: { name: 'Installation Disks' },
     });
+  });
+});
+
+it('filters by availability and separates irreversible file deletion from catalog cleanup', async () => {
+  const image = {
+    kind: 'image',
+    id: 'available-id',
+    name: 'Install floppy',
+    parentId: null,
+    revision: 3,
+    status: 'published',
+    metadata: {
+      originalFilename: 'Disk 1.img',
+      format: 'raw',
+      mediaKind: 'floppy',
+      geometry: null,
+    },
+    asset: { sha256: 'f'.repeat(64), size: 368_640 },
+    location: {
+      relativePath: 'Software/1.0/Standard/Setup/Disk 1.img',
+      availability: 'available',
+      diagnostic: 'ambiguous',
+      firstSeen: '2026-12-13T03:00:00.000Z',
+      lastSeen: '2026-12-13T03:00:00.000Z',
+      modifiedMs: 0,
+    },
+  };
+  const orphan = {
+    ...image,
+    id: 'orphaned-id',
+    name: 'Missing disk',
+    location: { ...image.location, availability: 'orphaned' },
+  };
+  const api = mockApi({
+    'GET /browser/software/overview': baseOverview,
+    'GET /browser/software': ({ query }: { query: URLSearchParams }) => ({
+      items:
+        query.get('kind') === 'image'
+          ? [image, orphan].filter(
+              ({ location }) =>
+                !query.get('availability') || location.availability === query.get('availability'),
+            )
+          : [],
+      nextOffset: null,
+    }),
+    'DELETE /browser/software/records/image/available-id': apiError(
+      409,
+      'software_media_changed',
+      'Scan before deleting',
+    ),
+    'DELETE /browser/software/records/image/orphaned-id': new Reply(204, null),
+  });
+  render(<BrowserSoftwareLibraryPage />);
+  fireEvent.click(screen.getByRole('button', { name: 'All media' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Delete Install floppy' }));
+  expect(screen.getByText(/permanently remove its original file/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Delete original file' }));
+  expect(await screen.findByText('Scan before deleting')).toBeTruthy();
+  expect(
+    api.callsTo('DELETE', '/browser/software/records/image/available-id')[0]?.query.get('physical'),
+  ).toBe('true');
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  fireEvent.change(screen.getByLabelText('Availability'), { target: { value: 'orphaned' } });
+  fireEvent.click(await screen.findByRole('button', { name: 'Delete Missing disk' }));
+  expect(screen.getByText(/No file will be deleted/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Remove catalog entry' }));
+  await waitFor(() => {
+    const [write] = api.callsTo('DELETE', '/browser/software/records/image/orphaned-id');
+    expect(write?.query.get('revision')).toBe('3');
+    expect(write?.query.has('physical')).toBe(false);
   });
 });

@@ -36,7 +36,7 @@ RUN pnpm --filter @emucat/contracts build && pnpm --filter @emucat/web build \
     && chmod -R u=rwX,go=rX apps/web/dist
 
 FROM build AS verify
-RUN pnpm --filter @emucat/web check && pnpm --filter @emucat/web test && touch /verified
+RUN pnpm --filter @emucat/web check && pnpm --filter @emucat/web test --maxWorkers=4 && touch /verified
 
 FROM ${NGINX_IMAGE} AS runtime
 ARG EMUCAT_COMMIT=

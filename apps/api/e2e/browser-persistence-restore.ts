@@ -1,9 +1,10 @@
 import { execFileSync } from 'node:child_process';
-import { mkdir, stat, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import type { Pool } from 'mysql2/promise';
 import { expect } from 'vitest';
+import { SoftwareFilesystem, softwareFsCode } from '../src/browser-library/software/filesystem.js';
 import { verifyPersistentMedia } from '../src/browser-workbench/persistent-media-maintenance.js';
 import type { BrowserTestContext } from '../test/browser-app.js';
 import { createTestDatabase } from '../test/test-database.js';
@@ -49,7 +50,11 @@ export async function restoreBrowserFixture(
   const archive = join(work, 'browser-media.tar.gz');
   const immutable: string[] = [];
   for (const path of ['firmware', 'library']) {
-    const info = await stat(join(mediaRoot, path));
+    const info = await lstat(join(mediaRoot, path)).catch((error: unknown) => {
+      if (path === 'library' && softwareFsCode(error) === 'ENOENT') return null;
+      throw error;
+    });
+    if (!info) continue;
     if (!info.isDirectory()) throw new Error(`Unexpected ${path} backup source.`);
     immutable.push(path);
   }
@@ -58,6 +63,18 @@ export async function restoreBrowserFixture(
     ['-czf', archive, '-C', mediaRoot, ...immutable, ...stored.map(({ path }) => path)],
     { timeout: 60_000 },
   );
+  const contents = execFileSync('tar', ['-tzf', archive], { timeout: 60_000, encoding: 'utf8' });
+  expect(contents).not.toContain('software-library/');
+  const software = new SoftwareFilesystem(join(mediaRoot, 'software-library'));
+  const files = await software.inventory().catch((error: unknown) => {
+    if (softwareFsCode(error) === 'ENOENT') return null;
+    throw error;
+  });
+  const softwareArchive = join(work, 'software-library.tar.gz');
+  if (files) {
+    expect(files.complete).toBe(true);
+    execFileSync('tar', ['-czf', softwareArchive, '-C', software.root, '.'], { timeout: 60_000 });
+  }
   await writeFile(
     join(work, 'browser-media.ndjson'),
     stored.map((entry) => JSON.stringify(entry)).join('\n'),
@@ -85,6 +102,21 @@ export async function restoreBrowserFixture(
     await mkdir(root);
     execFileSync('tar', ['-xzf', archive, '-C', root], { timeout: 60_000 });
     if (!legacy) expect(await inventory(pool, root)).toEqual(stored);
+    if (files) {
+      const target = new SoftwareFilesystem(join(root, 'software-library'));
+      await mkdir(target.root);
+      execFileSync('tar', ['-xzf', softwareArchive, '-C', target.root], { timeout: 60_000 });
+      const restored = await target.inventory();
+      expect(restored.complete).toBe(true);
+      expect(restored.files.map(({ relative }) => relative)).toEqual(
+        files.files.map(({ relative }) => relative),
+      );
+      for (const [index, file] of files.files.entries()) {
+        expect(await target.inspect(restored.files[index]!, Infinity)).toEqual(
+          await software.inspect(file, Infinity),
+        );
+      }
+    }
     const [after] = await pool.query('SELECT version FROM schema_migrations ORDER BY version');
     const [before] = await context.pool.query(
       'SELECT version FROM schema_migrations ORDER BY version',

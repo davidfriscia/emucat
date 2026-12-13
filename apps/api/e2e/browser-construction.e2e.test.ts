@@ -1821,6 +1821,35 @@ it.skipIf(!realDos && (!archive || !inventory))(
               publicOrigin: appOrigin,
             });
             await served.ready();
+            if (!baseline) {
+              const restoredAdmin = new TestClient(served);
+              restoredAdmin.cookie = admin.cookie;
+              restoredAdmin.csrfToken = admin.csrfToken;
+              vi.setSystemTime(Date.now() + 65_000);
+              try {
+                const started = await restoredAdmin.request({
+                  method: 'POST',
+                  url: '/browser/software/scans',
+                  payload: { verify: true },
+                });
+                expect(started.statusCode, started.body).toBe(202);
+                const { id } = started.json<{ id: string }>();
+                await vi.waitFor(
+                  async () => {
+                    const view = browserSoftwareOverviewSchema.parse(
+                      (await restoredAdmin.get('/browser/software/overview')).json(),
+                    );
+                    expect(view.scans.find((entry) => entry.id === id)).toMatchObject({
+                      status: 'completed',
+                      counts: { newItems: 0, modified: 0, orphaned: 0 },
+                    });
+                  },
+                  { timeout: 10_000 },
+                );
+              } finally {
+                vi.useRealTimers();
+              }
+            }
             fresh = await browser.newContext({ viewport: { width: 1440, height: 900 } });
             const second = await fresh.newPage();
             expect(
