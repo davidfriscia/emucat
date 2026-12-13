@@ -8,9 +8,74 @@ import {
   pcx86Sha256,
 } from '@emucat/contracts';
 import { z } from 'zod';
+import { createHash } from 'node:crypto';
 
 const batchPath = '/admin/browser-library/hardware/construction-qualification/batch';
 const responseError = z.object({ error: z.object({ code: z.string(), message: z.string() }) });
+const additionsSchema = z
+  .string()
+  .regex(/^profile-[0-9a-f]{20}\/[1-9][0-9]*\/config-[0-9a-f]{20}$/)
+  .array()
+  .max(130);
+
+type Report = z.infer<typeof constructionQualificationReportSchema>;
+type Evidence = z.infer<typeof constructionQualificationBatchSchema>;
+
+function checkDeploymentReview(
+  report: Report,
+  evidence: Evidence,
+  digest: string,
+  impact: string,
+  additions: string[],
+  mustBeVerified = false,
+) {
+  const scope = (item: Evidence['entries'][number] | Report['entries'][number]) =>
+    `${item.profileId}/${item.revision}/${item.tupleId}`;
+  const expected = new Map(evidence.entries.map((item) => [scope(item), item]));
+  const draftScopes = new Set(additions);
+  const draftRevisions = new Set(additions.map((id) => id.slice(0, id.lastIndexOf('/'))));
+  const revisionKeys = new Set(
+    evidence.entries.map(({ profileId, revision }) => `${profileId}/${revision}`),
+  );
+  if (
+    report.packageSha256 !== digest ||
+    report.revisionImpactSha256 !== impact ||
+    report.conflicts.length ||
+    report.entries.length !== expected.size ||
+    new Set(report.entries.map(scope)).size !== expected.size ||
+    report.revisions.length !== revisionKeys.size ||
+    new Set(report.revisions.map(({ profileId, revision }) => `${profileId}/${revision}`)).size !==
+      revisionKeys.size ||
+    (mustBeVerified && !report.verified) ||
+    report.verified === report.canPublish ||
+    report.entries.some((entry) => {
+      const item = expected.get(scope(entry));
+      return (
+        !item ||
+        entry.definitionDigest !== item.definitionDigest ||
+        entry.evidenceSha256 !== item.evidenceSha256 ||
+        entry.qualification !== (item.level === 'L3' ? 'validated' : 'experimental') ||
+        entry.revisionState !==
+          (!report.verified && draftScopes.has(scope(entry)) ? 'draft' : 'published') ||
+        entry.action !== (report.verified ? 'unchanged' : 'ready-for-approval')
+      );
+    }) ||
+    report.revisions.some(({ profileId, revision, action, state }) => {
+      const key = `${profileId}/${revision}`;
+      const draft = !report.verified && draftRevisions.has(key);
+      return (
+        !revisionKeys.has(key) ||
+        action !== (draft ? 'publish' : 'unchanged') ||
+        state !== (draft ? 'draft' : 'published')
+      );
+    })
+  )
+    throw new CommandError(
+      'unexpected_deployment_impact',
+      'Qualification scopes, reviews or revision transitions differ from the approved release.',
+      2,
+    );
+}
 
 class CommandError extends Error {
   constructor(
@@ -47,12 +112,17 @@ async function main() {
   const [mode, username, approveFlag, approveSha256, impactFlag, revisionImpactSha256] =
     process.argv.slice(2);
   const publishing = mode === 'publish';
+  const deploying = mode === 'deploy';
+  const additions = deploying
+    ? additionsSchema.safeParse(process.argv.slice(8))
+    : additionsSchema.safeParse([]);
   if (
     !username ||
     (mode === 'dry-run'
       ? process.argv.length !== 4
-      : !publishing ||
-        process.argv.length !== 8 ||
+      : !(publishing || deploying) ||
+        (publishing && process.argv.length !== 8) ||
+        !additions.success ||
         approveFlag !== '--approve' ||
         impactFlag !== '--impact' ||
         !pcx86Sha256.safeParse(approveSha256).success ||
@@ -60,7 +130,7 @@ async function main() {
   )
     throw new CommandError(
       'usage',
-      'Use dry-run USER or publish USER --approve SHA256 --impact SHA256.',
+      'Use dry-run USER, publish USER --approve SHA256 --impact SHA256, or deploy with the same arguments and approved draft scopes.',
       1,
     );
   if (process.stdin.isTTY)
@@ -100,9 +170,16 @@ async function main() {
       'Invalid administrator username or password input.',
       1,
     );
+  const packageBytes = input.subarray(newline + 1);
+  if (deploying && createHash('sha256').update(packageBytes).digest('hex') !== approveSha256)
+    throw new CommandError(
+      'invalid_package',
+      'The qualification package does not match the release checksum.',
+      2,
+    );
   let candidate: unknown;
   try {
-    candidate = JSON.parse(input.subarray(newline + 1).toString('utf8'));
+    candidate = JSON.parse(packageBytes.toString('utf8'));
   } catch (error) {
     if (!(error instanceof SyntaxError)) throw error;
     throw new CommandError('invalid_package', 'The qualification package is not valid JSON.', 2);
@@ -132,6 +209,60 @@ async function main() {
   try {
     if (session.user.role !== 'admin')
       throw new CommandError('admin_required', 'An administrator account is required.', 1);
+    if (deploying && additions.success) {
+      const dryRun = async () => {
+        const reply = await post(loopback, `${batchPath}/dry-run`, headers, evidence.data);
+        if (!reply.ok) await refused(reply, false);
+        return constructionQualificationReportSchema.parse(await reply.json());
+      };
+      const before = await dryRun();
+      checkDeploymentReview(
+        before,
+        evidence.data,
+        approveSha256!,
+        revisionImpactSha256!,
+        additions.data,
+      );
+      if (!before.verified) {
+        try {
+          const reply = await post(loopback, `${batchPath}/publish`, headers, {
+            evidence: evidence.data,
+            approveSha256,
+            revisionImpactSha256,
+          });
+          if (!reply.ok) await refused(reply, true);
+        } catch (error) {
+          if (error instanceof CommandError && error.exit !== 3) throw error;
+          // A lost response is not permission to publish again. The next request only verifies.
+        }
+        let after: Report;
+        try {
+          after = await dryRun();
+        } catch {
+          throw new CommandError(
+            'publication_unconfirmed',
+            'Publication could not be confirmed; resume with the same package.',
+            3,
+          );
+        }
+        checkDeploymentReview(
+          after,
+          evidence.data,
+          approveSha256!,
+          revisionImpactSha256!,
+          additions.data,
+          true,
+        );
+      }
+      console.log(
+        JSON.stringify({
+          verified: true,
+          alreadyPublished: before.verified,
+          entries: before.entries.length,
+        }),
+      );
+      return;
+    }
     const result = await post(
       loopback,
       `${batchPath}/${mode}`,

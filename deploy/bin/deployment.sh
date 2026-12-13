@@ -1,0 +1,498 @@
+# Loaded by emucatctl. Managed releases use the existing update's lock, build and activation.
+
+deployment_helper() { node "$TOOLING_DIR/bin/deployment.mjs" "$@"; }
+
+forward_update() {
+  local -a args=()
+  local input='' arg
+  while (($#)); do
+    arg=$1; shift
+    if [[ $arg == --qualification-package && $# -gt 0 && $1 == /* ]]; then
+      input=$1; shift
+      args+=(--qualification-package /dev/fd/8)
+    else
+      args+=("$arg")
+    fi
+  done
+  if [[ -n $input ]]; then
+    # Read as the invoking owner, never lend root's file access to a package path.
+    if [[ -n ${SUDO_USER:-} ]]; then
+      exec 8< <(runuser -u "$SUDO_USER" -- node "$TOOLING_DIR/bin/deployment.mjs" input "$input")
+    else
+      exec 8< <(deployment_helper input "$input")
+    fi
+  fi
+  cd /
+  exec runuser -u "$EMUCAT_DEPLOY_USER" -- env HOME="$DEPLOY_HOME" \
+    EMUCAT_DEPLOY_CONFIG="$CONFIG_PATH" "$TOOLING/bin/emucatctl" update "${args[@]}"
+}
+
+approved_fetch() {
+  git_repo config remote.origin.url "$EMUCAT_GIT_URL" &&
+    git_repo fetch --no-tags --prune --quiet origin \
+      "+refs/heads/$EMUCAT_BRANCH:refs/remotes/origin/$EMUCAT_BRANCH" &&
+    git_repo rev-parse --verify --quiet "refs/remotes/origin/$EMUCAT_BRANCH^{commit}"
+}
+
+root_update() (
+  local expect='' arg tree target staged selected link
+  while (($#)); do
+    arg=$1; shift
+    if [[ $arg == --expect ]]; then expect=${1:-}; break; fi
+  done
+  [[ $expect =~ $COMMIT_RE ]] || abort "owner update requires --expect with the approved full commit ID"
+  as_deploy() { runuser -u "$EMUCAT_DEPLOY_USER" -- env HOME="$DEPLOY_HOME" "$@"; }
+  git_repo() {
+    local ssh='ssh -o BatchMode=yes'
+    if [[ -n $EMUCAT_GIT_SSH_KEY ]]; then
+      ssh="ssh -i $EMUCAT_GIT_SSH_KEY -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$KNOWN_HOSTS"
+    fi
+    as_deploy env GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND="$ssh" git -C "$REPO" "$@"
+  }
+  # The deployment account owns the existing lock; opening it here must not create a root-owned file.
+  as_deploy bash -c 'umask 027; : >>"$1"' bash "$LOCK_FILE"
+  acquire_lock || exit "$EXIT_BUSY"
+  target=$(approved_fetch) || abort "cannot fetch the configured branch"
+  [[ $target == "$expect" ]] || abort "configured branch head does not match the approved commit"
+  tree=$(git_repo rev-parse "$target:deploy/bin") || abort "target has no CLI bundle"
+  [[ $tree =~ $COMMIT_RE ]] || abort "invalid CLI tree identity"
+  selected=$TOOLING/cli/$tree
+  if [[ ! -d $selected ]]; then
+    install -d -m 0755 -- "$TOOLING/cli"
+    staged=$(mktemp -d "$TOOLING/cli/.install.XXXXXXXX")
+    trap '[[ -z ${staged:-} ]] || rm -rf -- "$staged"; [[ -z ${link:-} ]] || rm -f -- "$link"' EXIT
+    local modes
+    modes=$(git_repo ls-tree -r "$target" -- deploy/bin) || abort "cannot inspect CLI bundle"
+    [[ -n $modes ]] && ! grep -qvE '^100(644|755) blob ' <<<"$modes" ||
+      abort "CLI bundle contains a non-regular file"
+    install -d -m 0755 -- "$staged/bin"
+    git_repo archive "$target:deploy/bin" | tar -xf - -C "$staged/bin" --no-same-owner --no-same-permissions ||
+      abort "cannot extract the approved CLI bundle"
+    [[ -f $staged/bin/deployment.sh && -f $staged/bin/deployment.mjs ]] ||
+      abort "target does not support managed updates"
+    bash -n "$staged/bin/emucatctl" && bash -n "$staged/bin/deployment.sh" ||
+      abort "approved CLI bundle is not valid Bash"
+    chmod -R u=rwX,go=rX -- "$staged"
+    chmod 0755 -- "$staged/bin/emucatctl"
+    printf '%s\n' "$tree" >"$staged/cli-tree"
+    mv -T -- "$staged" "$selected"
+    staged=
+  fi
+  if [[ $(readlink -- "$TOOLING/bin/emucatctl" || true) != "$selected/bin/emucatctl" ]]; then
+    link=$TOOLING/bin/.emucatctl.$$
+    ln -s -- "$selected/bin/emucatctl" "$link"
+    mv -Tf -- "$link" "$TOOLING/bin/emucatctl"
+    link=
+  fi
+)
+
+event_value() {
+  awk -F '\t' -v key="$2" '$2 == key {value=$3} END {print value}' "$1"
+}
+
+deployment_check() {
+  local status=$1
+  shift
+  emit check "$status" "$*"
+  say "$status: $*"
+}
+
+managed_init() {
+  local current=$1 requested_operation=$2 descriptor=$3
+  local tree host
+  tree=$(git_repo rev-parse "$TARGET:deploy/bin")
+  if [[ -f $TOOLING_DIR/cli-tree ]]; then
+    [[ $(<"$TOOLING_DIR/cli-tree") == "$tree" ]] ||
+      fail tooling_update_required "Run the exact approved update with sudo to refresh the host CLI"
+  elif [[ -n $current ]] && ! git_repo diff --quiet "$current" "$TARGET" -- deploy/bin; then
+    fail tooling_update_required "Run the exact approved update with sudo to refresh the host CLI"
+  fi
+  [[ -n $expect ]] || fail approval_required "Managed updates require --expect with the approved commit"
+  if [[ -n $current ]]; then
+    git_repo merge-base --is-ancestor "$current" "$TARGET" ||
+      fail unauthorized_target "The target does not descend from the installed release"
+  fi
+  host=$(hostname -s)
+  case ${host^^} in
+    MARS) [[ $EMUCAT_ENVIRONMENT == test && $EMUCAT_BRANCH == develop ]] ||
+      fail environment_mismatch "MARS requires the test policy and develop branch" ;;
+    MOON) [[ $EMUCAT_ENVIRONMENT == production && $EMUCAT_BRANCH == main ]] ||
+      fail environment_mismatch "MOON requires the production policy and main branch" ;;
+  esac
+  emit environment "$EMUCAT_ENVIRONMENT"
+  emit hostname "$host"
+  emit branch "$EMUCAT_BRANCH"
+  emit operationId "$OPERATION_ID"
+  deployment_check PASS "Host environment and approved branch tip"
+
+  local durable=$STATE/deployment.pending
+  if [[ -f $durable ]]; then
+    local pending
+    pending=$(<"$durable")
+    [[ $pending =~ $UUID_RE && $resume == "$pending" ]] ||
+      fail recovery_required "An incomplete deployment is recorded; resume operation $pending or use the recovery guide"
+    RESUME_EVENTS=$OPERATIONS/$pending.events
+    [[ $(event_value "$RESUME_EVENTS" target) == "$TARGET" ]] ||
+      fail target_changed "Resume requires the same approved branch head"
+    PREVIOUS_RELEASE=$(event_value "$RESUME_EVENTS" from)
+    [[ $PREVIOUS_RELEASE =~ $COMMIT_RE && ( $current == "$PREVIOUS_RELEASE" || $current == "$TARGET" ) ]] ||
+      fail recovery_required "Installed release does not match the interrupted operation"
+    emit from "$PREVIOUS_RELEASE"
+  elif [[ -n $resume ]]; then
+    fail recovery_required "No matching incomplete deployment"
+  fi
+
+  local d=$DEPLOYMENT_TMP/descriptor.json
+  if [[ -n $descriptor ]]; then
+    printf '%s\n' "$descriptor" | write_atomic "$d"
+    DESCRIPTOR=$d
+    local info
+    info=$(deployment_helper descriptor "$d") ||
+      fail qualification_descriptor_invalid "Invalid release qualification descriptor"
+    mapfile -t QUALIFICATION < <(printf '%s\n' "$info")
+    local receipt=$RELEASES/$PREVIOUS_RELEASE/verified-release-qualification.json
+    if [[ -n $PREVIOUS_RELEASE && -f $receipt ]] && cmp -s -- "$d" "$receipt" &&
+      git_repo diff --quiet "$PREVIOUS_RELEASE" "$TARGET" -- deploy/browser-construction-runtime-pin.json; then
+      if [[ -z $package ]]; then QUALIFICATION_REQUIRED=0; fi
+    else
+      QUALIFICATION_REQUIRED=1
+    fi
+    if [[ -n $package ]]; then QUALIFICATION_REQUIRED=1; fi
+  elif [[ -n $package ]]; then
+    fail qualification_descriptor_invalid "This release does not accept a qualification package"
+  fi
+  if [[ $QUALIFICATION_REQUIRED -eq 1 ]]; then
+    [[ -n $package && -n $admin ]] ||
+      fail qualification_package_required "Provide --qualification-package FILE and --admin USER; browser updates cannot publish private packages"
+    [[ -n $PREVIOUS_RELEASE ]] ||
+      fail qualification_catalog_mismatch "The approved package requires an installed catalog"
+    [[ ! -e $CONFIG_DIR/browser-construction-runtime-pin.json &&
+       ! -L $CONFIG_DIR/browser-construction-runtime-pin.json ]] ||
+      fail qualification_runtime_override "Qualification deployment requires the tracked ABI 3 pin"
+    [[ $BROWSER_CONSTRUCTION_RUNTIME_ORIGIN != '' && $BROWSER_EMULATION_ENABLED == true ]] ||
+      fail qualification_runtime_inactive "Qualification deployment requires enabled browser emulation and an ABI 3 origin"
+  fi
+}
+
+managed_plan() {
+  local source=$1 old=$2 pin committed
+  SCHEMA_EXPECTED=$(find "$source/apps/api/migrations" -maxdepth 1 -name '*.sql' -printf '%f\n' |
+    LC_ALL=C sort | tail -n 1)
+  SCHEMA_EXPECTED=${SCHEMA_EXPECTED%.sql}
+  [[ -n $SCHEMA_EXPECTED ]] || fail schema_unknown "The target has no schema head"
+  if [[ -n $old ]]; then
+    if [[ -n $RESUME_EVENTS ]]; then
+      SCHEMA_BEFORE=$(event_value "$RESUME_EVENTS" schemaBefore)
+    else
+      local applied
+      applied=$(applied_migrations) || fail schema_unknown "Cannot read the database schema"
+      SCHEMA_BEFORE=$(tail -n 1 <<<"$applied")
+      committed=$(tail -n 1 "$RELEASES/$old/migrations.txt")
+      [[ $SCHEMA_BEFORE == "$committed" ]] ||
+        fail schema_unknown "Database schema does not match the installed release"
+    fi
+  fi
+  emit schemaBefore "${SCHEMA_BEFORE:-empty}"
+  emit schemaExpected "$SCHEMA_EXPECTED"
+
+  local migration='no' infrastructure='no' storage='no' agent='unchanged' abi2 abi3
+  [[ -z $old || $SCHEMA_BEFORE == "$SCHEMA_EXPECTED" ]] || migration=yes
+  if [[ -n $old ]]; then
+    git_repo diff --quiet "$old" "$TARGET" -- deploy/compose.yaml deploy/nginx deploy/docker ||
+      infrastructure=yes
+    # Explicitly declared data-layout changes supplement the schema-based risk detection.
+    [[ $persistent_change == 0 ]] || storage=yes
+    git_repo diff --quiet "$old" "$TARGET" -- agent apps/agent ||
+      agent='changed; evaluate a separate Agent rollout'
+  fi
+  if [[ $infrastructure == yes && $allow_infrastructure == 0 ]]; then
+    fail infrastructure_approval_required "Target changes deployment infrastructure; review it and pass --allow-infrastructure"
+  fi
+  emit infrastructureChange "$infrastructure"
+  emit schemaMigration "$migration"
+  emit persistentStorageChange "$storage"
+  emit windowsAgent "$agent"
+  if [[ -n $old && $EMUCAT_ENVIRONMENT == production &&
+    ( $migration == yes || $storage == yes ) && -z $restore_image ]]; then
+    fail restore_required "Production schema/storage migrations require --restore-image with a matching disposable MariaDB image"
+  fi
+
+  if [[ $QUALIFICATION_REQUIRED -eq 1 ]]; then
+    PACKAGE_STAGED=$DEPLOYMENT_TMP/package.json
+    pin=$source/deploy/browser-construction-runtime-pin.json
+    if [[ $package == /dev/fd/8 ]]; then
+      deployment_helper package "$DESCRIPTOR" - "$pin" <&8 >"$PACKAGE_STAGED" ||
+        fail qualification_package_invalid "Qualification package does not match the approved descriptor and runtime"
+      exec 8<&-
+    elif ! deployment_helper package "$DESCRIPTOR" "$package" "$pin" >"$PACKAGE_STAGED"; then
+      fail qualification_package_invalid "Qualification package does not match the approved descriptor and runtime"
+    fi
+    local catalog=$DEPLOYMENT_TMP/catalog.json
+    if [[ -n $RESUME_EVENTS ]]; then
+      # After maintenance began the running API may be stopped, and the source schema may have changed.
+      deployment_check SKIP "Resume uses the prior catalog preflight and repeats the authoritative dry run"
+    else
+      compose_for "$old" exec -T api node dist/browser-construction/inventory-export-cli.js \
+        </dev/null >"$catalog" ||
+        fail qualification_catalog_mismatch "Cannot export the installed construction catalog"
+      deployment_helper catalog "$DESCRIPTOR" "$PACKAGE_STAGED" "$pin" "$catalog" ||
+        fail qualification_catalog_mismatch "The installed catalog differs from the approved qualification package"
+      deployment_check PASS "Qualification package identity and installed catalog"
+    fi
+  fi
+  abi2=$(runtime_plan browser-runtime-pin.json "$source" "$old")
+  abi3=$(runtime_plan browser-construction-runtime-pin.json "$source" "$old")
+  say ""
+  say "EmuCat deployment plan"
+  say "Environment:        $(hostname -s) / $EMUCAT_ENVIRONMENT ($EMUCAT_BRANCH)"
+  say "Current release:    ${old:-none}"
+  say "Target release:     $TARGET${QUALIFICATION[0]:+ (${QUALIFICATION[0]})}"
+  say "Database schema:    ${SCHEMA_BEFORE:-empty} -> $SCHEMA_EXPECTED"
+  say "Runtime ABI 2:      $abi2"
+  say "Runtime ABI 3:      $abi3"
+  if [[ $QUALIFICATION_REQUIRED -eq 1 ]]; then
+    say "Qualifications:     $((${QUALIFICATION[3]} + ${QUALIFICATION[4]} - ${#QUALIFICATION[@]} + 5)) retained scopes, $((${#QUALIFICATION[@]} - 5)) added"
+  else
+    say "Qualifications:     No publication required"
+  fi
+  say "Windows Agent:      $agent"
+  say "Backup:             $([[ -n $old ]] && echo required || echo 'not applicable to an empty installation')"
+  say "Disposable restore: ${restore_image:-not required by policy}"
+  say "Infrastructure:     $infrastructure"
+  say "Server persistence: ${BROWSER_SERVER_PERSISTENCE_ENABLED:-false} (unchanged)"
+  [[ -z $RESUME_EVENTS ]] || say "Resuming operation: $resume"
+  [[ $yes == 1 || -n $requested_operation ]] || confirm "Proceed with deployment?"
+  if [[ $QUALIFICATION_REQUIRED -eq 1 ]]; then
+    if [[ $password_stdin == 1 ]]; then
+      IFS= read -r ADMIN_PASSWORD || fail qualification_auth_required "Cannot read the administrator password"
+    else
+      [[ -t 0 ]] || fail qualification_auth_required "Use a terminal or --password-stdin with --yes"
+      IFS= read -rs -p 'EmuCat administrator password: ' ADMIN_PASSWORD
+      printf '\n'
+    fi
+    [[ -n $ADMIN_PASSWORD && ${#ADMIN_PASSWORD} -le 1024 ]] ||
+      fail qualification_auth_required "Invalid administrator password input"
+  fi
+}
+
+runtime_plan() {
+  local pin=$1 source=$2 previous=$3
+  if [[ ! -f $source/deploy/$pin ]]; then say 'not applicable'
+  elif [[ -n $previous && -f $RELEASES/$previous/$pin ]] &&
+    cmp -s -- "$source/deploy/$pin" "$RELEASES/$previous/$pin"; then say unchanged
+  else say 'update required'
+  fi
+}
+
+verify_checkpoint() {
+  local file=$1 release=$2 schema=$3 name=${1##*/} base=${1%.sql.gz}
+  [[ -f $file && ! -L $file ]] && gzip -t -- "$file" &&
+    gzip -dc -- "$file" | tail -n 1 | grep -q '^-- Dump completed' || return 1
+  if has_persistent_browser_media "$release"; then
+    local set=${base##*/} expected
+    expected=$(printf '%s\n' "$name" "$set.browser-media.tar.gz" "$set.app-media.tar.gz" "$set.browser-media.ndjson")
+    [[ $(cut -c67- "$base.sha256") == "$expected" ]] &&
+      (cd "$BACKUP_DIR" && sha256sum --check --strict --status -- "$set.sha256") &&
+      gzip -t -- "$base.browser-media.tar.gz" "$base.app-media.tar.gz" &&
+      tar -tzf "$base.browser-media.tar.gz" >/dev/null &&
+      tar -tzf "$base.app-media.tar.gz" >/dev/null &&
+      head -n 1 "$base.browser-media.ndjson" | node -e '
+        const record = JSON.parse(require("fs").readFileSync(0, "utf8"));
+        if (record.version !== 1 || record.release !== process.argv[1] ||
+            record.schema.at(-1) !== process.argv[2]) process.exit(1);
+      ' "$release" "$schema" || return 1
+  else
+    if [[ -f $base.browser-media.tar.gz ]]; then
+      gzip -t -- "$base.browser-media.tar.gz" && tar -tzf "$base.browser-media.tar.gz" >/dev/null || return 1
+    fi
+  fi
+}
+
+managed_checkpoint() {
+  local old=$1 name running
+  [[ -n $old ]] || { deployment_check SKIP "Empty installation: pre-deployment checkpoint"; return; }
+  running=$(compose_for "$old" ps --status running -q api) ||
+    fail backup_failed "Cannot determine whether the current API is running"
+  if [[ -n $running ]]; then
+    compose_for "$old" stop -t 75 api ||
+      fail backup_failed "Cannot quiesce the current API"
+  fi
+  if [[ -n $RESUME_EVENTS ]]; then
+    name=$(event_value "$RESUME_EVENTS" backup)
+    if [[ $name =~ ^emucat-db-[0-9]{8}T[0-9]{9}Z-${old:0:12}\.sql\.gz$ ]]; then BACKUP_FILE=$BACKUP_DIR/$name; fi
+  fi
+  if [[ -z $BACKUP_FILE ]]; then
+    backup_database_contents "${old:0:12}" "$old" ||
+      fail backup_failed "Managed checkpoint failed; no migration was attempted"
+  fi
+  emit backup "${BACKUP_FILE##*/}"
+  verify_checkpoint "$BACKUP_FILE" "$old" "$SCHEMA_BEFORE" ||
+    fail backup_verification_failed "The checkpoint components, archive integrity or release identity could not be verified"
+  deployment_check PASS "Checkpoint checksums and archive integrity (not a restore)"
+}
+
+managed_restore() (
+  if [[ -z $restore_image || -z $BACKUP_FILE ]]; then
+    deployment_check SKIP "Disposable restore: not requested or no previous data"
+    return
+  fi
+  if [[ -n $RESUME_EVENTS && $(event_value "$RESUME_EVENTS" restoreVerified) == true &&
+    $(event_value "$RESUME_EVENTS" restoreImage) == "$restore_image" ]]; then
+    emit restoreVerified true
+    emit restoreImage "$restore_image"
+    deployment_check SKIP "Disposable restore already verified for the reused checkpoint"
+    return
+  fi
+  local db="emucat-restore-$OPERATION_ID" id='' rows base version remote_version
+  # The isolated restore never trusts an operator-supplied database endpoint or publishes a port.
+  trap '[[ -z $id ]] || docker rm -fv "$id" >/dev/null 2>&1' EXIT
+  load_app_database
+  write_db_option_file
+  version=$(mariadb --defaults-extra-file="$DB_OPTION_FILE" --batch --skip-column-names -e 'SELECT VERSION()') ||
+    return 1
+  remove_db_option_file
+  [[ $version == "${restore_image#*:}"-* && $APP_DB_NAME =~ ^[a-zA-Z0-9_-]+$ ]] || return 1
+  id=$(docker run --detach --name "$db" --network none --label emucat.disposable-restore=true \
+    --env MARIADB_ALLOW_EMPTY_ROOT_PASSWORD=1 --env "MARIADB_DATABASE=$APP_DB_NAME" "$restore_image") || return 1
+  local deadline=$((SECONDS + 90))
+  until docker exec "$id" healthcheck.sh --connect --innodb_initialized >/dev/null 2>&1; do
+    ((SECONDS < deadline)) || return 1
+    sleep 1
+  done
+  remote_version=$(docker exec "$id" mariadb -uroot -BN -e 'SELECT VERSION()') || return 1
+  [[ $remote_version == "${restore_image#*:}"-* ]] || return 1
+  gzip -dc -- "$BACKUP_FILE" | docker exec -i "$id" mariadb -uroot --database="$APP_DB_NAME" || return 1
+  rows=$(docker exec "$id" mariadb -uroot --database="$APP_DB_NAME" -BN \
+    -e 'SELECT version FROM schema_migrations WHERE finished_at IS NOT NULL ORDER BY version') || return 1
+  [[ $rows == "$(<"$RELEASES/$PREVIOUS_RELEASE/migrations.txt")" ]] || return 1
+  base=${BACKUP_FILE%.sql.gz}
+  local part
+  for part in browser-media app-media; do
+    [[ -f $base.$part.tar.gz ]] || continue
+    mkdir -- "$DEPLOYMENT_TMP/$part" &&
+      tar -xzf "$base.$part.tar.gz" -C "$DEPLOYMENT_TMP/$part" --no-same-owner --no-same-permissions ||
+      return 1
+  done
+  emit restoreVerified true
+  emit restoreImage "$restore_image"
+  deployment_check PASS "Restored SQL to isolated MariaDB and extracted matched media into staging"
+)
+
+managed_qualification() {
+  local output
+  if [[ $QUALIFICATION_REQUIRED -eq 0 ]]; then
+    if [[ -n $DESCRIPTOR ]]; then
+      emit qualifications "$((${QUALIFICATION[3]} + ${QUALIFICATION[4]}))" "Previously verified release descriptor; publication skipped"
+      deployment_check SKIP "Qualification publication: descriptor already applied"
+    else
+      deployment_check SKIP "Qualification publication: no release descriptor"
+    fi
+    return
+  fi
+  output=$(
+    { printf '%s\n' "$ADMIN_PASSWORD"; cat -- "$PACKAGE_STAGED"; } |
+      compose_for "$TARGET" run --rm --no-deps -T --entrypoint sh api -eu -c '
+        export API_HOST=127.0.0.1 LOG_LEVEL=silent
+        node dist/server.js </dev/null >/tmp/emucat-deployment-api.log 2>&1 &
+        pid=$!
+        trap '\''kill "$pid" 2>/dev/null || :; wait "$pid" || :'\'' EXIT
+        n=0
+        until node -e "fetch(\"http://127.0.0.1:4000/api/v1/ready\").then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"; do
+          kill -0 "$pid" && [ "$n" -lt 30 ] || exit 1
+          n=$((n + 1))
+          sleep 1
+        done
+        node dist/browser-workbench/qualification-cli.js deploy "$@"
+      ' qualification "$admin" --approve "${QUALIFICATION[1]}" --impact "${QUALIFICATION[2]}" \
+        "${QUALIFICATION[@]:5}"
+  ) || fail qualification_failed "Qualification was refused or unconfirmed; resume with the same package to verify before publication"
+  unset ADMIN_PASSWORD
+  node -e '
+    const r = JSON.parse(process.argv[1]);
+    if (r.verified !== true || r.entries !== Number(process.argv[2])) process.exit(1)
+  ' "$output" "$((${QUALIFICATION[3]} + ${QUALIFICATION[4]}))" ||
+    fail qualification_failed "The qualification result did not confirm the expected scopes"
+  emit qualifications "$((${QUALIFICATION[3]} + ${QUALIFICATION[4]}))" "Verified against exact approved package and revision impact"
+  deployment_check PASS "Exact qualification publication and repeat verification"
+}
+
+managed_postflight() {
+  local component file origin ingress digest total=2
+  for component in api web; do
+    [[ $(running_revision "$component" "$TARGET") == "$TARGET" ]] ||
+      fail verification_failed "The running $component does not match the approved release"
+  done
+  emit runningCommit "$TARGET"
+  local applied
+  applied=$(applied_migrations) || fail schema_unknown "Cannot verify the deployed schema"
+  [[ $applied == "$(<"$RELEASES/$TARGET/migrations.txt")" ]] ||
+    fail schema_unknown "The deployed schema does not match the release migration list"
+  emit schemaAfter "$SCHEMA_EXPECTED"
+  deployment_check PASS "Installed images, API readiness and database schema $SCHEMA_EXPECTED"
+
+  local origins=()
+  for component in browser-runtime browser-construction-runtime; do
+    file=$RELEASES/$TARGET/$component-pin.json
+    if [[ ! -f $file ]]; then deployment_check SKIP "$component: no active pin"; continue; fi
+    if [[ $component == browser-runtime ]]; then
+      origin=$BROWSER_RUNTIME_ORIGIN
+      ingress=$RUNTIME_INGRESS
+    else
+      origin=$BROWSER_CONSTRUCTION_RUNTIME_ORIGIN
+      ingress=$CONSTRUCTION_RUNTIME_INGRESS
+    fi
+    digest=$(<"$RELEASES/$TARGET/$component.digest")
+    emit "$component" "$digest"
+    origins+=("$origin")
+    ((total += 1))
+    deployment_helper probe-runtime "$ingress" "$origin" "$PUBLIC_ORIGIN" "$file" ||
+      fail infrastructure_failed "$component internal origin did not meet the runtime policy"
+    deployment_check PASS "$component internal origin, CSP, immutable delivery and route isolation"
+    deployment_helper probe-runtime "$origin" "$origin" "$PUBLIC_ORIGIN" "$file" ||
+      fail infrastructure_failed "$component public origin did not meet the runtime policy"
+    deployment_check PASS "$component public origin, CSP, immutable delivery and route isolation"
+  done
+  deployment_helper probe-app "$INGRESS" "${origins[@]}" ||
+    fail infrastructure_failed "Internal application ingress or frame-src failed"
+  if [[ -n $PUBLIC_ORIGIN ]]; then
+    deployment_helper probe-app "$PUBLIC_ORIGIN" "${origins[@]}" ||
+      fail infrastructure_failed "Public application readiness or frame-src failed"
+    deployment_check PASS "Public and internal application readiness and frame-src"
+  else
+    deployment_check SKIP "Public application ingress: no PUBLIC_ORIGIN configured"
+  fi
+  local flags
+  flags=$(compose_for "$TARGET" exec -T api node --input-type=module -e '
+    import {loadConfig} from "./dist/config.js";
+    const c = loadConfig();
+    console.log(`${c.browserEmulationEnabled}/${c.browserServerPersistenceEnabled}`);
+  ' </dev/null) || fail feature_flag_failed "Cannot check the running API's feature flags"
+  [[ $flags == "${BROWSER_EMULATION_ENABLED:-false}/${BROWSER_SERVER_PERSISTENCE_ENABLED:-false}" ]] ||
+    fail feature_flag_failed "The running API's feature flags differ from the approved starting configuration"
+  emit featureFlags "$flags" "browser emulation/server persistence"
+  emit services "$total/$total" "Compose wait and active ingress checks"
+  deployment_check PASS "Browser and Server persistence settings unchanged"
+}
+
+render_deployment_report() {
+  local report=$OPERATIONS/$OPERATION_ID.report.json
+  deployment_helper report "$EVENTS_FILE" | write_atomic "$report" ||
+    { warn "Cannot write report; recover it from $EVENTS_FILE with deployment-report"; return; }
+  say "Deployment report: $report"
+  if [[ $(event_value "$EVENTS_FILE" done) == succeeded ]]; then
+    say "Owner acceptance: Pending"
+  fi
+}
+
+cmd_deployment_report() {
+  [[ $# == 1 && $1 =~ $UUID_RE ]] || abort "deployment-report takes one operation UUID"
+  local file=$OPERATIONS/$1.events
+  [[ -r $file ]] || abort "Operation $1 was not found"
+  local state='' pid
+  if [[ -z $(event_value "$file" done) ]] &&
+    flock --nonblock --shared "$LOCK_FILE" true 2>/dev/null; then
+    pid=$(event_value "$file" pid)
+    if [[ $pid =~ ^[0-9]+$ ]] && ! kill -0 "$pid" 2>/dev/null; then state=interrupted; fi
+  fi
+  deployment_helper report "$file" "$state"
+}

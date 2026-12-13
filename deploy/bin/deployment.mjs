@@ -1,0 +1,320 @@
+import { createHash } from 'node:crypto';
+import { closeSync, constants, fstatSync, openSync, readSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
+
+const MiB = 1024 * 1024;
+const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
+const digest = (value) => /^[a-f0-9]{64}$/.test(value);
+const scope = ({ profileId, revision, tupleId }) => `${profileId}/${revision}/${tupleId}`;
+const validScope = (value) =>
+  /^profile-[a-f0-9]{20}\/[1-9][0-9]*\/config-[a-f0-9]{20}$/.test(value);
+const requireCheck = (condition, message) => {
+  if (!condition) throw new Error(message);
+};
+
+function readBounded(path, limit = MiB) {
+  // Open without blocking on a FIFO; reject links before trusting a caller-supplied path.
+  const fd = openSync(
+    path,
+    constants.O_RDONLY | (constants.O_NONBLOCK ?? 0) | (constants.O_NOFOLLOW ?? 0),
+  );
+  try {
+    const stat = fstatSync(fd);
+    requireCheck(stat.isFile() && stat.size > 0 && stat.size <= limit, 'Invalid file size or type');
+    const buffer = Buffer.alloc(stat.size + 1);
+    let bytes = 0;
+    while (bytes < buffer.length) {
+      const count = readSync(fd, buffer, bytes, buffer.length - bytes);
+      if (count === 0) break;
+      bytes += count;
+    }
+    requireCheck(bytes === stat.size, 'File changed while being read');
+    return buffer.subarray(0, bytes);
+  } finally {
+    closeSync(fd);
+  }
+}
+
+function readInput() {
+  const buffer = Buffer.alloc(MiB + 1);
+  let length = 0;
+  while (length < buffer.length) {
+    const count = readSync(0, buffer, length, buffer.length - length);
+    if (!count) break;
+    length += count;
+  }
+  requireCheck(length <= MiB, 'Qualification package exceeds 1 MiB');
+  return buffer.subarray(0, length);
+}
+
+const json = (path, limit) => JSON.parse(readBounded(path, limit));
+
+export function releaseDescriptor(value) {
+  const {
+    version,
+    release,
+    packageSha256,
+    revisionImpactSha256,
+    experimental,
+    validated,
+    additions,
+  } = value;
+  requireCheck(
+    Object.keys(value).length === 7 &&
+      version === 1 &&
+      /^[A-Za-z0-9./-]{1,40}$/.test(release) &&
+      digest(packageSha256) &&
+      digest(revisionImpactSha256) &&
+      [experimental, validated].every((n) => Number.isInteger(n) && n >= 0) &&
+      experimental + validated > 0 &&
+      experimental + validated <= 130 &&
+      Array.isArray(additions) &&
+      additions.length <= validated &&
+      additions.every(validScope) &&
+      new Set(additions).size === additions.length,
+    'Invalid release qualification descriptor',
+  );
+  return value;
+}
+
+export function verifyPackage(bytes, release, pin) {
+  requireCheck(sha(bytes) === release.packageSha256, 'Qualification package checksum mismatch');
+  const p = JSON.parse(bytes);
+  requireCheck(
+    p.format === 'emucat.pcx86.qualification-review' &&
+      p.version === 1 &&
+      p.archiveSha256 === pin.archiveSha256 &&
+      p.profileSha256 === pin.profile?.sha256 &&
+      Array.isArray(p.entries) &&
+      p.entries.length === release.experimental + release.validated &&
+      p.entries.every(
+        (item) =>
+          validScope(scope(item)) &&
+          digest(item.definitionDigest) &&
+          digest(item.evidenceSha256) &&
+          item.result === 'passed' &&
+          Array.isArray(item.firmware),
+      ) &&
+      new Set(p.entries.map(scope)).size === p.entries.length &&
+      p.entries.filter(({ level }) => level === 'L2').length === release.experimental &&
+      p.entries.filter(({ level }) => level === 'L3').length === release.validated &&
+      release.additions.every((id) => p.entries.some((e) => scope(e) === id && e.level === 'L3')),
+    'Qualification package does not match the release, runtime pin or approved scopes',
+  );
+  return p;
+}
+
+export function verifyCatalog(snapshot, evidence, release) {
+  requireCheck(
+    snapshot.format === 'emucat.pcx86.catalog-snapshot' && snapshot.version === 1,
+    'Invalid construction catalog census',
+  );
+  const members = new Map(snapshot.memberships.map((item) => [scope(item), item]));
+  const additions = new Set(release.additions);
+  for (const entry of evidence.entries) {
+    const id = scope(entry);
+    const item = members.get(id);
+    requireCheck(
+      item?.attachedDigest === entry.definitionDigest &&
+        (item.state === 'published' || (item.state === 'draft' && additions.has(id))),
+      `Catalog membership does not match: ${id}`,
+    );
+    for (const asset of entry.firmware) {
+      requireCheck(
+        snapshot.firmware.some(
+          (row) =>
+            row.tupleId === entry.tupleId &&
+            row.assetId === asset.assetId &&
+            row.retired === 0 &&
+            row.originalSha256 === asset.originalSha256 &&
+            row.decodedSha256 === asset.decodedSha256,
+        ),
+        `Catalog firmware does not match: ${id}`,
+      );
+    }
+    if (entry.diskTemplateId)
+      requireCheck(
+        snapshot.disks.some(
+          (row) =>
+            row.tupleId === entry.tupleId &&
+            row.controllerIndex === 0 &&
+            row.slot === 0 &&
+            row.retired === 0 &&
+            row.templateId === entry.diskTemplateId,
+        ),
+        `Catalog disk does not match: ${id}`,
+      );
+  }
+}
+
+function request(origin, route, { host, method = 'GET' } = {}) {
+  const result = spawnSync(
+    'curl',
+    [
+      '--silent',
+      '--show-error',
+      '--max-time',
+      '10',
+      '--max-filesize',
+      String(MiB),
+      '--dump-header',
+      '-',
+      ...(host ? ['--header', `Host: ${host}`] : []),
+      '--request',
+      method,
+      `${origin}${route}`,
+    ],
+    { maxBuffer: 2 * MiB },
+  );
+  requireCheck(result.status === 0, 'HTTP transport failed');
+  const raw = result.stdout;
+  const end = raw.indexOf('\r\n\r\n');
+  requireCheck(end >= 0, 'Invalid HTTP response');
+  const [status, ...headers] = raw.subarray(0, end).toString('latin1').split('\r\n');
+  const values = (name) =>
+    headers
+      .filter((line) => line.toLowerCase().startsWith(`${name}:`))
+      .map((line) => line.slice(name.length + 1).trim());
+  return { status: Number(status.split(' ')[1]), values, body: raw.subarray(end + 4) };
+}
+
+const directive = (response, name) =>
+  response
+    .values('content-security-policy')
+    .flatMap((value) => value.split(';').map((part) => part.trim().split(/\s+/)))
+    .filter(([key]) => key === name)
+    .map(([, ...tokens]) => tokens.sort().join(' '));
+
+function probeApplication(origin, runtimeOrigins) {
+  const ready = request(origin, '/api/v1/ready');
+  requireCheck(
+    ready.status === 200 && JSON.parse(ready.body).status === 'ready',
+    'API/database not ready',
+  );
+  if (!runtimeOrigins.length) return;
+  const page = request(origin, '/');
+  const expected = [...runtimeOrigins].sort().join(' ');
+  requireCheck(
+    page.status === 200 &&
+      directive(page, 'frame-src').includes(expected) &&
+      directive(page, 'frame-src').every((value) => value === expected),
+    'Unexpected app frame-src',
+  );
+}
+
+function probeRuntime(ingress, origin, appOrigin, pin) {
+  const prefix = `/${pin.archiveSha256}`;
+  const host = new URL(origin).hostname;
+  for (const [path, status, method] of [
+    [`${prefix}/runtime.html`, 200, 'GET'],
+    [`${prefix}/manifest.json`, 200, 'GET'],
+    [`${prefix}/unknown-asset`, 404, 'GET'],
+    ['/api/v1/ready', 404, 'GET'],
+    [`/${'0'.repeat(64)}/runtime.html`, 404, 'GET'],
+    [`${prefix}/runtime.html`, 403, 'POST'],
+  ]) {
+    const reply = request(ingress, path, { host, method });
+    requireCheck(reply.status === status, `Unexpected HTTP status for ${method} ${path}`);
+    requireCheck(!reply.values('set-cookie').length, 'Runtime must not set cookies');
+    if (status === 200) {
+      requireCheck(
+        directive(reply, 'frame-ancestors').length > 0 &&
+          directive(reply, 'frame-ancestors').every((value) => value === appOrigin) &&
+          directive(reply, 'default-src').includes("'none'") &&
+          reply.values('cache-control').some((value) => /(?:^|,\s*)immutable(?:,|$)/i.test(value)),
+        'Unexpected runtime frame-ancestors, CSP or cache policy',
+      );
+      if (path.endsWith('manifest.json') && pin.manifestSha256)
+        requireCheck(
+          sha(reply.body) === pin.manifestSha256,
+          'Served runtime manifest digest mismatch',
+        );
+    }
+  }
+}
+
+function report(raw, state) {
+  const fields = {};
+  const checks = [];
+  const errors = [];
+  for (const line of raw.trimEnd().split('\n')) {
+    const [at, key, value, reason] = line.split('\t');
+    if (key === 'check') checks.push({ at, status: value, reason });
+    else if (key === 'error') errors.push({ at, code: value, reason });
+    else if (key !== 'pid') fields[key] = value;
+  }
+  return {
+    ...fields,
+    overallStatus:
+      fields.done === 'succeeded'
+        ? 'completed'
+        : fields.maintenance === 'true'
+          ? 'recovery_required'
+          : fields.done === 'failed'
+            ? 'failed'
+            : state || 'in_progress',
+    ...(state ? { processStatus: state } : {}),
+    checks,
+    errors,
+  };
+}
+
+function main([command, ...args]) {
+  switch (command) {
+    case 'descriptor': {
+      const d = releaseDescriptor(json(args[0]));
+      console.log(
+        [
+          d.release,
+          d.packageSha256,
+          d.revisionImpactSha256,
+          d.experimental,
+          d.validated,
+          ...d.additions,
+        ].join('\n'),
+      );
+      break;
+    }
+    case 'package': {
+      const bytes = args[1] === '-' ? readInput() : readBounded(args[1]);
+      verifyPackage(bytes, releaseDescriptor(json(args[0])), json(args[2]));
+      process.stdout.write(bytes);
+      break;
+    }
+    case 'input':
+      process.stdout.write(readBounded(args[0]));
+      break;
+    case 'catalog': {
+      const d = releaseDescriptor(json(args[0]));
+      verifyCatalog(
+        json(args[3], 16 * MiB),
+        verifyPackage(readBounded(args[1]), d, json(args[2])),
+        d,
+      );
+      break;
+    }
+    case 'probe-app':
+      probeApplication(args[0], args.slice(1).filter(Boolean));
+      break;
+    case 'probe-runtime':
+      probeRuntime(args[0], args[1], args[2], json(args[3]));
+      break;
+    case 'report':
+      console.log(JSON.stringify(report(readBounded(args[0]).toString(), args[1]), null, 2));
+      break;
+    default:
+      throw new Error('Unknown deployment helper command');
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  try {
+    main(process.argv.slice(2));
+  } catch (error) {
+    console.error(
+      `Deployment verification failed: ${error instanceof SyntaxError ? 'invalid JSON' : error.message}`,
+    );
+    process.exitCode = 1;
+  }
+}

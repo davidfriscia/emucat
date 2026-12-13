@@ -315,7 +315,7 @@ prepare_browser_runtime() {
   [[ -d $EMUCAT_RUNTIME_CACHE && ! -L $EMUCAT_RUNTIME_CACHE ]] ||
     fail configuration_invalid "The browser runtime cache is missing; run emucatctl install"
   say "Verifying the pinned browser runtime"
-  digest=$(node "$TOOLING/bin/browser-runtime.mjs" acquire "$pin" "$EMUCAT_RUNTIME_CACHE") ||
+  digest=$(node "$TOOLING_DIR/bin/browser-runtime.mjs" acquire "$pin" "$EMUCAT_RUNTIME_CACHE") ||
     fail runtime_acquisition_failed "Cannot verify the pinned browser runtime; the active release is unchanged"
   [[ $digest =~ ^[a-f0-9]{64}$ ]] || fail runtime_acquisition_failed "Runtime verifier did not return a digest"
   protocol=$(node -e 'process.stdout.write(String(require(process.argv[1]).bridgeProtocol))' "$pin") ||
@@ -359,7 +359,7 @@ prepare_construction_runtime() {
   node -e 'const p = require(process.argv[1]); if (p.bridgeProtocol !== 3 || p.adapterCompatibility !== 3) process.exit(1)' "$pin" ||
     fail configuration_invalid "ABI 3 requires an exact protocol 3 / adapter 3 pin"
   say "Verifying the separately pinned ABI 3 browser runtime"
-  digest=$(node "$TOOLING/bin/browser-runtime.mjs" acquire "$pin" "$EMUCAT_RUNTIME_CACHE") ||
+  digest=$(node "$TOOLING_DIR/bin/browser-runtime.mjs" acquire "$pin" "$EMUCAT_RUNTIME_CACHE") ||
     fail runtime_acquisition_failed "Cannot verify the ABI 3 browser runtime; the active release is unchanged"
   [[ $digest =~ ^[a-f0-9]{64}$ ]] || fail runtime_acquisition_failed "Runtime verifier did not return a digest"
   host=${origin#https://}
@@ -382,7 +382,7 @@ verify_cached_runtime() {
   local dir=$RELEASES/$1 digest name
   for name in browser-runtime browser-construction-runtime; do
     [[ -f $dir/$name-pin.json ]] || continue
-    digest=$(node "$TOOLING/bin/browser-runtime.mjs" verify "$dir/$name-pin.json" "$EMUCAT_RUNTIME_CACHE") ||
+    digest=$(node "$TOOLING_DIR/bin/browser-runtime.mjs" verify "$dir/$name-pin.json" "$EMUCAT_RUNTIME_CACHE") ||
       return 1
     [[ -f $dir/$name.digest && $(<"$dir/$name.digest") == "$digest" ]] || return 1
     if [[ $name == browser-construction-runtime ]]; then
@@ -463,6 +463,11 @@ acquire_lock() {
   mkdir -p -- "$STATE"
   exec 9>>"$LOCK_FILE"
   flock --nonblock 9 || return 1
+}
+
+guard_pending_deployment() {
+  [[ ! -f $STATE/deployment.pending ]] ||
+    abort "A deployment is incomplete. Resume it or use rollback-app and the recovery guide."
 }
 
 ingress_ready() {
@@ -560,6 +565,8 @@ on_exit() {
   local status=$?
   set +e
   remove_db_option_file
+  [[ -z ${DEPLOYMENT_TMP:-} ]] || rm -rf -- "$DEPLOYMENT_TMP"
+  unset ADMIN_PASSWORD
   [[ -n $EVENTS_FILE && $FINISHED -eq 0 ]] || return
   if [[ $status -eq 0 ]]; then
     return
@@ -570,10 +577,28 @@ on_exit() {
   fi
   emit error "$FAIL_CODE" "$FAIL_MESSAGE"
   printf 'error: %s\n' "$FAIL_MESSAGE" >&2
-  restore_previous_release
+  if [[ ${MANAGED:-0} == 1 ]]; then
+    emit installedCommit "$(current_commit)"
+    emit runningCommit "$(running_revision api "${TARGET:-}" || true)"
+    deployment_check FAIL "$FAIL_MESSAGE"
+    if [[ ${MAINTENANCE:-0} == 1 ]]; then
+      if [[ $ACTIVATION_STARTED == 1 ]]; then
+        compose_for "$TARGET" stop -t 75 api ||
+          emit warning api_not_quiesced "Stop the target API before attempting recovery"
+      fi
+      emit recovery "update --expect $TARGET --resume $OPERATION_ID" "Repeat any original qualification and risk options; see the deployment guide"
+      emit rollback unsafe "Managed deployment did not complete; no automatic rollback"
+      say "Deployment incomplete. Resume operation $OPERATION_ID or follow the recovery guide."
+    else
+      emit rollback not_needed
+    fi
+  else
+    restore_previous_release
+  fi
   emit stage failed "$FAIL_MESSAGE"
   emit 'done' failed
   FINISHED=1
+  [[ ${MANAGED:-0} != 1 ]] || render_deployment_report
 }
 
 finish_success() {
@@ -738,9 +763,13 @@ prune_backups() {
 }
 
 applied_migrations() {
+  local query='SELECT version FROM schema_migrations ORDER BY version'
+  if [[ ${1:-} == finished ]]; then
+    query='SELECT version FROM schema_migrations WHERE finished_at IS NOT NULL ORDER BY version'
+  fi
   write_db_option_file
   mariadb --defaults-extra-file="$DB_OPTION_FILE" --batch --skip-column-names \
-    --database="$APP_DB_NAME" -e 'SELECT version FROM schema_migrations ORDER BY version'
+    --database="$APP_DB_NAME" -e "$query"
   local status=$?
   remove_db_option_file
   return $status
@@ -831,7 +860,12 @@ Usage: emucatctl <command> [options]
   status [--json]         Show the deployed release, containers and health.
   check-update [--json]   Fetch the configured branch and report whether an update is available.
   update [--yes] [--expect COMMIT]
-                          Deploy the newest commit of the configured branch.
+         [--qualification-package FILE --admin USER] [--password-stdin]
+         [--restore-image mariadb:VERSION] [--allow-infrastructure] [--persistent-storage-change]
+         [--resume OPERATION]
+                          Deploy the approved tip; sudo refreshes the installed CLI from that commit.
+  deployment-report OPERATION
+                          Show the operation summary as JSON.
   reconfigure [api] [--yes]
                           Reapply configuration to the installed release, without building or migrating.
   backup                  Back up the database and release-specific application media.
@@ -913,24 +947,48 @@ JSON
 
 cmd_update() {
   local expect='' yes=0 requested_by="cli:${SUDO_USER:-${USER:-unknown}}" source current started
+  local package='' admin='' password_stdin=0 restore_image='' allow_infrastructure=0 persistent_change=0
+  local resume='' requested_operation='' target_descriptor='' observed=''
+  local MANAGED=0 MAINTENANCE=0 QUALIFICATION_REQUIRED=0 SCHEMA_BEFORE='' SCHEMA_EXPECTED=''
+  local RESUME_EVENTS='' DESCRIPTOR='' PACKAGE_STAGED='' DEPLOYMENT_TMP='' ADMIN_PASSWORD=''
+  local -a QUALIFICATION=()
   while (($#)); do
     case $1 in
-      --expect) expect=${2:-}; shift 2 ;;
-      --operation) OPERATION_ID=${2:-}; shift 2 ;;
-      --requested-by) requested_by=${2:-}; shift 2 ;;
+      --expect|--operation|--requested-by|--qualification-package|--admin|--restore-image|--resume)
+        [[ $# -ge 2 && $2 != --* ]] || abort "$1 requires a value"
+        if [[ $1 == --expect ]]; then
+          [[ $2 =~ $COMMIT_RE ]] || abort "--expect must be a full lowercase commit ID"
+        else
+          [[ -n $2 ]] || abort "$1 requires a value"
+        fi
+        case $1 in
+          --expect) expect=$2 ;;
+          --operation) OPERATION_ID=$2; requested_operation=$2 ;;
+          --requested-by) requested_by=$2 ;;
+          --qualification-package) package=$2 ;;
+          --admin) admin=$2 ;;
+          --restore-image) restore_image=$2 ;;
+          --resume) resume=$2 ;;
+        esac
+        shift 2 ;;
+      --password-stdin) password_stdin=1; shift ;;
+      --allow-infrastructure) allow_infrastructure=1; shift ;;
+      --persistent-storage-change) persistent_change=1; shift ;;
       --yes) yes=1; shift ;;
       *) abort "unknown option $1" ;;
     esac
   done
   [[ -z $expect || $expect =~ $COMMIT_RE ]] || abort "--expect must be a full lowercase commit ID"
+  [[ -z $resume || $resume =~ $UUID_RE ]] || abort "--resume must be a lowercase UUID"
+  [[ -z $restore_image || $restore_image =~ ^mariadb:[0-9]+\.[0-9]+\.[0-9]+$ ]] ||
+    abort "--restore-image requires an exact mariadb:MAJOR.MINOR.PATCH image tag"
+  [[ $password_stdin == 0 || $yes == 1 ]] || abort "--password-stdin requires --yes"
+  [[ -z $package || $package == /* ]] || abort "--qualification-package requires an absolute path"
   requested_by=${requested_by//[^A-Za-z0-9._:-]/_}
   requested_by=${requested_by:0:64}
-  # From the deployment service there is no terminal, and it always passes --expect.
-  [[ $yes -eq 1 || -n $OPERATION_ID ]] ||
-    confirm "Deploy the newest commit of $EMUCAT_BRANCH to $EMUCAT_ENVIRONMENT? The application may be briefly unavailable."
-
   start_operation "$requested_by"
   trap on_exit EXIT
+  trap 'fail interrupted "Deployment was interrupted"' INT TERM HUP
   if ! acquire_lock; then
     FAIL_CODE=update_in_progress
     FAIL_MESSAGE="Another update holds the deployment lock"
@@ -978,43 +1036,97 @@ cmd_update() {
   if [[ -n $expect && $expect != "$TARGET" ]]; then
     fail target_changed "Branch $EMUCAT_BRANCH has moved since it was checked. Check for updates again."
   fi
-  if [[ $TARGET == "$current" && $(running_revision api "$current") == "$current" ]] && ingress_ready; then
+  if git_repo cat-file -e "$TARGET:deploy/bin/deployment.sh" 2>/dev/null; then
+    MANAGED=1
+    [[ -n ${DEPLOYMENT_FUNCTIONS_LOADED:-} ]] ||
+      fail tooling_update_required "Run the approved tooling bootstrap before updating to this release"
+    DEPLOYMENT_TMP=$(mktemp -d "$STATE/.deployment.XXXXXXXX")
+    local PUBLIC_ORIGIN='' BROWSER_RUNTIME_ORIGIN='' BROWSER_CONSTRUCTION_RUNTIME_ORIGIN=''
+    local BROWSER_EMULATION_ENABLED='' BROWSER_SERVER_PERSISTENCE_ENABLED=''
+    read_env_file "$EMUCAT_APP_ENV_FILE" '^(PUBLIC_ORIGIN|BROWSER_RUNTIME_ORIGIN|BROWSER_CONSTRUCTION_RUNTIME_ORIGIN|BROWSER_EMULATION_ENABLED|BROWSER_SERVER_PERSISTENCE_ENABLED)$'
+    if git_repo cat-file -e "$TARGET:deploy/release-qualification.json" 2>/dev/null; then
+      target_descriptor=$(git_repo show "$TARGET:deploy/release-qualification.json")
+    fi
+    managed_init "$current" "$requested_operation" "$target_descriptor"
+  else
+    guard_pending_deployment
+    [[ -z $package && -z $resume && -z $restore_image && $allow_infrastructure == 0 && $persistent_change == 0 ]] ||
+      fail tooling_update_required "The target does not support managed updates"
+    [[ $yes -eq 1 || -n $requested_operation ]] ||
+      confirm "Deploy $TARGET to $EMUCAT_ENVIRONMENT? The application may be briefly unavailable."
+  fi
+  if [[ $TARGET == "$current" && -z $RESUME_EVENTS && $QUALIFICATION_REQUIRED == 0 &&
+    $(running_revision api "$current") == "$current" ]] && ingress_ready; then
     if verify_cached_runtime "$current" && runtime_ready "$current"; then
+      if [[ $MANAGED == 1 ]]; then
+        SCHEMA_EXPECTED=$(tail -n 1 "$RELEASES/$TARGET/migrations.txt")
+        emit schemaBefore "$SCHEMA_EXPECTED"
+        managed_qualification
+        managed_postflight
+        emit installedCommit "$TARGET"
+        deployment_check SKIP "Already deployed: no new checkpoint or disposable restore"
+        rm -rf -- "$DEPLOYMENT_TMP"
+        DEPLOYMENT_TMP=''
+      fi
       finish_success up_to_date "$TARGET is already deployed and healthy"
+      [[ $MANAGED == 0 ]] || render_deployment_report
       return 0
     fi
   fi
 
   source=$BUILDS/$TARGET
   export_source "$TARGET" "$source" || fail fetch_failed "Cannot export commit $TARGET"
+  if [[ $MANAGED == 1 ]]; then managed_plan "$source" "$PREVIOUS_RELEASE"; fi
 
   stage building "API and web images"
-  prepare_browser_runtime "$source" "$RELEASES/$TARGET"
-  started=$(now_iso)
-  for component in api web; do
+  if [[ -z $RESUME_EVENTS || $(event_value "$RESUME_EVENTS" prepared) != true ]] ||
+    ! image_exists "emucat-api:$TARGET" || ! image_exists "emucat-web:$TARGET"; then
+    prepare_browser_runtime "$source" "$RELEASES/$TARGET"
+    started=$(now_iso)
+    for component in api web; do
     docker build --file "$source/deploy/docker/$component.Dockerfile" --target runtime \
       --tag "emucat-$component:$TARGET" --build-arg "EMUCAT_COMMIT=$TARGET" \
       --build-arg "EMUCAT_BUILD_TIME=$started" "$source" ||
       fail build_failed "The $component image did not build"
-  done
+    done
 
-  stage testing
-  if [[ $EMUCAT_VERIFY == true ]]; then
+    stage testing
+    if [[ $EMUCAT_VERIFY == true ]]; then
     for component in api web; do
       docker build --file "$source/deploy/docker/$component.Dockerfile" --target verify "$source" ||
         fail test_failed "The $component checks failed"
     done
+      if [[ $MANAGED == 1 ]]; then deployment_check PASS "Image build and target verification"; fi
+    else
+      say "Skipped: EMUCAT_VERIFY is not true"
+      if [[ $MANAGED == 1 ]]; then deployment_check SKIP "Image verification disabled by host configuration"; fi
+    fi
+    mkdir -p -- "$RELEASES/$TARGET"
+    cp -- "$source/deploy/compose.yaml" "$RELEASES/$TARGET/compose.yaml"
+    (cd "$source/apps/api/migrations" && for file in *.sql; do printf '%s\n' "${file%.sql}"; done) \
+      >"$RELEASES/$TARGET/migrations.txt"
+    compose_for "$TARGET" config --quiet || fail configuration_invalid "The Compose configuration is invalid"
   else
-    say "Skipped: EMUCAT_VERIFY is not true"
+    verify_cached_runtime "$TARGET" || fail runtime_acquisition_failed "Prepared runtime failed re-verification"
+    deployment_check SKIP "Resume reuses verified release preparation and available images"
   fi
-  mkdir -p -- "$RELEASES/$TARGET"
-  cp -- "$source/deploy/compose.yaml" "$RELEASES/$TARGET/compose.yaml"
-  (cd "$source/apps/api/migrations" && for file in *.sql; do printf '%s\n' "${file%.sql}"; done) \
-    >"$RELEASES/$TARGET/migrations.txt"
-  compose_for "$TARGET" config --quiet || fail configuration_invalid "The Compose configuration is invalid"
+  emit prepared true
 
   stage backing_up_database
-  if [[ -n ${current:-} ]] || [[ -n $(applied_migrations 2>/dev/null || true) ]]; then
+  if [[ $MANAGED == 1 ]]; then
+    if [[ -z $PREVIOUS_RELEASE && -n $(applied_migrations 2>/dev/null || true) ]]; then
+      fail recovery_required "Existing data has no installed release; cannot take a matched checkpoint"
+    fi
+    if [[ -n $RESUME_EVENTS ]]; then
+      emit backup "$(event_value "$RESUME_EVENTS" backup)"
+      emit migrationAttempted "$(event_value "$RESUME_EVENTS" migrationAttempted)"
+    fi
+    emit maintenance true
+    printf '%s\n' "$OPERATION_ID" | write_atomic "$STATE/deployment.pending"
+    MAINTENANCE=1
+    managed_checkpoint "$PREVIOUS_RELEASE"
+    managed_restore || fail restore_failed "Disposable restore failed; the checkpoint remains unchanged"
+  elif [[ -n ${current:-} ]] || [[ -n $(applied_migrations 2>/dev/null || true) ]]; then
     if [[ -n ${current:-} ]] && has_persistent_browser_media "$current"; then
       local running_api
       running_api=$(compose_for "$current" ps --status running -q api) ||
@@ -1039,14 +1151,31 @@ cmd_update() {
   stage applying_migrations
   MIGRATIONS_STARTED=1
   local output
-  if ! output=$(compose_for "$TARGET" run --rm --no-deps -T api node dist/db/migrate-cli.js 2>&1); then
-    say "$output"
+  local can_run_migrations=1
+  if [[ -n $RESUME_EVENTS && $(event_value "$RESUME_EVENTS" migrationAttempted) == true ]]; then
+    observed=$(applied_migrations finished) || fail schema_unknown "Cannot inspect schema after an interrupted migration"
+    if [[ $observed == "$(<"$RELEASES/$TARGET/migrations.txt")" ]]; then
+      can_run_migrations=0
+      deployment_check SKIP "Resume: all target migrations already completed"
+    else
+      emit migrationAttempted true
+      fail recovery_required "Prior migration was not confirmed. Use matched recovery or review the migration state before retrying"
+    fi
+  fi
+  emit migrationAttempted true
+  if [[ $can_run_migrations == 1 ]] &&
+    ! output=$(compose_for "$TARGET" run --rm --no-deps -T api node dist/db/migrate-cli.js 2>&1); then
+    output=${output:-}
+    [[ -z $output ]] || say "$output"
     MIGRATIONS_APPLIED=1
     fail migration_failed "Database migrations failed. Restore ${BACKUP_FILE:+${BACKUP_FILE##*/} }before retrying"
   fi
   say "$output"
   if [[ $output == *'Applied '[1-9]* ]]; then
     MIGRATIONS_APPLIED=1
+  fi
+  if [[ $MANAGED == 1 ]]; then
+    managed_qualification
   fi
 
   stage starting_services
@@ -1056,11 +1185,25 @@ cmd_update() {
 
   stage health_checking
   smoke_test "$TARGET"
+  if [[ $MANAGED == 1 ]]; then
+    managed_postflight
+    [[ -z $DESCRIPTOR ]] || cp -- "$DESCRIPTOR" "$RELEASES/$TARGET/verified-release-qualification.json"
+  fi
 
-  record_release "$TARGET" "${current:-}"
+  record_release "$TARGET" "$PREVIOUS_RELEASE"
   rm -rf -- "$source"
-  prune_images "$TARGET" "${current:-}"
+  prune_images "$TARGET" "$PREVIOUS_RELEASE"
+  if [[ $MANAGED == 1 ]]; then
+    emit installedCommit "$TARGET"
+    rm -rf -- "$DEPLOYMENT_TMP"
+    DEPLOYMENT_TMP=''
+  fi
   finish_success updated "Deployed $TARGET"
+  if [[ $MANAGED == 1 ]]; then
+    rm -- "$STATE/deployment.pending"
+    emit maintenance false
+    render_deployment_report
+  fi
 }
 
 cmd_reconfigure() {
@@ -1077,6 +1220,7 @@ cmd_reconfigure() {
     "Reapply configuration to ${scope:-the installed application}? Finish active sessions and transfers first; services may be briefly unavailable."
 
   acquire_lock || { say "The deployment lock is busy; wait for the other operation." >&2; exit $EXIT_BUSY; }
+  guard_pending_deployment
   release=$(current_commit)
   [[ -n $release ]] || abort "no release is installed; run emucatctl update first"
   dir=$RELEASES/$release
@@ -1161,6 +1305,7 @@ cmd_reconfigure() {
 
 cmd_backup() {
   acquire_lock || { say "An update is in progress." >&2; exit $EXIT_BUSY; }
+  guard_pending_deployment
   backup_database manual "$(current_commit)" || abort "the backup failed"
   say "Backup written to $BACKUP_FILE"
   [[ ! -f ${BACKUP_FILE%.sql.gz}.browser-media.tar.gz ]] ||
@@ -1170,6 +1315,7 @@ cmd_backup() {
 cmd_gc_browser_media() {
   local current
   acquire_lock || { say "An update is in progress." >&2; exit $EXIT_BUSY; }
+  guard_pending_deployment
   current=$(current_commit)
   [[ -n $current ]] && has_persistent_browser_media "$current" || abort "No persistent browser media release is deployed"
   with_api_stopped "$current" compose_for "$current" run --rm --no-deps -T api \
@@ -1182,6 +1328,7 @@ cmd_import_browser_reference() {
   [[ $EMUCAT_ENVIRONMENT == test && $EMUCAT_BRANCH == develop ]] ||
     abort "reference machine import is for MARS / develop only"
   acquire_lock || { say "An update is in progress." >&2; exit $EXIT_BUSY; }
+  guard_pending_deployment
   local current
   current=$(current_commit)
   [[ -n $current && -f $RELEASES/$current/browser-runtime-pin.json ]] &&
@@ -1199,6 +1346,7 @@ cmd_import_browser_library() {
   [[ ( $# == 0 || ( $# == 2 && $1 == --expect && $2 =~ ^[0-9a-f]{64}$ ) ) && ! -t 0 ]] ||
     abort "pass the library package on stdin: emucatctl import-browser-library [--expect SHA256] < PACKAGE"
   acquire_lock || { say "An update is in progress." >&2; exit $EXIT_BUSY; }
+  guard_pending_deployment
   local current
   current=$(current_commit)
   [[ -n $current ]] && ingress_ready &&
@@ -1219,6 +1367,7 @@ cmd_import_browser_construction() {
   [[ $# == 2 && $1 == --expect && $2 =~ ^[0-9a-f]{64}$ && ! -t 0 ]] ||
     abort "pass the reviewed package on stdin: emucatctl import-browser-construction --expect SHA256 < PACKAGE"
   acquire_lock || { say "An update is in progress." >&2; exit $EXIT_BUSY; }
+  guard_pending_deployment
   local current
   current=$(current_commit)
   [[ -n $current ]] && ingress_ready &&
@@ -1252,6 +1401,7 @@ cmd_export_browser_construction() {
 cmd_qualify_browser_construction() {
   [[ ! -t 0 ]] || abort "send the administrator password line followed by the evidence package on stdin"
   acquire_lock || { say "An update is in progress." >&2; exit $EXIT_BUSY; }
+  guard_pending_deployment
   local current
   current=$(current_commit)
   [[ -n $current ]] && ingress_ready &&
@@ -1263,7 +1413,7 @@ cmd_qualify_browser_construction() {
 }
 
 cmd_rollback() {
-  local to='' yes=0 current applied version
+  local to='' yes=0 current applied version pending='' failed_target=''
   while (($#)); do
     case $1 in
       --to) to=${2:-}; shift 2 ;;
@@ -1271,16 +1421,28 @@ cmd_rollback() {
       *) abort "unknown option $1" ;;
     esac
   done
+  acquire_lock || { say "An update is in progress." >&2; exit $EXIT_BUSY; }
   current=$(current_commit)
   [[ -n $current ]] || abort "nothing is deployed"
-  [[ -n $to ]] || to=$(previous_commit)
+  if [[ -f $STATE/deployment.pending ]]; then
+    pending=$(<"$STATE/deployment.pending")
+    [[ $pending =~ $UUID_RE ]] || abort "Invalid pending deployment record"
+    local origin
+    origin=$(event_value "$OPERATIONS/$pending.events" from)
+    failed_target=$(event_value "$OPERATIONS/$pending.events" target)
+    [[ -n $to && $to == "$origin" ]] ||
+      abort "Interrupted deployment: pass --to with its exact previous release: $origin"
+    [[ $(applied_migrations) == $(applied_migrations finished) ]] ||
+      abort "An unfinished migration prevents application rollback; use matched recovery"
+  else
+    [[ -n $to ]] || to=$(previous_commit)
+  fi
   [[ $to =~ $COMMIT_RE ]] || abort "no previous release is recorded; pass --to with a full commit ID"
-  [[ $to != "$current" ]] || abort "$to is already deployed"
+  [[ $to != "$current" || -n $pending ]] || abort "$to is already deployed"
   [[ -f $RELEASES/$to/compose.yaml && -f $RELEASES/$to/migrations.txt ]] ||
     abort "$to was never deployed here"
   image_exists "emucat-api:$to" && image_exists "emucat-web:$to" ||
     abort "the images of $to are no longer available; deploy it with an update instead"
-  acquire_lock || { say "An update is in progress." >&2; exit $EXIT_BUSY; }
 
   applied=$(applied_migrations) || abort "cannot read the applied migrations from the database"
   while IFS= read -r version; do
@@ -1300,13 +1462,21 @@ cmd_rollback() {
   emit from "$current"
   emit target "$to"
   PREVIOUS_RELEASE=$current
+  if [[ -n $pending ]]; then
+    # A failed recovery attempt must not start either API automatically.
+    MIGRATIONS_APPLIED=1
+  fi
   stage starting_services "rolling back to $to"
   ACTIVATION_STARTED=1
   compose_for "$to" up --detach --wait --wait-timeout "$EMUCAT_HEALTH_TIMEOUT_SECONDS" --remove-orphans ||
     fail start_failed "The release $to did not become healthy"
   stage health_checking
   smoke_test "$to"
-  record_release "$to" "$current"
+  if [[ $current != "$to" ]]; then record_release "$to" "$current"; fi
+  if [[ -n $pending ]]; then
+    rm -- "$STATE/deployment.pending"
+    emit recoveredOperation "$pending" "$failed_target was not declared deployed"
+  fi
   finish_success updated "Rolled back to $to"
 }
 
@@ -1336,6 +1506,9 @@ cmd_status() {
     say "WARNING: the running containers are not the recorded release. Run emucatctl update."
   say "Ready (ingress):  $healthy ($INGRESS)"
   say "Update running:   $active"
+  if [[ -r $STATE/deployment.pending ]]; then
+    say "Pending recovery: $(<"$STATE/deployment.pending")"
+  fi
   local events
   events=$(ls -t "$OPERATIONS"/*.events 2>/dev/null | head -n 1 || true)
   if [[ -n $events ]]; then
@@ -1717,12 +1890,7 @@ cmd_install() {
   say "Tooling (root-owned, so the deployment account cannot change what it runs)"
   staged=$(mktemp -d "$EMUCAT_ROOT/tooling.XXXXXX")
   install -d -m 0755 "$staged/bin" "$staged/deployer" "$staged/systemd"
-  install -m 0755 "$source/deploy/bin/emucatctl" "$staged/bin/emucatctl"
-  install -m 0644 "$source/deploy/bin/browser-runtime.mjs" "$staged/bin/browser-runtime.mjs"
-  install -m 0644 "$source/deploy/bin/browser-runtime-abi3.mjs" "$staged/bin/browser-runtime-abi3.mjs"
-  install -d -m 0755 "$staged/bin/pcx86-abi3"
-  install -m 0644 "$source/deploy/bin/pcx86-abi3/"{manifest,profile}.schema.json \
-    "$source/deploy/bin/pcx86-abi3/LICENSE.txt" "$staged/bin/pcx86-abi3/"
+  cp -R -- "$source/deploy/bin/." "$staged/bin/"
   # The deployment service, compiled to plain JavaScript in a container from this checkout's lockfile, so
   # that the host's Node.js needs no TypeScript support, global packages or node_modules. Built before
   # anything is replaced: a failed build leaves the installed tooling as it was.
@@ -1805,7 +1973,13 @@ main() {
     check) drop_privileges check "$@"; cmd_check "$@" ;;
     status) drop_privileges status "$@"; cmd_status "$@" ;;
     check-update) drop_privileges check-update "$@"; cmd_check_update "$@" ;;
-    update) drop_privileges update "$@"; cmd_update "$@" ;;
+    update)
+      if [[ $EUID == 0 && -n ${DEPLOYMENT_FUNCTIONS_LOADED:-} ]]; then
+        root_update "$@"
+        forward_update "$@"
+      fi
+      drop_privileges update "$@"; cmd_update "$@" ;;
+    deployment-report) drop_privileges deployment-report "$@"; cmd_deployment_report "$@" ;;
     reconfigure) drop_privileges reconfigure "$@"; cmd_reconfigure "$@" ;;
     backup) drop_privileges backup "$@"; cmd_backup "$@" ;;
     gc-browser-media) drop_privileges gc-browser-media "$@"; cmd_gc_browser_media "$@" ;;
@@ -1820,4 +1994,8 @@ main() {
   esac
 }
 
+if [[ -f $TOOLING_DIR/bin/deployment.sh ]]; then
+  source "$TOOLING_DIR/bin/deployment.sh"
+  readonly DEPLOYMENT_FUNCTIONS_LOADED=1
+fi
 if [[ ${BASH_SOURCE[0]} == "$0" ]]; then main "$@"; fi
