@@ -13,6 +13,7 @@ import {
   authenticatedSessionSchema,
   browserHardwareProfileDetailSchema,
   browserCreatorConfigurationsSchema,
+  browserNvramSourceSchema,
   browserVmDetailSchema,
   browserSoftwareRecordSchema,
   canonicalPcx86Json,
@@ -21,9 +22,11 @@ import {
   constructionQualificationBatchSchema,
   personalServerListSchema,
   pcx86FontRoutes,
+  PCX86_NVRAM_CODEC,
   verifyPcx86Construction,
   type ConstructionQualificationBatch,
   type BrowserSoftwareImport,
+  type BrowserNvram,
   type Pcx86ConstructionDefinition,
   type SaveBrowserSoftwareRecord,
 } from '@emucat/contracts';
@@ -56,6 +59,7 @@ const inventory = process.env.EMUCAT_CONSTRUCTION_TEST_PACKAGE;
 const realDos = process.env.EMUCAT_B5_REAL_DOS_WORKBENCH === '1';
 const personalE2e = process.env.EMUCAT_B5A_PERSONAL_E2E === '1';
 const serverPersistenceE2e = process.env.EMUCAT_B5B_SERVER_E2E === '1';
+const nvramFixture = process.env.EMUCAT_B5C1_IBM_DIAGNOSTICS_RAW;
 const hybridHdd = process.env.EMUCAT_B5B_HYBRID_HDD_E2E === '1';
 const crossVm = process.env.EMUCAT_B5B_CROSS_VM_E2E === '1';
 const upgradeBaseline = process.env.EMUCAT_B5B_UPGRADE_B5A_ROOT;
@@ -692,7 +696,11 @@ async function attach(
   return membership;
 }
 
-async function seedSoftware(admin: TestClient, dos?: Buffer) {
+async function seedSoftware(
+  admin: TestClient,
+  dos?: Buffer,
+  floppyName = 'B5 reference DOS floppy',
+) {
   async function record(
     kind: SaveBrowserSoftwareRecord['kind'],
     name: string,
@@ -731,7 +739,7 @@ async function seedSoftware(admin: TestClient, dos?: Buffer) {
   });
   if (dos) {
     images.push({
-      name: 'B5 reference DOS floppy',
+      name: floppyName,
       label: null,
       status: 'published',
       sha256: sha256(dos),
@@ -752,13 +760,119 @@ async function seedSoftware(admin: TestClient, dos?: Buffer) {
   expect(imported.statusCode, imported.body).toBe(201);
 }
 
+async function verifyWorkbenchNvram(
+  browser: Awaited<ReturnType<typeof launchChromium>>,
+  page: Page,
+  appOrigin: string,
+  vmPath: string,
+  apiPath: string,
+  vmId: string,
+  admin: TestClient,
+) {
+  const nvramPath = `${apiPath}/nvram/${vmId}`;
+  const diskPath = `${apiPath}/server-media/${vmId}`;
+  async function current() {
+    const reply = await admin.get(nvramPath);
+    expect(reply.statusCode, reply.body).toBe(200);
+    return browserNvramSourceSchema.parse(reply.json()).current;
+  }
+  const diskBefore = (await admin.get(diskPath)).json();
+  const state = (p: Page) => p.getByLabel('Machine state');
+  const control = (p: Page, name: string) =>
+    p.getByRole('region', { name: 'Machine Control' }).getByRole('button', { name, exact: true });
+  const storage = (p: Page) => p.getByRole('group', { name: 'NVRAM settings' });
+  const nvramButton = (p: Page, name: string) =>
+    storage(p).getByRole('button', { name, exact: true });
+  const waitForState = (p: Page, expected: string) =>
+    vi.waitFor(async () => expect(await state(p).textContent()).toBe(expected), {
+      timeout: 45_000,
+    });
+  async function stop(p: Page) {
+    await p
+      .locator('.wb-taskbar')
+      .getByRole('button', { name: 'Machine Control', exact: true })
+      .click();
+    await control(p, 'Stop').click();
+    await waitForState(p, 'Stopped');
+    await control(p, 'Storage Manager').click();
+  }
+  async function inspectColdStart(p: Page, record: BrowserNvram | null) {
+    await p.goto(`${appOrigin}${vmPath}`);
+    await p.getByRole('link', { name: 'Open Workbench', exact: true }).click();
+    const response = p.waitForResponse(
+      (reply) =>
+        reply.url() === `${appOrigin}/api/v1${nvramPath}` && reply.request().method() === 'GET',
+    );
+    await control(p, 'Start').click();
+    const read = await response;
+    expect(read.status()).toBe(200);
+    expect(browserNvramSourceSchema.parse(await read.json()).current?.record ?? null).toEqual(
+      record,
+    );
+    await waitForState(p, 'Running');
+    await stop(p);
+  }
+  expect(await current()).toBeNull();
+  // The IBM Diagnostics floppy completes Setup during its initial boot.
+  await page.waitForTimeout(19_000);
+  await stop(page);
+  await nvramButton(page, 'Save NVRAM Local').click();
+  await storage(page)
+    .getByText(/^Local: Available/)
+    .waitFor();
+  expect(await current()).toBeNull();
+  await inspectColdStart(page, null);
+  await nvramButton(page, 'Save NVRAM Server').click();
+  let saved: BrowserNvram | undefined;
+  await vi.waitFor(async () => {
+    const revision = await current();
+    expect(revision?.record).toMatchObject({ codec: PCX86_NVRAM_CODEC, value: 1 });
+    saved = revision?.record ?? undefined;
+  });
+  if (!saved) throw new Error('Expected the record captured from IBM Diagnostics');
+  const other = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  try {
+    const fresh = await other.newPage();
+    expect(
+      (
+        await fresh.request.post(`${appOrigin}/api/v1/auth/login`, {
+          data: { username: 'admin', password: ADMIN_PASSWORD },
+        })
+      ).status(),
+    ).toBe(200);
+    await inspectColdStart(fresh, saved);
+    await storage(fresh).getByText('Local: Absent', { exact: true }).waitFor();
+    await expect.poll(() => nvramButton(fresh, 'Reset NVRAM').isEnabled()).toBe(true);
+  } finally {
+    await other.close();
+  }
+  page.once('dialog', (dialog) => dialog.accept());
+  await nvramButton(page, 'Reset NVRAM').click();
+  await nvramButton(page, 'Save NVRAM Both').click();
+  await storage(page)
+    .getByText(/^Local: Initial/)
+    .waitFor();
+  await storage(page)
+    .getByText(/^Server: Initial/)
+    .waitFor();
+  expect(await current()).toMatchObject({ target: { vmId }, record: null });
+  expect((await admin.get(diskPath)).json()).toEqual(diskBefore);
+}
+
 it.skipIf(!realDos && (!archive || !inventory))(
-  realDos
-    ? `installs real DOS on the exact production ${dosScenario?.name ?? 'selected'} Workbench and reads it after cold capture`
-    : `uses the authenticated Creator and Workbench with exact ${productionArchive ? 'production' : 'preview'} runtime bytes and synthetic fixtures`,
+  nvramFixture
+    ? 'persists guest CMOS through authenticated Local, Server, and Both Workbench actions'
+    : realDos
+      ? `installs real DOS on the exact production ${dosScenario?.name ?? 'selected'} Workbench and reads it after cold capture`
+      : `uses the authenticated Creator and Workbench with exact ${productionArchive ? 'production' : 'preview'} runtime bytes and synthetic fixtures`,
   async () => {
     if (realDos && !productionArchive)
       throw new Error('Real DOS requires the production candidate');
+    if (
+      nvramFixture &&
+      (!realDos || !serverPersistenceE2e || dosMachine !== 'at' || upgradeBaseline)
+    )
+      throw new Error('Use the exact IBM AT production fixture with Server persistence enabled');
     const baseline = upgradeBaseline ? await readBuiltBrowserRelease(upgradeBaseline) : undefined;
     const builtCandidate = baseline
       ? await readBuiltBrowserRelease(fileURLToPath(new URL('../../../', import.meta.url)))
@@ -1078,8 +1192,17 @@ it.skipIf(!realDos && (!archive || !inventory))(
         const font = await admin.get(`${apiPath}/construction-assets/firmware/${video.use}`);
         expect(font.statusCode).toBe(200);
         expect(sha256(font.rawPayload)).toBe(video.decoded.sha256);
-        const floppy = (await readLocalDosReference()).assets.install;
-        await seedSoftware(admin, floppy);
+        const floppyName = nvramFixture ? 'IBM Diagnostics 2.00' : 'B5 reference DOS floppy';
+        const floppy = nvramFixture
+          ? await readFile(nvramFixture)
+          : (await readLocalDosReference()).assets.install;
+        if (
+          nvramFixture &&
+          (floppy.length !== 368_640 ||
+            sha256(floppy) !== '5c23cd414fffaa4cf35e79c5c7d2edd90c7f8c3af4a8528936746888f419fe6b')
+        )
+          throw new Error('Expected the exact private IBM Diagnostics image');
+        await seedSoftware(admin, floppy, floppyName);
         if (baseline && builtCandidate) {
           expect(await baseline.migrate(context.database.options)).toMatchObject({ applied: [] });
           const original = await baseline.build({
@@ -1105,9 +1228,9 @@ it.skipIf(!realDos && (!archive || !inventory))(
         await mediaBrowser
           .getByRole('combobox', { name: 'View', exact: true })
           .selectOption('images');
-        await mediaBrowser.getByRole('button', { name: 'B5 reference DOS floppy' }).click();
+        await mediaBrowser.getByRole('button', { name: floppyName }).click();
         await mediaBrowser.getByRole('button', { name: 'Insert', exact: true }).click();
-        await page.getByText('B5 reference DOS floppy · write protected').waitFor();
+        await page.getByText(`${floppyName} · write protected`).waitFor();
         await page
           .locator('.wb-taskbar')
           .getByRole('button', { name: 'Machine Control', exact: true })
@@ -1121,6 +1244,19 @@ it.skipIf(!realDos && (!archive || !inventory))(
           async () => expect(await page.getByLabel('Machine state').textContent()).toBe('Running'),
           { timeout: 60_000 },
         );
+        if (nvramFixture) {
+          expect(launch.runtime.nvramCodec).toBe(PCX86_NVRAM_CODEC);
+          await verifyWorkbenchNvram(
+            browser,
+            page,
+            appOrigin,
+            vmPath,
+            apiPath,
+            launch.storageIdentity!.vmId,
+            admin,
+          );
+          return;
+        }
         metrics.startToRunningMs = Math.round(performance.now() - initializing);
         await installAndBootReferenceDos(page, font.rawPayload, dosScenario.dos, {
           abi3: true,

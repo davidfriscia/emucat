@@ -49,7 +49,7 @@ function NvramStorage({ guest }: { guest: Guest }) {
     );
   }
   return (
-    <div role="group" aria-label="Non-volatile machine state">
+    <div role="group" aria-label="NVRAM settings">
       <strong>NVRAM</strong>
       {nvram.dirty && <span> · Modified or save incomplete</span>}
       {sources &&

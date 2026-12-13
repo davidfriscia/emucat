@@ -133,6 +133,16 @@ export async function installAndBootReferenceDos(
     page.locator('.wb-taskbar').getByRole('button', { name, exact: true });
   const state = page.getByLabel('Machine state');
   const press = (key: string) => page.keyboard.press(key, { delay: 75 });
+  async function reloadDiscardingVolatileState() {
+    const confirmReload = (dialog: import('playwright-core').Dialog) =>
+      dialog.type() === 'beforeunload' ? dialog.accept() : dialog.dismiss();
+    page.on('dialog', confirmReload);
+    try {
+      await page.reload();
+    } finally {
+      page.off('dialog', confirmReload);
+    }
+  }
   async function waitForScreen(label: string, pattern: RegExp, timeout = 35_000) {
     let lastFrame: Buffer | undefined;
     return vi
@@ -376,14 +386,7 @@ export async function installAndBootReferenceDos(
       .getByText(/Modified/)
       .waitFor();
 
-    const confirmReload = (dialog: import('playwright-core').Dialog) =>
-      dialog.type() === 'beforeunload' ? dialog.accept() : dialog.dismiss();
-    page.on('dialog', confirmReload);
-    try {
-      await page.reload();
-    } finally {
-      page.off('dialog', confirmReload);
-    }
+    await reloadDiscardingVolatileState();
     await control('Start').click();
     await boot('C');
     await openPersonal();
@@ -558,7 +561,7 @@ export async function installAndBootReferenceDos(
         source: 'Local' | 'Server',
         metric = `coldRestart${source}Ms`,
       ) {
-        await page.reload();
+        await reloadDiscardingVolatileState();
         await vi.waitFor(async () => expect(await state.textContent()).toBe('Ready'));
         const started = performance.now();
         await control('Start').click();
@@ -611,8 +614,10 @@ export async function installAndBootReferenceDos(
         .getByText(options.saveServer ? 'Saved on Server' : 'Saved locally', { exact: true })
         .waitFor();
       observe('saveMs', saving);
-      await page.reload();
-      await vi.waitFor(async () => expect(await state.textContent()).toBe('Ready'));
+      await reloadDiscardingVolatileState();
+      await vi.waitFor(async () => expect(await state.textContent()).toBe('Ready'), {
+        timeout: 15_000,
+      });
       const ejectInstall = page
         .getByRole('region', { name: 'Media Bay', exact: true })
         .getByRole('button', { name: 'Eject A', exact: true });

@@ -2,12 +2,16 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 
-const [, , pcjs] = process.argv;
+const [, , pcjs, candidate] = process.argv;
 assert(
-  pcjs && process.argv.length === 3,
-  'Usage: node scripts/check-pcx86-abi3-contracts.mjs PCJS_CHECKOUT',
+  pcjs && process.argv.length <= 4,
+  'Usage: node scripts/check-pcx86-abi3-contracts.mjs PCJS_CHECKOUT [CANDIDATE_SHA]',
 );
-const revision = '2aecac98c856c9de56567b8a1e8ffee1f9bcf906';
+const pin = JSON.parse(
+  readFileSync(new URL('../deploy/browser-construction-runtime-pin.json', import.meta.url), 'utf8'),
+);
+const revision = candidate ?? pin.sourceCommit;
+assert(typeof revision === 'string' && /^[a-f0-9]{40}$/.test(revision), 'Expected a full PCjs SHA');
 const files = {
   'deploy/bin/pcx86-abi3': ['manifest.schema.json', 'profile.schema.json'],
   'packages/contracts/src': ['protocol.schema.json'],
@@ -36,4 +40,4 @@ for (const [local, names] of Object.entries(files)) {
     );
   }
 }
-console.log('7 ABI 3 schema and fixture files match the pinned PCjs revision.');
+console.log(`7 ABI 3 schema and fixture files match PCjs ${revision}.`);
