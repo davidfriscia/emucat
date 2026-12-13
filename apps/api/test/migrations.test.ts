@@ -302,6 +302,7 @@ describe('migration runner', () => {
           '0030_browser_construction_qualification',
           '0031_browser_local_storage_identity',
           '0032_browser_server_media',
+          '0033_browser_nvram',
         ]);
         expect(await vmSnapshot()).toEqual(before);
         const [identity] = await db.query(
@@ -364,6 +365,7 @@ describe('migration runner', () => {
           '0030_browser_construction_qualification',
           '0031_browser_local_storage_identity',
           '0032_browser_server_media',
+          '0033_browser_nvram',
         ]);
         expect(await snapshot()).toEqual(before);
         await db.execute('DELETE FROM browser_reference_bindings WHERE vm_name = ?', [

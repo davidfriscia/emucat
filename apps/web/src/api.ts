@@ -1,4 +1,6 @@
 import {
+  browserNvramReceiptSchema,
+  browserNvramSourceSchema,
   persistentReceiptSchema,
   persistentSaveReceiptSchema,
   persistentSourceSchema,
@@ -6,6 +8,7 @@ import {
   type PersistentMedia,
   type PersistentRevision,
   type PersistentSave,
+  type BrowserNvramSave,
 } from '@emucat/contracts';
 import {
   BROWSER_SCREENSHOT_MAX_BYTES,
@@ -455,6 +458,26 @@ export function fetchBrowserVm(
 
 export function fetchBrowserLaunch(vm: BrowserVmIdentity, signal?: AbortSignal) {
   return requestJson(`${relative(browserVmApiPath(vm))}/launch`, browserWorkbenchLaunchSchema, {
+    signal,
+  });
+}
+
+function serverNvramPath(vm: BrowserVmIdentity, id: string) {
+  return `${relative(browserVmApiPath(vm))}/nvram/${encodeURIComponent(id)}`;
+}
+
+export function discoverBrowserServerNvram(vm: BrowserVmIdentity, id: string, signal: AbortSignal) {
+  return requestJson(serverNvramPath(vm, id), browserNvramSourceSchema, { signal });
+}
+
+export function saveBrowserServerNvram(
+  vm: BrowserVmIdentity,
+  save: BrowserNvramSave,
+  signal: AbortSignal,
+) {
+  return requestJson(serverNvramPath(vm, save.target.vmId), browserNvramReceiptSchema, {
+    method: 'PUT',
+    body: save,
     signal,
   });
 }

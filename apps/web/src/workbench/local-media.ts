@@ -1,5 +1,10 @@
 import {
   BROWSER_PERSISTENT_IMAGE_BYTES,
+  browserNvramSaveSchema,
+  sameNvramTarget,
+  verifyBrowserNvram,
+  type BrowserNvramSave,
+  type BrowserNvramTarget,
   canonicalPcx86Json,
   persistentMediaSchema,
   pcx86GeometrySchema,
@@ -29,11 +34,16 @@ const recordSchema = z.strictObject({
   previous: revisionSchema.nullable(),
   pending: revisionSchema.nullable(),
 });
-const ledgerSchema = z.record(z.string().regex(/^(?:hd|fd)-[0-9a-f-]{36}$/), recordSchema);
+const ledgerSchema = z.record(z.string().regex(/^(?:hd|fd|nv)-[0-9a-f-]{36}$/), recordSchema);
 const manifestSchema = revisionSchema.omit({ manifestDigest: true }).extend({
   version: z.literal(1),
   media: persistentMediaSchema,
   size: z.number().int().nonnegative().max(MAX_LOCAL_IMAGE_BYTES),
+});
+const nvramManifestSchema = z.strictObject({
+  version: z.literal(1),
+  revision: uuid,
+  save: browserNvramSaveSchema,
 });
 
 export type LocalMedia = PersistentMedia;
@@ -60,6 +70,15 @@ export class LocalMediaError extends Error {
     options?: ErrorOptions,
   ) {
     super(message, options);
+  }
+}
+
+export class LocalNvramInterrupted extends LocalMediaError {
+  constructor(
+    readonly revision: string,
+    cause: unknown,
+  ) {
+    super('unknown', 'An interrupted Local NVRAM save could not be verified.', { cause });
   }
 }
 
@@ -222,6 +241,142 @@ export class LocalMediaRepository {
   private async namespaceRoot(root: FileSystemDirectoryHandle) {
     const store = await openDirectory(root, ROOT);
     return store && openDirectory(store, this.namespace);
+  }
+
+  private async readNvram(
+    dir: FileSystemDirectoryHandle,
+    target: BrowserNvramTarget,
+    receipt: Revision,
+  ) {
+    const file = await (await dir.getFileHandle(`${receipt.slot}.nvram.json`)).getFile();
+    if (file.size > 1024) throw unavailable('The Local NVRAM record exceeds its bounds.');
+    const text = await file.text();
+    if ((await manifestDigest(text)) !== receipt.manifestDigest)
+      throw unavailable('The Local NVRAM revision did not pass integrity verification.');
+    const { revision, save } = nvramManifestSchema.parse(JSON.parse(text));
+    if (revision !== receipt.revision || !sameNvramTarget(target, save.target))
+      throw unavailable('The Local NVRAM revision does not match this VM and binding.');
+    await verifyBrowserNvram(target, save.record);
+    return { target, revision, record: save.record, attempt: save.attempt };
+  }
+
+  discoverNvram(target: BrowserNvramTarget, signal?: AbortSignal) {
+    return this.locked(async (root, ledger) => {
+      const key = `nv-${uuid.parse(target.vmId)}`;
+      const account = await this.namespaceRoot(root);
+      const dir = account && (await openDirectory(account, key));
+      const before = ledger[key];
+      if (!before && !dir) return null;
+      const revision = before?.pending ?? before?.current;
+      try {
+        if (!revision || !dir) throw unavailable('The Local NVRAM directory and ledger disagree.');
+        const result = await this.readNvram(dir, target, revision);
+        if (before?.pending)
+          this.record(ledger, key, { current: revision, previous: null, pending: null });
+        return { target, revision: result.revision, record: result.record };
+      } catch (error) {
+        if (before?.pending) throw new LocalNvramInterrupted(before.pending.revision, error);
+        throw error;
+      }
+    }, signal);
+  }
+
+  recoverNvram(target: BrowserNvramTarget, expected: string, signal?: AbortSignal) {
+    return this.locked(async (root, ledger) => {
+      const key = `nv-${uuid.parse(target.vmId)}`;
+      const before = ledger[key];
+      if (before?.pending?.revision !== expected)
+        throw new LocalMediaError('conflict', 'The incomplete Local NVRAM revision changed.');
+      const account = await this.namespaceRoot(root);
+      const dir = account && (await openDirectory(account, key));
+      if (dir) {
+        const completed = await this.readNvram(dir, target, before.pending).then(
+          () => true,
+          () => false,
+        );
+        signal?.throwIfAborted();
+        if (completed) {
+          this.record(ledger, key, { current: before.pending, previous: null, pending: null });
+          return;
+        }
+      }
+      if (before.current) {
+        if (!dir || before.current.slot === before.pending.slot)
+          throw unavailable('The previous Local NVRAM revision cannot be recovered.');
+        await this.readNvram(dir, target, before.current);
+      }
+      if (dir) {
+        try {
+          await dir.removeEntry(`${before.pending.slot}.nvram.json`);
+        } catch (error) {
+          if (!missing(error)) throw error;
+        }
+      }
+      if (before.current) {
+        this.record(ledger, key, { current: before.current, previous: null, pending: null });
+      } else {
+        if (dir) await account?.removeEntry(key);
+        delete ledger[key];
+        localStorage.setItem(this.ledgerKey, JSON.stringify(ledger));
+      }
+    }, signal);
+  }
+
+  async saveNvram(input: BrowserNvramSave, signal?: AbortSignal) {
+    if (!this.canWrite) throw unavailable('This browser cannot safely write Local NVRAM.');
+    const save = browserNvramSaveSchema.parse(input);
+    const { target } = save;
+    await verifyBrowserNvram(target, save.record);
+    return this.locked(async (root, ledger) => {
+      const key = `nv-${uuid.parse(target.vmId)}`;
+      const before = ledger[key] ?? empty();
+      const account = await this.namespaceRoot(root);
+      const existing = account && (await openDirectory(account, key));
+      if ((before.current && !existing) || (!before.current && !before.pending && existing))
+        throw unavailable('The Local NVRAM directory and ledger disagree.');
+      const conflict = () =>
+        new LocalMediaError('conflict', 'The current Local NVRAM revision changed.');
+      if (before.current && existing) {
+        const current = await this.readNvram(existing, target, before.current);
+        if (current.attempt === save.attempt) {
+          const original = canonicalPcx86Json({ version: 1, revision: current.revision, save });
+          if ((await manifestDigest(original)) !== before.current.manifestDigest) throw conflict();
+          return current;
+        }
+      }
+      if ((before.current?.revision ?? null) !== save.expected) throw conflict();
+      if (!ledger[key] && Object.keys(ledger).length >= MAX_MEDIA)
+        throw unavailable('The local media repository has reached its entry limit.');
+
+      const revision = before.pending?.revision ?? crypto.randomUUID();
+      const text = canonicalPcx86Json({ version: 1, revision, save });
+      const digest = await manifestDigest(text);
+      if (before.pending && before.pending.manifestDigest !== digest)
+        throw new LocalMediaError(
+          'unknown',
+          'An interrupted Local NVRAM save must be retried first.',
+        );
+      const next: Revision = {
+        revision,
+        generation: (before.current?.generation ?? 0) + 1,
+        slot: before.current?.slot === 'a' ? 'b' : 'a',
+        manifestDigest: digest,
+        sha256: save.record?.sha256 ?? digest,
+        deleted: save.record === null,
+      };
+      signal?.throwIfAborted();
+      this.record(ledger, key, { ...before, pending: next });
+      const namespace =
+        account ??
+        (await (
+          await root.getDirectoryHandle(ROOT, { create: true })
+        ).getDirectoryHandle(this.namespace, { create: true }));
+      const dir = existing ?? (await namespace.getDirectoryHandle(key, { create: true }));
+      await write(dir, `${next.slot}.nvram.json`, text, signal);
+      const receipt = await this.readNvram(dir, target, next);
+      this.record(ledger, key, { current: next, previous: null, pending: null });
+      return receipt;
+    }, signal);
   }
 
   private async inspect(

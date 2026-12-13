@@ -1,9 +1,13 @@
 import {
   BROWSER_SCREENSHOT_MAX_BYTES,
+  browserNvramSchema,
+  browserNvramTarget,
   canonicalPcx86Json,
   pcx86GeometrySchema,
   validatePcx86Abi3Initialization,
   verifyPcx86Construction,
+  verifyBrowserNvram,
+  PCX86_NVRAM_CODEC,
   type ConstructionBrowserLaunch,
 } from '@emucat/contracts';
 import { z } from 'zod';
@@ -189,6 +193,11 @@ export class PCx86Abi3Adapter implements WorkbenchAdapter {
 
   async initialize(input: ConstructionMachineInput) {
     const { definition, firmware, media } = this.launch;
+    const target = browserNvramTarget(this.launch);
+    if (input.nvram) {
+      if (!target) throw unexpected('NVRAM capability');
+      await verifyBrowserNvram(target, input.nvram);
+    }
     if (input.construction !== this.launch || !(await verifyPcx86Construction(definition)).ok)
       throw unexpected('immutable construction identity');
     if (media.floppy.slots.some(({ selected }) => selected !== null))
@@ -229,8 +238,13 @@ export class PCx86Abi3Adapter implements WorkbenchAdapter {
           return { ...use, buffer: bytes.slice(0) };
         }),
         media: { floppies, hardDisks },
+        ...(input.nvram ? { nvram: input.nvram } : {}),
       },
-      (raw) =>
+      (raw) => {
+        const { nvramCodec } = z
+          .object({ nvramCodec: z.literal(PCX86_NVRAM_CODEC).optional() })
+          .parse(raw);
+        if (nvramCodec !== target?.codec) throw unexpected('NVRAM capability');
         validatePcx86Abi3Initialization(raw, {
           definition,
           media: {
@@ -252,7 +266,8 @@ export class PCx86Abi3Adapter implements WorkbenchAdapter {
               }),
             },
           },
-        }),
+        });
+      },
     );
     const first = this.displays[0];
     if (!first) throw unexpected('display topology');
@@ -421,10 +436,19 @@ export class PCx86Abi3Adapter implements WorkbenchAdapter {
   async captureStable() {
     const paused = await this.command('stop', null, 'paused');
     try {
-      return await this.transport.request('capture', null, (raw) => {
-        const { exports } = z
-          .object({ state: z.literal('disposed'), exports: z.array(captureExport).max(5) })
+      return await this.transport.request('capture', null, async (raw) => {
+        const { exports, nvram } = z
+          .object({
+            state: z.literal('disposed'),
+            exports: z.array(captureExport).max(5),
+            nvram: browserNvramSchema.nullable().optional(),
+          })
           .parse(raw);
+        const target = browserNvramTarget(this.launch);
+        if (target) {
+          if (nvram === undefined) throw unexpected('complete NVRAM capture');
+          await verifyBrowserNvram(target, nvram);
+        } else if (nvram !== undefined) throw unexpected('NVRAM capability');
         const disk = this.launch.media.hardDisk;
         const selected = disk?.slots[0]?.selected;
         const row = selected ? exports.at(-1) : undefined;
@@ -454,13 +478,20 @@ export class PCx86Abi3Adapter implements WorkbenchAdapter {
             this.launch.budgets.captureBytes
         )
           throw unexpected('complete captured media');
-        return { busy: false as const, floppies, ...(row ? { image: row.bytes } : {}) };
+        return {
+          busy: false as const,
+          floppies,
+          ...(row ? { image: row.bytes } : {}),
+          ...(nvram !== undefined ? { nvram } : {}),
+        };
       });
     } catch (error) {
       if (
         error instanceof Abi3RuntimeRefusal &&
         !error.refusal.terminal &&
-        ['media-busy', 'capture-unstable'].includes(error.refusal.code)
+        ['media-busy', 'capture-unstable', 'nvram-invalid', 'nvram-checksum'].includes(
+          error.refusal.code,
+        )
       )
         return {
           busy: true as const,

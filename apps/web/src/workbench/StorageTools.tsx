@@ -6,6 +6,7 @@ import { useAsync } from '../useAsync';
 import { driveLabels, geometryBytes, type DriveIndex } from './adapter';
 import type { CollectionMember, WorkbenchLibrary } from './library-media';
 import { mediaDigest, type LocalMediaRepository } from './local-media';
+import { nvramDigest, summarizeNvram } from './nvram';
 import {
   personalFormats,
   personalMember,
@@ -28,6 +29,119 @@ const sourceText = (source: SourceSummary) =>
     : source.state === 'unavailable'
       ? `Unavailable · ${source.reason}`
       : 'Absent';
+
+function NvramStorage({ guest }: { guest: Guest }) {
+  const nvram = guest.nvram;
+  if (!nvram) return null;
+  const { copy, sources } = nvram;
+  const ready = guest.state === 'Ready' && !guest.pending;
+  const stopped = guest.state === 'Stopped' && !guest.pending;
+  const labels = { local: 'Local', server: 'Server' } as const;
+  function changes(key: keyof typeof labels) {
+    const source = sources?.[key];
+    return (
+      !!copy &&
+      source?.state !== 'disabled' &&
+      (!!copy.attempts[key] ||
+        (source?.state === 'verified' &&
+          (nvramDigest(source.current?.record) !== nvramDigest(copy.value) ||
+            !!copy.failures[key])))
+    );
+  }
+  return (
+    <div role="group" aria-label="Non-volatile machine state">
+      <strong>NVRAM</strong>
+      {nvram.dirty && <span> · Modified or save incomplete</span>}
+      {sources &&
+        (['local', 'server'] as const).map((key) => {
+          const source = sources[key];
+          const summary = summarizeNvram(source);
+          return (
+            <div className="wb-note" key={key}>
+              {labels[key]}:{' '}
+              {source.state === 'disabled'
+                ? 'Disabled'
+                : summary.state === 'absent' && summary.revision
+                  ? `Initial · ${summary.revision}`
+                  : sourceText(summary)}
+              {copy?.conflicts[key] && ' · Divergent'}
+              {copy?.failures[key] && ` · ${copy.failures[key]}`}
+            </div>
+          );
+        })}
+      <div className="wb-actions">
+        {(ready || stopped) && <button onClick={() => nvram.review()}>Review NVRAM Copies</button>}
+        {(ready || stopped) &&
+          sources?.local.state === 'unavailable' &&
+          sources.local.recoveryRevision &&
+          !copy?.attempts.local && (
+            <button
+              onClick={() => {
+                if (
+                  window.confirm(
+                    'Discard the incomplete Local NVRAM save and keep the previous verified revision, if any?',
+                  )
+                )
+                  nvram.review(true);
+              }}
+            >
+              Recover Local NVRAM
+            </button>
+          )}
+        {ready && sources && !copy && (
+          <>
+            {(['local', 'server'] as const).map(
+              (key) =>
+                summarizeNvram(sources[key]).state === 'available' && (
+                  <button key={key} onClick={() => nvram.choose(key)}>
+                    Start with {labels[key]} NVRAM
+                  </button>
+                ),
+            )}
+            <button
+              onClick={() => {
+                if (window.confirm('Start with Initial NVRAM without replacing any stored copy?'))
+                  nvram.choose('initial');
+              }}
+            >
+              Start with Initial NVRAM
+            </button>
+          </>
+        )}
+        {copy && (
+          <>
+            {(['local', 'server'] as const).map(
+              (key) =>
+                sources?.[key].state !== 'disabled' && (
+                  <button
+                    key={key}
+                    disabled={!stopped || !changes(key)}
+                    onClick={() => nvram.save(key)}
+                  >
+                    {copy.failures[key] ? 'Retry' : 'Save'} NVRAM {labels[key]}
+                  </button>
+                ),
+            )}
+            {sources?.server.state !== 'disabled' && (
+              <button
+                disabled={!stopped || (!changes('local') && !changes('server'))}
+                onClick={() => nvram.save('both')}
+              >
+                Save NVRAM Both
+              </button>
+            )}
+            <button
+              disabled={!stopped || !copy.value || Object.keys(copy.attempts).length > 0}
+              onClick={nvram.reset}
+            >
+              Reset NVRAM
+            </button>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
 
 function download(label: string, bytes: ArrayBuffer) {
   const url = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }));
@@ -58,6 +172,7 @@ export function StorageManager({ guest }: { guest: Guest }) {
   const anyServer = rows.some(({ id, serverSaveable }) => choices.has(id) && serverSaveable);
   return (
     <div className="wb-panel wb-storage">
+      <NvramStorage guest={guest} />
       <div className="wb-storage-readout">
         <HardDrive size={16} aria-hidden />
         <strong>
