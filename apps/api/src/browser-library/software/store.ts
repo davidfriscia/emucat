@@ -264,6 +264,18 @@ export async function listSoftware(pool: Pool, query: Query): Promise<BrowserSof
         conditions.push('l.availability = ?');
         values.push(query.availability);
       }
+      if (query.mediaKind) {
+        conditions.push("JSON_UNQUOTE(JSON_EXTRACT(r.metadata, '$.mediaKind')) = ?");
+        values.push(query.mediaKind);
+      }
+      if (query.publisher) {
+        conditions.push("JSON_UNQUOTE(JSON_EXTRACT(r.metadata, '$.publisher')) LIKE ? ESCAPE '!'");
+        values.push(contains(query.publisher));
+      }
+      if (query.year) {
+        conditions.push("JSON_EXTRACT(r.metadata, '$.year') = ?");
+        values.push(query.year);
+      }
     }
     if (query.q) {
       conditions.push(

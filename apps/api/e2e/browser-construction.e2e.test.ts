@@ -18,6 +18,7 @@ import {
   browserNvramTarget,
   browserVmDetailSchema,
   browserSoftwareRecordSchema,
+  browserSoftwareOverviewSchema,
   canonicalPcx86Json,
   constructionBrowserLaunchSchema,
   constructionQualificationReportSchema,
@@ -736,6 +737,7 @@ async function seedSoftware(
   dos?: Buffer,
   floppyName = 'B5 reference DOS floppy',
   extra: readonly { name: string; bytes: Buffer; capacity: BrowserFloppyCapacity }[] = [],
+  softwareRoot?: string,
 ) {
   async function record(
     kind: SaveBrowserSoftwareRecord['kind'],
@@ -783,7 +785,7 @@ async function seedSoftware(
       },
     };
   });
-  if (dos) {
+  if (dos && !softwareRoot) {
     extra = [...extra, { name: floppyName, bytes: dos, capacity: 360 }];
   }
   for (const { name, bytes, capacity } of extra) {
@@ -808,6 +810,42 @@ async function seedSoftware(
     payload: { mode: 'commit', setId: set.id, revision: set.revision, images },
   });
   expect(imported.statusCode, imported.body).toBe(201);
+  if (dos && softwareRoot) {
+    const destination = join(
+      softwareRoot,
+      title.name,
+      release.name,
+      distribution.name,
+      set.name,
+      floppyName,
+    );
+    await writeFile(destination, dos);
+    vi.setSystemTime(Date.now() + 65_000);
+    try {
+      const started = await admin.request({
+        method: 'POST',
+        url: '/browser/software/scans',
+        payload: { verify: false },
+      });
+      expect(started.statusCode, started.body).toBe(202);
+      const { id } = started.json<{ id: string }>();
+      await vi.waitFor(
+        async () => {
+          const current = browserSoftwareOverviewSchema.parse(
+            (await admin.get('/browser/software/overview')).json(),
+          );
+          expect(current.scans.find((entry) => entry.id === id)).toMatchObject({
+            status: 'completed',
+            counts: { newItems: 1 },
+          });
+        },
+        { timeout: 10_000 },
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(await readFile(destination)).toEqual(dos);
+  }
 }
 
 async function readCompaqMedia(root: string) {
@@ -1393,7 +1431,8 @@ it.skipIf(!realDos && (!archive || !inventory))(
         ]);
         if (!glyphs) throw new Error('No glyph observer for the exact video firmware');
         const fontLayouts = display.model === 'cga' ? undefined : glyphs.layouts;
-        const floppyName = nvramFixture ? 'IBM Diagnostics 2.00' : 'B5 reference DOS floppy';
+        const label = nvramFixture ? 'IBM Diagnostics 2.00' : 'B5 reference DOS floppy';
+        const floppyName = baseline ? label : `${label}.img`;
         const floppy = nvramFixture
           ? await readFile(nvramFixture)
           : (await readLocalDosReference()).assets.install;
@@ -1404,7 +1443,13 @@ it.skipIf(!realDos && (!archive || !inventory))(
         )
           throw new Error('Expected the exact private IBM Diagnostics image');
         const extras = compaqMedia && isDeskpro ? await readCompaqMedia(compaqMedia) : [];
-        await seedSoftware(admin, floppy, floppyName, extras);
+        await seedSoftware(
+          admin,
+          floppy,
+          floppyName,
+          extras,
+          baseline ? undefined : join(mediaRoot, 'software-library'),
+        );
         if (baseline && builtCandidate) {
           expect(await baseline.migrate(context.database.options)).toMatchObject({ applied: [] });
           const original = await baseline.build({

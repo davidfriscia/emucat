@@ -1,8 +1,8 @@
 import {
-  BROWSER_SOFTWARE_MAX_SET_ITEMS,
+  browserSoftwareAvailabilitySchema,
   browserSoftwareFormatSchema,
   browserSoftwareKindSchema,
-  browserSoftwareStatusSchema,
+  browserSoftwareMediaKindSchema,
   type BrowserSoftwareAdminPage,
   type BrowserSoftwareKind,
   type BrowserSoftwareQuery,
@@ -19,70 +19,68 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import {
   browserSoftwareAdminList,
+  createBrowserSoftwareCollection,
   deleteBrowserSoftwareRecord,
   importBrowserSoftware,
+  reconcileBrowserSoftwareImage,
   saveBrowserSoftwareRecord,
   saveBrowserSoftwareSetItems,
 } from '../api';
 import { EmptyState, FormError, LoadingState } from '../components/States';
 import { IconButton } from '../components/ui/IconButton';
 import { SoftwareImportForm, SoftwareRecordEditor } from './BrowserSoftwareForms';
+import { SoftwareLibraryOverview } from './BrowserSoftwareOverview';
 
 type SetRecord = Extract<BrowserSoftwareRecord, { kind: 'set' }>;
 const childKind: Partial<Record<BrowserSoftwareKind, BrowserSoftwareKind>> = {
   title: 'release',
   release: 'distribution',
   distribution: 'set',
+  set: 'image',
 };
 const labels: Record<BrowserSoftwareKind, string> = {
-  title: 'Software titles',
+  title: 'Collections',
   release: 'Releases',
   distribution: 'Distributions',
   set: 'Media sets',
-  image: 'Media images',
+  image: 'Media items',
 };
 const iconSize = 16;
-const reference = (id: string) => id.startsWith('b2-');
 
 function SetItemsEditor({ set, onSaved }: { set: SetRecord; onSaved: () => void }) {
   const [items, setItems] = useState<SaveBrowserSoftwareSetItems['items']>(set.items);
-  const [imageQuery, setImageQuery] = useState('');
-  const [images, setImages] = useState<BrowserSoftwareRecord[]>([]);
   const [known, setKnown] = useState<Record<string, string>>({});
-  const [selected, setSelected] = useState('');
   const [busy, setBusy] = useState(false);
-  const [loading, setLoading] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [pickerError, setPickerError] = useState<unknown>(null);
   useEffect(() => {
-    let active = true;
-    const timer = setTimeout(() => {
-      setLoading(true);
-      setPickerError(null);
-      void browserSoftwareAdminList({ kind: 'image', q: imageQuery, limit: 50 })
-        .then((result) => {
-          if (!active) return;
-          setImages(result.items);
-          setKnown((current) => ({
-            ...current,
-            ...Object.fromEntries(result.items.map(({ id, name }) => [id, name])),
-          }));
-        })
-        .catch((failure: unknown) => {
-          if (active) setPickerError(failure);
-        })
-        .finally(() => {
-          if (active) setLoading(false);
-        });
-    }, 150);
-    return () => {
-      active = false;
-      clearTimeout(timer);
+    const controller = new AbortController();
+    const load = async () => {
+      const filters = { kind: 'image' as const, parentId: set.id, limit: 50 };
+      const first = await browserSoftwareAdminList(filters, controller.signal);
+      const entries =
+        first.nextOffset === null
+          ? first.items
+          : [
+              ...first.items,
+              ...(
+                await browserSoftwareAdminList(
+                  { ...filters, offset: first.nextOffset },
+                  controller.signal,
+                )
+              ).items,
+            ];
+      if (!controller.signal.aborted)
+        setKnown(Object.fromEntries(entries.map(({ id, name }) => [id, name])));
     };
-  }, [imageQuery]);
+    void load().catch((failure: unknown) => {
+      if (!controller.signal.aborted) setPickerError(failure);
+    });
+    return () => controller.abort();
+  }, [set.id]);
 
   const move = (index: number, step: number) => {
     setItems((existing) => {
@@ -155,62 +153,19 @@ function SetItemsEditor({ set, onSaved }: { set: SetRecord; onSaved: () => void 
                   onClick={() => move(index, 1)}
                   icon={ArrowDown}
                 />
-                <IconButton
-                  label={`Remove item ${index + 1}`}
-                  onClick={() =>
-                    setItems((existing) => existing.filter((item) => item.imageId !== imageId))
-                  }
-                  icon={Trash2}
-                />
               </div>
             </li>
           ))}
         </ol>
-        <div className="d-flex flex-wrap gap-2 align-items-end">
-          <label>
-            Find library images
-            <input
-              className="form-control"
-              maxLength={120}
-              value={imageQuery}
-              onChange={(event) => {
-                setSelected('');
-                setImageQuery(event.target.value);
-              }}
-            />
-          </label>
-          <label className="flex-grow-1">
-            Image to associate
-            <select
-              className="form-select"
-              value={selected}
-              disabled={loading}
-              onChange={(event) => setSelected(event.target.value)}
-            >
-              <option value="">{loading ? 'Searching…' : 'Choose an image'}</option>
-              {images
-                .filter(({ id }) => !items.some(({ imageId }) => imageId === id))
-                .map(({ id, name, status }) => (
-                  <option key={id} value={id}>
-                    {name} ({status})
-                  </option>
-                ))}
-            </select>
-          </label>
-          <button
-            className="btn btn-outline-secondary"
-            type="button"
-            disabled={loading || !selected || items.length >= BROWSER_SOFTWARE_MAX_SET_ITEMS}
-            onClick={() => {
-              setItems((existing) => [...existing, { imageId: selected, label: null }]);
-              setSelected('');
-            }}
-          >
-            Add image
-          </button>
-        </div>
-        <button type="submit" className="btn btn-primary mt-3">
+        <button type="submit" className="btn btn-primary me-2">
           Save set order
+        </button>
+        <button
+          type="button"
+          className="btn btn-outline-secondary"
+          onClick={() => setItems(set.items)}
+        >
+          Discard order changes
         </button>
       </fieldset>
     </form>
@@ -228,11 +183,16 @@ export function BrowserSoftwareLibraryPage() {
   const [editing, setEditing] = useState<BrowserSoftwareRecord | 'new' | null>(null);
   const [upload, setUpload] = useState(false);
   const [ordered, setOrdered] = useState<SetRecord | null>(null);
+  const [quick, setQuick] = useState(false);
+  const [review, setReview] = useState<Extract<BrowserSoftwareRecord, { kind: 'image' }> | null>(
+    null,
+  );
   const [confirm, setConfirm] = useState<BrowserSoftwareRecord | null>(null);
   const [deleting, setDeleting] = useState(false);
   const parent = trail.at(-1) ?? null;
   const kind = images ? 'image' : parent ? (childKind[parent.kind] ?? 'set') : 'title';
   const parentId = images ? null : (parent?.id ?? null);
+  const refreshCatalog = useCallback(() => refresh((value) => value + 1), []);
   useEffect(() => {
     let active = true;
     const timer = setTimeout(() => {
@@ -257,6 +217,8 @@ export function BrowserSoftwareLibraryPage() {
     setUpload(false);
     setOrdered(null);
     setConfirm(null);
+    setQuick(false);
+    setReview(null);
   };
   const navigate = (next: BrowserSoftwareRecord[], allImages = false) => {
     setTrail(next);
@@ -267,7 +229,7 @@ export function BrowserSoftwareLibraryPage() {
   };
   const saved = () => {
     closeEditor();
-    refresh((value) => value + 1);
+    refreshCatalog();
   };
   const changeFilters = (change: BrowserSoftwareQuery) =>
     setFilters((current) => ({ ...current, ...change, offset: 0 }));
@@ -276,7 +238,12 @@ export function BrowserSoftwareLibraryPage() {
     setActionError(null);
     setDeleting(true);
     try {
-      await deleteBrowserSoftwareRecord(confirm.kind, confirm.id, confirm.revision);
+      await deleteBrowserSoftwareRecord(
+        confirm.kind,
+        confirm.id,
+        confirm.revision,
+        confirm.kind === 'image' && confirm.location?.availability === 'available',
+      );
       setFilters((current) => ({ ...current, offset: 0 }));
       saved();
     } catch (failure) {
@@ -290,10 +257,10 @@ export function BrowserSoftwareLibraryPage() {
     <section aria-label="Browser software library">
       <h1>Browser software library</h1>
       <p>
-        Organize locally supplied images into ordered collections for private browser machines.
-        Published collections are visible to owners of a compatible bound VM. Original bytes are
-        never changed.
+        Copy files into the repository and scan, or upload to a media set. The Workbench only reads
+        originals; writable copies belong to the Personal Floppy Library.
       </p>
+      <SoftwareLibraryOverview revision={revision} onScanned={refreshCatalog} />
       <div className="d-flex flex-wrap gap-2 mb-3">
         <button
           type="button"
@@ -307,7 +274,7 @@ export function BrowserSoftwareLibraryPage() {
           className={`btn btn-${images ? '' : 'outline-'}secondary`}
           onClick={() => navigate([], true)}
         >
-          All images
+          All media
         </button>
         {trail.map((entry, index) => (
           <button
@@ -330,36 +297,58 @@ export function BrowserSoftwareLibraryPage() {
           </button>
         )}
       </div>
-      <div className="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+      <div className="d-flex flex-wrap align-items-center gap-2 mb-2">
         <h2 className="h4 mb-0">{labels[kind]}</h2>
+        {kind === 'title' && (
+          <button
+            type="button"
+            className="btn btn-primary ms-auto"
+            onClick={() => {
+              closeEditor();
+              setQuick(true);
+            }}
+          >
+            Register software
+          </button>
+        )}
         <button
           type="button"
-          className="btn btn-primary"
+          className={`btn btn-${kind === 'title' ? 'outline-secondary' : 'primary ms-auto'}`}
           onClick={() => {
             closeEditor();
-            if (images) setUpload(true);
-            else setEditing('new');
+            if (kind === 'image') {
+              if (parent?.kind === 'set') setOrdered(parent);
+              setUpload(true);
+            } else setEditing('new');
           }}
         >
-          {images ? (
+          {kind === 'image' ? (
             <Upload size={iconSize} aria-hidden="true" />
           ) : (
             <Plus size={iconSize} aria-hidden="true" />
           )}{' '}
-          {images ? 'Upload images' : `New ${kind}`}
+          {kind === 'image' ? 'Upload images' : kind === 'title' ? 'New collection' : `New ${kind}`}
         </button>
       </div>
       {actionError != null && <FormError error={actionError} />}
       {confirm && (
         <div className="alert alert-warning d-flex gap-2 align-items-center flex-wrap">
-          <span>Delete {confirm.name}? Records still in use cannot be deleted.</span>
+          <span>
+            {confirm.kind !== 'image'
+              ? `Delete ${confirm.name}? Only an empty directory can be removed.`
+              : confirm.location?.availability === 'orphaned'
+                ? `Remove the orphaned catalog entry ${confirm.name}? No file will be deleted.`
+                : `Delete ${confirm.name} and permanently remove its original file from the repository?`}
+          </span>
           <button
             type="button"
             className="btn btn-danger"
             disabled={deleting}
             onClick={() => void deleteSelected()}
           >
-            Delete record
+            {confirm.kind === 'image' && confirm.location?.availability === 'available'
+              ? 'Delete original file'
+              : 'Remove catalog entry'}
           </button>
           <button
             type="button"
@@ -374,6 +363,8 @@ export function BrowserSoftwareLibraryPage() {
           </button>
         </div>
       )}
+      {quick && <QuickRegistration onSaved={saved} onCancel={closeEditor} />}
+      {review && <ReviewSoftwareImage image={review} onSaved={saved} onCancel={closeEditor} />}
       {editing && (
         <SoftwareRecordEditor
           key={editing === 'new' ? `${kind}-new` : `${editing.id}-${editing.revision}`}
@@ -410,24 +401,24 @@ export function BrowserSoftwareLibraryPage() {
             onChange={(event) => changeFilters({ q: event.target.value })}
           />
         </label>
-        <label>
-          Status
-          <select
-            className="form-select"
-            value={filters.status ?? ''}
-            onChange={(event) => {
-              const value = browserSoftwareStatusSchema.safeParse(event.target.value);
-              setFilters((current) => {
-                return { ...current, status: value.success ? value.data : undefined, offset: 0 };
-              });
-            }}
-          >
-            <option value="">All statuses</option>
-            {browserSoftwareStatusSchema.options.map((value) => (
-              <option key={value}>{value}</option>
-            ))}
-          </select>
-        </label>
+        {kind === 'image' && (
+          <label>
+            Availability
+            <select
+              className="form-select"
+              value={filters.availability ?? ''}
+              onChange={(event) => {
+                const value = browserSoftwareAvailabilitySchema.safeParse(event.target.value);
+                changeFilters({ availability: value.success ? value.data : undefined });
+              }}
+            >
+              <option value="">All availability states</option>
+              {browserSoftwareAvailabilitySchema.options.map((value) => (
+                <option key={value}>{value}</option>
+              ))}
+            </select>
+          </label>
+        )}
         {kind === 'image' && (
           <label>
             Format
@@ -458,6 +449,59 @@ export function BrowserSoftwareLibraryPage() {
               onChange={(event) => changeFilters({ language: event.target.value })}
             />
           </label>
+        )}
+        {(kind === 'title' || kind === 'release' || kind === 'image') && (
+          <details>
+            <summary>More filters</summary>
+            {kind === 'title' && (
+              <label>
+                Publisher
+                <input
+                  value={filters.publisher ?? ''}
+                  className="form-control"
+                  maxLength={120}
+                  onChange={(event) => changeFilters({ publisher: event.target.value })}
+                />
+              </label>
+            )}
+            {kind === 'title' || kind === 'release' ? (
+              <label>
+                Year
+                <input
+                  className="form-control"
+                  type="number"
+                  min={1900}
+                  max={2200}
+                  onChange={(event) => {
+                    const value = event.target.valueAsNumber;
+                    changeFilters({
+                      year:
+                        Number.isInteger(value) && value >= 1900 && value <= 2200
+                          ? value
+                          : undefined,
+                    });
+                  }}
+                />
+              </label>
+            ) : (
+              <label>
+                Media type
+                <select
+                  className="form-select"
+                  value={filters.mediaKind ?? ''}
+                  onChange={(event) => {
+                    const value = browserSoftwareMediaKindSchema.safeParse(event.target.value);
+                    changeFilters({ mediaKind: value.success ? value.data : undefined });
+                  }}
+                >
+                  <option value="">All media types</option>
+                  {browserSoftwareMediaKindSchema.options.map((value) => (
+                    <option key={value}>{value}</option>
+                  ))}
+                </select>
+              </label>
+            )}
+          </details>
         )}
         <label>
           Sort
@@ -494,7 +538,15 @@ export function BrowserSoftwareLibraryPage() {
               {page.items.map((item) => (
                 <tr key={item.id}>
                   <th scope="row">{item.name}</th>
-                  <td>{item.status}</td>
+                  <td>
+                    {item.kind === 'image' && item.location
+                      ? { available: 'Available', modified: 'Modified', orphaned: 'Orphaned' }[
+                          item.location.availability
+                        ]
+                      : item.status === 'retired'
+                        ? 'Retired'
+                        : 'Published'}
+                  </td>
                   <td>
                     {item.kind === 'set' ? (
                       `${item.items.length} image${item.items.length === 1 ? '' : 's'}`
@@ -503,15 +555,20 @@ export function BrowserSoftwareLibraryPage() {
                         {item.metadata.format.toUpperCase()} · {item.asset.size.toLocaleString()}{' '}
                         bytes
                         <div className="small text-body-secondary">
-                          {item.assetPresent === false
-                            ? 'Asset missing'
-                            : item.mountCapacity
-                              ? `Drive A/B · ${item.mountCapacity} KiB`
-                              : 'Not mountable on the B2 Workbench'}
+                          {item.location &&
+                            {
+                              conventional: 'Conventional RAW geometry',
+                              bpb: 'Geometry detected from BPB',
+                              ambiguous: 'Ambiguous geometry',
+                              inconsistent: 'Inconsistent image',
+                              unsupported: 'Recognized, unsupported format',
+                              unrecognized: 'Unrecognized format',
+                              override: 'Manual geometry override',
+                            }[item.location.diagnostic]}
                         </div>
                         <details>
                           <summary>Media details</summary>
-                          <div>{item.metadata.originalFilename}</div>
+                          <div>{item.location?.relativePath ?? item.metadata.originalFilename}</div>
                           {item.metadata.geometry && (
                             <div>{Object.values(item.metadata.geometry).join(' × ')}</div>
                           )}
@@ -540,51 +597,63 @@ export function BrowserSoftwareLibraryPage() {
                           <ChevronRight size={iconSize} aria-hidden="true" />
                         </button>
                       )}
-                      {reference(item.id) ? (
-                        <span className="text-body-secondary">B2 binding</span>
-                      ) : (
-                        <>
-                          <IconButton
-                            icon={Pencil}
-                            label={`Edit ${item.name}`}
+                      {item.kind === 'image' &&
+                        item.location &&
+                        item.location.availability !== 'available' && (
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-outline-secondary"
                             onClick={() => {
                               closeEditor();
-                              setEditing(item);
+                              setReview(item);
                             }}
-                          />
-                          {item.kind === 'set' && (
-                            <>
-                              <button
-                                type="button"
-                                className="btn btn-sm btn-outline-secondary"
-                                onClick={() => {
-                                  closeEditor();
-                                  setOrdered(item);
-                                }}
-                              >
-                                Set images
-                              </button>
-                              <IconButton
-                                icon={Upload}
-                                label={`Upload to ${item.name}`}
-                                onClick={() => {
-                                  closeEditor();
-                                  setOrdered(item);
-                                  setUpload(true);
-                                }}
-                              />
-                            </>
-                          )}
-                          <IconButton
-                            icon={Trash2}
-                            label={`Delete ${item.name}`}
+                          >
+                            {item.location.availability === 'modified'
+                              ? 'Review modified file'
+                              : 'Reconcile relocation'}
+                          </button>
+                        )}
+                      <IconButton
+                        icon={Pencil}
+                        label={`Edit ${item.name}`}
+                        onClick={() => {
+                          closeEditor();
+                          setEditing(item);
+                        }}
+                      />
+                      {item.kind === 'set' && (
+                        <>
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-outline-secondary"
                             onClick={() => {
                               closeEditor();
-                              setActionError(null);
-                              setConfirm(item);
+                              setOrdered(item);
+                            }}
+                          >
+                            Set images
+                          </button>
+                          <IconButton
+                            icon={Upload}
+                            label={`Upload to ${item.name}`}
+                            onClick={() => {
+                              closeEditor();
+                              setOrdered(item);
+                              setUpload(true);
                             }}
                           />
                         </>
+                      )}
+                      {(item.kind !== 'image' || item.location?.availability !== 'modified') && (
+                        <IconButton
+                          icon={Trash2}
+                          label={`Delete ${item.name}`}
+                          onClick={() => {
+                            closeEditor();
+                            setActionError(null);
+                            setConfirm(item);
+                          }}
+                        />
                       )}
                     </div>
                   </td>
@@ -625,6 +694,177 @@ export function BrowserSoftwareLibraryPage() {
       <small className="text-body-secondary">
         Catalog types: {browserSoftwareKindSchema.options.map((value) => labels[value]).join(', ')}.
       </small>
+    </section>
+  );
+}
+
+function QuickRegistration({ onSaved, onCancel }: { onSaved: () => void; onCancel: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const row = (key: string, fallback: string) => ({
+      name: String(form.get(key) ?? '').trim() || fallback,
+      status: 'published' as const,
+      metadata: {},
+    });
+    setError(null);
+    setBusy(true);
+    try {
+      await createBrowserSoftwareCollection({
+        title: row('collection', ''),
+        release: row('release', 'Unspecified'),
+        distribution: row('distribution', 'Standard'),
+        set: row('set', 'Installation Disks'),
+      });
+      onSaved();
+    } catch (failure) {
+      setError(failure);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <form className="card card-body mb-3" onSubmit={(event) => void submit(event)}>
+      <h2 className="h5">Register software</h2>
+      <FormError error={error} />
+      <fieldset disabled={busy}>
+        <label className="mb-2">
+          Collection title
+          <input className="form-control" name="collection" maxLength={160} required />
+        </label>
+        <div className="d-flex flex-wrap gap-2 mb-2">
+          <label>
+            Release
+            <input
+              className="form-control"
+              name="release"
+              maxLength={160}
+              placeholder="Unspecified"
+            />
+          </label>
+          <label>
+            Distribution
+            <input
+              className="form-control"
+              name="distribution"
+              maxLength={160}
+              placeholder="Standard"
+            />
+          </label>
+          <label>
+            Media set
+            <input
+              className="form-control"
+              name="set"
+              maxLength={160}
+              placeholder="Installation Disks"
+            />
+          </label>
+        </div>
+        <button className="btn btn-primary me-2" type="submit">
+          Create collection
+        </button>
+        <button className="btn btn-outline-secondary" type="button" onClick={onCancel}>
+          Cancel
+        </button>
+      </fieldset>
+    </form>
+  );
+}
+
+function ReviewSoftwareImage({
+  image,
+  onSaved,
+  onCancel,
+}: {
+  image: Extract<BrowserSoftwareRecord, { kind: 'image' }>;
+  onSaved: () => void;
+  onCancel: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const [candidate, setCandidate] = useState('');
+  const [candidates, setCandidates] = useState<(typeof image)[]>([]);
+  const orphaned = image.location?.availability === 'orphaned';
+  useEffect(() => {
+    if (!orphaned) return;
+    const controller = new AbortController();
+    void browserSoftwareAdminList(
+      { kind: 'image', availability: 'available', q: image.asset.sha256, limit: 50 },
+      controller.signal,
+    )
+      .then(({ items }) => {
+        if (!controller.signal.aborted)
+          setCandidates(items.filter((entry): entry is typeof image => entry.kind === 'image'));
+      })
+      .catch((failure: unknown) => {
+        if (!controller.signal.aborted) setError(failure);
+      });
+    return () => controller.abort();
+  }, [orphaned, image.asset.sha256]);
+  const reconcile = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await reconcileBrowserSoftwareImage(image.id, image.revision, candidate || undefined);
+      onSaved();
+    } catch (failure) {
+      setError(failure);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section className="card card-body mb-3">
+      <h2 className="h5">
+        {orphaned ? 'Reconcile relocation' : 'Review modified file'}: {image.name}
+      </h2>
+      <p className="text-break">
+        {image.location?.relativePath} · Previous SHA-256 <code>{image.asset.sha256}</code>
+      </p>
+      <FormError error={error} />
+      {orphaned ? (
+        <label className="mb-2">
+          Available file with matching checksum
+          <select
+            className="form-select"
+            value={candidate}
+            onChange={(event) => setCandidate(event.target.value)}
+          >
+            <option value="">Choose a matching file</option>
+            {candidates.map((entry) => (
+              <option key={entry.id} value={entry.id}>
+                {entry.location?.relativePath ?? entry.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : (
+        <p>
+          Accepting recalculates the checksum and detected geometry. Existing personal copies are
+          not changed.
+        </p>
+      )}
+      <div>
+        <button
+          type="button"
+          className="btn btn-primary me-2"
+          disabled={busy || (orphaned && !candidate)}
+          onClick={() => void reconcile()}
+        >
+          {orphaned ? 'Reconcile selected file' : 'Accept new content'}
+        </button>
+        <button
+          type="button"
+          className="btn btn-outline-secondary"
+          disabled={busy}
+          onClick={onCancel}
+        >
+          Cancel
+        </button>
+      </div>
     </section>
   );
 }

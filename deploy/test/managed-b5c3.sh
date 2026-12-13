@@ -7,9 +7,12 @@ umask 077
 
 root=$1
 target=$2
+filesystem_target=${3:-}
 base=e36d9aab8f4295adae8197fb276f468a7b540a6f
 [[ $root == /var/lib/docker/volumes/emucat-b5c3-rehearsal-*/_data &&
   $target =~ ^[0-9a-f]{40}$ && ! -e $root/repo.git ]]
+[[ -z $filesystem_target || ( $target == 84272f3478fde757bb2ddb118f147e1d81ac0ce7 &&
+  $filesystem_target =~ ^[0-9a-f]{40}$ ) ]]
 for input in baseline.sql.gz baseline.browser-media.tar.gz b5c1.json b5c2.json; do
   [[ -r /inputs/$input ]]
 done
@@ -123,6 +126,12 @@ EMUCAT_VERIFY=false
 EOF
 adduser -D -H -u 1413 -G b52app browserowner
 chown -R 1413:1411 "$root/data"
+if [[ -n $filesystem_target ]]; then
+  seed="$root/software-library/Filesystem fixture/1.0/Standard/Installation Disks"
+  install -d -o 1413 -g 1411 -m 0750 "$root/software-library"
+  runuser -u browserowner -- mkdir -p -- "$seed"
+  runuser -u browserowner -- dd if=/dev/zero of="$seed/Disk 1.img" bs=1024 count=360 status=none
+fi
 setup_token=$(random_hex)
 cat >"$root/config/app.env" <<EOF
 DB_HOST=host.docker.internal
@@ -232,6 +241,39 @@ operation=$(node -p 'require(process.argv[1]).operationId' "$root/state/current-
   console.log(JSON.stringify(r, null, 2));
 ' "$base" "$target"
 "$ctl" update --yes --expect "$target"
+if [[ -n $filesystem_target ]]; then
+  export ADMIN_PASSWORD=$admin_password
+  node /repo/deploy/test/managed-b5de-library.mjs seed
+  preserved=$(db_sql -BN -e 'SELECT CONCAT_WS(":", (SELECT COUNT(*) FROM virtual_machines), (SELECT COUNT(*) FROM users), (SELECT COUNT(*) FROM browser_server_media), (SELECT COUNT(*) FROM browser_nvram), (SELECT COUNT(*) FROM browser_construction_qualification_reviews))')
+  runuser -u b52app -- git --git-dir="$root/source.git" update-ref refs/heads/develop "$filesystem_target" "$target"
+  SUDO_USER=browserowner "$ctl" update --yes --expect "$filesystem_target" --allow-infrastructure --restore-image mariadb:10.11.14
+  operation=$(node -p 'require(process.argv[1]).operationId' "$root/state/current-release.json")
+  "$ctl" deployment-report "$operation" | node -e '
+    const r = JSON.parse(require("fs").readFileSync(0, "utf8"));
+    if (r.overallStatus !== "completed" || r.target !== process.argv[1] ||
+        r.runningCommit !== r.target || r.softwareLibraryReset !== "yes" ||
+        r.schemaBefore !== "0033_browser_nvram" || r.schemaAfter !== "0034_browser_software_filesystem" ||
+        r.restoreVerified !== "true" || !r.backup || r.errors.length) process.exit(1);
+    console.log(JSON.stringify(r, null, 2));
+  ' "$filesystem_target"
+  test "$(db_sql -BN -e "SELECT COUNT(*) FROM browser_software_records WHERE name='Legacy fixture'")" = 0
+  test "$(db_sql -BN -e 'SELECT CONCAT_WS(":", (SELECT COUNT(*) FROM virtual_machines), (SELECT COUNT(*) FROM users), (SELECT COUNT(*) FROM browser_server_media), (SELECT COUNT(*) FROM browser_nvram), (SELECT COUNT(*) FROM browser_construction_qualification_reviews))')" = "$preserved"
+  test "$(sha256sum "$root/config/app.env")" = "$cfg"
+  grep -qx 'gallery fixture' "$root/data/media/b5c3.txt"
+  grep -qx 'notes fixture' "$root/data/notes/b5c3.txt"
+  node /repo/deploy/test/managed-b5de-library.mjs verify
+  test -f "$seed/Disk 2.img"
+  test "$(stat -c %s "$seed/Disk 1.img")" = 368640
+  "$ctl" backup
+  application_backup=$(find "$root/backups" -name '*-manual.browser-media.tar.gz' | sort | tail -1)
+  test -n "$application_backup"
+  ! tar -tzf "$application_backup" | grep -E 'Software Library|software-library|Disk [12]\.img'
+  "$ctl" update --yes --expect "$filesystem_target"
+  node /repo/deploy/test/managed-b5de-library.mjs idempotent
+  unset ADMIN_PASSWORD
+  echo 'B5c.3 to B5d/B5e managed deployment, legacy reset, scan and upload passed'
+  exit
+fi
 "$ctl" rollback-app --yes --to "$base"
 test "$(node -p 'require(process.argv[1]).commit' "$root/state/current-release.json")" = "$base"
 echo 'B5c.1 to B5c.2/B5c.3 disposable deployment passed'

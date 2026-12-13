@@ -18,6 +18,7 @@ export const browserSoftwareKindSchema = z.enum([
 ]);
 export const browserSoftwareStatusSchema = z.enum(['draft', 'published', 'retired']);
 export const browserSoftwareFormatSchema = z.enum(['raw', 'imd', 'td0', 'iso', 'other']);
+export const browserSoftwareMediaKindSchema = z.enum(['floppy', 'optical', 'hard-disk', 'other']);
 export const browserSoftwareAvailabilitySchema = z.enum(['available', 'orphaned', 'modified']);
 export const browserSoftwareDiagnosticSchema = z.enum([
   'conventional',
@@ -38,6 +39,9 @@ export const browserSoftwareQuerySchema = z.strictObject({
   q: z.string().trim().max(120).optional(),
   language: z.string().trim().max(120).optional(),
   format: browserSoftwareFormatSchema.optional(),
+  mediaKind: browserSoftwareMediaKindSchema.optional(),
+  publisher: z.string().trim().max(120).optional(),
+  year: z.coerce.number().int().min(1900).max(2200).optional(),
   kind: browserSoftwareKindSchema.optional(),
   parentId: browserSoftwareIdSchema.optional(),
   status: browserSoftwareStatusSchema.optional(),
@@ -88,7 +92,7 @@ const info = {
         'Use a plain filename, not a path',
       ),
     format: browserSoftwareFormatSchema,
-    mediaKind: z.enum(['floppy', 'optical', 'hard-disk', 'other']),
+    mediaKind: browserSoftwareMediaKindSchema,
     geometry: browserSoftwareGeometrySchema.nullable(),
     provenance: details,
     licenseNotes: details,
@@ -363,6 +367,7 @@ export type BrowserSoftwareQuery = z.input<typeof browserSoftwareQuerySchema> & 
   offset?: number;
   standaloneOffset?: number;
   limit?: number;
+  year?: number;
 };
 export type BrowserSoftwareKind = z.infer<typeof browserSoftwareKindSchema>;
 export type BrowserSoftwareRecord = z.infer<typeof browserSoftwareRecordSchema>;

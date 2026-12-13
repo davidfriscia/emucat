@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { Fragment, useCallback, useState, type ReactNode } from 'react';
 import { useAsync } from '../useAsync';
 import type { CollectionMember, WorkbenchLibrary } from './library-media';
 import { driveLabels, type DriveIndex } from './adapter';
@@ -21,6 +21,36 @@ function preferredView() {
   } catch {
     return 'collections';
   }
+}
+
+type CatalogMember = CollectionMember & { collection: NonNullable<CollectionMember['collection']> };
+
+function collectionBranches(
+  members: CatalogMember[],
+  key: 'release' | 'distribution' | 'set',
+  selectedId: string,
+  searching: boolean,
+  content: (entries: CatalogMember[]) => ReactNode,
+) {
+  const idField = `${key}Id` as const;
+  const branches = [...group(members, ({ collection }) => collection[idField])];
+  return branches.map((branch) => {
+    const collection = branch[0]!.collection;
+    return branches.length === 1 ? (
+      <Fragment key={collection[idField]}>
+        <p className="small text-body-secondary mb-0">{collection[key]}</p>
+        {content(branch)}
+      </Fragment>
+    ) : (
+      <details
+        key={collection[idField]}
+        open={searching || branch.some(({ id }) => id === selectedId)}
+      >
+        <summary>{collection[key]}</summary>
+        {content(branch)}
+      </details>
+    );
+  });
 }
 
 export function MediaBrowser({
@@ -85,12 +115,7 @@ export function MediaBrowser({
     ].some((value) => value?.toLowerCase().includes(normalized));
   });
   const selected = matches.find(({ id }) => id === selectedId);
-  const catalog = matches.filter(
-    (
-      entry,
-    ): entry is CollectionMember & { collection: NonNullable<CollectionMember['collection']> } =>
-      entry.collection !== null,
-  );
+  const catalog = matches.filter((entry): entry is CatalogMember => entry.collection !== null);
 
   function changeView(next: 'images' | 'collections') {
     setView(next);
@@ -169,51 +194,37 @@ export function MediaBrowser({
                     open={title.some(({ id }) => id === selectedId) || Boolean(normalized)}
                   >
                     <summary>{first.collection.title}</summary>
-                    {[...group(title, ({ collection }) => collection.releaseId)].map((release) => {
-                      const firstRelease = release[0];
-                      if (!firstRelease) return null;
-                      return (
-                        <details
-                          key={firstRelease.collection.releaseId}
-                          open={release.some(({ id }) => id === selectedId) || Boolean(normalized)}
-                        >
-                          <summary>{firstRelease.collection.release}</summary>
-                          {[...group(release, ({ collection }) => collection.distributionId)].map(
-                            (distribution) => {
-                              const firstDistribution = distribution[0];
-                              if (!firstDistribution) return null;
-                              return (
-                                <section key={firstDistribution.collection.distributionId}>
-                                  <strong>{firstDistribution.collection.distribution}</strong>
-                                  {[
-                                    ...group(distribution, ({ collection }) => collection.setId),
-                                  ].map((set) => {
-                                    const firstSet = set[0];
-                                    if (!firstSet) return null;
-                                    return (
-                                      <section key={firstSet.collection.setId}>
-                                        <span>{firstSet.collection.set}</span>
-                                        <ol>
-                                          {set
-                                            .toSorted(
-                                              (a, b) => a.collection.ordinal - b.collection.ordinal,
-                                            )
-                                            .map((member) => (
-                                              <li key={member.id} value={member.collection.ordinal}>
-                                                {diskButton(member, member.disk.label)}
-                                              </li>
-                                            ))}
-                                        </ol>
-                                      </section>
-                                    );
-                                  })}
-                                </section>
-                              );
-                            },
-                          )}
-                        </details>
-                      );
-                    })}
+                    {collectionBranches(
+                      title,
+                      'release',
+                      selectedId,
+                      Boolean(normalized),
+                      (release) =>
+                        collectionBranches(
+                          release,
+                          'distribution',
+                          selectedId,
+                          Boolean(normalized),
+                          (distribution) =>
+                            collectionBranches(
+                              distribution,
+                              'set',
+                              selectedId,
+                              Boolean(normalized),
+                              (set) => (
+                                <ol>
+                                  {set
+                                    .toSorted((a, b) => a.collection.ordinal - b.collection.ordinal)
+                                    .map((member) => (
+                                      <li key={member.id} value={member.collection.ordinal}>
+                                        {diskButton(member, member.disk.label)}
+                                      </li>
+                                    ))}
+                                </ol>
+                              ),
+                            ),
+                        ),
+                    )}
                   </details>
                 );
               })}

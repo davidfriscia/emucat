@@ -2,10 +2,8 @@ import {
   BROWSER_SOFTWARE_MAX_BATCH_BYTES,
   BROWSER_SOFTWARE_MAX_BATCH_FILES,
   BROWSER_SOFTWARE_MAX_IMAGE_BYTES,
-  browserSoftwareFormatSchema,
   browserSoftwareGeometrySchema,
   browserSoftwareImportSchema,
-  browserSoftwareStatusSchema,
   saveBrowserSoftwareRecordSchema,
   type BrowserSoftwareGeometry,
   type BrowserSoftwareImport,
@@ -50,13 +48,12 @@ const fields: Record<BrowserSoftwareKind, Field[]> = {
   ],
   set: [{ key: 'description', label: 'Description', kind: 'textarea' }],
   image: [
-    { key: 'originalFilename', label: 'Original filename' },
+    { key: 'originalFilename', label: 'Repository filename (changing it renames the file)' },
     { key: 'provenance', label: 'Provenance (optional)', kind: 'textarea' },
     { key: 'licenseNotes', label: 'License notes (optional)', kind: 'textarea' },
   ],
 };
 
-const imageFields = ['floppy', 'optical', 'hard-disk', 'other'] as const;
 const geometryFields = [
   ['cylinders', 'Cylinders'],
   ['heads', 'Heads'],
@@ -169,8 +166,8 @@ export function SoftwareRecordEditor({
       if (imageMeta)
         Object.assign(metadata, {
           format: imageMeta.format,
-          mediaKind: form.get('mediaKind'),
-          geometry: geometryOf(form),
+          mediaKind: imageMeta.mediaKind,
+          geometry: form.has('cylinders') ? geometryOf(form) : imageMeta.geometry,
           ...(form.get('bootable') ? { bootable: form.get('bootable') === 'yes' } : {}),
         });
       await onSave(
@@ -178,7 +175,7 @@ export function SoftwareRecordEditor({
           kind,
           parentId,
           name: form.get('name'),
-          status: form.get('status'),
+          status: current?.status === 'retired' ? 'retired' : 'published',
           metadata,
           ...(current ? { id: current.id, revision: current.revision } : {}),
         }),
@@ -192,14 +189,15 @@ export function SoftwareRecordEditor({
   return (
     <form className="card card-body mb-3" onSubmit={(event) => void submit(event)}>
       <h2 className="h5">
-        {current ? 'Edit' : 'New'} {kind}
+        {current ? 'Edit' : 'New'}{' '}
+        {kind === 'title' ? 'collection' : kind === 'image' ? 'media item' : kind}
         {parent ? ` in ${parent.name}` : ''}
       </h2>
       <SoftwareFormError error={error} />
       <fieldset disabled={busy}>
         <div className="row g-2">
           <label className="col-md-8">
-            Name
+            {imageMeta ? 'Display name' : 'Name (changing it renames the directory)'}
             <input
               className="form-control"
               name="name"
@@ -207,14 +205,6 @@ export function SoftwareRecordEditor({
               maxLength={160}
               defaultValue={current?.name}
             />
-          </label>
-          <label className="col-md-4">
-            Status
-            <select className="form-select" name="status" defaultValue={current?.status ?? 'draft'}>
-              {browserSoftwareStatusSchema.options.map((status) => (
-                <option key={status}>{status}</option>
-              ))}
-            </select>
           </label>
           {fields[kind].map(({ key, label, kind }) => {
             const raw = currentMeta[key];
@@ -241,7 +231,7 @@ export function SoftwareRecordEditor({
                     name={key}
                     type={kind ?? 'text'}
                     defaultValue={initial}
-                    maxLength={key === 'originalFilename' ? 255 : key === 'tags' ? 2000 : 120}
+                    maxLength={key === 'originalFilename' ? 160 : key === 'tags' ? 2000 : 120}
                     min={kind === 'number' ? 1900 : undefined}
                     max={kind === 'number' ? 2200 : undefined}
                   />
@@ -257,11 +247,7 @@ export function SoftwareRecordEditor({
               </label>
               <label className="col-md-4">
                 Media kind
-                <select className="form-select" name="mediaKind" defaultValue={imageMeta.mediaKind}>
-                  {imageFields.map((type) => (
-                    <option key={type}>{type}</option>
-                  ))}
-                </select>
+                <input className="form-control" readOnly value={imageMeta.mediaKind} />
               </label>
               <label className="col-md-4">
                 Verified bootable
@@ -277,7 +263,19 @@ export function SoftwareRecordEditor({
                   <option value="no">No</option>
                 </select>
               </label>
-              <GeometryInputs initial={imageMeta.geometry} />
+              {current?.kind === 'image' &&
+                current.location?.availability === 'available' &&
+                imageMeta.format === 'raw' &&
+                imageMeta.mediaKind === 'floppy' && (
+                  <details className="col-12">
+                    <summary>Advanced geometry override</summary>
+                    <p className="small text-body-secondary">
+                      Geometry must match the exact file size and does not change drive
+                      compatibility.
+                    </p>
+                    <GeometryInputs initial={imageMeta.geometry} />
+                  </details>
+                )}
             </>
           )}
         </div>
@@ -309,8 +307,8 @@ async function filePayload(file: File) {
 }
 
 const conflictMessages = {
-  duplicate_name: 'An image already has this name and asset. Associate the existing image instead.',
-  digest_mismatch: 'The file digest does not match the manifest.',
+  duplicate_name: 'A file or catalog entry already uses this repository path.',
+  digest_mismatch: 'The file digest does not match the upload.',
   invalid_bytes: 'The file is empty, misencoded, or too large.',
   invalid_geometry: 'Geometry does not match the exact file size.',
   invalid_format: 'The file does not match its declared format or media kind.',
@@ -345,25 +343,23 @@ export function SoftwareImportForm({
     invalidate();
     try {
       const form = new FormData(event.currentTarget);
-      const collectionRecord = (kind: string) => ({
-        name: form.get(`collection-${kind}`),
-        status: form.get('collection-status'),
+      const collectionRecord = (kind: string, fallback: string) => ({
+        name: String(form.get(`collection-${kind}`) ?? '').trim() || fallback,
+        status: 'published',
         metadata: {},
       });
       const images = await Promise.all(
         files.map(async (file, index) => {
           const value = (key: string) => String(form.get(`${index}-${key}`) ?? '').trim();
-          const geometry = new FormData();
-          for (const [key] of geometryFields) geometry.set(key, value(key));
           return {
             name: value('name'),
-            status: value('status'),
+            status: 'published',
             label: value('label') || null,
             metadata: {
               originalFilename: file.name,
-              mediaKind: value('mediaKind'),
-              format: value('format'),
-              geometry: geometryOf(geometry),
+              mediaKind: 'other',
+              format: 'other',
+              geometry: null,
               ...(value('provenance') ? { provenance: value('provenance') } : {}),
               ...(value('licenseNotes') ? { licenseNotes: value('licenseNotes') } : {}),
               ...(value('bootable') ? { bootable: value('bootable') === 'yes' } : {}),
@@ -379,10 +375,10 @@ export function SoftwareImportForm({
         ...(newCollection
           ? {
               collection: {
-                title: collectionRecord('title'),
-                release: collectionRecord('release'),
-                distribution: collectionRecord('distribution'),
-                set: collectionRecord('set'),
+                title: collectionRecord('title', ''),
+                release: collectionRecord('release', 'Unspecified'),
+                distribution: collectionRecord('distribution', 'Standard'),
+                set: collectionRecord('set', 'Installation Disks'),
               },
             }
           : {}),
@@ -420,8 +416,8 @@ export function SoftwareImportForm({
     >
       <h2 className="h5">Upload images{set ? ` to ${set.name}` : ''}</h2>
       <p>
-        Choose local files only. Review the manifest before saving; all images are saved together.
-        Order in the media set is shown below.
+        Format and geometry are detected automatically. New releases are published privately; upload
+        filenames become repository filenames.
       </p>
       <SoftwareFormError error={error} />
       <fieldset disabled={busy}>
@@ -440,33 +436,28 @@ export function SoftwareImportForm({
           <div className="row g-2 mb-3">
             {(
               [
-                ['title', 'Software title'],
-                ['release', 'Release'],
-                ['distribution', 'Distribution'],
-                ['set', 'Media set'],
+                ['title', 'Software title', ''],
+                ['release', 'Release', 'Unspecified'],
+                ['distribution', 'Distribution', 'Standard'],
+                ['set', 'Media set', 'Installation Disks'],
               ] as const
-            ).map(([key, label]) => (
+            ).map(([key, label, fallback]) => (
               <label className="col-md-6" key={key}>
                 {label}
                 <input
                   className="form-control"
                   name={`collection-${key}`}
-                  required
+                  required={key === 'title'}
+                  placeholder={fallback}
                   maxLength={160}
                 />
               </label>
             ))}
-            <label className="col-md-6">
-              Collection status
-              <select className="form-select" name="collection-status" defaultValue="draft">
-                <option value="draft">Draft</option>
-                <option value="published">Published</option>
-              </select>
-            </label>
           </div>
         )}
         <label className="form-label d-block">
-          Media files (up to {BROWSER_SOFTWARE_MAX_BATCH_FILES}, 2 MiB each and 8 MiB total)
+          Media files (up to {BROWSER_SOFTWARE_MAX_BATCH_FILES},{' '}
+          {BROWSER_SOFTWARE_MAX_IMAGE_BYTES / 1024 ** 2} MiB each and 8 MiB total)
           <input
             className="form-control"
             type="file"
@@ -513,36 +504,6 @@ export function SoftwareImportForm({
                   <input className="form-control" name={`${index}-label`} maxLength={160} />
                 </label>
               )}
-              <label className="col-md-4">
-                Format
-                <select className="form-select" name={`${index}-format`} defaultValue="raw">
-                  {browserSoftwareFormatSchema.options.map((format) => (
-                    <option key={format}>{format}</option>
-                  ))}
-                </select>
-              </label>
-              <label className="col-md-4">
-                Media kind
-                <select className="form-select" name={`${index}-mediaKind`}>
-                  {imageFields.map((kind) => (
-                    <option key={kind}>{kind}</option>
-                  ))}
-                </select>
-              </label>
-              <label className="col-md-4">
-                Status
-                <select className="form-select" name={`${index}-status`}>
-                  {browserSoftwareStatusSchema.options.map((status) => (
-                    <option key={status}>{status}</option>
-                  ))}
-                </select>
-              </label>
-              {geometryFields.map(([key, label]) => (
-                <label key={key} className="col-6 col-md-3">
-                  {label}
-                  <input className="form-control" name={`${index}-${key}`} type="number" min={1} />
-                </label>
-              ))}
               <label className="col-12">
                 Provenance (optional)
                 <textarea className="form-control" name={`${index}-provenance`} maxLength={2000} />

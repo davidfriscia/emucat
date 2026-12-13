@@ -74,3 +74,37 @@ it('navigates only consecutive mountable ordinals in the last set', () => {
   expect(adjacentDisk(entries, second, 1)).toBeNull();
   expect(adjacentDisk(entries, fourth, 1)).toBeNull();
 });
+
+it('skips all singleton choices but exposes the actual branching levels', () => {
+  const first = member(1, 360);
+  const second = member(2, 360);
+  const third = member(3, 360);
+  const fourth = member(4, 360);
+  const all = [
+    first,
+    { ...second, collection: { ...second.collection!, setId: 'extra-set', set: 'Startup' } },
+    { ...third, collection: { ...third.collection!, distributionId: 'oem', distribution: 'OEM' } },
+    { ...fourth, collection: { ...fourth.collection!, releaseId: 'release-two', release: '2.0' } },
+  ];
+  const props = {
+    initial: first.id,
+    drive: 0 as const,
+    onDrive: vi.fn(),
+    insert: vi.fn(),
+    canInsert: () => true,
+    message: '',
+  };
+  const view = render(<MediaBrowser {...props} members={[first]} />);
+  expect(screen.getByRole('button', { name: 'Disk 1' })).toBeTruthy();
+  expect([...view.container.querySelectorAll('summary')].map((node) => node.textContent)).toEqual(
+    expect.arrayContaining(['Example Software']),
+  );
+  expect(view.container.querySelector('summary')?.textContent).not.toBe('1.0');
+  expect(
+    [...view.container.querySelectorAll('summary')].map((node) => node.textContent),
+  ).not.toEqual(expect.arrayContaining(['1.0', 'Standard', 'Installation']));
+  view.rerender(<MediaBrowser {...props} members={all} />);
+  expect([...view.container.querySelectorAll('summary')].map((node) => node.textContent)).toEqual(
+    expect.arrayContaining(['1.0', '2.0', 'Standard', 'OEM', 'Installation', 'Startup']),
+  );
+});

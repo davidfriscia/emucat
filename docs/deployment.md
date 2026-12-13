@@ -220,9 +220,11 @@ variables. They are parsed as data, never sourced by a shell.
 [`deploy/config/deploy.env.example`](../deploy/config/deploy.env.example) (test server, MARS values) or,
 with `init --template`, [`moon.deploy.env.example`](../deploy/config/moon.deploy.env.example) (production).
 
-There are **no path settings** besides `EMUCAT_ROOT`: every file and directory derives from it, with the
+Managed paths default to `EMUCAT_ROOT`, with the
 layout in section 1. `deploy.env` must be `EMUCAT_ROOT/config/deploy.env`; for a root other than
-`/opt/emucat`, set `EMUCAT_DEPLOY_CONFIG=<root>/config/deploy.env` when running `emucatctl`. The settings of
+`/opt/emucat`, set `EMUCAT_DEPLOY_CONFIG=<root>/config/deploy.env` when running `emucatctl`. The owner can
+put the private Software Library on a separate mounted volume with `EMUCAT_SOFTWARE_LIBRARY_DIR`.
+See the [B5d/B5e rollout](browser-emulation/b5d-b5e/rollout.md) for provisioning and recovery. The settings of
 the earlier layout (`EMUCAT_APP_ENV_FILE`, `EMUCAT_DEPLOYER_TOKEN_FILE`, `EMUCAT_MEDIA_DIR`,
 `EMUCAT_BACKUP_DIR`) are refused, so a stale file cannot point anywhere else.
 

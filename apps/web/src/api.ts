@@ -41,11 +41,15 @@ import {
 import {
   browserSoftwareAdminPageSchema,
   browserSoftwareImportResultSchema,
+  browserSoftwareOverviewSchema,
   browserSoftwareRecordSchema,
+  browserSoftwareScanReportSchema,
+  browserSoftwareScanSettingsSchema,
   browserSoftwareWorkbenchPageSchema,
   type BrowserSoftwareImport,
   type BrowserSoftwareKind,
   type BrowserSoftwareQuery,
+  type BrowserSoftwareScanSettings,
   type SaveBrowserSoftwareRecord,
   type SaveBrowserSoftwareSetItems,
 } from '@emucat/contracts';
@@ -726,11 +730,54 @@ export async function deleteBrowserSoftwareRecord(
   kind: BrowserSoftwareKind,
   id: string,
   revision: number,
+  physical = false,
 ) {
   await send(
-    `/browser/software/records/${kind}/${encodeURIComponent(id)}${queryString({ revision })}`,
+    `/browser/software/records/${kind}/${encodeURIComponent(id)}${queryString({ revision, ...(physical ? { physical: 'true' } : {}) })}`,
     {
       method: 'DELETE',
+    },
+  );
+}
+
+export function browserSoftwareOverview(signal?: AbortSignal) {
+  return requestJson('/browser/software/overview', browserSoftwareOverviewSchema, { signal });
+}
+
+export function startBrowserSoftwareScan(verify: boolean) {
+  return requestJson('/browser/software/scans', browserSoftwareScanReportSchema, {
+    method: 'POST',
+    body: { verify },
+  });
+}
+
+export function saveBrowserSoftwareScanSettings(body: BrowserSoftwareScanSettings) {
+  return requestJson('/browser/software/settings', browserSoftwareScanSettingsSchema, {
+    method: 'PUT',
+    body,
+  });
+}
+
+export function createBrowserSoftwareCollection(
+  body: NonNullable<BrowserSoftwareImport['collection']>,
+) {
+  return requestJson('/browser/software/collections', browserSoftwareRecordSchema, {
+    method: 'POST',
+    body,
+  });
+}
+
+export function reconcileBrowserSoftwareImage(
+  id: string,
+  revision: number,
+  replacementId?: string,
+) {
+  return requestJson(
+    `/browser/software/images/${encodeURIComponent(id)}/reconcile`,
+    browserSoftwareRecordSchema,
+    {
+      method: 'POST',
+      body: { revision, ...(replacementId ? { replacementId } : {}) },
     },
   );
 }

@@ -52,12 +52,14 @@ function libraryMember({
         : null,
       ...(chs?.success ? { chs: chs.data } : {}),
       capacity: image.availability === 'available' ? image.capacity : null,
-      availability:
-        image.availability === 'available'
-          ? 'Available'
-          : image.availability === 'missing'
-            ? 'The managed media file is unavailable'
-            : 'Unsupported by the pinned runtime',
+      availability: {
+        available: 'Available',
+        missing: 'The repository file is missing or unavailable',
+        modified: 'The file changed; scan and reconcile it before mounting',
+        incompatible: 'The runtime or selected machine does not support this geometry',
+        unrecognized: 'The file format was not recognized',
+        ambiguous: 'The file geometry could not be determined reliably',
+      }[image.availability],
     },
     collection:
       title && release && distribution && set && item
