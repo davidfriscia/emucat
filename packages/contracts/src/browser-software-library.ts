@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { browserFloppyCapacitySchema } from './browser-floppy.js';
 import { sha256HexSchema } from './version.js';
 
 export const BROWSER_SOFTWARE_MAX_IMAGE_BYTES = 2 * 1024 * 1024;
@@ -235,7 +236,7 @@ export const browserSoftwareMountImageSchema = summary.extend({
   originalFilename: z.string().max(255),
   format: browserSoftwareFormatSchema,
   geometry: browserSoftwareGeometrySchema.nullable(),
-  capacity: z.literal([360, 1200, 1440]).nullable(),
+  capacity: browserFloppyCapacitySchema.nullable(),
   availability: z.enum(['available', 'missing', 'incompatible']),
   compatibleDrives: z.literal([0, 1, 2, 3]).array().max(4),
 });

@@ -32,8 +32,11 @@ export function displayGlyphs(
       offset,
       height: [8, 14, 16][i]!,
       cellWidth: i === 0 ? 8 : 9,
+      ...(model === 'vga' && i === 2 ? { alternateOffset: offset + 256 * 16 } : {}),
     }));
-    layouts.push(...layouts.slice(1).map((layout) => ({ ...layout, cellWidth: 8 })));
+    layouts.push(
+      ...layouts.slice(1).map(({ offset, height }) => ({ offset, height, cellWidth: 8 })),
+    );
   }
   const input = firmware.find(({ use }) => use === key);
   return input ? { font: Buffer.from(input.data, 'base64'), layouts } : null;

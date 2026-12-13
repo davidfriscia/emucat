@@ -9,7 +9,10 @@ import {
   type Pcx86ConstructionDefinition,
 } from '@emucat/contracts';
 import type { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
-import { evaluatePcx86Capability } from '../browser-construction/capability-profile.js';
+import {
+  constructionFloppyGeometries,
+  evaluatePcx86Capability,
+} from '../browser-construction/capability-profile.js';
 import { readDecodedFirmware } from '../browser-library/hardware/store.js';
 import { UploadGate } from '../media/uploads.js';
 import type { ConstructionRuntime } from './construction-runtime.js';
@@ -17,7 +20,6 @@ import type { ConstructionRuntime } from './construction-runtime.js';
 type Database = Pool | PoolConnection;
 type FirmwareUse = ConstructionBrowserLaunch['firmware'][number];
 type Media = ConstructionBrowserLaunch['media'];
-type Geometry = Media['floppy']['slots'][number]['supportedGeometries'][number];
 export const constructionGeometryBytes = (chs: readonly number[]) =>
   chs.reduce((size, axis) => size * axis, 1);
 const equal = (a: unknown, b: unknown) => canonicalPcx86Json(a) === canonicalPcx86Json(b);
@@ -129,14 +131,12 @@ export async function resolveConstruction(
   }
   const floppy: Media['floppy'] = {
     controller: fdc.id,
-    slots: fdc.slots.map(({ id, capacityKiB }) => {
-      const supportedGeometries: Geometry[] = [];
-      for (const size of parameters.floppy.mediaKiB.filter((size) => size <= capacityKiB)) {
-        const shape = parameters.floppy.shapes[size];
-        if (shape) supportedGeometries.push(shape);
-      }
-      return { id, capacityKiB, supportedGeometries, selected: null };
-    }),
+    slots: fdc.slots.map(({ id, capacityKiB }) => ({
+      id,
+      capacityKiB,
+      supportedGeometries: constructionFloppyGeometries(runtime.profile, capacityKiB),
+      selected: null,
+    })),
   };
   if (floppy.slots.some((slot) => !slot.supportedGeometries.length)) {
     reasons.push('unsupported_media_geometry');

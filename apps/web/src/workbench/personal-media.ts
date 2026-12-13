@@ -1,4 +1,5 @@
 import {
+  browserFloppyCapacity,
   canonicalPcx86Json,
   persistentHardDiskBinding,
   personalFloppyShapes,
@@ -11,11 +12,7 @@ import { LocalMediaError, mediaDigest, type LocalMedia, type PersonalFloppy } fr
 
 export const personalFormats = personalFloppyShapes;
 export type PersonalCapacity = keyof typeof personalFormats;
-const formats: readonly PersonalCapacity[] = [360, 1200, 1440];
 const same = (a: unknown, b: unknown) => canonicalPcx86Json(a) === canonicalPcx86Json(b);
-
-export const floppyCapacity = (chs: FloppyGeometry) =>
-  formats.find((capacity) => same(personalFormats[capacity], chs));
 
 export function compatibleFloppy(
   launch: BrowserWorkbenchLaunch,
@@ -27,11 +24,12 @@ export function compatibleFloppy(
   if ('kind' in launch)
     return (
       !!chs &&
+      browserFloppyCapacity(chs) === capacity &&
       !!launch.media.floppy.slots[index]?.supportedGeometries.some((shape) => same(shape, chs))
     );
   if (
     (index !== 0 && index !== 1) ||
-    capacity === 1440 ||
+    (capacity !== 360 && capacity !== 1200) ||
     (personal && launch.runtime.protocol === 1)
   )
     return false;
@@ -56,7 +54,7 @@ export function personalMember(
       sha256,
       geometry: media.chs.join(' × '),
       chs: media.chs,
-      capacity: floppyCapacity(media.chs) ?? null,
+      capacity: browserFloppyCapacity(media.chs) ?? null,
       availability,
     },
   };

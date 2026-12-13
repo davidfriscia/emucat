@@ -13,7 +13,9 @@ import {
   authenticatedSessionSchema,
   browserHardwareProfileDetailSchema,
   browserCreatorConfigurationsSchema,
+  browserFloppyShapes,
   browserNvramSourceSchema,
+  browserNvramTarget,
   browserVmDetailSchema,
   browserSoftwareRecordSchema,
   canonicalPcx86Json,
@@ -26,6 +28,7 @@ import {
   verifyPcx86Construction,
   type ConstructionQualificationBatch,
   type BrowserSoftwareImport,
+  type BrowserFloppyCapacity,
   type BrowserNvram,
   type Pcx86ConstructionDefinition,
   type SaveBrowserSoftwareRecord,
@@ -44,7 +47,13 @@ import {
   type BrowserTestContext,
 } from '../test/browser-app.js';
 import { populateAndUpgradeB3, startB3App } from '../test/browser-b4-fixture.js';
-import { installAndBootReferenceDos, readLocalDosReference } from './reference-dos.js';
+import {
+  decodeTextScreen,
+  installAndBootReferenceDos,
+  readLocalDosReference,
+  resumeSetupPrompt,
+} from './reference-dos.js';
+import { displayGlyphs } from './firmware-observation.js';
 import { restoreBrowserFixture } from './browser-persistence-restore.js';
 import { readBuiltBrowserRelease, serveFixtureFrontend } from './b5a-release-fixture.js';
 import { sampleBrowserStorage } from './browser-storage-measurements.js';
@@ -63,6 +72,15 @@ const nvramFixture = process.env.EMUCAT_B5C1_IBM_DIAGNOSTICS_RAW;
 const hybridHdd = process.env.EMUCAT_B5B_HYBRID_HDD_E2E === '1';
 const crossVm = process.env.EMUCAT_B5B_CROSS_VM_E2E === '1';
 const upgradeBaseline = process.env.EMUCAT_B5B_UPGRADE_B5A_ROOT;
+const compaqMedia = process.env.EMUCAT_B5C2_COMPAQ_MEDIA;
+const compaqPersonal = process.env.EMUCAT_B5C2_PERSONAL_720 === '1';
+const deskproDisk = {
+  dos: 'at',
+  templateId: 'compaq-type-5',
+  table: 'COMPAQ',
+  type: 5,
+  chs: [940, 6, 17, 512],
+} as const;
 const dosScenarios = {
   at: {
     root: 'machines/pcx86/ibm/5170/cga/640kb/rev3/machine.xml',
@@ -92,17 +110,34 @@ const dosScenarios = {
     chs: [306, 4, 17, 512],
   },
   deskpro: {
+    ...deskproDisk,
     root: 'machines/pcx86/compaq/deskpro386/cga/640kb/machine.xml',
     name: 'COMPAQ DeskPro 386',
-    dos: 'at',
-    templateId: 'compaq-type-5',
-    table: 'COMPAQ',
-    type: 5,
-    chs: [940, 6, 17, 512],
+  },
+  'deskpro-ega-2': {
+    ...deskproDisk,
+    root: 'machines/pcx86/compaq/deskpro386/ega/2048kb/machine.xml',
+    name: 'COMPAQ DeskPro 386 EGA 2 MiB',
+  },
+  'deskpro-ega-4': {
+    ...deskproDisk,
+    root: 'machines/pcx86/compaq/deskpro386/ega/4096kb/machine.xml',
+    name: 'COMPAQ DeskPro 386 EGA 4 MiB',
+  },
+  'deskpro-vga-2': {
+    ...deskproDisk,
+    root: 'machines/pcx86/compaq/deskpro386/vga/2048kb/machine.xml',
+    name: 'COMPAQ DeskPro 386 VGA 2 MiB',
+  },
+  'deskpro-vga-4': {
+    ...deskproDisk,
+    root: 'machines/pcx86/compaq/deskpro386/vga/4096kb/machine.xml',
+    name: 'COMPAQ DeskPro 386 VGA 4 MiB',
   },
 } as const;
 const dosMachine = process.env.EMUCAT_B5_DOS_MACHINE ?? 'at';
 const dosScenario = Object.entries(dosScenarios).find(([key]) => key === dosMachine)?.[1];
+const isDeskpro = dosScenario?.table === 'COMPAQ';
 
 it.skipIf(!productionArchive)(
   'publishes and recovers an exact administrative batch on real MariaDB',
@@ -700,6 +735,7 @@ async function seedSoftware(
   admin: TestClient,
   dos?: Buffer,
   floppyName = 'B5 reference DOS floppy',
+  extra: readonly { name: string; bytes: Buffer; capacity: BrowserFloppyCapacity }[] = [],
 ) {
   async function record(
     kind: SaveBrowserSoftwareRecord['kind'],
@@ -738,17 +774,21 @@ async function seedSoftware(
     };
   });
   if (dos) {
+    extra = [...extra, { name: floppyName, bytes: dos, capacity: 360 }];
+  }
+  for (const { name, bytes, capacity } of extra) {
+    const [cylinders, heads, sectorsPerTrack, bytesPerSector] = browserFloppyShapes[capacity];
     images.push({
-      name: floppyName,
+      name,
       label: null,
       status: 'published',
-      sha256: sha256(dos),
-      base64: dos.toString('base64'),
+      sha256: sha256(bytes),
+      base64: bytes.toString('base64'),
       metadata: {
         originalFilename: 'reference.img',
         mediaKind: 'floppy',
         format: 'raw',
-        geometry: { cylinders: 40, heads: 2, sectorsPerTrack: 9, bytesPerSector: 512 },
+        geometry: { cylinders, heads, sectorsPerTrack, bytesPerSector },
       },
     });
   }
@@ -758,6 +798,143 @@ async function seedSoftware(
     payload: { mode: 'commit', setId: set.id, revision: set.revision, images },
   });
   expect(imported.statusCode, imported.body).toBe(201);
+}
+
+async function readCompaqMedia(root: string) {
+  return Promise.all(
+    (
+      [
+        [
+          'COMPAQ Diagnostics 5.08',
+          'diagnostics-508-360.img',
+          360,
+          '8b5be3d0f2c9b0d4cf6dbd88f41a3dbf19c71896e7ec9ccf65ba8cab41224b5d',
+        ],
+        [
+          'COMPAQ MS-DOS 3.31D Disk 1',
+          'fastart-331d-720.img',
+          720,
+          'b3312ae42cd0cb2deef81a235dbe7a26044f3bbbc02c3f801c3964d4d60cdbab',
+        ],
+        [
+          'COMPAQ MS-DOS 3.31D Disk 2',
+          'disk2-331d-720.img',
+          720,
+          '8e486ee196d0d4ee7c0035e46083fe77ea39c9b77099abfebcc9391884388972',
+        ],
+      ] as const
+    ).map(async ([name, path, capacity, digest]) => {
+      const bytes = await readFile(join(root, path));
+      expect(bytes.length).toBe(capacity * 1024);
+      expect(sha256(bytes)).toBe(digest);
+      return { name, bytes, capacity };
+    }),
+  );
+}
+
+async function verifyCompaqMedia(
+  page: Page,
+  insert: (name: string, index?: string) => Promise<void>,
+  glyphs: NonNullable<ReturnType<typeof displayGlyphs>>,
+  [diagnostics, fastart, disk2]: Awaited<ReturnType<typeof readCompaqMedia>>,
+  machine: string,
+) {
+  if (!diagnostics || !fastart || !disk2) throw new Error('Expected all three COMPAQ media');
+  const task = (name: string) =>
+    page.locator('.wb-taskbar').getByRole('button', { name, exact: true });
+  const controls = page.getByRole('region', { name: 'Machine Control', exact: true });
+  const display = page.getByRole('application', { name: 'Guest display' });
+  const screen = page.frameLocator('iframe').locator('#guest canvas');
+  async function start() {
+    await task('Machine Control').click();
+    await controls.getByRole('button', { name: 'Start', exact: true }).click();
+    await vi.waitFor(
+      async () => {
+        const state = await page.getByLabel('Machine state').textContent();
+        if (state === 'Faulted')
+          throw new Error((await page.getByRole('alert').allTextContents()).join(' '));
+        expect(state).toBe('Running');
+      },
+      { timeout: 45_000 },
+    );
+  }
+  async function discardProbe() {
+    const discard = (dialog: import('playwright-core').Dialog) => dialog.accept();
+    page.on('dialog', discard);
+    try {
+      await task('Close Session').click();
+      await page.getByRole('link', { name: 'Open Workbench', exact: true }).click();
+    } finally {
+      page.off('dialog', discard);
+    }
+  }
+  async function press(key: string) {
+    await display.focus();
+    await page.keyboard.press(key, { delay: 100 });
+  }
+  async function observe(label: string, pattern: RegExp, save = false) {
+    let last: Buffer | undefined;
+    let best = '';
+    const output = process.env.EMUCAT_B5_DOS_EVIDENCE;
+    async function evidence(suffix: string) {
+      if (output && last)
+        await writeFile(join(output, `${machine}-${label}-${suffix}.png`), last, { flag: 'wx' });
+    }
+    try {
+      const text = await vi.waitFor(
+        async () => {
+          const data = await screen.evaluate(
+            (node) => {
+              const png: unknown = Reflect.apply(Reflect.get(node, 'toDataURL'), node, [
+                'image/png',
+              ]);
+              return typeof png === 'string' ? png.split(',')[1] : undefined;
+            },
+            undefined,
+            { timeout: 3_000 },
+          );
+          if (!data) throw new Error('Missing guest screen');
+          last = Buffer.from(data, 'base64');
+          for (const layout of glyphs.layouts) {
+            const text = await decodeTextScreen(last, glyphs.font, 80, layout);
+            if (pattern.test(text)) return text;
+            if (text.replace(/\W/g, '').length > best.replace(/\W/g, '').length) best = text;
+          }
+          throw new Error(`Guest did not reach ${label}`);
+        },
+        { timeout: 45_000, interval: 500 },
+      );
+      if (save) await evidence('observed');
+      return text;
+    } catch (cause) {
+      await evidence('timeout');
+      throw new Error(`COMPAQ guest milestone ${label} was not observed:\n${best}`, { cause });
+    }
+  }
+  async function boot(target: string, prompt: RegExp) {
+    await start();
+    const text = await observe(
+      `${target}-post`,
+      new RegExp(`${prompt.source}|${resumeSetupPrompt.source}`, 'im'),
+      true,
+    );
+    if (resumeSetupPrompt.test(text) && !prompt.test(text)) await press('F1');
+    await observe(target, prompt, true);
+  }
+  await insert(diagnostics.name);
+  await boot('diagnostics', /(?:^|\n)A>\s*$/im);
+  for (const key of 'setup') await press(key);
+  await press('Enter');
+  await observe('setup', /^\s*SE.?UP\s+.?ersion\s+5[.,]\s*[0o]?\s*5/i, true);
+  await discardProbe();
+
+  await insert(fastart.name);
+  await insert(disk2.name, '1');
+  await boot(
+    'fastart',
+    /FA.?TART[\s\S]{0,100}Version\s+1[.,]\s*[0o]?\s*[0o]?[\s\S]*Enter to continue or Esc to Cancel/i,
+  );
+  await discardProbe();
 }
 
 async function verifyWorkbenchNvram(
@@ -1001,8 +1178,7 @@ it.skipIf(!realDos && (!archive || !inventory))(
       const admin = new TestClient(context.app);
       expect((await admin.setup()).statusCode).toBe(201);
       if (realDos) {
-        if (!dosScenario)
-          throw new Error('Expected at, xt, xt-256, or deskpro as the real DOS scenario');
+        if (!dosScenario) throw new Error(`Unknown real DOS scenario: ${dosMachine}`);
         const path = process.env.EMUCAT_B5_QUALIFICATION_PACKAGE;
         if (!path) throw new Error('Supply the verified historical review proposal');
         const proposal = await verifyConstructionPackage(JSON.parse(await readFile(path, 'utf8')));
@@ -1187,11 +1363,21 @@ it.skipIf(!realDos && (!archive || !inventory))(
           expect(initial.statusCode, initial.body).toBe(200);
           expect(initial.json()).toEqual({ state: 'absent', revision: null });
         }
-        const video = launch.firmware.find(({ role }) => role === 'video-font');
-        if (!video) throw new Error('Expected the exact CGA glyph ROM');
+        const display = definition.components.find((part) => part.type === 'video');
+        if (!display) throw new Error('Expected the exact guest display');
+        const route = display.font;
+        const video = launch.firmware.find(({ consumer, use }) =>
+          route.kind === 'asset' ? use === route.firmware : consumer === route.rom,
+        );
+        if (!video) throw new Error('Expected the exact guest glyph ROM');
         const font = await admin.get(`${apiPath}/construction-assets/firmware/${video.use}`);
         expect(font.statusCode).toBe(200);
         expect(sha256(font.rawPayload)).toBe(video.decoded.sha256);
+        const glyphs = displayGlyphs(display, [
+          { ...video, data: font.rawPayload.toString('base64') },
+        ]);
+        if (!glyphs) throw new Error('No glyph observer for the exact video firmware');
+        const fontLayouts = display.model === 'cga' ? undefined : glyphs.layouts;
         const floppyName = nvramFixture ? 'IBM Diagnostics 2.00' : 'B5 reference DOS floppy';
         const floppy = nvramFixture
           ? await readFile(nvramFixture)
@@ -1202,7 +1388,8 @@ it.skipIf(!realDos && (!archive || !inventory))(
             sha256(floppy) !== '5c23cd414fffaa4cf35e79c5c7d2edd90c7f8c3af4a8528936746888f419fe6b')
         )
           throw new Error('Expected the exact private IBM Diagnostics image');
-        await seedSoftware(admin, floppy, floppyName);
+        const extras = compaqMedia && isDeskpro ? await readCompaqMedia(compaqMedia) : [];
+        await seedSoftware(admin, floppy, floppyName, extras);
         if (baseline && builtCandidate) {
           expect(await baseline.migrate(context.database.options)).toMatchObject({ applied: [] });
           const original = await baseline.build({
@@ -1224,13 +1411,67 @@ it.skipIf(!realDos && (!archive || !inventory))(
         await page.getByRole('link', { name: 'Open Workbench', exact: true }).click();
         const bay = page.getByRole('region', { name: 'Media Bay', exact: true });
         const mediaBrowser = page.getByRole('region', { name: 'Media Browser', exact: true });
-        await bay.getByRole('button', { name: 'Browse Media', exact: true }).click();
-        await mediaBrowser
-          .getByRole('combobox', { name: 'View', exact: true })
-          .selectOption('images');
-        await mediaBrowser.getByRole('button', { name: floppyName }).click();
-        await mediaBrowser.getByRole('button', { name: 'Insert', exact: true }).click();
-        await page.getByText(`${floppyName} · write protected`).waitFor();
+        async function insert(name: string, index = '0') {
+          await bay.getByRole('button', { name: 'Browse Media', exact: true }).click();
+          await mediaBrowser
+            .getByRole('combobox', { name: 'View', exact: true })
+            .selectOption('images');
+          await mediaBrowser.getByRole('button', { name, exact: true }).click();
+          const drive = mediaBrowser.getByRole('combobox', { name: /^Target drive/ });
+          await drive.selectOption(index, { timeout: 5_000 });
+          await mediaBrowser.getByRole('button', { name: 'Insert', exact: true }).click();
+          await page.getByText(`${name} · write protected`).waitFor();
+        }
+        if (isDeskpro && dosMachine !== 'deskpro') {
+          expect(browserNvramTarget(launch)).toBeNull();
+          expect(
+            (await admin.get(`${apiPath}/nvram/${launch.storageIdentity!.vmId}`)).statusCode,
+          ).toBe(404);
+        }
+        if (extras.length) {
+          expect(
+            launch.media.floppy.slots.map(({ supportedGeometries }) => supportedGeometries),
+          ).toEqual([
+            expect.arrayContaining([browserFloppyShapes[720]]),
+            expect.arrayContaining([browserFloppyShapes[720]]),
+          ]);
+          await verifyCompaqMedia(page, insert, glyphs, extras, dosMachine);
+        }
+        if (compaqPersonal) {
+          const disk2 = extras[2];
+          if (!disk2 || !serverPersistenceE2e)
+            throw new Error(
+              'Supply COMPAQ media and enable Server persistence for the 720 KiB rail.',
+            );
+          const label = 'Private 720 KiB companion';
+          const personal = page.getByRole('region', {
+            name: 'Personal Floppy Library',
+            exact: true,
+          });
+          const button = (name: string) => personal.getByRole('button', { name, exact: true });
+          await bay.getByRole('button', { name: 'Personal Floppy Library', exact: true }).click();
+          await button('Import RAW').click();
+          await personal.getByLabel('Name', { exact: true }).fill(label);
+          await personal.getByLabel('Format', { exact: true }).selectOption('720');
+          await personal.getByLabel('RAW floppy image', { exact: true }).setInputFiles({
+            name: 'disk2.img',
+            mimeType: 'application/octet-stream',
+            buffer: disk2.bytes,
+          });
+          await personal.getByLabel('Destination', { exact: true }).selectOption('both');
+          await button('Create Copy').click();
+          await personal.getByText('Local saved · Server saved', { exact: true }).waitFor();
+          const downloads = ['Export Local Image', 'Export Server Image'];
+          for (const action of downloads) {
+            const pending = page.waitForEvent('download');
+            await button(action).click();
+            expect(await readFile(await (await pending).path())).toEqual(disk2.bytes);
+          }
+          await personal.getByLabel('Drive', { exact: true }).selectOption('1');
+          await button('Insert').click();
+          await bay.getByText(`${label} · personal`, { exact: true }).waitFor();
+        }
+        await insert(floppyName);
         await page
           .locator('.wb-taskbar')
           .getByRole('button', { name: 'Machine Control', exact: true })
@@ -1261,7 +1502,9 @@ it.skipIf(!realDos && (!archive || !inventory))(
         await installAndBootReferenceDos(page, font.rawPayload, dosScenario.dos, {
           abi3: true,
           marker,
-          resumeSetup: dosMachine === 'deskpro',
+          resumeSetup: isDeskpro,
+          fontLayouts,
+          companion720: compaqPersonal,
           saveLocal: !!baseline || (!serverPersistenceE2e && dosMachine !== 'deskpro'),
           saveServer: serverPersistenceE2e && !baseline,
           hybridHdd,
@@ -1490,7 +1733,8 @@ it.skipIf(!realDos && (!archive || !inventory))(
             await installAndBootReferenceDos(another, font.rawPayload, dosScenario.dos, {
               abi3: true,
               marker,
-              resumeSetup: dosMachine === 'deskpro',
+              resumeSetup: isDeskpro,
+              fontLayouts,
               readExisting: { personalFloppy: false },
             });
             metrics.freshProfileReadbackMs = Math.round(performance.now() - started);
@@ -1532,7 +1776,8 @@ it.skipIf(!realDos && (!archive || !inventory))(
             await installAndBootReferenceDos(second, font.rawPayload, dosScenario.dos, {
               abi3: true,
               marker,
-              resumeSetup: dosMachine === 'deskpro',
+              resumeSetup: isDeskpro,
+              fontLayouts,
               metrics,
               readExisting: {
                 personalFloppy: personalE2e && dosMachine === 'at',
@@ -1577,6 +1822,11 @@ it.skipIf(!realDos && (!archive || !inventory))(
                 firmware: evidence.entries[0]!.firmware,
                 primaryDisk: disk,
                 floppySha256: sha256(floppy),
+                media: extras.map(({ name, capacity, bytes }) => ({
+                  name,
+                  chs: browserFloppyShapes[capacity],
+                  sha256: sha256(bytes),
+                })),
                 observation:
                   'read-only floppy, FDISK, FORMAT, marker readback after cold capture, gallery and disposal',
               },

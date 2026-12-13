@@ -35,5 +35,7 @@ qualification evidence and the current v1 package requirements are not changed b
   [verification and MARS runbook](b4-r1/b5/b5b-completion-report.md).
 - **B5c.1 NVRAM:** [Selective CMOS evidence, immutable runtime, and owner rollout](b5c/b5c1-non-volatile-state-persistence-completion-report.md).
   The existing b41 runtime remains disk-only.
+- **B5c.2 DeskPro 386:** [exact hardware, floppy and battery-state evidence](b5c/b5c2-deskpro-expansion-report.md)
+  and the [MARS deployment and recovery runbook](b5c/b5c2-mars-runbook.md).
 
 Accepted ADRs: [0067 dual execution](../decisions/0067-dual-vm-execution-model.md), [0068 private first](../decisions/0068-private-first-browser-execution.md), [0069 explicit persistence](../decisions/0069-explicit-browser-media-persistence.md). **S** inspected source/artifact; **R** prior report/test (not rerun); **O** owner-verified; **P** approved design direction or proposed implementation detail, not an implemented result; **A** assumption; **U** unverified or missing. Historical paths are provenance, not runtime dependencies.

@@ -243,6 +243,7 @@ it('preserves populated B4 through the current schema and enforces immutable con
       '0030_browser_construction_qualification',
       '0031_browser_local_storage_identity',
       '0032_browser_server_media',
+      '0033_browser_nvram',
     ]);
     expect(await snapshot()).toEqual(before);
     const storageIdentities = async () => {

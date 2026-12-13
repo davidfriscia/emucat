@@ -45,13 +45,25 @@ export async function decodeTextScreen(
   png: Buffer,
   font: Buffer,
   columns: number,
-  layout: { offset: number; height: number; cellWidth?: number; split?: number } = {
+  layout: {
+    offset: number;
+    height: number;
+    cellWidth?: number;
+    split?: number;
+    alternateOffset?: number;
+  } = {
     offset: 0x1800,
     height: 8,
   },
 ): Promise<string> {
   const { data, info } = await sharp(png).removeAlpha().raw().toBuffer({ resolveWithObject: true });
   const glyphs = new Map<string, string>();
+  function addGlyph(char: number, glyph: Buffer) {
+    const key = glyph.toString('hex');
+    const previous = glyphs.get(key);
+    const value = String.fromCharCode(char);
+    glyphs.set(key, previous && previous.toLowerCase() !== value.toLowerCase() ? '?' : value);
+  }
   for (let char = 126; char >= 32; char--) {
     const glyph = Buffer.alloc(layout.height);
     for (let y = 0; y < layout.height; y++) {
@@ -62,10 +74,19 @@ export async function decodeTextScreen(
       if (offset >= font.length) return '';
       glyph[y] = font[offset]!;
     }
-    const key = glyph.toString('hex');
-    const previous = glyphs.get(key);
-    const value = String.fromCharCode(char);
-    glyphs.set(key, previous && previous.toLowerCase() !== value.toLowerCase() ? '?' : value);
+    addGlyph(char, glyph);
+  }
+  if (layout.alternateOffset !== undefined) {
+    // IBM VGA's 9-dot text mode substitutes sparse character/bitmap pairs from the option ROM.
+    for (
+      let at = layout.alternateOffset;
+      at + layout.height < font.length;
+      at += layout.height + 1
+    ) {
+      const char = font[at]!;
+      if (char === 0) break;
+      if (char >= 32 && char <= 126) addGlyph(char, font.subarray(at + 1, at + 1 + layout.height));
+    }
   }
   const cellWidth = info.width / columns;
   const cellHeight = info.height / 25;
@@ -106,6 +127,8 @@ export async function installAndBootReferenceDos(
     saveServer?: boolean;
     personalMedia?: boolean;
     metrics?: Record<string, number>;
+    fontLayouts?: NonNullable<Parameters<typeof decodeTextScreen>[3]>[];
+    companion720?: boolean;
     hybridHdd?: boolean;
     readExisting?: { personalFloppy: boolean; floppyMarker?: string };
     crossVm?: boolean;
@@ -160,9 +183,11 @@ export async function installAndBootReferenceDos(
           );
           if (!image) throw new Error('No guest framebuffer');
           lastFrame = Buffer.from(image, 'base64');
-          const text = await decodeTextScreen(lastFrame, font, columns);
-          if (!pattern.test(text)) throw new Error(`Guest did not reach ${label}`);
-          return text;
+          for (const layout of options.fontLayouts ?? [undefined]) {
+            const text = await decodeTextScreen(lastFrame, font, columns, layout);
+            if (pattern.test(text)) return text;
+          }
+          throw new Error(`Guest did not reach ${label}`);
         },
         { timeout, interval: 400 },
       )
@@ -461,6 +486,10 @@ export async function installAndBootReferenceDos(
     observe('firstGuestPromptMs', bootedAt);
     await command('ver');
     await waitForScreen('PC-DOS 3.30', /DOS Version\s+3[.,]30[\s\S]*A>\s*$/i);
+    if (options.companion720) {
+      await command('dir B:');
+      await waitForScreen('720 KiB companion filesystem', /DISKINIT\s+EXE[\s\S]*A>\s*$/i);
+    }
     if (!options.abi3) {
       await command('mode co40');
       await expectTextMode(1, 640);
@@ -511,7 +540,10 @@ export async function installAndBootReferenceDos(
       );
     }
     await command('copy C:\\fdisk.com A:\\b3probe.com');
-    await waitForScreen('write-protected library floppy', /write.protect[\s\S]*drive A/i);
+    await waitForScreen(
+      'write-protected library floppy',
+      /write.protect[\s\S]*drive A[\s\S]*Abort,\s*Retry,\s*Fail\?/i,
+    );
     await press('a');
     await waitForScreen('DOS prompt after aborting the floppy write', /A>\s*$/i);
     await taskbar('Media Bay').click();

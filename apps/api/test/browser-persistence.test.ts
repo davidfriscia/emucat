@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import {
   BROWSER_PERSISTENT_IMAGE_BYTES,
+  browserFloppyShapes,
   PCX86_NVRAM_CODEC,
   nvramDigestInput,
   type BrowserNvram,
@@ -305,82 +306,90 @@ it('discards a disconnected upload and never publishes its partial bytes', async
   expect((await owner.get(`${path}/revision/${published.revision}`)).rawPayload).toEqual(bytes);
 });
 
-it('arbitrates competing floppy saves, resumes duplicate attempts, and refuses stale history and tombstone resurrection', async () => {
-  const media = personal();
-  const path = `/browser/personal-media/${media.id}`;
-  const bytes = Buffer.alloc(368_640);
-  const initial = { media, sha256: sha256(bytes), attempt: randomUUID(), expected: null };
-  expect((await owner.request(put(path, bytes))).statusCode).toBe(428);
-  expect(
-    (
-      await owner.request(
-        put(path, bytes, { ...initial, media: { ...media, chs: [80, 1, 9, 512] } }),
-      )
-    ).statusCode,
-  ).toBe(422);
-  expect(
-    (await owner.request(put(path, Buffer.alloc(BROWSER_PERSISTENT_IMAGE_BYTES + 1), initial)))
-      .statusCode,
-  ).toBe(413);
-  const container = Buffer.from(bytes);
-  container.writeUInt32BE(0x514649fb);
-  expect(
-    (await owner.request(put(path, container, { ...initial, sha256: sha256(container) })))
-      .statusCode,
-  ).toBe(422);
-  const initialRevision = committed(await owner.request(put(path, bytes, initial))).revision;
-  const later = Buffer.from(bytes);
-  later.write('new content', 8192);
-  const save = {
-    ...initial,
-    sha256: sha256(later),
-    expected: initialRevision,
-    attempt: randomUUID(),
-  };
-  const compete = { ...save, attempt: randomUUID() };
-  const outcomes = await Promise.all([
-    owner.request(put(path, later, save)),
-    owner.request(put(path, later, compete)),
-  ]);
-  expect(outcomes.map(({ statusCode }) => statusCode).sort()).toEqual([200, 412]);
-  const [winner, loser] = outcomes[0]!.statusCode === 200 ? [save, compete] : [compete, save];
-  const winnerRevision = committed(outcomes.find(({ statusCode }) => statusCode === 200)!).revision;
-  expect((await owner.request(receipt(path, loser))).json()).toEqual({ state: 'unresolved' });
-  expect((await owner.request(put(path, later, winner))).json()).toMatchObject({
-    revision: winnerRevision,
-  });
-  expect((await owner.request(receipt(path, { ...winner, expected: null }))).statusCode).toBe(409);
-  expect((await owner.get(`${path}/revision/${initialRevision}`)).statusCode).toBe(412);
-  expect((await other.get(path)).json()).toEqual({ state: 'absent', revision: null });
-  expect((await other.get(`${path}/revision/${winnerRevision}`)).statusCode).toBe(404);
-  expect((await owner.get('/browser/personal-media')).json().items).toEqual(
-    expect.arrayContaining([expect.objectContaining({ revision: winnerRevision })]),
-  );
-  expect((await other.get('/browser/personal-media')).json()).toEqual({ items: [], next: null });
-  const rename = await owner.request({
-    method: 'PATCH',
-    url: path,
-    payload: { expected: winnerRevision, label: 'Renamed' },
-  });
-  expect(rename.statusCode, rename.body).toBe(204);
-  const renamed = (await owner.get(path)).json().value;
-  expect(renamed).toMatchObject({
-    sha256: winner.sha256,
-    media: { id: media.id, label: 'Renamed' },
-  });
-  expect(
-    (
-      await owner.request({
-        method: 'DELETE',
-        url: path,
-        headers: { 'if-match': `"${renamed.revision}"` },
-      })
-    ).statusCode,
-  ).toBe(204);
-  expect(
-    (await owner.request(put(path, later, { ...save, attempt: randomUUID() }))).statusCode,
-  ).toBe(412);
-});
+it.each([360, 720] as const)(
+  'arbitrates %s KiB floppy saves, resumes duplicate attempts and refuses stale revisions',
+  async (capacity) => {
+    const media = { ...personal(), chs: browserFloppyShapes[capacity] };
+    const path = `/browser/personal-media/${media.id}`;
+    const bytes = Buffer.alloc(capacity * 1024);
+    const initial = { media, sha256: sha256(bytes), attempt: randomUUID(), expected: null };
+    expect((await owner.request(put(path, bytes))).statusCode).toBe(428);
+    expect(
+      (
+        await owner.request(
+          put(path, bytes, { ...initial, media: { ...media, chs: [media.chs[0] * 2, 1, 9, 512] } }),
+        )
+      ).statusCode,
+    ).toBe(422);
+    expect(
+      (await owner.request(put(path, Buffer.alloc(BROWSER_PERSISTENT_IMAGE_BYTES + 1), initial)))
+        .statusCode,
+    ).toBe(413);
+    const container = Buffer.from(bytes);
+    container.writeUInt32BE(0x514649fb);
+    expect(
+      (await owner.request(put(path, container, { ...initial, sha256: sha256(container) })))
+        .statusCode,
+    ).toBe(422);
+    const initialRevision = committed(await owner.request(put(path, bytes, initial))).revision;
+    const later = Buffer.from(bytes);
+    later.write('new content', 8192);
+    const save = {
+      ...initial,
+      sha256: sha256(later),
+      expected: initialRevision,
+      attempt: randomUUID(),
+    };
+    const compete = { ...save, attempt: randomUUID() };
+    const outcomes = await Promise.all([
+      owner.request(put(path, later, save)),
+      owner.request(put(path, later, compete)),
+    ]);
+    expect(outcomes.map(({ statusCode }) => statusCode).sort()).toEqual([200, 412]);
+    const [winner, loser] = outcomes[0]!.statusCode === 200 ? [save, compete] : [compete, save];
+    const winnerRevision = committed(
+      outcomes.find(({ statusCode }) => statusCode === 200)!,
+    ).revision;
+    expect((await owner.get(`${path}/revision/${winnerRevision}`)).rawPayload).toEqual(later);
+    expect((await owner.request(receipt(path, loser))).json()).toEqual({ state: 'unresolved' });
+    expect((await owner.request(put(path, later, winner))).json()).toMatchObject({
+      revision: winnerRevision,
+    });
+    expect((await owner.request(receipt(path, { ...winner, expected: null }))).statusCode).toBe(
+      409,
+    );
+    expect((await owner.get(`${path}/revision/${initialRevision}`)).statusCode).toBe(412);
+    expect((await other.get(path)).json()).toEqual({ state: 'absent', revision: null });
+    expect((await other.get(`${path}/revision/${winnerRevision}`)).statusCode).toBe(404);
+    expect((await owner.get('/browser/personal-media')).json().items).toEqual(
+      expect.arrayContaining([expect.objectContaining({ revision: winnerRevision })]),
+    );
+    expect((await other.get('/browser/personal-media')).json()).toEqual({ items: [], next: null });
+    const rename = await owner.request({
+      method: 'PATCH',
+      url: path,
+      payload: { expected: winnerRevision, label: 'Renamed' },
+    });
+    expect(rename.statusCode, rename.body).toBe(204);
+    const renamed = (await owner.get(path)).json().value;
+    expect(renamed).toMatchObject({
+      sha256: winner.sha256,
+      media: { id: media.id, label: 'Renamed' },
+    });
+    expect(
+      (
+        await owner.request({
+          method: 'DELETE',
+          url: path,
+          headers: { 'if-match': `"${renamed.revision}"` },
+        })
+      ).statusCode,
+    ).toBe(204);
+    expect(
+      (await owner.request(put(path, later, { ...save, attempt: randomUUID() }))).statusCode,
+    ).toBe(412);
+  },
+);
 
 it('keeps the old pointer on a database failure after durable candidate placement and reports corrupt masters unavailable', async () => {
   const media = personal();

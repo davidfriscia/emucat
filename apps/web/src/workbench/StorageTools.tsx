@@ -949,7 +949,8 @@ export function PersonalLibrary({
                 value={capacity}
                 onChange={(event) => {
                   const value = Number(event.target.value);
-                  if (value === 360 || value === 1200 || value === 1440) setCapacity(value);
+                  const selectedCapacity = capacities.find((capacity) => capacity === value);
+                  if (selectedCapacity !== undefined) setCapacity(selectedCapacity);
                 }}
               >
                 {capacities.map((value) => (

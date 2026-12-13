@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { PCJS_REFERENCE_BYTES, type BrowserWorkbenchLaunch } from './browser-workbench.js';
 import { pcx86GeometrySchema } from './pcx86-construction.js';
+export { browserFloppyShapes as personalFloppyShapes } from './browser-floppy.js';
 
 // The verified COMPAQ type 5 envelope, not the PCx86 runtime's capacity.
 export const BROWSER_PERSISTENT_IMAGE_BYTES = 49_090_560;
@@ -32,12 +33,6 @@ export const persistentMediaSchema = z.discriminatedUnion('kind', [
   }),
   personalFloppySchema,
 ]);
-export const personalFloppyShapes = {
-  360: [40, 2, 9, 512],
-  1200: [80, 2, 15, 512],
-  1440: [80, 2, 18, 512],
-} satisfies Record<number, z.infer<typeof pcx86GeometrySchema>>;
-
 export const persistentRevisionSchema = z.strictObject({
   media: persistentMediaSchema,
   format: z.literal('raw'),

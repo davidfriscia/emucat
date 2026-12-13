@@ -1,3 +1,7 @@
+import type { BrowserFloppyCapacity } from '@emucat/contracts';
+import type { FloppyGeometry } from './adapter';
+import type { PersonalFloppy } from './local-media';
+
 export interface LibraryDisk {
   id: string;
   label: string;
@@ -7,7 +11,7 @@ export interface LibraryDisk {
   sha256: string;
   geometry: string | null;
   chs?: FloppyGeometry;
-  capacity: 360 | 1200 | 1440 | null;
+  capacity: BrowserFloppyCapacity | null;
   availability: string;
 }
 
@@ -58,5 +62,3 @@ export function adjacentDisk(
     ) ?? null
   );
 }
-import type { FloppyGeometry } from './adapter';
-import type { PersonalFloppy } from './local-media';

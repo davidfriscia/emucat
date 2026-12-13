@@ -77,6 +77,10 @@ The [B5c.1 release report](browser-emulation/b5c/b5c1-non-volatile-state-persist
 maps the separate battery-state codec, Workbench and OPFS handling, and MariaDB migration
 `0033_browser_nvram`. It records real guest evidence but does not activate the capability in b41
 or authorize use of the private test bundle as a release.
+The [B5c.2 DeskPro assessment and evidence](browser-emulation/b5c/b5c2-deskpro-expansion-report.md)
+maps the exact CGA/EGA/VGA definitions and the authenticated ABI 3 drive/media table.
+Follow the [owner runbook](browser-emulation/b5c/b5c2-mars-runbook.md) only for a verified
+immutable release and exact qualification package; there is no new migration or Agent update.
 The [MOON production handoff](browser-emulation/production/README.md) compares the exact native
 baseline with the integrated browser candidate and links the owner-only deployment, recovery and
 acceptance procedure. MOON's installed MariaDB 10.11.14 is retained; the

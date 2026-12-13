@@ -1,5 +1,6 @@
 import type {
   BrowserNvram,
+  BrowserFloppyCapacity,
   ConstructionBrowserLaunch,
   Pcx86FirmwareRole,
   Pcx86Machine,
@@ -37,7 +38,7 @@ interface DriveStatus {
 export interface Floppy {
   id: string;
   bytes: ArrayBuffer;
-  capacity: 360 | 1200 | 1440;
+  capacity: BrowserFloppyCapacity;
   chs?: FloppyGeometry;
   readOnly: boolean;
 }

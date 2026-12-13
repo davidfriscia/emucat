@@ -244,6 +244,8 @@ export class PCx86Adapter implements WorkbenchAdapter {
   }
 
   initialize(input: LegacyMachineInput): Promise<WorkbenchStatus> {
+    if (input.bays.some((floppy) => floppy && floppy.capacity !== 360 && floppy.capacity !== 1200))
+      throw new WorkbenchRefusal('The floppy selection is unavailable on this runtime');
     if (!this.writableFloppies && input.bays.some((floppy) => floppy && !floppy.readOnly))
       throw new WorkbenchRefusal('Personal floppy mounts are not enabled for ABI 1.');
     this.bays = input.bays;
@@ -322,7 +324,7 @@ export class PCx86Adapter implements WorkbenchAdapter {
   async exchange(bay: DriveIndex, floppy: Floppy | null) {
     if (
       (bay !== 0 && bay !== 1) ||
-      floppy?.capacity === 1440 ||
+      (floppy && floppy.capacity !== 360 && floppy.capacity !== 1200) ||
       (floppy && !floppy.readOnly && !this.writableFloppies)
     )
       throw new WorkbenchRefusal('The floppy selection is unavailable on this runtime');

@@ -1,4 +1,6 @@
 import {
+  browserFloppyCapacitySchema,
+  browserFloppyShapes,
   canonicalPcx86Json,
   pcx86FontRoutes,
   pcx86GeometrySchema,
@@ -82,6 +84,12 @@ const profileSchema = z.strictObject({
       cmosSlots: names,
       mediaKiB: numbers,
       shapes: shapeTable,
+      driveMediaKiB: z
+        .partialRecord(
+          z.literal(['360', '1200', '1440']),
+          z.array(browserFloppyCapacitySchema).min(1).max(4),
+        )
+        .optional(),
     }),
     hardDisk: z.strictObject({
       positions: z.array(z.literal([0, 1])).max(2),
@@ -135,7 +143,41 @@ export function authenticatePcx86CapabilityProfile(
   const { sha256: digest, ...body } = profileSchema.parse(raw);
   if (digest !== pinnedDigest || sha256(canonicalPcx86Json(body)) !== pinnedDigest)
     throw new Error('Runtime capability profile does not match its externally verified pin.');
+  const { driveMediaKiB, mediaKiB, shapes } = body.parameters.floppy;
+  if (
+    driveMediaKiB &&
+    Object.values(driveMediaKiB).some(
+      (sizes) =>
+        new Set(sizes).size !== sizes.length ||
+        sizes.some(
+          (size) =>
+            !mediaKiB.includes(size) ||
+            canonicalPcx86Json(shapes[size] ?? null) !==
+              canonicalPcx86Json(browserFloppyShapes[size]),
+        ),
+    )
+  )
+    throw new Error('Runtime capability profile has inconsistent floppy geometry.');
   return { ...body, sha256: digest, [authenticated]: true };
+}
+
+type DriveCapacity = Extract<Pcx86Component, { type: 'fdc' }>['slots'][number]['capacityKiB'];
+const legacyDriveMedia = {
+  360: [360],
+  1200: [360, 1200],
+  1440: [360, 1200, 1440],
+} as const;
+
+export function constructionFloppyGeometries(
+  profile: AuthenticatedProfile,
+  capacity: DriveCapacity,
+) {
+  const { mediaKiB, shapes, driveMediaKiB } = profile.parameters.floppy;
+  const sizes = driveMediaKiB ? (driveMediaKiB[capacity] ?? []) : legacyDriveMedia[capacity];
+  return sizes.flatMap((size) => {
+    const shape = shapes[size];
+    return mediaKiB.includes(size) && shape ? [shape] : [];
+  });
 }
 
 type Refusal = {
@@ -212,7 +254,7 @@ export async function evaluatePcx86Capability(raw: unknown, profile: Authenticat
     return combination('The floppy topology is not supported on this chipset.', fdc);
   if (fdc.slots.length > budgets.physicalFloppySlots)
     return budget('The physical floppy-slot budget is exceeded.', fdc);
-  if (fdc.slots.some((slot) => !p.floppy.mediaKiB.includes(slot.capacityKiB)))
+  if (fdc.slots.some((slot) => !constructionFloppyGeometries(profile, slot.capacityKiB).length))
     return geometry('A physical floppy drive has an unsupported capacity.', fdc);
   if (hdc) {
     if (hdc.model !== boardParameters.hdc || !p.hardDisk.interfaces.includes(hdc.interface))

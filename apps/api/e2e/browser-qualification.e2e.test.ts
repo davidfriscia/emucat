@@ -18,6 +18,7 @@ import {
   MAX_PACKAGE_BYTES,
   verifyHardwarePackage,
 } from '../src/browser-library/hardware/package.js';
+import { constructionFloppyGeometries } from '../src/browser-construction/capability-profile.js';
 import { verifyConstructionRuntime } from '../src/browser-workbench/construction-runtime.js';
 import { decodeRom, readBoundedFile } from '../src/browser-workbench/reference-package.js';
 import { decodeTextScreen } from './reference-dos.js';
@@ -220,7 +221,7 @@ it.skipIf(!campaignPackage)(
               id,
               capacityKiB,
               selected: index === 0 ? floppy : null,
-              supportedGeometries: [],
+              supportedGeometries: constructionFloppyGeometries(profile, capacityKiB),
             })),
           },
           hardDisk: hdc
@@ -237,12 +238,6 @@ it.skipIf(!campaignPackage)(
               }
             : null,
         };
-        for (const slot of media.floppy.slots) {
-          for (const size of profile.parameters.floppy.mediaKiB) {
-            const shape = profile.parameters.floppy.shapes[size];
-            if (size <= slot.capacityKiB && shape) slot.supportedGeometries.push(shape);
-          }
-        }
         const attempt: Attempt = {
           level: probe ? 'bootstrap' : guest ? 'L3' : 'L2',
           result: 'failed',

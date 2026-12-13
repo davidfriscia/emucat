@@ -2,9 +2,11 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
+  browserFloppyShapes,
   PCJS_REFERENCE_BYTES,
   browserSoftwareAdminPageSchema,
   browserSoftwareImportResultSchema,
+  browserSoftwareQuerySchema,
   browserSoftwareRecordSchema,
   browserSoftwareWorkbenchPageSchema,
   browserLaunchSchema,
@@ -14,6 +16,7 @@ import {
 } from '@emucat/contracts';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { digest } from '../src/browser-library/software/assets.js';
+import { getMountAsset, listMounts } from '../src/browser-library/software/store.js';
 import { bindReference } from '../src/browser-workbench/reference-store.js';
 import {
   ADMIN_PASSWORD,
@@ -352,6 +355,7 @@ it('reuses immutable bytes, distinguishes logical duplicates, and serves no tamp
     url: `${adminUrl}/import`,
     payload: { mode: 'commit', images: [b2, badImage] },
   });
+
   expect(failed.statusCode, failed.body).toBe(503);
   expect(
     browserSoftwareAdminPageSchema.parse(
@@ -387,4 +391,38 @@ it('reuses immutable bytes, distinguishes logical duplicates, and serves no tamp
   } finally {
     await writeFile(b2Path, reference.assets.install);
   }
+});
+
+it('lists 720 KiB immutable media only for a bay admitting its exact CHS', async () => {
+  const raw = Buffer.alloc(737_280, 0x45);
+  const disk = image('Synthetic 720 KiB', raw, { ...floppy360, cylinders: 80 });
+  const wrong = image('Synthetic 720 KiB wrong CHS', raw, { ...floppy360, heads: 4 });
+  const stored = await batch({ mode: 'commit', images: [disk, wrong] }, 201);
+  const [exact, mismatch] = stored.items.map(({ imageId }) => imageId);
+  if (!exact || !mismatch) throw new Error('Expected both shapes in the private library.');
+  const drives = [[browserFloppyShapes[360]], [browserFloppyShapes[360], browserFloppyShapes[720]]];
+  const query = browserSoftwareQuerySchema.parse({ q: 'Synthetic 720 KiB' });
+  const result = await listMounts(context.pool, root, query, false, drives);
+  expect(browserSoftwareWorkbenchPageSchema.parse(result).standaloneImages).toEqual([
+    expect.objectContaining({
+      id: exact,
+      capacity: 720,
+      compatibleDrives: [1],
+      availability: 'available',
+    }),
+    expect.objectContaining({
+      id: mismatch,
+      capacity: null,
+      compatibleDrives: [],
+      availability: 'incompatible',
+    }),
+  ]);
+  await expect(getMountAsset(context.pool, exact, drives)).resolves.toEqual({
+    size: raw.length,
+    sha256: disk.sha256,
+  });
+  await expect(getMountAsset(context.pool, mismatch, drives)).rejects.toMatchObject({
+    code: 'software_incompatible',
+  });
+  expect((await owner.get(`${vm}/${exact}`)).statusCode).toBe(422);
 });

@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import {
+  browserFloppyShapes,
   nvramDigestInput,
   PCX86_NVRAM_CODEC,
   type BrowserNvram,
@@ -71,6 +72,50 @@ async function save(page: Page, marker: number, expected: string | null) {
     { config: fixture, marker, expected },
   );
 }
+
+it('retains all 720 KiB of a personal floppy across a new Workbench page', async () => {
+  const floppy: PersonalFloppy = {
+    ...media,
+    id: randomUUID(),
+    chs: browserFloppyShapes[720],
+    provenance: { kind: 'import', filename: '720k.img' },
+  };
+  const context = await browser.newContext();
+  try {
+    const first = await context.newPage();
+    await open(first);
+    const length = 737_280;
+    const revision = await first.evaluate(
+      async ({ deploy, account, floppy, length }) => {
+        const repo = new window.LocalMediaRepository(deploy, account);
+        const bytes = new Uint8Array(length);
+        bytes[length - 1] = 0xab;
+        return repo.save(floppy, bytes.buffer, null);
+      },
+      { deploy, account, floppy, length },
+    );
+    await first.close();
+    const second = await context.newPage();
+    await open(second);
+    const observed = await second.evaluate(
+      async ({ deploy, account, floppy }) => {
+        const repo = new window.LocalMediaRepository(deploy, account);
+        const image = await repo.discover(floppy);
+        if (image.state !== 'available') throw new Error('Expected the saved 720 KiB image.');
+        return {
+          length: image.bytes.byteLength,
+          lastByte: new Uint8Array(image.bytes).at(-1),
+          chs: image.media.chs,
+          revision: image.revision,
+        };
+      },
+      { deploy, account, floppy },
+    );
+    expect(observed).toEqual({ length, lastByte: 0xab, chs: floppy.chs, revision });
+  } finally {
+    await context.close();
+  }
+});
 
 it('retains NVRAM without disks, recovers an interrupted save and keeps a reset revision across reload', async () => {
   const target: BrowserNvramTarget = {

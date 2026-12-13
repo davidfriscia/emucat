@@ -9,7 +9,11 @@ import {
   type PointerEvent,
   type ReactNode,
 } from 'react';
-import type { BrowserWorkbenchLaunch, BrowserVmIdentity } from '@emucat/contracts';
+import {
+  browserFloppyCapacities,
+  type BrowserWorkbenchLaunch,
+  type BrowserVmIdentity,
+} from '@emucat/contracts';
 import { UNSAFE_DataRouterContext, useBlocker } from 'react-router';
 import { useAsync } from '../useAsync';
 import { ConfirmDialog } from '../components/Dialogs';
@@ -17,7 +21,7 @@ import { Keyboard, keyboardWidths, type KeyboardSize } from './Keyboard';
 import { adjacentDisk, type CollectionMember, type WorkbenchLibrary } from './library-media';
 import { MediaBrowser } from './MediaBrowser';
 import { LocalMediaRepository } from './local-media';
-import { compatibleFloppy, personalFormats, type PersonalCapacity } from './personal-media';
+import { compatibleFloppy, personalFormats } from './personal-media';
 import { PersonalLibrary, SessionMediaPool, StorageManager } from './StorageTools';
 import { constructionScanBytes, scanBytes } from './pcx86-input';
 import { useWorkbenchSession } from './session';
@@ -324,7 +328,7 @@ export function Workbench({
   const primary = disk?.slots[0];
   const slots = construction?.media.floppy.slots;
   const bays = slots ? driveIndices.slice(0, slots.length) : driveIndices.slice(0, 2);
-  const personalCapacities = ([360, 1200, 1440] satisfies PersonalCapacity[]).filter((capacity) =>
+  const availablePersonalCapacities = browserFloppyCapacities.filter((capacity) =>
     bays.some((index) =>
       compatibleFloppy(launch, index, capacity, personalFormats[capacity], true),
     ),
@@ -1093,7 +1097,7 @@ export function Workbench({
               bays={bays}
               bay={drive}
               setBay={setDrive}
-              capacities={personalCapacities}
+              capacities={availablePersonalCapacities}
               compatible={(member) => compatible(drive, member)}
               onDrag={(member) => {
                 draggedMedia.current = member;

@@ -38,7 +38,7 @@ function matches(value, schema) {
   if (schema.$ref !== undefined)
     return schema.$ref === './profile.schema.json' && matches(value, profileSchema);
   if (Object.hasOwn(schema, 'const')) return isDeepStrictEqual(value, schema.const);
-  if (schema.enum) return schema.enum.includes(value);
+  if (schema.enum) return schema.enum.some((entry) => isDeepStrictEqual(value, entry));
   switch (schema.type) {
     case 'object':
       return (

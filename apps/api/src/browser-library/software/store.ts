@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import {
+  browserFloppyCapacity,
   BROWSER_SOFTWARE_MAX_SET_ITEMS,
   PCJS_REFERENCE_BYTES,
   PCJS_REFERENCE_NAME,
@@ -589,12 +590,15 @@ async function mountImage(
     : legacy
       ? ([0, 1] as const)
       : [];
-  const capacityKiB = size / 1024;
   const capacity =
     legacy ??
-    (compatibleDrives.length &&
-    (capacityKiB === 360 || capacityKiB === 1200 || capacityKiB === 1440)
-      ? capacityKiB
+    (compatibleDrives.length && geometry
+      ? (browserFloppyCapacity([
+          geometry.cylinders,
+          geometry.heads,
+          geometry.sectorsPerTrack,
+          geometry.bytesPerSector,
+        ]) ?? null)
       : null);
   const availability = capacity
     ? (await softwareAssetPresent(root, { sha256, size }))
