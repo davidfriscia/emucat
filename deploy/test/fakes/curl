@@ -3,11 +3,12 @@
 # ready only while a release is running, and never while the running release is in fake/unhealthy.
 set -uo pipefail
 fake=$(dirname -- "${EMUCAT_DEPLOY_CONFIG:?}")/fake
-url='' write_out=0
+url='' write_out=0 dump_header=0
 for arg in "$@"; do
   case $arg in
     http://* | https://*) url=$arg ;;
     --write-out) write_out=1 ;;
+    --dump-header) dump_header=1 ;;
   esac
 done
 running=$(cat "$fake/running" 2>/dev/null || true)
@@ -18,6 +19,7 @@ healthy=0
 case $url in
   */api/v1/ready)
     ((healthy)) || exit 22
+    ((!dump_header)) || printf 'HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n'
     echo '{"status":"ready","checks":{"database":"ok","migrations":"ok"}}'
     ;;
   */api/v1/info)

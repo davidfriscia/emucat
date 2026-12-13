@@ -67,9 +67,11 @@ case ${1:-} in
       "${EMUCAT_APP_ENV_FILE:-}" "${EMUCAT_DEPLOYER_TOKEN_FILE:-}" "${EMUCAT_MEDIA_DIR:-}" \
       "${EMUCAT_NOTES_DIR:-}" "${EMUCAT_SOCKET_DIR:-}" "${EMUCAT_TRANSFERS_DIR:-}" \
       "${EMUCAT_REPOSITORY_SSH_DIR:-}" "${EMUCAT_REPOSITORY_SSH_KEY:-}" >>"$fake/compose-env"
+    dir=''
     while (($#)); do
       case $1 in
-        --project-name | --project-directory | --file) shift 2 ;;
+        --project-directory) dir=$2; shift 2 ;;
+        --project-name | --file) shift 2 ;;
         *) break ;;
       esac
     done
@@ -93,12 +95,20 @@ case ${1:-} in
           exit 0
         fi
         if [[ $fail == migrate ]]; then echo "MigrationError: Migration 0002 failed"; exit 1; fi
+        if [[ -f $fake/managed && $* == *dist/db/migrate-cli.js* ]]; then
+          cp -- "$dir/migrations.txt" "$fake/applied"
+        fi
         count=$(cat "$fake/migrations_applied" 2>/dev/null || echo 0)
         if ((count > 0)); then echo "Applied $count migration(s): 0002_next"; else echo "Database is up to date."; fi
         echo "Previously applied: 1"
         exit 0
         ;;
       exec)
+        if [[ $* == *'browserEmulationEnabled'* && -f $fake/managed ]]; then
+          printf '%s/%s\n' "$(sed -n 's/^BROWSER_EMULATION_ENABLED=//p' "$EMUCAT_APP_ENV_FILE" | sed 's/^$/false/;')" \
+            "$(sed -n 's/^BROWSER_SERVER_PERSISTENCE_ENABLED=//p' "$EMUCAT_APP_ENV_FILE" | sed 's/^$/false/;')"
+          exit 0
+        fi
         if [[ $* == 'exec -T web nginx -s reload' ]]; then
           [[ $fail != reload ]]
           exit
@@ -159,6 +169,11 @@ case ${1:-} in
         printf '%s' "${EMUCAT_RELEASE:?}" >"$fake/running"
         printf '%s' "${EMUCAT_RUNTIME_DIGEST:-}" >"$fake/running-runtime"
         printf '%s' "${EMUCAT_CONSTRUCTION_RUNTIME_DIGEST:-}" >"$fake/running-construction-runtime"
+        exit 0
+        ;;
+      stop)
+        [[ -f $fake/managed ]] || exit 64
+        : >"$fake/running"
         exit 0
         ;;
       ps)

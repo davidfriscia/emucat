@@ -4,7 +4,7 @@ deployment_helper() { node "$TOOLING_DIR/bin/deployment.mjs" "$@"; }
 
 forward_update() {
   local -a args=()
-  local input='' arg
+  local input='' arg helper
   while (($#)); do
     arg=$1; shift
     if [[ $arg == --qualification-package && $# -gt 0 && $1 == /* ]]; then
@@ -16,8 +16,9 @@ forward_update() {
   done
   if [[ -n $input ]]; then
     # Read as the invoking owner, never lend root's file access to a package path.
+    helper=$(dirname -- "$(readlink -f -- "$TOOLING/bin/emucatctl")")/deployment.mjs
     if [[ -n ${SUDO_USER:-} ]]; then
-      exec 8< <(runuser -u "$SUDO_USER" -- node "$TOOLING_DIR/bin/deployment.mjs" input "$input")
+      exec 8< <(runuser -u "$SUDO_USER" -- node "$helper" input "$input")
     else
       exec 8< <(deployment_helper input "$input")
     fi
@@ -212,6 +213,7 @@ managed_plan() {
   emit schemaMigration "$migration"
   emit persistentStorageChange "$storage"
   emit windowsAgent "$agent"
+  emit featureFlagsBefore "${BROWSER_EMULATION_ENABLED:-false}/${BROWSER_SERVER_PERSISTENCE_ENABLED:-false}" "approved host configuration"
   if [[ -n $old && $EMUCAT_ENVIRONMENT == production &&
     ( $migration == yes || $storage == yes ) && -z $restore_image ]]; then
     fail restore_required "Production schema/storage migrations require --restore-image with a matching disposable MariaDB image"
@@ -302,6 +304,7 @@ verify_checkpoint() {
             record.schema.at(-1) !== process.argv[2]) process.exit(1);
       ' "$release" "$schema" || return 1
   else
+    (cd "$BACKUP_DIR" && sha256sum --check --strict --status -- "${base##*/}.sha256") || return 1
     if [[ -f $base.browser-media.tar.gz ]]; then
       gzip -t -- "$base.browser-media.tar.gz" && tar -tzf "$base.browser-media.tar.gz" >/dev/null || return 1
     fi
@@ -321,10 +324,34 @@ managed_checkpoint() {
     name=$(event_value "$RESUME_EVENTS" backup)
     if [[ $name =~ ^emucat-db-[0-9]{8}T[0-9]{9}Z-${old:0:12}\.sql\.gz$ ]]; then BACKUP_FILE=$BACKUP_DIR/$name; fi
   fi
+  local new_checkpoint=0
   if [[ -z $BACKUP_FILE ]]; then
     backup_database_contents "${old:0:12}" "$old" ||
       fail backup_failed "Managed checkpoint failed; no migration was attempted"
+    if ! has_persistent_browser_media "$old"; then
+      local base=${BACKUP_FILE%.sql.gz}
+      (
+        cd "$BACKUP_DIR"
+        local files=("${BACKUP_FILE##*/}")
+        if [[ -f ${base##*/}.browser-media.tar.gz ]]; then files+=("${base##*/}.browser-media.tar.gz"); fi
+        sha256sum -- "${files[@]}"
+      ) | write_atomic "$base.sha256" ||
+        fail backup_failed "Cannot record the checkpoint checksums"
+    fi
+    new_checkpoint=1
   fi
+  local metadata=${BACKUP_FILE%.sql.gz}.deployment.json expected
+  expected=$(node -e '
+    const [commit, schema, flags, appOrigin, abi2Origin, abi3Origin] = process.argv.slice(1);
+    console.log(JSON.stringify({version: 1, commit, schema, flags, appOrigin, abi2Origin, abi3Origin}));
+  ' "$old" "$SCHEMA_BEFORE" "${BROWSER_EMULATION_ENABLED:-false}/${BROWSER_SERVER_PERSISTENCE_ENABLED:-false}" \
+    "$PUBLIC_ORIGIN" "$BROWSER_RUNTIME_ORIGIN" "$BROWSER_CONSTRUCTION_RUNTIME_ORIGIN")
+  if [[ $new_checkpoint == 1 ]]; then
+    write_atomic "$metadata" <<<"$expected" ||
+      fail backup_failed "Cannot record the checkpoint release and configuration identity"
+  fi
+  [[ -f $metadata && $(<"$metadata") == "$expected" ]] ||
+    fail backup_verification_failed "The checkpoint does not match the original release or browser configuration"
   emit backup "${BACKUP_FILE##*/}"
   verify_checkpoint "$BACKUP_FILE" "$old" "$SCHEMA_BEFORE" ||
     fail backup_verification_failed "The checkpoint components, archive integrity or release identity could not be verified"
@@ -382,7 +409,7 @@ managed_qualification() {
   local output
   if [[ $QUALIFICATION_REQUIRED -eq 0 ]]; then
     if [[ -n $DESCRIPTOR ]]; then
-      emit qualifications "$((${QUALIFICATION[3]} + ${QUALIFICATION[4]}))" "Previously verified release descriptor; publication skipped"
+      emit qualifications previously_verified "Receipt matches the unchanged release descriptor; no new publication"
       deployment_check SKIP "Qualification publication: descriptor already applied"
     else
       deployment_check SKIP "Qualification publication: no release descriptor"
@@ -417,7 +444,7 @@ managed_qualification() {
 }
 
 managed_postflight() {
-  local component file origin ingress digest total=2
+  local component file origin ingress digest manifest total=2
   for component in api web; do
     [[ $(running_revision "$component" "$TARGET") == "$TARGET" ]] ||
       fail verification_failed "The running $component does not match the approved release"
@@ -429,6 +456,8 @@ managed_postflight() {
     fail schema_unknown "The deployed schema does not match the release migration list"
   emit schemaAfter "$SCHEMA_EXPECTED"
   deployment_check PASS "Installed images, API readiness and database schema $SCHEMA_EXPECTED"
+  verify_cached_runtime "$TARGET" ||
+    fail runtime_acquisition_failed "Installed cache does not match the release runtime pins"
 
   local origins=()
   for component in browser-runtime browser-construction-runtime; do
@@ -442,13 +471,17 @@ managed_postflight() {
       ingress=$CONSTRUCTION_RUNTIME_INGRESS
     fi
     digest=$(<"$RELEASES/$TARGET/$component.digest")
+    manifest=$(sha256sum -- "$EMUCAT_RUNTIME_CACHE/$digest/static/manifest.json") ||
+      fail runtime_acquisition_failed "Installed runtime manifest is missing"
+    manifest=${manifest%% *}
     emit "$component" "$digest"
+    emit "$component-manifest" "$manifest"
     origins+=("$origin")
     ((total += 1))
-    deployment_helper probe-runtime "$ingress" "$origin" "$PUBLIC_ORIGIN" "$file" ||
+    deployment_helper probe-runtime "$ingress" "$origin" "$PUBLIC_ORIGIN" "$file" "$manifest" ||
       fail infrastructure_failed "$component internal origin did not meet the runtime policy"
     deployment_check PASS "$component internal origin, CSP, immutable delivery and route isolation"
-    deployment_helper probe-runtime "$origin" "$origin" "$PUBLIC_ORIGIN" "$file" ||
+    deployment_helper probe-runtime "$origin" "$origin" "$PUBLIC_ORIGIN" "$file" "$manifest" ||
       fail infrastructure_failed "$component public origin did not meet the runtime policy"
     deployment_check PASS "$component public origin, CSP, immutable delivery and route isolation"
   done
@@ -475,11 +508,21 @@ managed_postflight() {
 }
 
 render_deployment_report() {
-  local report=$OPERATIONS/$OPERATION_ID.report.json
-  deployment_helper report "$EVENTS_FILE" | write_atomic "$report" ||
+  local report=$OPERATIONS/$OPERATION_ID.report.json json
+  json=$(deployment_helper report "$EVENTS_FILE") && write_atomic "$report" <<<"$json" ||
     { warn "Cannot write report; recover it from $EVENTS_FILE with deployment-report"; return; }
   say "Deployment report: $report"
   if [[ $(event_value "$EVENTS_FILE" done) == succeeded ]]; then
+    say "Environment:      $(event_value "$EVENTS_FILE" hostname) / $EMUCAT_ENVIRONMENT"
+    say "Commit:           $TARGET"
+    say "Database schema:  $(event_value "$EVENTS_FILE" schemaAfter)"
+    local qualifications
+    qualifications=$(event_value "$EVENTS_FILE" qualifications)
+    if [[ $qualifications =~ ^[0-9]+$ ]]; then
+      say "Qualifications:   $qualifications/$qualifications verified"
+    fi
+    say "Services:         $(event_value "$EVENTS_FILE" services) healthy"
+    say "Server storage:   $([[ $(event_value "$EVENTS_FILE" featureFlags) == */true ]] && echo Enabled || echo Disabled)"
     say "Owner acceptance: Pending"
   fi
 }

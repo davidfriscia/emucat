@@ -32,18 +32,51 @@ cleanup() {
 }
 trap cleanup EXIT
 
+tools=$(mktemp -d)
+chmod 755 "$tools"
+for command in mariadb mariadb-dump; do
+  executable=$(command -v "$command")
+  cat >"$tools/$command" <<EOF
+#!/usr/bin/env bash
+# The Alpine client defaults to required TLS while this private disposable database does not.
+if [[ \${1:-} == --defaults-extra-file=* ]]; then
+  option=\$1
+  shift
+  exec "$executable" "\$option" --skip-ssl "\$@"
+fi
+exec "$executable" "\$@"
+EOF
+  chmod 755 "$tools/$command"
+done
+docker_path=$(command -v docker)
+cat >"$tools/docker" <<EOF
+#!/usr/bin/env bash
+# The baseline prunes all EmuCat tags on a dedicated host; this engine is shared.
+if [[ \${1:-} == image && \${2:-} == ls ]]; then exit 0; fi
+exec "$docker_path" "\$@"
+EOF
+chmod 755 "$tools/docker"
+export PATH="$tools:$PATH"
+
 mkdir -p "$root"/{config/repository-ssh,state/{builds,browser-runtimes,operations,home},backups,data/{media,notes,transfers,browser-media},tooling/bin,releases,run}
 chmod 755 "$root" "$root"/{tooling,tooling/bin,data,run}
 chgrp 1412 "$root/config"
 chmod 750 "$root/config"
 addgroup b52app b52socket
+socket_gid=$(stat -c %g /var/run/docker.sock)
+socket_group=$(getent group "$socket_gid" | cut -d: -f1)
+if [[ -z $socket_group ]]; then
+  addgroup -g "$socket_gid" disposable-docker
+  socket_group=disposable-docker
+fi
+addgroup b52app "$socket_group"
 chown -R 1411:1411 "$root/data"
 for dir in state backups releases; do chown -R 1411:1412 "$root/$dir"; done
 git -c safe.directory=/repo clone --bare --no-hardlinks /repo "$root/source.git"
 git --git-dir="$root/source.git" update-ref refs/heads/develop "$base"
 chown -R 1411:1412 "$root/source.git"
-runuser -u b52app -- git clone --bare --no-hardlinks -b develop "$root/source.git" "$root/repo.git" ||
-  { install -d -o 1411 -g 1412 "$root/repo.git"; runuser -u b52app -- git clone --bare --no-hardlinks -b develop "$root/source.git" "$root/repo.git"; }
+install -d -o 1411 -g 1412 "$root/repo.git"
+runuser -u b52app -- git clone --bare --no-hardlinks -b develop "$root/source.git" "$root/repo.git"
 git --git-dir="$root/source.git" archive "$base:deploy/bin" | tar -xf - -C "$root/tooling/bin"
 chmod -R a+rX "$root/tooling"
 
@@ -89,6 +122,7 @@ EMUCAT_VERIFY=false
 EOF
 adduser -D -H -u 1413 -G b52app browserowner
 chown -R 1413:1411 "$root/data"
+setup_token=$(random_hex)
 cat >"$root/config/app.env" <<EOF
 DB_HOST=host.docker.internal
 DB_PORT=$port
@@ -100,6 +134,7 @@ BROWSER_SERVER_PERSISTENCE_ENABLED=true
 PUBLIC_ORIGIN=https://app.b5c3.invalid
 BROWSER_RUNTIME_ORIGIN=https://abi2.b5c3.invalid
 BROWSER_CONSTRUCTION_RUNTIME_ORIGIN=https://abi3.b5c3.invalid
+SETUP_TOKEN=$setup_token
 EOF
 random_hex >"$root/config/deployer.token"
 chgrp 1412 "$root/config/"*.env
@@ -124,18 +159,12 @@ if [[ -r /inputs/proposal.json ]]; then
   "$ctl" import-browser-construction --expect "$proposal_sha" </inputs/proposal.json
 fi
 admin_password=$(random_hex)
-setup_token=$(docker compose --project-name "$project" ls >/dev/null
-  docker logs "$project-api-1" 2>&1 | node -e '
-    const raw = require("fs").readFileSync(0, "utf8");
-    const token = raw.match(/one-time token: ([A-Za-z0-9_-]+)/)?.[1];
-    if (!token) process.exit(1);
-    process.stdout.write(token);
-  ')
 ADMIN_PASSWORD=$admin_password SETUP_TOKEN=$setup_token node --input-type=module -e '
   const res = await fetch("http://127.0.0.1:35425/api/v1/auth/setup", {
     method: "POST",
     headers: {origin: "https://app.b5c3.invalid", "content-type": "application/json"},
-    body: JSON.stringify({username:"owner", password: process.env.ADMIN_PASSWORD, setupToken:process.env.SETUP_TOKEN}),
+    body: JSON.stringify({username:"owner", displayName:"Disposable owner", password:process.env.ADMIN_PASSWORD,
+      setupToken:process.env.SETUP_TOKEN}),
   });
   if (res.status !== 201) throw Error(`Disposable setup failed: ${res.status}`);
 '

@@ -152,6 +152,7 @@ function request(origin, route, { host, method = 'GET' } = {}) {
   const result = spawnSync(
     'curl',
     [
+      '--disable',
       '--silent',
       '--show-error',
       '--max-time',
@@ -188,8 +189,12 @@ const directive = (response, name) =>
 
 function probeApplication(origin, runtimeOrigins) {
   const ready = request(origin, '/api/v1/ready');
+  const readiness = JSON.parse(ready.body);
   requireCheck(
-    ready.status === 200 && JSON.parse(ready.body).status === 'ready',
+    ready.status === 200 &&
+      readiness.status === 'ready' &&
+      readiness.checks?.database === 'ok' &&
+      readiness.checks?.migrations === 'ok',
     'API/database not ready',
   );
   if (!runtimeOrigins.length) return;
@@ -203,7 +208,7 @@ function probeApplication(origin, runtimeOrigins) {
   );
 }
 
-function probeRuntime(ingress, origin, appOrigin, pin) {
+function probeRuntime(ingress, origin, appOrigin, pin, manifestSha256) {
   const prefix = `/${pin.archiveSha256}`;
   const host = new URL(origin).hostname;
   for (const [path, status, method] of [
@@ -225,9 +230,9 @@ function probeRuntime(ingress, origin, appOrigin, pin) {
           reply.values('cache-control').some((value) => /(?:^|,\s*)immutable(?:,|$)/i.test(value)),
         'Unexpected runtime frame-ancestors, CSP or cache policy',
       );
-      if (path.endsWith('manifest.json') && pin.manifestSha256)
+      if (path.endsWith('manifest.json'))
         requireCheck(
-          sha(reply.body) === pin.manifestSha256,
+          sha(reply.body) === (pin.manifestSha256 ?? manifestSha256),
           'Served runtime manifest digest mismatch',
         );
     }
@@ -250,7 +255,9 @@ function report(raw, state) {
       fields.done === 'succeeded'
         ? 'completed'
         : fields.maintenance === 'true'
-          ? 'recovery_required'
+          ? fields.activationAttempted === 'true'
+            ? 'application_update_incomplete'
+            : 'recovery_required'
           : fields.done === 'failed'
             ? 'failed'
             : state || 'in_progress',
@@ -298,7 +305,7 @@ function main([command, ...args]) {
       probeApplication(args[0], args.slice(1).filter(Boolean));
       break;
     case 'probe-runtime':
-      probeRuntime(args[0], args[1], args[2], json(args[3]));
+      probeRuntime(args[0], args[1], args[2], json(args[3]), args[4]);
       break;
     case 'report':
       console.log(JSON.stringify(report(readBounded(args[0]).toString(), args[1]), null, 2));

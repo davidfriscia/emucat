@@ -758,7 +758,7 @@ prune_backups() {
     say "Removing old backup ${files[index]##*/} (EMUCAT_BACKUP_RETENTION_COUNT=$EMUCAT_BACKUP_RETENTION_COUNT)"
     rm -f -- "${files[index]}" "${files[index]%.sql.gz}.browser-media.tar.gz" \
       "${files[index]%.sql.gz}.app-media.tar.gz" "${files[index]%.sql.gz}.browser-media.ndjson" \
-      "${files[index]%.sql.gz}.sha256"
+      "${files[index]%.sql.gz}.sha256" "${files[index]%.sql.gz}.deployment.json"
   done
 }
 
@@ -1150,7 +1150,7 @@ cmd_update() {
 
   stage applying_migrations
   MIGRATIONS_STARTED=1
-  local output
+  local output=''
   local can_run_migrations=1
   if [[ -n $RESUME_EVENTS && $(event_value "$RESUME_EVENTS" migrationAttempted) == true ]]; then
     observed=$(applied_migrations finished) || fail schema_unknown "Cannot inspect schema after an interrupted migration"
@@ -1165,12 +1165,11 @@ cmd_update() {
   emit migrationAttempted true
   if [[ $can_run_migrations == 1 ]] &&
     ! output=$(compose_for "$TARGET" run --rm --no-deps -T api node dist/db/migrate-cli.js 2>&1); then
-    output=${output:-}
     [[ -z $output ]] || say "$output"
     MIGRATIONS_APPLIED=1
     fail migration_failed "Database migrations failed. Restore ${BACKUP_FILE:+${BACKUP_FILE##*/} }before retrying"
   fi
-  say "$output"
+  [[ -z $output ]] || say "$output"
   if [[ $output == *'Applied '[1-9]* ]]; then
     MIGRATIONS_APPLIED=1
   fi
@@ -1180,6 +1179,7 @@ cmd_update() {
 
   stage starting_services
   ACTIVATION_STARTED=1
+  emit activationAttempted true
   compose_for "$TARGET" up --detach --wait --wait-timeout "$EMUCAT_HEALTH_TIMEOUT_SECONDS" \
     --remove-orphans || fail start_failed "The new containers did not become healthy"
 
@@ -1886,6 +1886,9 @@ cmd_install() {
   create_layout
   create_token
   secure_configuration
+  runuser -u "$EMUCAT_DEPLOY_USER" -- bash -c 'umask 027; : >>"$1"' bash "$LOCK_FILE"
+  acquire_lock || { say "An update is in progress." >&2; exit $EXIT_BUSY; }
+  guard_pending_deployment
 
   say "Tooling (root-owned, so the deployment account cannot change what it runs)"
   staged=$(mktemp -d "$EMUCAT_ROOT/tooling.XXXXXX")
