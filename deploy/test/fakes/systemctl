@@ -42,7 +42,7 @@ start_service() {
   # shellcheck disable=SC2086 # ExecStart is a command line.
   (umask "${umask:-0022}" && exec setpriv --reuid="$uid" --regid="$gid" --groups="$groups" \
     env -i PATH=/usr/local/bin:/usr/bin:/bin LANG=C.UTF-8 NODE_OPTIONS=--no-experimental-strip-types \
-    "${environment[@]}" $exec) >>"$fake/deployer.log" 2>&1 </dev/null &
+    "${environment[@]}" $exec) >>"$fake/deployer.log" 2>&1 </dev/null 9>&- &
   echo $! >"$pidfile"
 }
 

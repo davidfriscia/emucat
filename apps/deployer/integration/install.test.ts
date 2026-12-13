@@ -2,8 +2,10 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import {
   chmodSync,
+  cpSync,
   existsSync,
   linkSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -193,6 +195,7 @@ describe('fresh installation under /opt/emucat', { skip: !isRoot && 'needs root'
     );
     writeFileSync(join(work, 'deploy/docker/api.Dockerfile'), 'FROM scratch\n');
     writeFileSync(join(work, 'deploy/docker/web.Dockerfile'), 'FROM scratch\n');
+    cpSync(join(REPOSITORY, 'deploy/bin'), join(work, 'deploy/bin'), { recursive: true });
     writeFileSync(join(work, 'apps/api/migrations/0001_initial_schema.sql'), 'SELECT 1;\n');
     const publish = (message: string) => {
       writeFileSync(join(work, 'CHANGES'), `${message}\n`);
@@ -266,6 +269,7 @@ describe('fresh installation under /opt/emucat', { skip: !isRoot && 'needs root'
     chmodSync(CONFIG, 0o644); // install puts it back
     mkdirSync(FAKE, { recursive: true });
     chmodSync(FAKE, 0o777);
+    writeFileSync(join(FAKE, 'managed'), '');
 
     // 3. install: tooling, mirror, unit, and the service started and answering.
     result = run(CTL, 'install');
@@ -391,7 +395,17 @@ describe('fresh installation under /opt/emucat', { skip: !isRoot && 'needs root'
 
     // 5. update: the first release.
     result = run(INSTALLED, 'update', '--yes');
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /requires --expect/);
+    const pidBeforeUpdate = serviceProcess().pid;
+    result = run(INSTALLED, 'update', '--expect', first, '--yes');
     assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.ok(
+      lstatSync(INSTALLED).isSymbolicLink(),
+      'approved update selects a complete CLI bundle',
+    );
+    assert.deepEqual(owner(INSTALLED), { uid: 0, gid: 0, mode: 0o755 });
+    assert.equal(serviceProcess().pid, pidBeforeUpdate, 'CLI refresh does not restart the service');
     const current = () => JSON.parse(readFileSync(`${ROOT}/state/current-release.json`, 'utf8'));
     assert.equal(current().commit, first);
     assert.equal(statSync(`${ROOT}/state/current-release.json`).uid, deploy.uid);
@@ -414,7 +428,7 @@ describe('fresh installation under /opt/emucat', { skip: !isRoot && 'needs root'
 
     // 7. A second release, then rollback-app to the first.
     const second = publish('Second release');
-    result = run(INSTALLED, 'update', '--yes');
+    result = run(INSTALLED, 'update', '--expect', second, '--yes');
     assert.equal(result.status, 0, result.stdout + result.stderr);
     assert.deepEqual([current().commit, current().previous], [second, first]);
     assert.ok(

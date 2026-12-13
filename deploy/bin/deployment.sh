@@ -76,6 +76,7 @@ root_update() (
     chmod -R u=rwX,go=rX -- "$staged"
     chmod 0755 -- "$staged/bin/emucatctl"
     printf '%s\n' "$tree" >"$staged/cli-tree"
+    chmod 0644 -- "$staged/cli-tree"
     mv -T -- "$staged" "$selected"
     staged=
   fi
@@ -132,7 +133,7 @@ managed_init() {
   local tree host
   tree=$(git_repo rev-parse "$TARGET:deploy/bin")
   if [[ -f $TOOLING_DIR/cli-tree ]]; then
-    [[ $(<"$TOOLING_DIR/cli-tree") == "$tree" ]] ||
+    [[ -r $TOOLING_DIR/cli-tree && $(<"$TOOLING_DIR/cli-tree") == "$tree" ]] ||
       fail tooling_update_required "Run the exact approved update with sudo to refresh the host CLI"
   elif [[ -n $current ]] && ! git_repo diff --quiet "$current" "$TARGET" -- deploy/bin; then
     fail tooling_update_required "Run the exact approved update with sudo to refresh the host CLI"

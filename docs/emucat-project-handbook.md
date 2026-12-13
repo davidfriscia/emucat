@@ -85,6 +85,8 @@ The intended B5c.2 rollout from B5c.1 uses the [B5c.3 bootstrap and owner runboo
 [ADR 0074](decisions/0074-approved-operator-deployments.md) describes `emucatctl`'s exact-commit
 CLI refresh, quiescent backup, audited qualification and recovery. The policy and disposable
 rehearsal belong to the deployment tooling, not to a new emulator or persistence feature.
+See the [B5c.3 completion report](browser-emulation/b5c/b5c3-completion-report.md) for the exact
+rehearsal evidence and operator-work comparison.
 The [MOON production handoff](browser-emulation/production/README.md) compares the exact native
 baseline with the integrated browser candidate and links the owner-only deployment, recovery and
 acceptance procedure. MOON's installed MariaDB 10.11.14 is retained; the

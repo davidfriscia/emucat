@@ -105,8 +105,9 @@ case ${1:-} in
         ;;
       exec)
         if [[ $* == *'browserEmulationEnabled'* && -f $fake/managed ]]; then
-          printf '%s/%s\n' "$(sed -n 's/^BROWSER_EMULATION_ENABLED=//p' "$EMUCAT_APP_ENV_FILE" | sed 's/^$/false/;')" \
-            "$(sed -n 's/^BROWSER_SERVER_PERSISTENCE_ENABLED=//p' "$EMUCAT_APP_ENV_FILE" | sed 's/^$/false/;')"
+          browser=$(sed -n 's/^BROWSER_EMULATION_ENABLED=//p' "$EMUCAT_APP_ENV_FILE")
+          storage=$(sed -n 's/^BROWSER_SERVER_PERSISTENCE_ENABLED=//p' "$EMUCAT_APP_ENV_FILE")
+          printf '%s/%s\n' "${browser:-false}" "${storage:-false}"
           exit 0
         fi
         if [[ $* == 'exec -T web nginx -s reload' ]]; then

@@ -431,7 +431,7 @@ sudo ssh-keygen -lf /opt/emucat/config/known_hosts
 
 sudo deploy/bin/emucatctl install     # tooling, mirror, systemd unit; refuses while anything is missing
 sudo /opt/emucat/tooling/bin/emucatctl check
-sudo /opt/emucat/tooling/bin/emucatctl update
+sudo /opt/emucat/tooling/bin/emucatctl update --expect "$APPROVED"    # full approved branch tip
 rm -rf ~/emucat-src
 ```
 
@@ -671,7 +671,7 @@ what exports it. An `update` run by older tooling stops before changing anything
 ```bash
 sudo deploy/bin/emucatctl install                 # from the new checkout: creates data/notes, owned by the app account
 sudo /opt/emucat/tooling/bin/emucatctl check      # "notes directory ... owned by ..." passes
-sudo /opt/emucat/tooling/bin/emucatctl update
+sudo /opt/emucat/tooling/bin/emucatctl update --expect "$APPROVED"
 ```
 
 ### Upgrading to the release with Archive Explorer
@@ -765,7 +765,7 @@ ssh-keyscan -t ed25519 github.com | sudo tee /opt/emucat/config/known_hosts >/de
 sudo ssh-keygen -lf /opt/emucat/config/known_hosts   # verify the fingerprint (section 8)
 sudo deploy/bin/emucatctl install
 sudo /opt/emucat/tooling/bin/emucatctl check
-sudo /opt/emucat/tooling/bin/emucatctl update
+sudo /opt/emucat/tooling/bin/emucatctl update --expect "$APPROVED"
 cd ~ && rm -rf ~/emucat-src
 ```
 
