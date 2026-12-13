@@ -318,20 +318,18 @@ export async function scanCatalog(
     if (index % 25 === 0) await checkpoint();
     const current = catalog.get(file.relative);
     const last = current && decodeFingerprint(current.fingerprint);
-    if (
-      current &&
-      last &&
-      current.availability !== 'orphaned' &&
-      !verify &&
-      sameSoftwareFingerprint(last, file.fingerprint)
-    ) {
+    const unchangedFingerprint = last && sameSoftwareFingerprint(last, file.fingerprint);
+    if (current && current.availability !== 'orphaned' && !verify && unchangedFingerprint) {
       if (current.availability === 'modified') counts.modified++;
       else counts.unchanged++;
       unchanged.push(current.id);
       continue;
     }
     try {
-      const identity = await fs.inspect(file, now);
+      // A previously verified unchanged file is safe to rehash immediately, including a
+      // just-completed upload. New, restored or modified candidates still have to settle.
+      const known = current?.availability === 'available' && unchangedFingerprint;
+      const identity = await fs.inspect(file, known ? Infinity : now);
       counts.processed++;
       if (!current) fresh.push({ ...file, ...identity });
       else {

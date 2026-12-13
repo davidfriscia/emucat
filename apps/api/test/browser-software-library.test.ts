@@ -202,6 +202,9 @@ it('creates a complete ordered collection atomically and reports duplicate title
     ),
   ).toEqual(Buffer.from(images[0]!.base64, 'base64'));
   expect(await titles()).toHaveLength(1);
+  const verified = await scan({ settle: false, verify: true });
+  expect(verified.status, JSON.stringify(verified)).toBe('completed');
+  expect(verified.counts).toMatchObject({ processed: 2, unchanged: 2, deferred: 0 });
   const mounted = browserSoftwareWorkbenchPageSchema.parse(
     (await owner.get(`${vm}?parentId=${result.setId}`)).json(),
   );
