@@ -1,9 +1,6 @@
 import type { ReactNode } from 'react';
 import type { LibraryDisk } from './library-media';
 
-type Icon =
-  'folder' | 'set' | 'floppy' | 'optical' | 'file' | 'insert' | 'copy' | 'filter' | 'yes' | 'no';
-
 const artwork = {
   folder: (
     <>
@@ -26,6 +23,25 @@ const artwork = {
       <path stroke="#a29f91" d="M4 4h8m-8 2h8" />
       <circle cx="8" cy="10" r="2" fill="#e4e1d6" />
       <path stroke="#9d9b8e" d="M8 13v2" />
+    </>
+  ),
+  'floppy-525': (
+    <>
+      <path fill="#3b3a31" d="M1 1h14v14H1z" />
+      <path fill="none" stroke="#53534e" d="M2.5 13.5v-11h11" />
+      <path fill="#e9e3ce" stroke="none" d="M4 3h8v2H4z" />
+      <circle cx="8" cy="8" r="2" fill="#e4e1d6" stroke="none" />
+      <rect x="7" y="11" width="2" height="3" rx="0.5" fill="#e4e1d6" stroke="none" />
+    </>
+  ),
+  'floppy-35': (
+    <>
+      <path fill="#626476" d="M1 1h12l2 2v12H1z" />
+      <path fill="#c6c3b4" d="M3 1h9v6H3z" />
+      <path fill="#53534e" stroke="none" d="M8 1h2v5H8z" />
+      <path stroke="#f2efe3" d="M4.5 2v4" />
+      <path fill="#e9e3ce" d="M3 9h10v5H3z" />
+      <path stroke="#a29f91" d="M4.5 11h7" />
     </>
   ),
   optical: (
@@ -52,11 +68,36 @@ const artwork = {
   filter: <path fill="#9798af" d="M1 2h14v2L10 9v4l-4 2V9L1 4z" />,
   yes: <path fill="#72b35d" d="M1 8l3-3 3 3 5-6 3 2-8 10z" />,
   no: <path fill="#929084" d="M3 6h10v4H3z" />,
-} satisfies Record<Icon, ReactNode>;
+} satisfies Record<string, ReactNode>;
 
-export function mediaBrowserIcon(disk: LibraryDisk): Icon {
-  if (['iso', 'optical'].includes(disk.format.toLowerCase())) return 'optical';
-  return disk.geometry || /^(raw|imd|td0)\b/i.test(disk.format) ? 'floppy' : 'file';
+type Icon = keyof typeof artwork;
+type FloppyIcon = Extract<Icon, `floppy-${string}`>;
+
+// Standard RAW shapes for artwork only, including capacities the Workbench cannot mount.
+const standardFloppyArt = new Map<number, [FloppyIcon, number, number, number]>([
+  [160, ['floppy-525', 40, 1, 8]],
+  [180, ['floppy-525', 40, 1, 9]],
+  [320, ['floppy-525', 40, 2, 8]],
+  [360, ['floppy-525', 40, 2, 9]],
+  [1200, ['floppy-525', 80, 2, 15]],
+  [720, ['floppy-35', 80, 2, 9]],
+  [1440, ['floppy-35', 80, 2, 18]],
+  [1680, ['floppy-35', 80, 2, 21]],
+  [2880, ['floppy-35', 80, 2, 36]],
+]);
+
+export function mediaBrowserIcon({ format, size, chs, geometry }: LibraryDisk): Icon {
+  const kind = format.toLowerCase();
+  if (kind === 'iso' || kind === 'optical') return 'optical';
+  if (/^raw\b/.test(kind) && chs) {
+    const shape = standardFloppyArt.get(size / 1024);
+    if (shape) {
+      const [icon, cylinders, heads, sectors] = shape;
+      if (chs[0] === cylinders && chs[1] === heads && chs[2] === sectors && chs[3] === 512)
+        return icon;
+    }
+  }
+  return geometry || /^(raw|imd|td0)\b/.test(kind) ? 'floppy' : 'file';
 }
 
 export function MediaBrowserIcon({ icon, large = false }: { icon: Icon; large?: boolean }) {
@@ -70,6 +111,7 @@ export function MediaBrowserIcon({ icon, large = false }: { icon: Icon; large?: 
       height={size}
       stroke="#3b3a31"
       className="wb-media-icon"
+      data-icon={icon}
     >
       {artwork[icon]}
     </svg>

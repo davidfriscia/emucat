@@ -31,6 +31,36 @@ async function shot(target: Locator | Page, file: string) {
   if (output) await target.screenshot({ path: join(output, file), animations: 'disabled' });
 }
 
+it('shows distinct PC floppy artwork at both sizes without changing drive eligibility', async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  try {
+    await page.goto(`${server.url}/?mediaBrowser=1`);
+    await page.getByRole('button', { name: 'Browse Media', exact: true }).click();
+    const tool = page.getByRole('region', { name: 'Media Browser', exact: true });
+    const insert = tool.getByRole('button', { name: 'Insert', exact: true });
+    const check = async (label: string, icon: string, file: string) => {
+      const row = tool.getByRole('row', { name: label, exact: true });
+      await row.click();
+      expect(await row.locator(`svg[data-icon="${icon}"]`).boundingBox()).toMatchObject({
+        width: 16,
+        height: 16,
+      });
+      expect(
+        await tool.locator(`.wb-media-properties svg[data-icon="${icon}"]`).boundingBox(),
+      ).toMatchObject({ width: 64, height: 64 });
+      await shot(tool, file);
+    };
+    await check('Diagnostics Disk 1', 'floppy-525', 'floppy-360-kib.png');
+    expect(await insert.isEnabled()).toBe(true);
+    await tool.getByText('COMPAQ MS-DOS', { exact: true }).click();
+    await tool.getByRole('button', { name: 'Companion Disks', exact: true }).click();
+    await check('Companion Disk 2', 'floppy-35', 'floppy-720-kib.png');
+    expect(await insert.isDisabled()).toBe(true);
+  } finally {
+    await page.close();
+  }
+});
+
 it('uses the real Motif Workbench at 1440 × 900, including resize, insertion and clone', async () => {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   try {

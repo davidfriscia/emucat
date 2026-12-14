@@ -1,7 +1,12 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { MediaBrowser } from '../src/workbench/MediaBrowser';
-import { adjacentDisk, type CollectionMember } from '../src/workbench/library-media';
+import { mediaBrowserIcon } from '../src/workbench/MediaBrowserIcon';
+import {
+  adjacentDisk,
+  type CollectionMember,
+  type LibraryDisk,
+} from '../src/workbench/library-media';
 
 function member(ordinal: number, capacity: 360 | null = 360): CollectionMember {
   const id = `disk-${ordinal}`;
@@ -44,6 +49,44 @@ const row = (name: string) => screen.getByRole('row', { name });
 beforeEach(() => {
   localStorage.clear();
   vi.clearAllMocks();
+});
+
+const standard: [number, LibraryDisk['chs'], string][] = [
+  [160, [40, 1, 8, 512], 'floppy-525'],
+  [180, [40, 1, 9, 512], 'floppy-525'],
+  [320, [40, 2, 8, 512], 'floppy-525'],
+  [360, [40, 2, 9, 512], 'floppy-525'],
+  [1200, [80, 2, 15, 512], 'floppy-525'],
+  [720, [80, 2, 9, 512], 'floppy-35'],
+  [1440, [80, 2, 18, 512], 'floppy-35'],
+  [1680, [80, 2, 21, 512], 'floppy-35'],
+  [2880, [80, 2, 36, 512], 'floppy-35'],
+];
+
+it.each(standard)(
+  'uses the owner-approved artwork for %i KiB independently of mount support',
+  (size, chs, icon) => {
+    expect(
+      mediaBrowserIcon({
+        ...member(1).disk,
+        format: 'raw',
+        size: size * 1024,
+        chs,
+        capacity: null,
+      }),
+    ).toBe(icon);
+  },
+);
+
+it('uses generic floppy artwork for ambiguous, nonstandard and encoded floppy images', () => {
+  const disk = member(1).disk;
+  expect(mediaBrowserIcon({ ...disk, geometry: null })).toBe('floppy');
+  expect(mediaBrowserIcon({ ...disk, chs: [80, 1, 9, 512] })).toBe('floppy');
+  expect(mediaBrowserIcon({ ...disk, size: 400 * 1024, chs: [40, 2, 10, 512] })).toBe('floppy');
+  expect(mediaBrowserIcon({ ...disk, size: disk.size - 1, chs: [40, 2, 9, 512] })).toBe('floppy');
+  expect(mediaBrowserIcon({ ...disk, format: 'imd', chs: [40, 2, 9, 512] })).toBe('floppy');
+  expect(mediaBrowserIcon({ ...disk, format: 'iso' })).toBe('optical');
+  expect(mediaBrowserIcon({ ...disk, format: 'other', geometry: null })).toBe('file');
 });
 
 it('keeps media out of the tree and exposes implicit directory context in the breadcrumb', () => {

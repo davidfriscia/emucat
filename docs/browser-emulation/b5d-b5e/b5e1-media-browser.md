@@ -36,17 +36,28 @@ Use compact strokes, solid fills and the existing Motif bevel/shadow palette. Ic
 decorative when paired with text; compatibility cells expose a readable label and tooltip
 in addition to their shape. The pilot does not establish a separate shell palette.
 
-| Asset keys                  | Usage                                                                    |
-| --------------------------- | ------------------------------------------------------------------------ |
-| `folder`, `set`             | Collection branches, selectable hierarchy leaves and breadcrumb          |
-| `floppy`, `optical`, `file` | Recognized media and neutral unknown-file fallback in grid and Inspector |
-| `insert`, `copy`, `filter`  | Action bar and secondary filtering controls                              |
-| `yes`, `no`                 | Compatible and unavailable/incompatible indicators; never color alone    |
+| Asset keys                  | Usage                                                                 |
+| --------------------------- | --------------------------------------------------------------------- |
+| `folder`, `set`             | Collection branches, selectable hierarchy leaves and breadcrumb       |
+| `floppy-525`, `floppy-35`   | Standard PC floppy artwork in the Media List and Inspector            |
+| `floppy`, `optical`, `file` | Generic floppy, optical and neutral file artwork                      |
+| `insert`, `copy`, `filter`  | Action bar and secondary filtering controls                           |
+| `yes`, `no`                 | Compatible and unavailable/incompatible indicators; never color alone |
 
-Use the generic floppy when the physical format is not verified. RAW size, CHS and a drive
-label do not identify a physical 3.5-inch or 5.25-inch disk with certainty. The current model
-does not supply verified physical dimensions; there are no size-specific variants in this
-pilot. Keep other Workbench windows on their current iconography.
+The owner approved the B5e.1 layout on MARS and approved this visual convention for the final
+iconography refinement. Match both the exact byte count and a standard PC RAW CHS shape already
+described by the catalog, including capacities the current VM cannot mount.
+
+| RAW capacity (KiB)                                | Artwork                                                           |
+| ------------------------------------------------- | ----------------------------------------------------------------- |
+| 160, 180, 320, 360, 1200                          | `floppy-525`: black sleeve, center hole and vertical head opening |
+| 720, 1440, 1680, 2880                             | `floppy-35`: rigid shell, metal shutter and paper label           |
+| Unknown, ambiguous, nonstandard or encoded floppy | `floppy`: generic artwork                                         |
+
+This is a display convention, not a physical identification. A nonstandard or missing CHS
+description is not promoted to a size-specific icon by a matching byte count. Mount eligibility,
+availability, detection, metadata and runtime support are untouched. Other Workbench windows
+keep their existing iconography.
 
 ## Verification and captures
 
@@ -86,6 +97,16 @@ Media Sets, a medium incompatible with the selected drive, and the full Workbenc
 uses synthetic COMPAQ entries and generated floppy bytes. Set `EMUCAT_MEDIA_BROWSER_SCREENSHOTS`
 to an output directory and run the Chromium Media Browser test above to reproduce the captures.
 
+### Final floppy artwork refinement
+
+The Windows unit suite passed all 16 Media Browser tests (`pnpm --filter @emucat/web test
+test/workbench-media-browser.test.tsx --maxWorkers=2`), including the nine standard capacities
+and generic fallbacks. `pnpm --filter @emucat/web check`, scoped ESLint and both Chromium Media
+Browser tests passed. The same uncached Docker `verify` command above ran all **736 web tests**.
+The two new captures (`floppy-360-kib.png` and `floppy-720-kib.png`) show both icon sizes in the
+implemented UI. The 720 KiB sample is deliberately unavailable in the synthetic catalog: the
+icon describes the existing catalog shape without enabling Insert.
+
 ## Owner acceptance and deployment
 
 Use the full `develop` SHA from the handoff. This release adds no schema migration, API
@@ -117,3 +138,8 @@ use `sudo /opt/emucat/tooling/bin/emucatctl rollback-app --to "$PREVIOUS"` with 
 previous installed SHA. Use the ordinary matched-checkpoint procedure only for an unrelated
 data recovery need; do not restore SQL or copy media for an application-only rollback.
 No live deployment or acceptance is part of development verification.
+
+For the artwork-only update, use the same commands from the installed B5e.1 baseline. Verify
+that a 360 KiB PC floppy and a 720 KiB PC floppy are distinguishable in the list and Inspector
+and that drive indicators remain unchanged. The application-only rollback target, if it was
+the installed version, is `303247db40ee8530be44d85ce7343aa1b4cef59e`.
