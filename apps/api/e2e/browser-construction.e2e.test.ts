@@ -1471,12 +1471,16 @@ it.skipIf(!realDos && (!archive || !inventory))(
         await page.getByRole('link', { name: 'Open Workbench', exact: true }).click();
         const bay = page.getByRole('region', { name: 'Media Bay', exact: true });
         const mediaBrowser = page.getByRole('region', { name: 'Media Browser', exact: true });
+        const taskbar = page.locator('.wb-taskbar');
+        const activate = (name: string) =>
+          taskbar.getByRole('button', { name, exact: true }).click();
         async function insert(name: string, index = '0') {
+          await activate('Media Bay');
           await bay.getByRole('button', { name: 'Browse Media', exact: true }).click();
           await mediaBrowser
             .getByRole('combobox', { name: 'View', exact: true })
             .selectOption('images');
-          await mediaBrowser.getByRole('button', { name, exact: true }).click();
+          await mediaBrowser.getByRole(baseline ? 'button' : 'row', { name, exact: true }).click();
           const drive = mediaBrowser.getByRole('combobox', { name: /^Target drive/ });
           await drive.selectOption(index, { timeout: 5_000 });
           await mediaBrowser.getByRole('button', { name: 'Insert', exact: true }).click();
@@ -1509,6 +1513,7 @@ it.skipIf(!realDos && (!archive || !inventory))(
             exact: true,
           });
           const button = (name: string) => personal.getByRole('button', { name, exact: true });
+          await activate('Media Bay');
           await bay.getByRole('button', { name: 'Personal Floppy Library', exact: true }).click();
           await button('Import RAW').click();
           await personal.getByLabel('Name', { exact: true }).fill(label);
@@ -1532,19 +1537,32 @@ it.skipIf(!realDos && (!archive || !inventory))(
           await bay.getByText(`${label} · personal`, { exact: true }).waitFor();
         }
         await insert(floppyName);
-        await page
-          .locator('.wb-taskbar')
-          .getByRole('button', { name: 'Machine Control', exact: true })
-          .click();
+        await activate('Machine Control');
         const initializing = performance.now();
         await page.getByRole('button', { name: 'Start', exact: true }).click();
-        const startedAt = new Date().toISOString();
-        const marker = randomUUID().replaceAll('-', '').slice(0, 12);
-        const metrics: Record<string, number> = {};
         await vi.waitFor(
           async () => expect(await page.getByLabel('Machine state').textContent()).toBe('Running'),
           { timeout: 60_000 },
         );
+        const startedAt = new Date().toISOString();
+        const marker = randomUUID().replaceAll('-', '').slice(0, 12);
+        const metrics: Record<string, number> = {
+          startToRunningMs: Math.round(performance.now() - initializing),
+        };
+        if (!baseline) {
+          const runtimeFrame = page.locator('.wb-desktop iframe');
+          await runtimeFrame.evaluate((frame) =>
+            frame.setAttribute('data-session-probe', 'running'),
+          );
+          await activate('Media Browser');
+          await mediaBrowser.getByLabel('Search').fill(floppyName);
+          await mediaBrowser.getByRole('row', { name: floppyName, exact: true }).waitFor();
+          await mediaBrowser.getByText('Media Properties', { exact: true }).click();
+          await mediaBrowser.getByLabel('Search').fill('');
+          expect(await runtimeFrame.getAttribute('data-session-probe')).toBe('running');
+          expect(await page.getByLabel('Machine state').textContent()).toBe('Running');
+          await activate('Machine Control');
+        }
         if (nvramFixture) {
           expect(launch.runtime.nvramCodec).toBe(PCX86_NVRAM_CODEC);
           await verifyWorkbenchNvram(
@@ -1558,7 +1576,6 @@ it.skipIf(!realDos && (!archive || !inventory))(
           );
           return;
         }
-        metrics.startToRunningMs = Math.round(performance.now() - initializing);
         await installAndBootReferenceDos(page, font.rawPayload, dosScenario.dos, {
           abi3: true,
           marker,
@@ -1739,9 +1756,9 @@ it.skipIf(!realDos && (!archive || !inventory))(
           await browserTool
             .getByRole('combobox', { name: 'View', exact: true })
             .selectOption('images');
-          await browserTool.getByRole('button', { name: 'B5 reference DOS floppy' }).click();
+          await browserTool.getByRole('row', { name: floppyName, exact: true }).click();
           await browserTool.getByRole('button', { name: 'Insert', exact: true }).click();
-          await page.getByText('B5 reference DOS floppy · write protected').waitFor();
+          await page.getByText(`${floppyName} · write protected`).waitFor();
           await page
             .locator('.wb-taskbar')
             .getByRole('button', { name: 'Machine Control', exact: true })
@@ -2102,14 +2119,18 @@ it.skipIf(!realDos && (!archive || !inventory))(
         .json<{ items: { image: { name: string; id: string } }[] }>()
         .items.find(({ image }) => image.name.startsWith('Equal'));
       expect((await admin.get(`${vmApi}/library/${incompatible?.image.id}`)).statusCode).toBe(422);
+      const task = (name: string) =>
+        page.locator('.wb-taskbar').getByRole('button', { name, exact: true });
+      await task('Media Bay').click();
       await page.getByRole('button', { name: 'Browse Media' }).click();
       await page.getByRole('combobox', { name: 'View', exact: true }).selectOption('images');
-      await page.getByRole('button', { name: 'Compatible test floppy' }).click();
+      await page.getByRole('row', { name: 'Compatible test floppy', exact: true }).click();
       await page.getByRole('button', { name: 'Insert', exact: true }).click();
       await page
         .getByLabel('Media Bay')
         .getByText('Compatible test floppy · write protected')
         .waitFor();
+      await task('Machine Control').click();
       await page.getByRole('button', { name: 'Stop', exact: true }).click();
       await vi.waitFor(async () => expect(await machine.textContent()).toBe('Stopped'), {
         timeout: 15_000,
@@ -2124,11 +2145,13 @@ it.skipIf(!realDos && (!archive || !inventory))(
         .getByLabel('Media Bay')
         .getByText('Compatible test floppy · write protected')
         .waitFor();
+      await task('Media Bay').click();
       await page.getByRole('button', { name: /^Eject A/ }).click();
       await page
         .getByLabel('Media Bay')
         .getByText('Compatible test floppy · write protected')
         .waitFor({ state: 'hidden' });
+      await task('Machine Control').click();
       await page.getByRole('button', { name: 'Stop', exact: true }).click();
       await vi.waitFor(async () => expect(await machine.textContent()).toBe('Stopped'), {
         timeout: 15_000,

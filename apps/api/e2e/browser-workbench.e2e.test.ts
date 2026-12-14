@@ -364,6 +364,25 @@ it.skipIf(!localDos && !process.env.EMUCAT_B2_RUNTIME_ARCHIVE)(
       if (!frameRequest) throw new Error('Expected navigation to the pinned runtime frame');
       expect((await frameRequest.allHeaders()).cookie).toBeUndefined();
       if (dosReference) {
+        await expect.poll(() => page.getByLabel('Machine state').textContent()).toBe('Running');
+        const runtimeFrame = page.locator('.wb-desktop iframe');
+        await runtimeFrame.evaluate((frame) => frame.setAttribute('data-session-probe', 'running'));
+        const taskbar = page.locator('.wb-taskbar');
+        await taskbar.getByRole('button', { name: 'Media Bay', exact: true }).click();
+        await button('Browse Media').click();
+        const mediaBrowser = page.getByRole('region', { name: 'Media Browser', exact: true });
+        const referenceRow = mediaBrowser.getByRole('row', {
+          name: 'IBM PC DOS 3.30 installation',
+          exact: true,
+        });
+        await referenceRow.click();
+        expect(
+          await referenceRow.getByRole('img', { name: 'Compatible with Drive A' }).isVisible(),
+        ).toBe(true);
+        await mediaBrowser.getByText('Media Properties', { exact: true }).click();
+        expect(await runtimeFrame.getAttribute('data-session-probe')).toBe('running');
+        expect(await page.getByLabel('Machine state').textContent()).toBe('Running');
+        await taskbar.getByRole('button', { name: 'Machine Control', exact: true }).click();
         const metrics: Record<string, number> = {};
         await installAndBootReferenceDos(page, dosReference.assets.cga, 'at', {
           saveLocal: localPersistenceOnly && !serverPersistenceE2e,
@@ -411,7 +430,7 @@ it.skipIf(!localDos && !process.env.EMUCAT_B2_RUNTIME_ARCHIVE)(
             await button('Browse Media').click();
             const media = page.getByRole('region', { name: 'Media Browser' });
             await media.getByLabel('View').selectOption('images');
-            await media.getByRole('button', { name: label, exact: true }).click();
+            await media.getByRole('row', { name: label, exact: true }).click();
             await media.getByRole('button', { name: 'Insert', exact: true }).click();
             await page
               .locator('.wb-taskbar')
@@ -509,9 +528,9 @@ it.skipIf(!localDos && !process.env.EMUCAT_B2_RUNTIME_ARCHIVE)(
       const browserPanel = page.getByRole('region', { name: 'Media Browser' });
       const insert = browserPanel.getByRole('button', { name: 'Insert', exact: true });
       await browserPanel.getByLabel('View').selectOption('images');
-      await browserPanel.getByRole('button', { name: 'Unsupported geometry', exact: true }).click();
+      await browserPanel.getByRole('row', { name: 'Unsupported geometry', exact: true }).click();
       expect(await insert.isDisabled()).toBe(true);
-      await browserPanel.getByRole('button', { name: 'Tools disk 1', exact: true }).click();
+      await browserPanel.getByRole('row', { name: 'Tools disk 1', exact: true }).click();
       await button('Open Collection').click();
       await page.getByLabel('Target drive').selectOption('0');
       await insert.click();

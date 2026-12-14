@@ -1,21 +1,26 @@
-import { Fragment, useCallback, useState, type ReactNode } from 'react';
+import { useCallback, useId, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import { useAsync } from '../useAsync';
-import type { CollectionMember, WorkbenchLibrary } from './library-media';
 import { driveLabels, type DriveIndex } from './adapter';
+import type { CollectionMember, WorkbenchLibrary } from './library-media';
+import { MediaBrowserIcon, mediaBrowserIcon } from './MediaBrowserIcon';
 
-function group<T>(values: readonly T[], key: (value: T) => string) {
-  const result = new Map<string, T[]>();
-  for (const value of values) {
-    const id = key(value);
-    const entries = result.get(id);
-    if (entries) entries.push(value);
-    else result.set(id, [value]);
-  }
-  return result.values();
-}
-
+type Membership = NonNullable<CollectionMember['collection']>;
+type Node = {
+  id: string;
+  label: string;
+  level: (typeof levels)[number];
+  setId: string | null;
+  children: Node[];
+};
+type View = 'collections' | 'images';
+const levels = ['title', 'release', 'distribution', 'set'] as const;
 const preference = 'emucat.workbench.mediaView';
-function preferredView() {
+const natural = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+const displayName = ({ disk }: CollectionMember) => disk.label || disk.filename;
+const capacity = (size: number) =>
+  `${(size / (size >= 1024 ** 2 ? 1024 ** 2 : 1024)).toLocaleString('en-US', { maximumFractionDigits: 2 })} ${size >= 1024 ** 2 ? 'MiB' : 'KiB'}`;
+
+function preferredView(): View {
   try {
     return localStorage.getItem(preference) === 'images' ? 'images' : 'collections';
   } catch {
@@ -23,69 +28,124 @@ function preferredView() {
   }
 }
 
-type CatalogMember = CollectionMember & { collection: NonNullable<CollectionMember['collection']> };
-
-function collectionBranches(
-  members: CatalogMember[],
-  key: 'release' | 'distribution' | 'set',
-  selectedId: string,
-  searching: boolean,
-  content: (entries: CatalogMember[]) => ReactNode,
-) {
-  const idField = `${key}Id` as const;
-  const branches = [...group(members, ({ collection }) => collection[idField])];
-  return branches.map((branch) => {
-    const collection = branch[0]!.collection;
-    return branches.length === 1 ? (
-      <Fragment key={collection[idField]}>
-        <p className="small text-body-secondary mb-0">{collection[key]}</p>
-        {content(branch)}
-      </Fragment>
-    ) : (
-      <details
-        key={collection[idField]}
-        open={searching || branch.some(({ id }) => id === selectedId)}
-      >
-        <summary>{collection[key]}</summary>
-        {content(branch)}
-      </details>
-    );
+function buildTree(membership: Membership[], depth = 0): Node[] {
+  const level = levels[depth]!;
+  const groups = new Map<string, Membership[]>();
+  for (const entry of membership) {
+    const id = entry[`${level}Id`];
+    const group = groups.get(id);
+    if (group) group.push(entry);
+    else groups.set(id, [entry]);
+  }
+  return [...groups].map(([id, entries]) => {
+    const selected = entries[0]!;
+    let children = depth < levels.length - 1 ? buildTree(entries, depth + 1) : [];
+    let setId = level === 'set' ? selected.setId : null;
+    if (children.length === 1) {
+      setId = children[0]!.setId;
+      children = children[0]!.children;
+    }
+    return { id, label: selected[level], level, setId, children };
   });
+}
+
+function includesSet(node: Node, setId: string | null): boolean {
+  return node.setId === setId || node.children.some((child) => includesSet(child, setId));
+}
+
+function useMediaSet(readSet: WorkbenchLibrary['readSet'], setId: string | null) {
+  const load = useCallback(
+    (signal: AbortSignal) => (readSet && setId ? readSet(setId, signal) : Promise.resolve(null)),
+    [readSet, setId],
+  );
+  return useAsync(load);
+}
+
+function TreeBranch({
+  node,
+  active,
+  expand,
+  choose,
+}: {
+  node: Node;
+  active: string | null;
+  expand: boolean;
+  choose: (setId: string) => void;
+}) {
+  return (
+    <li>
+      {node.setId ? (
+        <button
+          type="button"
+          aria-current={node.setId === active ? 'true' : undefined}
+          onClick={() => choose(node.setId!)}
+        >
+          <MediaBrowserIcon icon={node.level === 'set' ? 'set' : 'folder'} />{' '}
+          <span>{node.label}</span>
+        </button>
+      ) : (
+        <details open={expand || node.children.some((child) => includesSet(child, active))}>
+          <summary>
+            <MediaBrowserIcon icon="folder" /> <span>{node.label}</span>
+          </summary>
+          <ul>
+            {node.children.map((child) => (
+              <TreeBranch
+                key={child.id}
+                node={child}
+                active={active}
+                expand={expand}
+                choose={choose}
+              />
+            ))}
+          </ul>
+        </details>
+      )}
+    </li>
+  );
 }
 
 export function MediaBrowser({
   members,
   nextOffset = null,
   readPage,
+  readSet,
   initial,
   drive,
   onDrive,
   drives = [0, 1],
   insert,
-  canInsert,
-  compatible = ({ disk }) => disk.capacity !== null,
+  insertionBlock,
+  compatible = (_drive, { disk }) => disk.capacity !== null,
   clone,
+  onDrag,
   message,
 }: {
   members: readonly CollectionMember[];
   nextOffset?: number | null;
   readPage?: WorkbenchLibrary['readPage'];
+  readSet?: WorkbenchLibrary['readSet'];
   initial: string;
   drive: DriveIndex;
   onDrive: (drive: DriveIndex) => void;
   drives?: readonly DriveIndex[];
   insert: (disk: CollectionMember) => void;
-  canInsert: (disk: CollectionMember) => boolean;
-  compatible?: (disk: CollectionMember) => boolean;
+  insertionBlock: (disk: CollectionMember) => string | null;
+  compatible?: (drive: DriveIndex, disk: CollectionMember) => boolean;
   clone?: (disk: CollectionMember) => void;
+  onDrag?: (disk: CollectionMember | null) => void;
   message: string;
 }) {
+  const treeId = useId();
+  const statusId = useId();
   const [view, setView] = useState(preferredView);
   const [selectedId, select] = useState(initial);
+  const [setId, setSetId] = useState<string | null>(null);
   const [query, search] = useState('');
   const [offset, setOffset] = useState(0);
   const [compatibleOnly, setCompatibleOnly] = useState(false);
   const [sort, setSort] = useState('label');
+  const [split, setSplit] = useState(30);
   const normalized = query.trim().toLowerCase();
   const serverPage = Boolean(readPage && (offset || normalized));
   const load = useCallback(
@@ -101,40 +161,96 @@ export function MediaBrowser({
       ? state.data
       : null
     : { members, nextOffset };
-  const matches = (page?.members ?? []).filter((member) => {
-    const { disk, collection } = member;
-    if (compatibleOnly && !compatible(member)) return false;
-    if (serverPage) return true;
-    return [
-      disk.label,
-      disk.filename,
-      collection?.title,
-      collection?.release,
-      collection?.distribution,
-      collection?.set,
-    ].some((value) => value?.toLowerCase().includes(normalized));
-  });
-  const selected = matches.find(({ id }) => id === selectedId);
-  const catalog = matches.filter((entry): entry is CatalogMember => entry.collection !== null);
+  const matches = (page?.members ?? []).filter(
+    ({ disk, collection }) =>
+      serverPage ||
+      [disk.label, disk.filename, ...levels.map((level) => collection?.[level])].some((value) =>
+        value?.toLowerCase().includes(normalized),
+      ),
+  );
+  const hierarchy = matches.flatMap(({ collection }) => (collection ? [collection] : []));
+  const bySelection = matches.find(({ id }) => id === selectedId)?.collection;
+  const group = hierarchy.find((entry) => entry.setId === setId) ?? bySelection ?? hierarchy[0];
+  const activeSet = group?.setId ?? null;
+  const loadSet = view === 'collections' && !normalized ? activeSet : null;
+  const setRequest = useMediaSet(readSet, loadSet);
+  const completeSet = setRequest.state.status === 'success' ? setRequest.state.data : null;
+  const accepts = (bay: DriveIndex, entry: CollectionMember) =>
+    entry.disk.capacity !== null && drives.includes(bay) && compatible(bay, entry);
+  // The B2 reference has a binding-owned synthetic set, not a catalog set; use its page row.
+  const setMembers = completeSet?.length
+    ? completeSet
+    : matches.filter((entry) => entry.collection?.setId === activeSet);
+  const rows = (view === 'collections' ? setMembers : matches)
+    .filter((entry) => !compatibleOnly || accepts(drive, entry))
+    .toSorted((a, b) =>
+      view === 'collections'
+        ? a.collection!.ordinal - b.collection!.ordinal
+        : (sort === 'size' ? a.disk.size - b.disk.size : 0) ||
+          natural.compare(displayName(a), displayName(b)),
+    );
+  const selected = rows.find(({ id }) => id === selectedId) ?? rows[0];
+  const context = selected ? selected.collection : view === 'collections' ? group : null;
+  const activeTreeSet = view === 'images' ? (selected?.collection?.setId ?? null) : activeSet;
+  const canTarget = drives.includes(drive);
+  const reason = !selected
+    ? 'Select a media item'
+    : selected.disk.capacity === null
+      ? selected.disk.availability
+      : !canTarget
+        ? 'No floppy drive available'
+        : !accepts(drive, selected)
+          ? `Incompatible with Drive ${driveLabels[drive]}`
+          : `Compatible with Drive ${driveLabels[drive]}`;
+  const block = !selected || !accepts(drive, selected) ? reason : insertionBlock(selected);
+  const columns: CSSProperties & { '--wb-media-split': string } = {
+    '--wb-media-split': `${split}%`,
+  };
 
-  function changeView(next: 'images' | 'collections') {
+  function changeView(next: View) {
+    if (selected) {
+      select(selected.id);
+      setSetId(selected.collection?.setId ?? null);
+    }
     setView(next);
     try {
       localStorage.setItem(preference, next);
     } catch {
-      // Browser storage can be disabled; the view still works for this session.
+      /* The preference remains usable in this session. */
     }
   }
 
-  const diskButton = (member: CollectionMember, label: string) => (
-    <button type="button" aria-pressed={member.id === selectedId} onClick={() => select(member.id)}>
-      {label}
-    </button>
-  );
+  function chooseSet(next: string) {
+    setSetId(next);
+    select('');
+    if (view === 'images') {
+      setView('collections');
+      try {
+        localStorage.setItem(preference, 'collections');
+      } catch {
+        /* The preference remains usable in this session. */
+      }
+    }
+  }
+
+  function insertRow(entry: CollectionMember) {
+    if (accepts(drive, entry) && !insertionBlock(entry)) insert(entry);
+  }
+
+  function moveSelection(event: KeyboardEvent<HTMLTableRowElement>, index: number) {
+    const next = { ArrowUp: index - 1, ArrowDown: index + 1, Home: 0, End: rows.length - 1 }[
+      event.key
+    ];
+    if (next === undefined) return;
+    event.preventDefault();
+    const target = Math.min(rows.length - 1, Math.max(0, next));
+    select(rows[target]!.id);
+    event.currentTarget.closest('tbody')?.rows.item(target)?.focus();
+  }
 
   return (
     <div className="wb-panel wb-media">
-      <div className="wb-actions">
+      <div className="wb-actions wb-media-toolbar">
         <label>
           Search{' '}
           <input
@@ -158,122 +274,39 @@ export function MediaBrowser({
             <option value="images">Image List</option>
           </select>
         </label>
-        <details>
-          <summary>Filters</summary>
+        {view === 'images' && (
+          <label>
+            Sort images{' '}
+            <select value={sort} onChange={(event) => setSort(event.target.value)}>
+              <option value="label">Name</option>
+              <option value="size">Capacity</option>
+            </select>
+          </label>
+        )}
+        <details className="wb-media-filters">
+          <summary>
+            <MediaBrowserIcon icon="filter" /> Filters{compatibleOnly ? ' (1)' : ''}
+          </summary>
           <label>
             <input
               type="checkbox"
               checked={compatibleOnly}
               onChange={(event) => setCompatibleOnly(event.target.checked)}
-            />
+            />{' '}
             Compatible only
           </label>
         </details>
-      </div>
-      <div className="wb-media-columns">
-        <div className="wb-inset">
-          {serverPage && state.status === 'error' ? (
-            <p role="alert">
-              {state.error instanceof Error
-                ? state.error.message
-                : 'Could not load the media library'}{' '}
-              <button onClick={reload}>Retry</button>
-            </p>
-          ) : serverPage && state.status === 'loading' ? (
-            <p role="status">Loading media…</p>
-          ) : !matches.length ? (
-            <p>No matching media.</p>
-          ) : view === 'collections' ? (
-            <>
-              {[...group(catalog, ({ collection }) => collection.titleId)].map((title) => {
-                const first = title[0];
-                if (!first) return null;
-                return (
-                  <details
-                    key={first.collection.titleId}
-                    open={title.some(({ id }) => id === selectedId) || Boolean(normalized)}
-                  >
-                    <summary>{first.collection.title}</summary>
-                    {collectionBranches(
-                      title,
-                      'release',
-                      selectedId,
-                      Boolean(normalized),
-                      (release) =>
-                        collectionBranches(
-                          release,
-                          'distribution',
-                          selectedId,
-                          Boolean(normalized),
-                          (distribution) =>
-                            collectionBranches(
-                              distribution,
-                              'set',
-                              selectedId,
-                              Boolean(normalized),
-                              (set) => (
-                                <ol>
-                                  {set
-                                    .toSorted((a, b) => a.collection.ordinal - b.collection.ordinal)
-                                    .map((member) => (
-                                      <li key={member.id} value={member.collection.ordinal}>
-                                        {diskButton(member, member.disk.label)}
-                                      </li>
-                                    ))}
-                                </ol>
-                              ),
-                            ),
-                        ),
-                    )}
-                  </details>
-                );
-              })}
-              {matches.some(({ collection }) => !collection) && (
-                <p>Images without a collection are available in Image List.</p>
-              )}
-            </>
-          ) : (
-            <>
-              <label>
-                Sort images{' '}
-                <select value={sort} onChange={(event) => setSort(event.target.value)}>
-                  <option value="label">Name</option>
-                  <option value="size">Capacity</option>
-                </select>
-              </label>
-              <table>
-                <thead>
-                  <tr>
-                    <th>Image</th>
-                    <th>Collection</th>
-                    <th>Capacity</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {matches
-                    .toSorted((a, b) =>
-                      sort === 'size'
-                        ? a.disk.size - b.disk.size || a.disk.label.localeCompare(b.disk.label)
-                        : a.disk.label.localeCompare(b.disk.label),
-                    )
-                    .map((member) => (
-                      <tr key={member.id}>
-                        <td>{diskButton(member, member.disk.label)}</td>
-                        <td>{member.collection?.set ?? '—'}</td>
-                        <td>{member.disk.size.toLocaleString('en-US')} bytes</td>
-                      </tr>
-                    ))}
-                </tbody>
-              </table>
-            </>
-          )}
-        </div>
         {readPage && (offset > 0 || page?.nextOffset != null) && (
-          <div className="wb-actions" aria-label="Media library pages">
-            <button disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - 50))}>
+          <div className="wb-actions wb-media-pages" aria-label="Media library pages">
+            <button
+              type="button"
+              disabled={offset === 0}
+              onClick={() => setOffset(Math.max(0, offset - 50))}
+            >
               Previous page
             </button>
             <button
+              type="button"
               disabled={page?.nextOffset == null}
               onClick={() => {
                 if (page?.nextOffset != null) setOffset(page.nextOffset);
@@ -283,51 +316,236 @@ export function MediaBrowser({
             </button>
           </div>
         )}
-        <div className="wb-inset">
-          {selected ? (
-            <>
-              <h2>{selected.disk.label}</h2>
-              <dl>
-                <dt>Collection</dt>
-                <dd>
-                  {selected.collection
-                    ? `${selected.collection.title} · ${selected.collection.release} · ${selected.collection.distribution} · ${selected.collection.set}`
-                    : 'None'}
-                </dd>
-                <dt>Filename</dt>
-                <dd>{selected.disk.filename}</dd>
-                <dt>Format</dt>
-                <dd>{selected.disk.format}</dd>
-                <dt>Geometry</dt>
-                <dd>{selected.disk.geometry ?? 'Unknown'}</dd>
-                <dt>Compatibility</dt>
-                <dd>
-                  {selected.disk.capacity
-                    ? `${compatible(selected) ? 'Compatible' : 'Incompatible'} with drive ${driveLabels[drive]} · ${selected.disk.capacity} KiB`
-                    : selected.disk.availability}
-                </dd>
-                <dt>Access</dt>
-                <dd>Private library · write protected</dd>
-              </dl>
-              {selected.collection && view === 'images' && (
-                <button onClick={() => changeView('collections')}>Open Collection</button>
-              )}
-            </>
-          ) : (
-            <p>No image selected.</p>
+      </div>
+      <div className="wb-media-columns" style={columns}>
+        <nav className="wb-inset wb-media-tree" id={treeId} aria-label="Software collections">
+          <strong>
+            <MediaBrowserIcon icon="folder" /> Collections
+          </strong>
+          <ul>
+            {buildTree(hierarchy).map((node) => (
+              <TreeBranch
+                key={node.id}
+                node={node}
+                active={activeTreeSet}
+                expand={!!normalized}
+                choose={chooseSet}
+              />
+            ))}
+          </ul>
+          {matches.some(({ collection }) => !collection) && (
+            <button type="button" onClick={() => changeView('images')}>
+              Uncollected media
+            </button>
           )}
+        </nav>
+        <div
+          className="wb-media-splitter"
+          role="separator"
+          aria-label="Resize collections pane"
+          aria-orientation="vertical"
+          aria-controls={treeId}
+          aria-valuemin={20}
+          aria-valuemax={50}
+          aria-valuenow={split}
+          tabIndex={0}
+          onKeyDown={(event) => {
+            const step = { ArrowLeft: -5, ArrowRight: 5, Home: -100, End: 100 }[event.key];
+            if (step === undefined) return;
+            event.preventDefault();
+            setSplit((value) => Math.min(50, Math.max(20, value + step)));
+          }}
+          onPointerDown={(event) => {
+            if (event.button !== 0) return;
+            event.currentTarget.focus();
+            event.currentTarget.setPointerCapture(event.pointerId);
+          }}
+          onPointerMove={(event) => {
+            if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
+            const bounds = event.currentTarget.parentElement!.getBoundingClientRect();
+            setSplit(
+              Math.min(
+                50,
+                Math.max(20, Math.round((100 * (event.clientX - bounds.left)) / bounds.width)),
+              ),
+            );
+          }}
+        />
+        <div className="wb-media-content">
+          <nav className="wb-inset wb-media-breadcrumb" aria-label="Media location">
+            <MediaBrowserIcon icon="folder" />
+            <ol>
+              <li>Collections</li>
+              {context &&
+                levels.map((level) => (
+                  <li key={level} aria-current={level === 'set' ? 'location' : undefined}>
+                    {context[level]}
+                  </li>
+                ))}
+              {!context && view === 'images' && <li aria-current="location">Image List</li>}
+            </ol>
+          </nav>
+          <div className="wb-inset wb-media-list">
+            {serverPage && state.status === 'error' ? (
+              <p role="alert">
+                {state.error instanceof Error
+                  ? state.error.message
+                  : 'Could not load the media library'}{' '}
+                <button type="button" onClick={reload}>
+                  Retry
+                </button>
+              </p>
+            ) : serverPage && state.status === 'loading' ? (
+              <p role="status">Loading media…</p>
+            ) : (
+              <>
+                {readSet && loadSet && setRequest.state.status === 'error' && (
+                  <p role="alert">
+                    Could not load the complete media set.{' '}
+                    <button type="button" onClick={setRequest.reload}>
+                      Retry
+                    </button>
+                  </p>
+                )}
+                <table role="grid" aria-label="Media items">
+                  <thead>
+                    <tr>
+                      <th scope="col" className="wb-media-number">
+                        #
+                      </th>
+                      <th scope="col">Media Item</th>
+                      <th scope="col" className="wb-media-format">
+                        Format
+                      </th>
+                      <th scope="col" className="wb-media-capacity">
+                        Capacity
+                      </th>
+                      {drives.map((index) => (
+                        <th scope="col" key={index} className="wb-media-bay">
+                          Drive {driveLabels[index]}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {rows.map((entry, index) => {
+                      const { disk } = entry;
+                      return (
+                        <tr
+                          key={entry.id}
+                          aria-label={displayName(entry)}
+                          aria-selected={entry.id === selected?.id}
+                          tabIndex={entry.id === selected?.id ? 0 : -1}
+                          draggable={!!onDrag && drives.some((bay) => accepts(bay, entry))}
+                          onDragStart={(event) => {
+                            event.dataTransfer.setData('text/plain', displayName(entry));
+                            event.dataTransfer.effectAllowed = 'copy';
+                            onDrag?.(entry);
+                            select(entry.id);
+                          }}
+                          onDragEnd={() => onDrag?.(null)}
+                          onFocus={() => select(entry.id)}
+                          onClick={(event) => {
+                            select(entry.id);
+                            event.currentTarget.focus();
+                          }}
+                          onDoubleClick={() => insertRow(entry)}
+                          onKeyDown={(event) => moveSelection(event, index)}
+                        >
+                          <td>{entry.collection?.ordinal ?? '—'}</td>
+                          <td>
+                            <span className="wb-media-filename">
+                              <MediaBrowserIcon icon={mediaBrowserIcon(disk)} />
+                              <span title={displayName(entry)}>{displayName(entry)}</span>
+                            </span>
+                          </td>
+                          <td>{disk.format.toUpperCase()}</td>
+                          <td>{capacity(disk.size)}</td>
+                          {drives.map((bay) => {
+                            const available = disk.capacity !== null;
+                            const admitted = accepts(bay, entry);
+                            const text = available
+                              ? `${admitted ? 'Compatible' : 'Incompatible'} with Drive ${driveLabels[bay]}`
+                              : `${disk.availability} · Drive ${driveLabels[bay]}`;
+                            return (
+                              <td key={bay} title={text}>
+                                <span role="img" aria-label={text}>
+                                  <MediaBrowserIcon icon={admitted ? 'yes' : 'no'} />
+                                </span>
+                              </td>
+                            );
+                          })}
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+                {!rows.length && (
+                  <p role="status">
+                    {compatibleOnly ? 'No compatible media in this view.' : 'No matching media.'}
+                  </p>
+                )}
+              </>
+            )}
+          </div>
+          <details className="wb-media-inspector" open>
+            <summary>Media Properties</summary>
+            {selected ? (
+              <div className="wb-inset wb-media-properties">
+                <MediaBrowserIcon icon={mediaBrowserIcon(selected.disk)} large />
+                <div>
+                  <h2>{displayName(selected)}</h2>
+                  <dl>
+                    <dt>Filename</dt>
+                    <dd>{selected.disk.filename}</dd>
+                    {selected.collection &&
+                      levels.map((level) => (
+                        <Property
+                          key={level}
+                          label={
+                            level === 'set'
+                              ? 'Media Set'
+                              : level === 'title'
+                                ? 'Collection'
+                                : level === 'release'
+                                  ? 'Release'
+                                  : 'Distribution'
+                          }
+                          value={selected.collection![level]}
+                        />
+                      ))}
+                    <Property label="Format" value={selected.disk.format.toUpperCase()} />
+                    <Property label="Geometry" value={selected.disk.geometry ?? 'Unknown'} />
+                    <Property label="Capacity" value={capacity(selected.disk.size)} />
+                    <Property label="Availability" value={selected.disk.availability} />
+                    <Property label="Compatibility" value={reason} />
+                    <Property label="Access" value="Private library · write protected" />
+                  </dl>
+                  {selected.collection && view === 'images' && (
+                    <button type="button" onClick={() => changeView('collections')}>
+                      Open Collection
+                    </button>
+                  )}
+                </div>
+              </div>
+            ) : (
+              <p className="wb-inset">No media item selected.</p>
+            )}
+          </details>
         </div>
       </div>
-      <div className="wb-actions">
+      <div className="wb-actions wb-media-action-bar">
         <label>
           Target drive{' '}
           <select
-            value={drive}
+            value={canTarget ? drive : ''}
+            disabled={!drives.length}
             onChange={(event) => {
               const next = drives.find((index) => String(index) === event.target.value);
               if (next !== undefined) onDrive(next);
             }}
           >
+            {!drives.length && <option value="">No floppy drives</option>}
             {drives.map((index) => (
               <option key={index} value={index}>
                 Drive {driveLabels[index]}
@@ -336,21 +554,41 @@ export function MediaBrowser({
           </select>
         </label>
         <button
-          disabled={!selected || !canInsert(selected)}
-          onClick={() => selected && insert(selected)}
+          type="button"
+          aria-describedby={statusId}
+          disabled={block !== null}
+          onClick={() => selected && insertRow(selected)}
         >
-          Insert
+          <MediaBrowserIcon icon="insert" /> Insert
         </button>
         {clone && (
           <button
+            type="button"
+            title={selected?.disk.capacity ? undefined : reason}
             disabled={!selected || selected.disk.capacity === null}
             onClick={() => selected && clone(selected)}
           >
-            Create Writable Copy
+            <MediaBrowserIcon icon="copy" /> Create Writable Copy
           </button>
         )}
+        <span className="wb-media-status" id={statusId} role="status">
+          <MediaBrowserIcon icon={block ? 'no' : 'yes'} /> {block || reason}
+        </span>
       </div>
-      {message && <p role="status">{message}</p>}
+      {message && (
+        <p className="wb-media-feedback" role="status">
+          {message}
+        </p>
+      )}
     </div>
+  );
+}
+
+function Property({ label, value }: { label: string; value: string }) {
+  return (
+    <>
+      <dt>{label}</dt>
+      <dd>{value}</dd>
+    </>
   );
 }

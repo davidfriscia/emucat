@@ -40,19 +40,20 @@ const tools = {
 } as const;
 type Tool = keyof typeof tools;
 type Point = { x: number; y: number };
-const storageTools = ['library', 'pool', 'storage'] as const;
-type StorageTool = (typeof storageTools)[number];
+const resizableTools = ['media', 'library', 'pool', 'storage'] as const;
+type ResizableTool = (typeof resizableTools)[number];
 type Size = { width: number; height: number };
-type StorageBounds = Partial<Record<StorageTool, Point & Size>>;
+type StorageBounds = Partial<Record<ResizableTool, Point & Size>>;
 const resizeEdges = ['n', 'ne', 'e', 'se', 's', 'sw', 'w', 'nw'] as const;
 type ResizeEdge = (typeof resizeEdges)[number];
-const storageSizes: Record<StorageTool, Size> = {
+const storageSizes: Record<ResizableTool, Size> = {
+  media: { width: 900, height: 560 },
   library: { width: 690, height: 430 },
   pool: { width: 620, height: 370 },
   storage: { width: 850, height: 490 },
 };
-const isStorageTool = (tool: Tool): tool is StorageTool =>
-  tool === 'library' || tool === 'pool' || tool === 'storage';
+const isResizableTool = (tool: Tool): tool is ResizableTool =>
+  tool === 'media' || tool === 'library' || tool === 'pool' || tool === 'storage';
 const defaults: Record<Tool, Point> = {
   display: { x: 16, y: 16 },
   control: { x: 856, y: 16 },
@@ -72,7 +73,7 @@ function readStorageBounds(key: string | null): StorageBounds {
     const parsed: unknown = JSON.parse(raw);
     const result: StorageBounds = {};
     if (!parsed || typeof parsed !== 'object') return result;
-    for (const tool of storageTools) {
+    for (const tool of resizableTools) {
       const bounds: unknown = Reflect.get(parsed, tool);
       if (!bounds || typeof bounds !== 'object') continue;
       const { x, y, width, height } = Object.fromEntries(
@@ -236,7 +237,7 @@ function ToolWindow({
 }
 
 type Visibility = 'open' | 'minimized' | 'closed';
-const windowSizes = { control: 540, bay: 540, media: 740, library: 690, pool: 620, storage: 850 };
+const windowSizes = { control: 540, bay: 540, media: 900, library: 690, pool: 620, storage: 850 };
 const floor = (value: number) => Math.max(0, Math.floor(value));
 
 function useSetMembers(library: WorkbenchLibrary, setId: string | undefined) {
@@ -363,7 +364,7 @@ export function Workbench({
         layoutKey,
         JSON.stringify(
           Object.fromEntries(
-            storageTools.map((tool) => {
+            resizableTools.map((tool) => {
               const { x, y } = positions[tool];
               const { width, height } = storageGeometry[tool];
               return [tool, { x, y, width, height }];
@@ -375,7 +376,7 @@ export function Workbench({
       console.warn('Workbench storage tool geometry could not be saved in this browser.');
     }
   }, [layoutKey, positions, storageGeometry]);
-  const [maximized, setMaximized] = useState<StorageTool | null>(null);
+  const [maximized, setMaximized] = useState<ResizableTool | null>(null);
   const [stack, setStack] = useState<Tool[]>([
     'storage',
     'pool',
@@ -577,7 +578,7 @@ export function Workbench({
     );
   }
   function resize(
-    tool: StorageTool,
+    tool: ResizableTool,
     edge: ResizeEdge,
     event: PointerEvent<HTMLElement>,
     origin: Point,
@@ -650,7 +651,7 @@ export function Workbench({
     else exit();
   }
   function tool(tool: Tool, preferred: number, children: ReactNode) {
-    const resizable = isStorageTool(tool);
+    const resizable = isResizableTool(tool);
     const isMaximized = maximized === tool;
     const actual = isMaximized
       ? area.width - 8
@@ -964,7 +965,13 @@ export function Workbench({
                       event.preventDefault();
                   }}
                   onDrop={(event) => {
-                    if (!exchangeAllowed || !draggedMedia.current) return;
+                    if (
+                      !exchangeAllowed ||
+                      !draggedMedia.current ||
+                      !compatible(bay, draggedMedia.current) ||
+                      mounted?.id === draggedMedia.current.id
+                    )
+                      return;
                     event.preventDefault();
                     const member = draggedMedia.current;
                     draggedMedia.current = null;
@@ -1060,10 +1067,14 @@ export function Workbench({
             members={library.members}
             nextOffset={library.nextOffset ?? null}
             readPage={library.readPage}
+            readSet={library.readSet}
             initial={library.reference?.id ?? ''}
             drive={drive}
             drives={bays}
             onDrive={setDrive}
+            onDrag={(member) => {
+              draggedMedia.current = member;
+            }}
             insert={(member) => changeDisk(drive, member)}
             {...(repository
               ? {
@@ -1073,11 +1084,13 @@ export function Workbench({
                   },
                 }
               : {})}
-            compatible={(member) => compatible(drive, member)}
-            canInsert={(member) =>
-              exchangeAllowed &&
-              compatible(drive, member) &&
-              guest.drives[drive].mounted?.id !== member.id
+            compatible={compatible}
+            insertionBlock={(member) =>
+              !exchangeAllowed
+                ? 'Media exchange is unavailable while the machine is busy'
+                : guest.drives[drive].mounted?.id === member.id
+                  ? `Already inserted in Drive ${driveLabels[drive]}`
+                  : null
             }
             message={guest.message}
           />,

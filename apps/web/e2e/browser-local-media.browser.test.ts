@@ -445,7 +445,7 @@ it('clones, renames, exports, imports and deletes a personal floppy without chan
     await page.getByRole('button', { name: 'Browse Media', exact: true }).click();
     const software = page.getByRole('region', { name: 'Media Browser', exact: true });
     await software.getByRole('combobox', { name: 'View', exact: true }).selectOption('images');
-    await software.getByRole('button', { name: 'Synthetic original', exact: true }).click();
+    await software.getByRole('row', { name: 'Synthetic original', exact: true }).click();
     await software.getByRole('button', { name: 'Create Writable Copy', exact: true }).click();
     const digest = () =>
       page.evaluate(() => (Reflect.get(window, 'originalDigest') as () => Promise<string>)());

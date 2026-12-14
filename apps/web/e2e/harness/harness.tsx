@@ -8,6 +8,7 @@ import { ArchiveExplorerDialog } from '../../src/components/ArchiveExplorer';
 import { LocalMediaRepository, mediaDigest } from '../../src/workbench/local-media';
 import { Workbench } from '../../src/workbench/Workbench';
 import type { CollectionMember } from '../../src/workbench/library-media';
+import { mediaBrowserFixture } from './media-browser-fixture';
 
 /**
  * Archive Explorer on its own, for the browser tests (decision 0058). `?theme=dark` picks the theme. The page also
@@ -103,65 +104,79 @@ async function measure(url: string, entryIndex: number) {
 Object.assign(window, { LocalMediaRepository });
 
 const root = createRoot(document.getElementById('root') as HTMLElement);
-if (params.has('localMedia')) {
+if (params.has('localMedia') || params.has('mediaBrowser')) {
+  const pilot = params.has('mediaBrowser');
   const original = new Uint8Array(368_640).fill(0x31).buffer;
-  void mediaDigest(original).then((sha256) => {
-    const anotherVm = params.get('localMedia') === 'other';
-    const launch: DynamicBrowserLaunch = {
-      storageIdentity: {
-        deploymentId: '4c2b16ac-930a-458a-83e4-7cb5157fe8fb',
-        vmId: anotherVm
-          ? '38a82540-1bef-41f3-9384-d1da7d843514'
-          : 'fde663e8-0a0a-4345-af70-a982f24fe9ef',
-      },
-      runtime: { url: 'https://unused.invalid/runtime.html', protocol: 2, adapter: 2 },
-      machine: 'ibm-at-5170-rev3-cga',
-      engineVersion: '2.30',
-      title: 'Disposable IBM AT fixture',
-      qualification: 'validated',
-      cpu: 286,
-      cpuHz: 8_000_000,
-      conventionalBytes: 655_360,
-      extendedBytes: 0,
-      video: 'CGA',
-      floppyBays: [
-        [360, 1200],
-        [360, 1200],
-      ],
-      disk: null,
-      assets: { bios: { size: 2, sha256 }, font: { size: 2, sha256 } },
-    };
-    const member: CollectionMember = {
-      id: 'synthetic-source',
-      disk: {
+  const highDensity = new Uint8Array(1200 * 1024).fill(0x31).buffer;
+  void Promise.all([mediaDigest(original), mediaDigest(highDensity)]).then(
+    ([sha256, largeDigest]) => {
+      const anotherVm = params.get('localMedia') === 'other';
+      const launch: DynamicBrowserLaunch = {
+        storageIdentity: {
+          deploymentId: '4c2b16ac-930a-458a-83e4-7cb5157fe8fb',
+          vmId: anotherVm
+            ? '38a82540-1bef-41f3-9384-d1da7d843514'
+            : 'fde663e8-0a0a-4345-af70-a982f24fe9ef',
+        },
+        runtime: { url: 'https://unused.invalid/runtime.html', protocol: 2, adapter: 2 },
+        machine: 'ibm-at-5170-rev3-cga',
+        engineVersion: '2.30',
+        title: pilot ? 'COMPAQ Media Browser demonstration' : 'Disposable IBM AT fixture',
+        qualification: 'validated',
+        cpu: 286,
+        cpuHz: 8_000_000,
+        conventionalBytes: 655_360,
+        extendedBytes: 0,
+        video: 'CGA',
+        floppyBays: [pilot ? [360] : [360, 1200], pilot ? [1200] : [360, 1200]],
+        disk: null,
+        assets: { bios: { size: 2, sha256 }, font: { size: 2, sha256 } },
+      };
+      const member: CollectionMember = {
         id: 'synthetic-source',
-        label: 'Synthetic original',
-        filename: 'original.img',
-        format: 'raw',
-        capacity: 360,
-        chs: [40, 2, 9, 512],
-        geometry: '40 × 2 × 9 × 512',
-        size: original.byteLength,
-        sha256,
-        availability: 'Available',
-      },
-      collection: null,
-    };
-    Object.assign(window, { originalDigest: () => mediaDigest(original) });
-    root.render(
-      <StrictMode>
-        <Workbench
-          vm={{ emulatorType: 'pcjs', vmName: anotherVm ? 'Another Disposable VM' : 'Disposable' }}
-          launch={launch}
-          accountId="6ca10794-ca89-4ce2-8dcd-52f2198cb371"
-          library={{ members: [member], reference: null, readDisk: async () => original.slice(0) }}
-          exit={() => {
-            throw new Error('The library harness must not leave the Workbench.');
-          }}
-        />
-      </StrictMode>,
-    );
-  });
+        disk: {
+          id: 'synthetic-source',
+          label: 'Synthetic original',
+          filename: 'original.img',
+          format: 'raw',
+          capacity: 360,
+          chs: [40, 2, 9, 512],
+          geometry: '40 × 2 × 9 × 512',
+          size: original.byteLength,
+          sha256,
+          availability: 'Available',
+        },
+        collection: null,
+      };
+      const members = pilot ? mediaBrowserFixture(sha256, largeDigest) : [member];
+      Object.assign(window, { originalDigest: () => mediaDigest(original) });
+      root.render(
+        <StrictMode>
+          <Workbench
+            vm={{
+              emulatorType: 'pcjs',
+              vmName: pilot
+                ? 'COMPAQ Media Browser'
+                : anotherVm
+                  ? 'Another Disposable VM'
+                  : 'Disposable',
+            }}
+            launch={launch}
+            accountId="6ca10794-ca89-4ce2-8dcd-52f2198cb371"
+            library={{
+              members,
+              reference: null,
+              readDisk: async (disk) =>
+                (disk.size === highDensity.byteLength ? highDensity : original).slice(0),
+            }}
+            exit={() => {
+              throw new Error('The library harness must not leave the Workbench.');
+            }}
+          />
+        </StrictMode>,
+      );
+    },
+  );
 } else {
   root.render(
     <StrictMode>
