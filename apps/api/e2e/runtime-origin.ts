@@ -76,6 +76,17 @@ export async function expectRunningDisplayContinuity(page: Page) {
   const size = screen.getByLabel('Size');
   const source = await frame.getAttribute('src');
   await frame.evaluate((node) => (node.dataset.sessionProbe = 'live'));
+  const taskbar = page.locator('.wb-taskbar');
+  const control = taskbar.getByRole('button', { name: 'Machine Control', exact: true });
+  const display = taskbar.getByRole('button', { name: 'Display', exact: true });
+  await control.press('Enter');
+  expect(await control.getAttribute('aria-pressed')).toBe('true');
+  expect(await screen.getAttribute('data-active')).toBe('false');
+  await display.press('Enter');
+  expect(await display.getAttribute('aria-pressed')).toBe('true');
+  expect(await screen.getAttribute('data-active')).toBe('true');
+  expect(await frame.getAttribute('src')).toBe(source);
+  expect(await frame.getAttribute('data-session-probe')).toBe('live');
   expect(await video.boundingBox()).toMatchObject({ width: 640, height: 480 });
   await size.selectOption('480');
   expect(await video.boundingBox()).toMatchObject({ width: 480, height: 360 });

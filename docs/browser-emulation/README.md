@@ -43,5 +43,6 @@ qualification evidence and the current v1 package requirements are not changed b
 - **B5e.1:** [Media Browser, iconography, validation and owner acceptance](b5d-b5e/b5e1-media-browser.md).
 - **B5e.2:** [Classic Motif fidelity, verification and owner rollout](b5d-b5e/b5e2-completion-report.md)
   and [D11-R1 shared chrome and before/after comparison](workbench-design/d11-r1-classic-motif.md).
+- **B5e.3:** [Taskbar polish, comparison, and owner rollout](b5d-b5e/b5e3-completion-report.md).
 
 Accepted ADRs: [0067 dual execution](../decisions/0067-dual-vm-execution-model.md), [0068 private first](../decisions/0068-private-first-browser-execution.md), [0069 explicit persistence](../decisions/0069-explicit-browser-media-persistence.md). **S** inspected source/artifact; **R** prior report/test (not rerun); **O** owner-verified; **P** approved design direction or proposed implementation detail, not an implemented result; **A** assumption; **U** unverified or missing. Historical paths are provenance, not runtime dependencies.

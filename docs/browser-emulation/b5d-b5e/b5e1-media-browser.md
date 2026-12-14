@@ -29,7 +29,7 @@ reuses the existing per-VM window bounds preference. There is no new application
 
 ## Reusable icon inventory
 
-All artwork is original inline SVG authored for EmuCat in `MediaBrowserIcon.tsx`. It has no
+All artwork is original inline SVG authored for EmuCat, now shared in `WorkbenchIcon.tsx`. It has no
 external dependencies, extracted mockup pixels, embedded font, or third-party assets. The
 16 × 16 grid is shared by controls and rows; the Inspector enlarges the same source to 64 × 64.
 Use compact strokes, solid fills and the existing Motif bevel/shadow palette. Icons are

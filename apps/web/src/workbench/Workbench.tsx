@@ -20,6 +20,7 @@ import { ConfirmDialog } from '../components/Dialogs';
 import { Keyboard, keyboardWidths, type KeyboardSize } from './Keyboard';
 import { adjacentDisk, type CollectionMember, type WorkbenchLibrary } from './library-media';
 import { MediaBrowser } from './MediaBrowser';
+import { WorkbenchIcon, type WorkbenchIconName } from './WorkbenchIcon';
 import { LocalMediaRepository } from './local-media';
 import { compatibleFloppy, personalFormats } from './personal-media';
 import { PersonalLibrary, SessionMediaPool, StorageManager } from './StorageTools';
@@ -39,6 +40,16 @@ const tools = {
   storage: 'Storage Manager',
 } as const;
 type Tool = keyof typeof tools;
+const toolIcons = {
+  display: 'display',
+  control: 'control',
+  bay: 'bay',
+  keyboard: 'keyboard',
+  media: 'folder',
+  library: 'floppy-35',
+  pool: 'set',
+  storage: 'storage',
+} as const satisfies Record<Tool, WorkbenchIconName>;
 type Point = { x: number; y: number };
 const resizableTools = ['media', 'library', 'pool', 'storage'] as const;
 type ResizableTool = (typeof resizableTools)[number];
@@ -101,15 +112,7 @@ function readStorageBounds(key: string | null): StorageBounds {
   }
 }
 
-function Menu({
-  label,
-  children,
-  up = false,
-}: {
-  label: string;
-  children: ReactNode;
-  up?: boolean;
-}) {
+function Menu({ label, children }: { label: string; children: ReactNode }) {
   const menu = useRef<HTMLDetailsElement>(null);
   const timer = useRef(0);
   useEffect(() => {
@@ -127,7 +130,7 @@ function Menu({
   return (
     <details
       ref={menu}
-      className={`wb-menu${up ? ' wb-menu-up' : ''}`}
+      className="wb-menu"
       onPointerEnter={(event) => {
         if (event.pointerType !== 'mouse') return;
         window.clearTimeout(timer.current);
@@ -1127,13 +1130,16 @@ export function Workbench({
           tool('storage', windowSizes.storage, <StorageManager guest={guest} />)}
       </div>
       <footer className="wb-taskbar">
-        <Menu label="Tools" up>
-          {toolButtons}
-        </Menu>
         {toolKeys
           .filter((key) => visibility[key] !== 'closed')
           .map((key) => (
-            <button key={key} aria-pressed={raised === key} onClick={() => open(key)}>
+            <button
+              key={key}
+              className="wb-task-window"
+              aria-pressed={raised === key}
+              onClick={() => open(key)}
+            >
+              <WorkbenchIcon icon={toolIcons[key]} />
               {tools[key]}
             </button>
           ))}
