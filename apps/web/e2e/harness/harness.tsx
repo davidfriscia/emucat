@@ -111,6 +111,9 @@ if (params.has('localMedia') || params.has('mediaBrowser')) {
   void Promise.all([mediaDigest(original), mediaDigest(highDensity)]).then(
     ([sha256, largeDigest]) => {
       const anotherVm = params.get('localMedia') === 'other';
+      const runtimeUrl = params.get('abi2Runtime');
+      const bios = params.get('biosSha256');
+      const font = params.get('fontSha256');
       const launch: DynamicBrowserLaunch = {
         storageIdentity: {
           deploymentId: '4c2b16ac-930a-458a-83e4-7cb5157fe8fb',
@@ -118,7 +121,11 @@ if (params.has('localMedia') || params.has('mediaBrowser')) {
             ? '38a82540-1bef-41f3-9384-d1da7d843514'
             : 'fde663e8-0a0a-4345-af70-a982f24fe9ef',
         },
-        runtime: { url: 'https://unused.invalid/runtime.html', protocol: 2, adapter: 2 },
+        runtime: {
+          url: runtimeUrl ?? 'https://unused.invalid/runtime.html',
+          protocol: 2,
+          adapter: 2,
+        },
         machine: 'ibm-at-5170-rev3-cga',
         engineVersion: '2.30',
         title: pilot ? 'COMPAQ Media Browser demonstration' : 'Disposable IBM AT fixture',
@@ -130,7 +137,10 @@ if (params.has('localMedia') || params.has('mediaBrowser')) {
         video: 'CGA',
         floppyBays: [pilot ? [360] : [360, 1200], pilot ? [1200] : [360, 1200]],
         disk: null,
-        assets: { bios: { size: 2, sha256 }, font: { size: 2, sha256 } },
+        assets:
+          runtimeUrl && bios && font
+            ? { bios: { size: 65_536, sha256: bios }, font: { size: 8192, sha256: font } }
+            : { bios: { size: 2, sha256 }, font: { size: 2, sha256 } },
       };
       const member: CollectionMember = {
         id: 'synthetic-source',

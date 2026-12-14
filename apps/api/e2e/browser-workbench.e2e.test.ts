@@ -27,9 +27,14 @@ import {
   type BrowserTestContext,
 } from '../test/browser-app.js';
 import { BROWSER_FIXTURE_NAME, seedBrowserVm } from '../test/browser-vm-fixture.js';
+import { serveFixtureFrontend } from './b5a-release-fixture.js';
 import { installAndBootReferenceDos, readLocalDosReference } from './reference-dos.js';
 import { writeAtSector } from './synthetic-pcx86.js';
-import { launchChromium, startRuntimeOrigin } from './runtime-origin.js';
+import {
+  expectRunningDisplayContinuity,
+  launchChromium,
+  startRuntimeOrigin,
+} from './runtime-origin.js';
 
 const webDirectory = fileURLToPath(new URL('../../web/', import.meta.url));
 const verifier = new URL('../../../deploy/bin/browser-runtime.mjs', import.meta.url);
@@ -78,6 +83,103 @@ function diagnosticBios() {
   bios.set([0xea, 0, 0, 0, 0xf0], 0xfff0);
   return bios;
 }
+
+const abi2Archive = process.env.EMUCAT_ABI2_RUNTIME_ARCHIVE;
+
+it.skipIf(!abi2Archive)(
+  'keeps the pinned ABI 2 guest alive through Workbench display geometry changes',
+  async () => {
+    if (!abi2Archive) throw new Error('Supply the pinned ABI 2 archive');
+    const pin = fileURLToPath(new URL('../../../deploy/browser-runtime-pin.json', import.meta.url));
+    const work = await mkdtemp(join(tmpdir(), 'emucat-abi2-chrome-'));
+    try {
+      const frontend = join(work, 'web');
+      execFileSync(
+        process.execPath,
+        [
+          'node_modules/vite/bin/vite.js',
+          'build',
+          '--config',
+          'e2e/vite.config.ts',
+          '--outDir',
+          frontend,
+          '--logLevel',
+          'error',
+        ],
+        { cwd: webDirectory, timeout: 60_000 },
+      );
+      const cache = join(work, 'runtime');
+      await mkdir(cache);
+      const digest = stageRuntime(abi2Archive, pin, cache);
+      const server = createServer((request, response) => {
+        void serveFixtureFrontend(frontend, request, response).catch((error: unknown) =>
+          response.destroy(error instanceof Error ? error : new Error(String(error))),
+        );
+      });
+      try {
+        const listening = once(server, 'listening');
+        server.listen(0, '127.0.0.1');
+        await listening;
+        const address = server.address();
+        if (!address || typeof address === 'string') throw new Error('Expected TCP frontend');
+        const appOrigin = `http://127.0.0.1:${address.port}`;
+        const bios = Buffer.alloc(65_536);
+        bios.set([0xfa, 0xf4, 0xeb, 0xfd]); // CLI; HLT; jump back to HLT.
+        bios.set([0xea, 0, 0, 0, 0xf0], 0xfff0);
+        const font = Buffer.alloc(8192);
+        const runtime = await startRuntimeOrigin(
+          join(cache, digest, 'static'),
+          appOrigin,
+          digest,
+          2,
+        );
+        try {
+          const browser = await launchChromium();
+          try {
+            const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+            for (const [role, bytes] of Object.entries({ bios, font })) {
+              await page.route(
+                `${appOrigin}/api/v1/browser/vms/*/*/runtime-assets/${role}`,
+                (route) =>
+                  route.fulfill({
+                    body: bytes,
+                    contentType: 'application/octet-stream',
+                    headers: { 'content-length': String(bytes.length) },
+                  }),
+              );
+            }
+            const url = new URL(appOrigin);
+            url.search = new URLSearchParams({
+              mediaBrowser: '1',
+              abi2Runtime: runtime.url,
+              biosSha256: createHash('sha256').update(bios).digest('hex'),
+              fontSha256: createHash('sha256').update(font).digest('hex'),
+            }).toString();
+            await page.goto(url.href);
+            await page.getByRole('button', { name: 'Start', exact: true }).click();
+            const state = page.getByLabel('Machine state');
+            await expect.poll(() => state.textContent()).toBe('Running');
+            await expectRunningDisplayContinuity(page);
+            await page.getByRole('button', { name: 'Pause', exact: true }).click();
+            await expect.poll(() => state.textContent()).toBe('Paused');
+            await page.getByRole('button', { name: 'Resume', exact: true }).click();
+            await expect.poll(() => state.textContent()).toBe('Running');
+          } finally {
+            await browser.close();
+          }
+        } finally {
+          await runtime.close();
+        }
+      } finally {
+        server.closeAllConnections();
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+      }
+    } finally {
+      await rm(work, { recursive: true, force: true });
+    }
+  },
+  120_000,
+);
 
 async function seedSoftware(admin: TestClient) {
   async function record(
