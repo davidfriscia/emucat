@@ -136,14 +136,13 @@
 }
 .wb-title > .wb-menu {
   align-self: start;
-  padding-top: 1px;
-  /* Keep the gap above the button free of the title's inset highlight. */
-  background-color: inherit;
+  /* Leave two pixels between the button bevel and each title highlight. */
+  padding-top: 3px;
 }
 .wb-title .wb-menu > summary {
   color: transparent;
   width: 21px;
-  height: 16px;
+  height: 14px;
   margin-left: 1px;
   padding: 0;
   border-width: 1px;

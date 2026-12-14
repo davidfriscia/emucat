@@ -29,9 +29,10 @@ the application-only rollout follows ADR 0074.
 
 ## Visual evidence
 
-These captures record the original B5e.3 delivery. The subsequent
-[D11-R1 correction](../workbench-design/d11-r1-classic-motif.md#shared-conventions)
-removes the extra title highlight above the system button; the outer frame stays intact.
+These captures record the original B5e.3 delivery. The
+[current D11-R1 convention](../workbench-design/d11-r1-classic-motif.md#shared-conventions)
+keeps the upper highlight continuous and leaves two pixels between each horizontal
+highlight and the system button. The outer frame stays intact.
 
 Captured the built Workbench in Chrome 158.0.8127.88, 100% zoom, device scale 1, using
 the same synthetic fixture and tool/focus sequence on the baseline and candidate.

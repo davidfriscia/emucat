@@ -42,8 +42,10 @@ const polish = screenshots(polishOutput);
 
 async function expectSystemButtonGap(title: Locator, color: number[]) {
   const png = await title.screenshot();
-  const pixels = await title.page().evaluate(
-    async ({ png, points }) => {
+  const highlight = [242, 239, 227, 255];
+  const shadow = [104, 102, 93, 255];
+  const { upperHighlightContinuous, pixels } = await title.page().evaluate(
+    async ({ png, points, highlight }) => {
       const image = new Image();
       image.src = `data:image/png;base64,${png}`;
       await image.decode();
@@ -53,21 +55,30 @@ async function expectSystemButtonGap(title: Locator, color: number[]) {
       const context = canvas.getContext('2d');
       if (!context) throw new Error('Expected a canvas context to sample the title bevel');
       context.drawImage(image, 0, 0);
-      return points.map(({ x, y }) => Array.from(context.getImageData(x, y, 1, 1).data));
+      return {
+        upperHighlightContinuous: context
+          .getImageData(0, 0, image.width, 1)
+          .data.every((channel, index) => channel === highlight[index % 4]),
+        pixels: points.map(({ x, y }) => Array.from(context.getImageData(x, y, 1, 1).data)),
+      };
     },
     {
       png: png.toString('base64'),
+      highlight,
       points: [
         { x: 0, y: 8 },
-        { x: 10, y: 0 },
-        { x: 10, y: 17 },
-        { x: 25, y: 0 },
         { x: 10, y: 1 },
+        { x: 10, y: 2 },
+        { x: 10, y: 3 },
+        { x: 10, y: 16 },
+        { x: 10, y: 17 },
+        { x: 10, y: 18 },
+        { x: 10, y: 19 },
       ],
     },
   );
-  const highlight = [242, 239, 227, 255];
-  expect(pixels).toEqual([color, color, color, highlight, highlight]);
+  expect(upperHighlightContinuous).toBe(true);
+  expect(pixels).toEqual([color, color, color, highlight, shadow, color, shadow, highlight]);
 }
 
 it('keeps every available tool reachable with several windows open', async () => {
@@ -135,13 +146,13 @@ it('keeps every available tool reachable with several windows open', async () =>
         if (!button) throw new Error('Expected the system menu button');
         return {
           left: button.left - bar.left,
-          top: button.top - bar.top,
-          bottom: bar.bottom - 2 - button.bottom,
+          top: button.top - bar.top - 1,
+          bottom: bar.bottom - 1 - button.bottom,
           height: button.height,
           width: button.width,
         };
       });
-      expect(geometry).toEqual({ left: 1, top: 1, bottom: 1, height: 16, width: 21 });
+      expect(geometry).toEqual({ left: 1, top: 2, bottom: 2, height: 14, width: 21 });
     }
     await polish(page, '02-desktop.png');
     await polish(taskbar, '03-taskbar.png');
