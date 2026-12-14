@@ -2,6 +2,10 @@
   --wb-surface: #bcb9ad;
   --wb-light: #f2efe3;
   --wb-shadow: #68665d;
+  --wb-raised-edge: var(--wb-light) var(--wb-shadow) var(--wb-shadow) var(--wb-light);
+  --wb-recessed-edge: var(--wb-shadow) var(--wb-light) var(--wb-light) var(--wb-shadow);
+  --wb-groove-bottom: inset 0 -1px var(--wb-light), inset 0 -2px var(--wb-shadow);
+  --wb-active-title: #49678d;
   display: flex;
   flex-direction: column;
   height: 100dvh;
@@ -27,7 +31,7 @@
 .wb-shell select,
 .wb-shell summary {
   border: 2px solid;
-  border-color: var(--wb-light) var(--wb-shadow) var(--wb-shadow) var(--wb-light);
+  border-color: var(--wb-raised-edge);
   border-radius: 0;
   padding: 2px 7px;
   background: var(--wb-surface);
@@ -35,7 +39,7 @@
 
 .wb-shell button:active,
 .wb-shell button[aria-pressed='true'] {
-  border-color: var(--wb-shadow) var(--wb-light) var(--wb-light) var(--wb-shadow);
+  border-color: var(--wb-recessed-edge);
 }
 
 .wb-shell button:disabled {
@@ -57,6 +61,13 @@
   min-height: 30px;
   padding: 0 7px;
   background: var(--wb-surface);
+}
+.wb-global {
+  box-shadow:
+    var(--wb-groove-bottom),
+    inset 0 1px var(--wb-light);
+}
+.wb-taskbar {
   box-shadow:
     0 1px var(--wb-shadow),
     inset 0 1px var(--wb-light);
@@ -76,9 +87,18 @@
 .wb-window {
   position: absolute;
   border: 2px solid;
-  border-color: var(--wb-light) var(--wb-shadow) var(--wb-shadow) var(--wb-light);
+  border-color: var(--wb-raised-edge);
   background: var(--wb-surface);
   box-shadow: 3px 3px #0005;
+}
+.wb-window::before {
+  /* Replace the inner pixel of the frame without moving the client or resize targets. */
+  content: '';
+  position: absolute;
+  inset: -1px;
+  border: 1px solid;
+  border-color: var(--wb-recessed-edge);
+  pointer-events: none;
 }
 .wb-title {
   display: grid;
@@ -87,33 +107,39 @@
   height: 20px;
   color: #fff;
   background: #96958a;
+  box-shadow:
+    var(--wb-groove-bottom),
+    inset 0 1px var(--wb-light);
   font-size: 11px;
   cursor: move;
   touch-action: none;
   user-select: none;
 }
 .wb-window[data-active='true'] .wb-title {
-  background: #49678d;
+  background: var(--wb-active-title);
 }
 .wb-title strong {
   text-align: center;
 }
-.wb-title summary {
+.wb-title .wb-menu > summary {
   color: transparent;
-  width: 23px;
-  height: 18px;
+  width: 21px;
+  height: 16px;
+  margin-inline: auto;
+  padding: 0;
+  border-width: 1px;
   overflow: hidden;
   position: relative;
-  cursor: pointer;
 }
 .wb-title summary::before {
   content: '';
-  width: 11px;
-  height: 4px;
+  width: 10px;
+  height: 3px;
   background: #50554e;
+  box-shadow: 0 1px var(--wb-light);
   position: absolute;
-  left: 4px;
-  top: 5px;
+  inset: 0;
+  margin: auto;
 }
 .wb-menu {
   position: relative;
@@ -125,13 +151,34 @@
   cursor: pointer;
   list-style: none;
 }
+.wb-global .wb-menu > summary {
+  padding: 3px 8px;
+  border: 1px solid transparent;
+  background: transparent;
+}
+.wb-global .wb-menu > summary:hover {
+  border-color: var(--wb-raised-edge);
+}
+:is(.wb-title, .wb-global) .wb-menu[open] > summary,
+:is(.wb-title, .wb-global) .wb-menu > summary:active {
+  border-color: var(--wb-recessed-edge);
+}
+.wb-menu > summary:focus-visible,
+.wb-menu-items button:focus-visible {
+  outline: 1px dotted currentColor;
+  outline-offset: -3px;
+}
+.wb-title .wb-menu > summary:focus-visible {
+  outline-color: #222;
+}
 .wb-menu-items {
   position: absolute;
   z-index: 3;
   min-width: max-content;
   background: var(--wb-surface);
   color: #222;
-  border: 1px solid var(--wb-shadow);
+  border: 1px solid;
+  border-color: var(--wb-raised-edge);
   box-shadow: 2px 2px #0005;
   padding: 2px;
 }
@@ -144,10 +191,12 @@
   text-align: start;
   border-color: transparent;
 }
-.wb-menu-items button:hover,
-.wb-menu-items button:focus-visible {
+.wb-menu-items button:is(:hover, :focus-visible):not(:disabled) {
   color: white;
-  background: #49678d;
+  background: var(--wb-active-title);
+}
+.wb-menu-items button:active:not(:disabled) {
+  border-color: var(--wb-recessed-edge);
 }
 .wb-command,
 .wb-status,
@@ -238,7 +287,7 @@
   margin: 4px 0;
   overflow: auto;
   border: 2px solid;
-  border-color: var(--wb-shadow) var(--wb-light) var(--wb-light) var(--wb-shadow);
+  border-color: var(--wb-recessed-edge);
   background: #f2efe3;
 }
 .wb-storage-list:where(ul) {
@@ -264,7 +313,11 @@
 }
 .wb-status {
   font-size: 10px;
+}
+.wb-status,
+.wb-note {
   border-top: 1px solid var(--wb-shadow);
+  box-shadow: inset 0 1px var(--wb-light);
 }
 .wb-display {
   background: #080808;
@@ -326,7 +379,6 @@
   grid-column: 2 / -1;
 }
 .wb-note {
-  border-top: 1px solid #68665d;
   padding-top: 5px;
 }
 .wb-keyboard {
@@ -376,11 +428,11 @@
 }
 .wb-keydeck button[data-pressed='true'] {
   background: #a9a590;
-  border-color: var(--wb-shadow) var(--wb-light) var(--wb-light) var(--wb-shadow);
+  border-color: var(--wb-recessed-edge);
 }
 .wb-inset {
   border: 2px solid;
-  border-color: var(--wb-shadow) var(--wb-light) var(--wb-light) var(--wb-shadow);
+  border-color: var(--wb-recessed-edge);
   background: #e4e1d6;
   padding: 6px;
 }

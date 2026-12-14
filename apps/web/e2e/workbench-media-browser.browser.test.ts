@@ -9,6 +9,7 @@ import { runVite } from './vite-build';
 let server: HarnessServer;
 let browser: Browser;
 const output = process.env.EMUCAT_MEDIA_BROWSER_SCREENSHOTS;
+const chromeOutput = process.env.EMUCAT_WORKBENCH_CHROME_SCREENSHOTS;
 
 beforeAll(async () => {
   runVite(['build', '--config', 'e2e/vite.config.ts', '--logLevel', 'warn']);
@@ -19,7 +20,8 @@ beforeAll(async () => {
     : await chromium
         .launch({ channel: 'msedge' })
         .catch(() => chromium.launch({ channel: 'chrome' }));
-  if (output) await mkdir(output, { recursive: true });
+  for (const directory of [output, chromeOutput])
+    if (directory) await mkdir(directory, { recursive: true });
 });
 
 afterAll(async () => {
@@ -27,9 +29,186 @@ afterAll(async () => {
   await server?.close();
 });
 
-async function shot(target: Locator | Page, file: string) {
-  if (output) await target.screenshot({ path: join(output, file), animations: 'disabled' });
+function screenshots(directory: string | undefined) {
+  return async (target: Locator | Page, file: string) => {
+    if (directory) await target.screenshot({ path: join(directory, file), animations: 'disabled' });
+  };
 }
+
+const shot = screenshots(output);
+const capture = screenshots(chromeOutput);
+
+it('preserves Workbench chrome interactions and exact display geometry', async () => {
+  const page = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+    deviceScaleFactor: 1,
+  });
+  const bounds = async (target: Locator) => {
+    const box = await target.boundingBox();
+    if (!box) throw new Error('Expected visible Workbench chrome');
+    return box;
+  };
+  const drag = async (target: Locator, dx: number, dy: number) => {
+    const { x, y, width, height } = await bounds(target);
+    const startX = x + Math.floor(width / 2);
+    const startY = y + Math.floor(height / 2);
+    await page.mouse.move(startX, startY);
+    await page.mouse.down();
+    await page.mouse.move(startX + dx, startY + dy, { steps: 4 });
+    await page.mouse.up();
+  };
+  const tool = (name: string) => page.getByRole('region', { name, exact: true });
+  try {
+    await page.goto(`${server.url}/?mediaBrowser=1`);
+    const display = tool('Display');
+    const control = tool('Machine Control');
+    const bay = tool('Media Bay');
+    const menuBar = page.getByRole('navigation', { name: 'Workbench menu' });
+    const menu = menuBar.locator('summary', { hasText: /^Window$/ });
+    const popup = menuBar.locator('details[open] > .wb-menu-items');
+    const screen = display.locator('.wb-screen');
+    const controlTitle = control.locator('.wb-title');
+    const start = control.getByRole('button', { name: 'Start', exact: true });
+    const topEdge = (target: Locator) =>
+      target.evaluate((node) => getComputedStyle(node).borderTopColor);
+    expect(await topEdge(menu)).toBe('rgba(0, 0, 0, 0)');
+    expect(await topEdge(start)).toBe('rgb(242, 239, 227)');
+    expect(await display.getAttribute('data-active')).toBe('true');
+    expect(await control.getAttribute('data-active')).toBe('false');
+    await capture(page, '01-desktop-closed.png');
+    await capture(menuBar, '02-menu-bar.png');
+    await capture(display, '03-emulator-display.png');
+    await capture(control, '04-machine-control.png');
+    await capture(bay, '05-media-bay.png');
+
+    await page.keyboard.press('Tab');
+    expect(await menuBar.locator('summary:focus-visible').textContent()).toBe('Session');
+    await page.keyboard.press('Tab');
+    expect(await menu.evaluate((node) => node.matches(':focus-visible'))).toBe(true);
+    await page.keyboard.press('Enter');
+    await popup.waitFor();
+    expect(await topEdge(menu)).toBe('rgb(104, 102, 93)');
+    expect((await bounds(popup)).y).toBe((await bounds(menu)).y + (await bounds(menu)).height);
+    expect((await bounds(popup)).x).toBe((await bounds(menu)).x);
+    await page.keyboard.press('Tab');
+    expect(await popup.locator('button:focus-visible').textContent()).toBe('Display');
+    await capture(page, '06-desktop-open.png');
+    await capture(popup, '07-popup-menu.png');
+    await page.keyboard.press('Escape');
+    expect(await popup.isVisible()).toBe(false);
+    expect(await menu.evaluate((node) => node === document.activeElement)).toBe(true);
+    await menu.hover();
+    await popup.waitFor();
+    await page.locator('.wb-desktop').click({ position: { x: 775, y: 10 } });
+    expect(await popup.isVisible()).toBe(false);
+
+    const tools = page.locator('.wb-taskbar details');
+    const toolsEntry = tools.locator('summary');
+    const toolsPopup = tools.locator('.wb-menu-items');
+    await toolsEntry.press('Enter');
+    await toolsPopup.waitFor();
+    const up = await bounds(toolsPopup);
+    expect(up.y + up.height).toBe((await bounds(tools)).y);
+    await toolsEntry.press('Escape');
+    expect(await toolsPopup.isVisible()).toBe(false);
+
+    const controlBefore = await bounds(control);
+    await drag(controlTitle, -360, 54);
+    expect(await bounds(control)).toEqual({
+      ...controlBefore,
+      x: controlBefore.x - 360,
+      y: controlBefore.y + 54,
+    });
+    expect(await control.getAttribute('data-active')).toBe('true');
+    expect(await display.getAttribute('data-active')).toBe('false');
+    await capture(page, '08-overlap.png');
+    await capture(controlTitle, '09-active-title.png');
+    await capture(display.locator('.wb-title'), '10-inactive-title.png');
+    const system = controlTitle.locator('summary');
+    await start.focus();
+    await page.keyboard.press('Shift+Tab');
+    expect(await system.evaluate((node) => node.matches(':focus-visible'))).toBe(true);
+    await capture(controlTitle, '11-focused-system-button.png');
+    await system.press('Enter');
+    const minimize = control.getByRole('button', { name: 'Minimize', exact: true });
+    await minimize.press('Enter');
+    expect(await control.isVisible()).toBe(false);
+    expect(await display.getAttribute('data-active')).toBe('true');
+    const taskbar = page.locator('.wb-taskbar');
+    await taskbar.getByRole('button', { name: 'Machine Control', exact: true }).click();
+    expect(await control.getAttribute('data-active')).toBe('true');
+    await display.locator('.wb-title strong').click();
+    expect(await display.getAttribute('data-active')).toBe('true');
+    expect(await control.getAttribute('data-active')).toBe('false');
+    expect(Number(await display.evaluate((node) => node.style.zIndex))).toBeGreaterThan(
+      Number(await control.evaluate((node) => node.style.zIndex)),
+    );
+
+    await bay.getByRole('button', { name: 'Browse Media', exact: true }).click();
+    const media = tool('Media Browser');
+    await media.getByRole('row', { name: 'Diagnostics Disk 1', exact: true }).click();
+    const mediaBefore = await bounds(media);
+    await capture(media, '12-media-browser.png');
+    await drag(media.locator('.wb-resize-se'), -100, -60);
+    const resized = {
+      ...mediaBefore,
+      width: mediaBefore.width - 100,
+      height: mediaBefore.height - 60,
+    };
+    expect(await bounds(media)).toEqual(resized);
+    await capture(media, '13-media-browser-resized.png');
+    await media.locator('.wb-title strong').dblclick();
+    expect((await bounds(media)).width).toBe(1432);
+    await media.locator('.wb-title strong').dblclick();
+    expect(await bounds(media)).toEqual(resized);
+    const mediaSystem = media.locator('.wb-title summary');
+    await mediaSystem.press('Enter');
+    await media.getByRole('button', { name: 'Lower', exact: true }).press('Enter');
+    expect(await media.getAttribute('data-active')).toBe('false');
+    await taskbar.getByRole('button', { name: 'Media Browser', exact: true }).click();
+    await mediaSystem.press('Enter');
+    await media.getByRole('button', { name: 'Close', exact: true }).press('Enter');
+    expect(await media.isVisible()).toBe(false);
+
+    for (const [name, file] of [
+      ['Virtual Keyboard', '14-virtual-keyboard.png'],
+      ['Storage Manager', '15-storage-manager.png'],
+    ] as const) {
+      await menu.press('Enter');
+      await popup.getByRole('button', { name, exact: true }).press('Enter');
+      const window = tool(name);
+      expect(await window.getAttribute('data-active')).toBe('true');
+      await capture(window, file);
+      await window.locator('.wb-title summary').press('Enter');
+      await window.getByRole('button', { name: 'Close', exact: true }).press('Enter');
+    }
+
+    const displayTask = taskbar.getByRole('button', { name: 'Display', exact: true });
+    await displayTask.click();
+    const initial = await bounds(screen);
+    expect(initial).toMatchObject({ width: 640, height: 480 });
+    const size = display.getByLabel('Size');
+    await size.selectOption('480');
+    expect(await bounds(screen)).toMatchObject({ width: 480, height: 360 });
+    const fullscreen = display.getByRole('button', { name: 'Fullscreen', exact: true });
+    await fullscreen.click();
+    await expect
+      .poll(() => page.evaluate(() => document.fullscreenElement?.className))
+      .toBe('wb-display');
+    await expect.poll(() => bounds(screen)).toMatchObject({ width: 1200, height: 900 });
+    await page.evaluate(() => document.exitFullscreen());
+    await expect.poll(async () => (await bounds(screen)).width).toBe(480);
+    await size.selectOption('Default');
+    expect(await bounds(screen)).toEqual(initial);
+    expect(
+      await screen.evaluate(
+        (node) => node.scrollWidth === node.clientWidth && node.scrollHeight === node.clientHeight,
+      ),
+    ).toBe(true);
+  } finally {
+    await page.close();
+  }
+});
 
 it('shows distinct PC floppy artwork at both sizes without changing drive eligibility', async () => {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
@@ -139,7 +318,7 @@ it('uses the real Motif Workbench at 1440 × 900, including resize, insertion an
     expect(shrunk.height).toBeLessThan(560);
     expect(await insert.isVisible()).toBe(true);
     await page.setViewportSize({ width: 600, height: 690 });
-    expect((await window.boundingBox())!.width).toBeLessThan(600);
+    await expect.poll(async () => (await window.boundingBox())!.width).toBeLessThan(600);
     expect(await insert.isVisible()).toBe(true);
 
     await page.setViewportSize({ width: 1440, height: 900 });

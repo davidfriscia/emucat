@@ -58,7 +58,12 @@ import { displayGlyphs } from './firmware-observation.js';
 import { restoreBrowserFixture } from './browser-persistence-restore.js';
 import { readBuiltBrowserRelease, serveFixtureFrontend } from './b5a-release-fixture.js';
 import { sampleBrowserStorage } from './browser-storage-measurements.js';
-import { launchChromium, readLocalRuntimeTls, startRuntimeOrigin } from './runtime-origin.js';
+import {
+  expectRunningDisplayContinuity,
+  launchChromium,
+  readLocalRuntimeTls,
+  startRuntimeOrigin,
+} from './runtime-origin.js';
 import { writeAtSector } from './synthetic-pcx86.js';
 
 const sha256 = (value: string | Buffer) => createHash('sha256').update(value).digest('hex');
@@ -2007,7 +2012,7 @@ it.skipIf(!realDos && (!archive || !inventory))(
       });
 
       browser = await launchChromium(tls);
-      const page = await browser.newPage();
+      const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
       const { takeInputReplies, diskSignatures } = await observeRuntime(page);
       const login = await page.request.post(`${appOrigin}/api/v1/auth/login`, {
         data: { username: 'admin', password: ADMIN_PASSWORD },
@@ -2088,6 +2093,9 @@ it.skipIf(!realDos && (!archive || !inventory))(
       await displaySelect.selectOption('videoCGA');
       await expectCanvas(1280, 800);
       expect(await frame.getAttribute('src')).toBe(src);
+
+      await expectRunningDisplayContinuity(page);
+
       await page.getByRole('button', { name: 'Capture Screenshot' }).click();
       await page.getByRole('button', { name: 'Save to Gallery' }).click();
       await page

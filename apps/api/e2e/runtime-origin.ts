@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { chromium } from 'playwright-core';
+import { chromium, type Page } from 'playwright-core';
 import { expect, vi } from 'vitest';
 
 const image = 'nginxinc/nginx-unprivileged:1.28.0-alpine';
@@ -67,6 +67,27 @@ export function launchChromium(tls?: LocalRuntimeTls) {
     : chromium
         .launch({ channel: 'msedge', args })
         .catch(() => chromium.launch({ channel: 'chrome', args }));
+}
+
+export async function expectRunningDisplayContinuity(page: Page) {
+  const screen = page.getByRole('region', { name: 'Display', exact: true });
+  const video = screen.getByRole('application', { name: 'Guest display' });
+  const frame = screen.locator('iframe[title="PCx86 guest display"]');
+  const size = screen.getByLabel('Size');
+  const source = await frame.getAttribute('src');
+  await frame.evaluate((node) => (node.dataset.sessionProbe = 'live'));
+  expect(await video.boundingBox()).toMatchObject({ width: 640, height: 480 });
+  await size.selectOption('480');
+  expect(await video.boundingBox()).toMatchObject({ width: 480, height: 360 });
+  await screen.getByRole('button', { name: 'Fullscreen', exact: true }).click();
+  await expect.poll(() => video.boundingBox()).toMatchObject({ width: 1200, height: 900 });
+  await page.evaluate('document.exitFullscreen()');
+  await expect.poll(() => video.boundingBox()).toMatchObject({ width: 480, height: 360 });
+  await size.selectOption('Default');
+  expect(await video.boundingBox()).toMatchObject({ width: 640, height: 480 });
+  expect(await frame.getAttribute('src')).toBe(source);
+  expect(await frame.getAttribute('data-session-probe')).toBe('live');
+  expect(await page.getByLabel('Machine state').textContent()).toBe('Running');
 }
 
 /** Use the deployed allowlist and CSP on a dedicated loopback hostname. */
