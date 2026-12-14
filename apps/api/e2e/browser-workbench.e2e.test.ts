@@ -605,11 +605,9 @@ it.skipIf(!localDos && !process.env.EMUCAT_B2_RUNTIME_ARCHIVE)(
       await vi.waitFor(async () => expect(await scans()).toEqual([[0x1e]]));
       await page.keyboard.up('KeyA');
       await vi.waitFor(async () => expect(await scans()).toEqual([[0x1e], [0x9e]]));
-      await page
-        .locator('summary')
-        .filter({ hasText: /^Tools$/ })
-        .press('Enter');
-      await button('Virtual Keyboard').click();
+      const menuBar = page.getByRole('navigation', { name: 'Workbench menu' });
+      await menuBar.locator('summary', { hasText: /^Window$/ }).press('Enter');
+      await menuBar.getByRole('button', { name: 'Virtual Keyboard', exact: true }).press('Enter');
       await page
         .getByRole('region', { name: 'Virtual Keyboard' })
         .getByRole('button', { name: 'B', exact: true })

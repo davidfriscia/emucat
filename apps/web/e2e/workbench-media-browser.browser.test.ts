@@ -10,6 +10,7 @@ let server: HarnessServer;
 let browser: Browser;
 const output = process.env.EMUCAT_MEDIA_BROWSER_SCREENSHOTS;
 const chromeOutput = process.env.EMUCAT_WORKBENCH_CHROME_SCREENSHOTS;
+const polishOutput = process.env.EMUCAT_WORKBENCH_POLISH_SCREENSHOTS;
 
 beforeAll(async () => {
   runVite(['build', '--config', 'e2e/vite.config.ts', '--logLevel', 'warn']);
@@ -20,7 +21,7 @@ beforeAll(async () => {
     : await chromium
         .launch({ channel: 'msedge' })
         .catch(() => chromium.launch({ channel: 'chrome' }));
-  for (const directory of [output, chromeOutput])
+  for (const directory of [output, chromeOutput, polishOutput])
     if (directory) await mkdir(directory, { recursive: true });
 });
 
@@ -37,6 +38,103 @@ function screenshots(directory: string | undefined) {
 
 const shot = screenshots(output);
 const capture = screenshots(chromeOutput);
+const polish = screenshots(polishOutput);
+
+it('keeps every available tool reachable with several windows open', async () => {
+  const page = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+    deviceScaleFactor: 1,
+  });
+  const names = [
+    'Display',
+    'Machine Control',
+    'Media Bay',
+    'Virtual Keyboard',
+    'Media Browser',
+    'Personal Floppy Library',
+    'Session Media Pool',
+    'Storage Manager',
+  ];
+  try {
+    await page.goto(`${server.url}/?mediaBrowser=1`);
+    const menu = page.getByRole('navigation', { name: 'Workbench menu' }).locator('summary', {
+      hasText: /^Window$/,
+    });
+    const popup = menu.locator('..').locator('.wb-menu-items');
+    const taskbar = page.locator('.wb-taskbar');
+    const tool = (name: string) => page.getByRole('region', { name, exact: true });
+    const task = (name: string) => taskbar.getByRole('button', { name, exact: true });
+    expect(await taskbar.locator('details').count()).toBe(0);
+    await menu.press('Enter');
+    expect(await popup.getByRole('button').allTextContents()).toEqual([
+      ...names,
+      'Restore Default Geometry',
+    ]);
+    await page.keyboard.press('Tab');
+    expect(await popup.locator(':focus-visible').textContent()).toBe('Display');
+    await polish(page, '01-window-menu.png');
+    await menu.press('Escape');
+
+    for (const name of names.slice(3)) {
+      await menu.press('Enter');
+      await popup.getByRole('button', { name, exact: true }).press('Enter');
+      expect(await tool(name).getAttribute('data-active')).toBe('true');
+    }
+
+    const icons = new Set<string>();
+    for (const name of names) {
+      const icon = task(name).locator('svg');
+      expect(await icon.getAttribute('aria-hidden')).toBe('true');
+      expect(await icon.getAttribute('focusable')).toBe('false');
+      expect(await icon.boundingBox()).toMatchObject({ width: 16, height: 16 });
+      icons.add((await icon.getAttribute('data-icon')) ?? '');
+
+      const title = tool(name).locator('.wb-title');
+      const geometry = await title.evaluate((node) => {
+        const bar = node.getBoundingClientRect();
+        const button = node.querySelector('summary')?.getBoundingClientRect();
+        if (!button) throw new Error('Expected the system menu button');
+        return {
+          left: button.left - bar.left,
+          top: button.top - bar.top - 1,
+          bottom: bar.bottom - 2 - button.bottom,
+          height: button.height,
+          width: button.width,
+        };
+      });
+      expect(geometry).toEqual({ left: 1, top: 1, bottom: 1, height: 15, width: 21 });
+    }
+    expect(icons.size).toBe(names.length);
+    expect((await taskbar.boundingBox())?.height).toBe(30);
+    await task('Media Browser').click();
+    expect(await task('Media Browser').getAttribute('aria-pressed')).toBe('true');
+    expect(await task('Display').getAttribute('aria-pressed')).toBe('false');
+    await polish(page, '02-desktop.png');
+    await polish(taskbar, '03-taskbar.png');
+    await polish(tool('Media Browser').locator('.wb-title'), '04-active-media-title.png');
+    await polish(tool('Display').locator('.wb-title'), '05-inactive-display-title.png');
+    await polish(tool('Machine Control').locator('.wb-title'), '06-inactive-control-title.png');
+
+    await page.setViewportSize({ width: 600, height: 690 });
+    await expect.poll(async () => (await tool('Media Browser').boundingBox())?.width).toBe(576);
+    await polish(taskbar, '07-narrow-taskbar.png');
+    const footer = await taskbar.boundingBox();
+    if (!footer) throw new Error('Expected a visible taskbar');
+    expect(footer.height).toBeGreaterThan(30);
+    expect(await taskbar.evaluate((node) => node.scrollWidth)).toBe(600);
+    for (const name of names) {
+      const box = await task(name).boundingBox();
+      if (!box) throw new Error(`Missing taskbar window button: ${name}`);
+      expect(box.x + box.width).toBeLessThanOrEqual(600);
+      expect(box.y + box.height).toBeLessThanOrEqual(690);
+    }
+    await task('Display').press('Enter');
+    expect(await task('Display').getAttribute('aria-pressed')).toBe('true');
+    expect(await tool('Display').getAttribute('data-active')).toBe('true');
+  } finally {
+    await page.close();
+  }
+});
 
 it('preserves Workbench chrome interactions and exact display geometry', async () => {
   const page = await browser.newPage({
@@ -101,16 +199,6 @@ it('preserves Workbench chrome interactions and exact display geometry', async (
     await popup.waitFor();
     await page.locator('.wb-desktop').click({ position: { x: 775, y: 10 } });
     expect(await popup.isVisible()).toBe(false);
-
-    const tools = page.locator('.wb-taskbar details');
-    const toolsEntry = tools.locator('summary');
-    const toolsPopup = tools.locator('.wb-menu-items');
-    await toolsEntry.press('Enter');
-    await toolsPopup.waitFor();
-    const up = await bounds(toolsPopup);
-    expect(up.y + up.height).toBe((await bounds(tools)).y);
-    await toolsEntry.press('Escape');
-    expect(await toolsPopup.isVisible()).toBe(false);
 
     const controlBefore = await bounds(control);
     await drag(controlTitle, -360, 54);

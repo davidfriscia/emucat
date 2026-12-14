@@ -2,7 +2,7 @@ import { useCallback, useId, useState, type CSSProperties, type KeyboardEvent } 
 import { useAsync } from '../useAsync';
 import { driveLabels, type DriveIndex } from './adapter';
 import type { CollectionMember, WorkbenchLibrary } from './library-media';
-import { MediaBrowserIcon, mediaBrowserIcon } from './MediaBrowserIcon';
+import { WorkbenchIcon as MediaBrowserIcon, mediaBrowserIcon } from './WorkbenchIcon';
 
 type Membership = NonNullable<CollectionMember['collection']>;
 type Node = {

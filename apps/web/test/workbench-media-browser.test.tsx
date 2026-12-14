@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { MediaBrowser } from '../src/workbench/MediaBrowser';
-import { mediaBrowserIcon } from '../src/workbench/MediaBrowserIcon';
+import { mediaBrowserIcon } from '../src/workbench/WorkbenchIcon';
 import {
   adjacentDisk,
   type CollectionMember,

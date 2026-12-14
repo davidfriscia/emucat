@@ -68,12 +68,25 @@
     inset 0 1px var(--wb-light);
 }
 .wb-taskbar {
+  flex: none;
+  flex-wrap: wrap;
   box-shadow:
     0 1px var(--wb-shadow),
     inset 0 1px var(--wb-light);
 }
 .wb-taskbar > span {
   margin-inline-start: auto;
+}
+.wb-task-window {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+.wb-icon {
+  display: inline-block;
+  vertical-align: middle;
+  flex: none;
 }
 .wb-desktop {
   isolation: isolate;
@@ -121,11 +134,16 @@
 .wb-title strong {
   text-align: center;
 }
+.wb-title > .wb-menu {
+  align-self: start;
+  padding-top: 2px;
+}
 .wb-title .wb-menu > summary {
   color: transparent;
   width: 21px;
-  height: 16px;
-  margin-inline: auto;
+  height: 15px;
+  /* Leave one surface pixel inside the frame, top highlight and two-pixel lower groove. */
+  margin-left: 1px;
   padding: 0;
   border-width: 1px;
   overflow: hidden;
@@ -181,9 +199,6 @@
   border-color: var(--wb-raised-edge);
   box-shadow: 2px 2px #0005;
   padding: 2px;
-}
-.wb-menu-up > .wb-menu-items {
-  bottom: 100%;
 }
 .wb-menu-items button {
   display: block;
@@ -444,11 +459,6 @@
   background: inherit;
   margin-bottom: 3px;
 }
-@media (max-width: 650px) {
-  .wb-taskbar {
-    flex-wrap: wrap;
-  }
-}
 .wb-media {
   container-type: inline-size;
   display: flex;
@@ -456,11 +466,6 @@
   height: calc(100% - 20px);
   min-height: 0;
   --wb-media-selection: #a9a590;
-}
-.wb-media-icon {
-  display: inline-block;
-  vertical-align: middle;
-  flex: none;
 }
 .wb-media-toolbar,
 .wb-media-action-bar {
@@ -674,7 +679,7 @@
   .wb-media-splitter {
     display: none;
   }
-  .wb-media-properties > .wb-media-icon {
+  .wb-media-properties > .wb-icon {
     display: none;
   }
   .wb-media-list .wb-media-bay {
