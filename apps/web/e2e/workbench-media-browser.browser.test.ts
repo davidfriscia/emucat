@@ -40,6 +40,36 @@ const shot = screenshots(output);
 const capture = screenshots(chromeOutput);
 const polish = screenshots(polishOutput);
 
+async function expectSystemButtonGap(title: Locator, color: number[]) {
+  const png = await title.screenshot();
+  const pixels = await title.page().evaluate(
+    async ({ png, points }) => {
+      const image = new Image();
+      image.src = `data:image/png;base64,${png}`;
+      await image.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = image.width;
+      canvas.height = image.height;
+      const context = canvas.getContext('2d');
+      if (!context) throw new Error('Expected a canvas context to sample the title bevel');
+      context.drawImage(image, 0, 0);
+      return points.map(({ x, y }) => Array.from(context.getImageData(x, y, 1, 1).data));
+    },
+    {
+      png: png.toString('base64'),
+      points: [
+        { x: 0, y: 8 },
+        { x: 10, y: 0 },
+        { x: 10, y: 17 },
+        { x: 25, y: 0 },
+        { x: 10, y: 1 },
+      ],
+    },
+  );
+  const highlight = [242, 239, 227, 255];
+  expect(pixels).toEqual([color, color, color, highlight, highlight]);
+}
+
 it('keeps every available tool reachable with several windows open', async () => {
   const page = await browser.newPage({
     viewport: { width: 1440, height: 900 },
@@ -88,7 +118,16 @@ it('keeps every available tool reachable with several windows open', async () =>
       expect(await icon.getAttribute('focusable')).toBe('false');
       expect(await icon.boundingBox()).toMatchObject({ width: 16, height: 16 });
       icons.add((await icon.getAttribute('data-icon')) ?? '');
+    }
+    expect(icons.size).toBe(names.length);
+    expect((await taskbar.boundingBox())?.height).toBe(30);
+    await task('Media Browser').click();
+    expect(await task('Media Browser').getAttribute('aria-pressed')).toBe('true');
+    expect(await task('Display').getAttribute('aria-pressed')).toBe('false');
+    await expectSystemButtonGap(tool('Media Browser').locator('.wb-title'), [73, 103, 141, 255]);
+    await expectSystemButtonGap(tool('Display').locator('.wb-title'), [150, 149, 138, 255]);
 
+    for (const name of names) {
       const title = tool(name).locator('.wb-title');
       const geometry = await title.evaluate((node) => {
         const bar = node.getBoundingClientRect();
@@ -96,19 +135,14 @@ it('keeps every available tool reachable with several windows open', async () =>
         if (!button) throw new Error('Expected the system menu button');
         return {
           left: button.left - bar.left,
-          top: button.top - bar.top - 1,
+          top: button.top - bar.top,
           bottom: bar.bottom - 2 - button.bottom,
           height: button.height,
           width: button.width,
         };
       });
-      expect(geometry).toEqual({ left: 1, top: 1, bottom: 1, height: 15, width: 21 });
+      expect(geometry).toEqual({ left: 1, top: 1, bottom: 1, height: 16, width: 21 });
     }
-    expect(icons.size).toBe(names.length);
-    expect((await taskbar.boundingBox())?.height).toBe(30);
-    await task('Media Browser').click();
-    expect(await task('Media Browser').getAttribute('aria-pressed')).toBe('true');
-    expect(await task('Display').getAttribute('aria-pressed')).toBe('false');
     await polish(page, '02-desktop.png');
     await polish(taskbar, '03-taskbar.png');
     await polish(tool('Media Browser').locator('.wb-title'), '04-active-media-title.png');
