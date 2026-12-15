@@ -107,11 +107,11 @@ async function main() {
   if (
     positionals[0] === 'prepare-package' &&
     positionals.length === 4 &&
-    !Object.keys(values).length
+    Object.keys(values).every((key) => key === 'revision')
   ) {
     const [, git, evidence, destination] = positionals;
     const data = await prepareConstructionPackage(
-      gitPcx86Source(git!, SOURCE_COMMIT),
+      gitPcx86Source(git!, values.revision ?? SOURCE_COMMIT),
       JSON.parse(readBounded(evidence!, 1024 * 1024).toString('utf8')),
     );
     await writeFile(destination!, JSON.stringify(data), { flag: 'wx', mode: 0o600 });
@@ -177,7 +177,7 @@ async function main() {
       verifyInventorySnapshot(
         JSON.parse(readBounded(snapshot!, MAX_INVENTORY_SNAPSHOT).toString('utf8')),
       ),
-      gitPcx86Source(git!, SOURCE_COMMIT),
+      gitPcx86Source(git!, construction.sourceRevision),
       authenticatePcx86CapabilityProfile(
         JSON.parse(readBounded(profile!, 32 * 1024).toString('utf8')),
         profileDigest!,
@@ -221,7 +221,7 @@ async function main() {
   )
     throw new SourceFailure(
       'usage',
-      'Use schema, crosswalk FILE, prepare-package PCJS BASELINE OUTPUT, review-package PACKAGE EVIDENCE OUTPUT, verify-package PACKAGE, prepare-qualification PROPOSAL OUTPUT RECORD... [--reviewed-bootstrap FILE], coverage PACKAGE PROFILE PROFILE_SHA256, reconcile-inventory PCJS CONSTRUCTION HISTORICAL SNAPSHOT PROFILE PROFILE_SHA256 PROPOSED, audit-inventory-firmware SNAPSHOT MEDIA_ROOT, or (--git DIR | --snapshot DIR) --revision SHA --compiler 1.0.0 (--root PATH | --inventory CSV).',
+      'Use schema, crosswalk FILE, prepare-package PCJS BASELINE OUTPUT [--revision SHA], review-package PACKAGE EVIDENCE OUTPUT, verify-package PACKAGE, prepare-qualification PROPOSAL OUTPUT RECORD... [--reviewed-bootstrap FILE], coverage PACKAGE PROFILE PROFILE_SHA256, reconcile-inventory PCJS CONSTRUCTION HISTORICAL SNAPSHOT PROFILE PROFILE_SHA256 PROPOSED, audit-inventory-firmware SNAPSHOT MEDIA_ROOT, or (--git DIR | --snapshot DIR) --revision SHA --compiler 1.0.0 (--root PATH | --inventory CSV).',
     );
   const source = git ? gitPcx86Source(git, revision) : snapshotPcx86Source(snapshot!, revision);
   const { compilePcx86Definition } = await import('./compiler.js');

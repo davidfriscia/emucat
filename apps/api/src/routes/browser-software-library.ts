@@ -8,6 +8,7 @@ import {
   browserSoftwareScanRequestSchema,
   browserSoftwareScanSettingsSchema,
   browserVmIdentitySchema,
+  browserFloppyShapes,
   deleteBrowserSoftwareRevisionSchema,
   saveBrowserSoftwareRecordSchema,
   saveBrowserSoftwareSetItemsSchema,
@@ -46,6 +47,8 @@ import {
   saveSetItems,
 } from '../browser-library/software/store.js';
 import { findOwnedReference, readReferenceAsset } from '../browser-workbench/reference-store.js';
+import { B2_TUPLE } from '../browser-library/hardware/package.js';
+import { curatedMachine } from '../browser-workbench/curated-hardware.js';
 import { findOwnedVmBinding, resolveSelection } from '../browser-workbench/hardware-resolution.js';
 import { ApiError } from '../errors.js';
 import { withTransaction } from '../db/pool.js';
@@ -103,7 +106,7 @@ export function registerBrowserSoftwareLibraryRoutes(
     const owned = await findOwnedVmBinding(pool, owner, request.params);
     if (owned?.constructionDigest) {
       await privateRead(request);
-      const { construction } = await resolveSelection(
+      const { construction, configuration } = await resolveSelection(
         pool,
         owned,
         {
@@ -125,7 +128,7 @@ export function registerBrowserSoftwareLibraryRoutes(
         throw new ApiError(
           503,
           'browser_configuration_unavailable',
-          'The bound construction is unavailable',
+          `Hardware configuration is unavailable: ${configuration.reasons.join(', ')}`,
         );
       return {
         reference: null,
@@ -133,9 +136,22 @@ export function registerBrowserSoftwareLibraryRoutes(
       };
     }
     const binding = await findOwnedReference(pool, owner, request.params);
-    if (owned && !binding) return { reference: null };
-    if (!binding) throw new ApiError(404, 'vm_not_found', 'Virtual machine not found');
-    return { reference: binding.install_sha256 };
+    if (!owned && !binding) throw new ApiError(404, 'vm_not_found', 'Virtual machine not found');
+    const machine = curatedMachine(owned?.tupleId ?? B2_TUPLE);
+    if (!machine)
+      throw new ApiError(
+        503,
+        'browser_configuration_unavailable',
+        'The bound legacy hardware configuration is unavailable',
+      );
+    return {
+      reference: binding?.install_sha256 ?? null,
+      drives: machine.floppyBays.map(({ mediaKiB }) =>
+        mediaKiB.flatMap((size) =>
+          size === 360 || size === 1200 ? [browserFloppyShapes[size]] : [],
+        ),
+      ),
+    };
   }
 
   void parent.register(

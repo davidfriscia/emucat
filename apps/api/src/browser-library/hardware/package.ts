@@ -275,6 +275,16 @@ export function firmwareId(path: string): string {
   return `firmware-${sha256(Buffer.from(path)).slice(0, 32)}`;
 }
 
+export function catalogFirmwareId(revision: string, path: string): string {
+  return firmwareId(revision === SOURCE_COMMIT ? path : `${revision}:${path}`);
+}
+
+export function catalogTupleId(revision: string, id: string): string {
+  return revision === SOURCE_COMMIT
+    ? id
+    : `config-${sha256(Buffer.from(`${revision}:${id}`)).slice(0, 20)}`;
+}
+
 function manifestFor(commit: string, inventory: Record<InventoryName, unknown>) {
   const pinned = commit === SOURCE_COMMIT;
   return {
@@ -425,12 +435,67 @@ export function verifyHardwarePackage(bytes: Buffer) {
 
 export type VerifiedHardwarePackage = ReturnType<typeof verifyHardwarePackage>;
 
+function selectHardwareInventory(data: ReturnType<typeof inventoryOf>, roots: readonly string[]) {
+  const wanted = new Set(roots);
+  const tuples = data.tuples.filter(
+    ({ source }) => typeof source === 'string' && wanted.has(source),
+  );
+  if (
+    !wanted.size ||
+    wanted.size !== roots.length ||
+    wanted.size !== tuples.length ||
+    new Set(tuples.map(({ source }) => source)).size !== wanted.size ||
+    tuples.some(({ runtime_versions }) => !runtime_versions.includes('2.30'))
+  )
+    throw new Error('Each selected root must identify exactly one PCx86 2.30 catalog tuple');
+  const ids = new Set(tuples.map(({ id }) => id));
+  const paths = new Set(tuples.flatMap(({ firmware }) => firmware));
+  const disks = new Set(
+    data.diskBindings.filter(({ tupleId }) => ids.has(tupleId)).map(({ diskId }) => diskId),
+  );
+  const profiles = data.profiles.flatMap((profile) => {
+    const members = profile.members.filter((id) => ids.has(id));
+    const first = members[0];
+    return first
+      ? [
+          {
+            ...profile,
+            members,
+            default: members.includes(profile.default) ? profile.default : first,
+          },
+        ]
+      : [];
+  });
+  return inventoryOf(
+    {
+      ...data.inventory,
+      'hardware-configurations': tuples,
+      'normalized-hardware-profiles': profiles,
+      'firmware-assets': data.firmware
+        .filter(({ path }) => paths.has(path))
+        .map((entry) => ({
+          ...entry,
+          configurations: entry.configurations.filter((id) => ids.has(id)),
+        })),
+      'hard-disk-geometries': data.disks.filter(({ id }) => disks.has(id)),
+      'inventory-summary': {
+        selectedRoots: [...wanted].sort(),
+        tuples: tuples.length,
+        profiles: profiles.length,
+      },
+    },
+    false,
+  );
+}
+
 export async function buildHardwarePackage(
   repository: string,
   directory: string,
   commit = SOURCE_COMMIT,
+  roots?: readonly string[],
 ): Promise<Buffer> {
   sourceCommitSchema.parse(commit);
+  if (roots && commit === SOURCE_COMMIT) throw new Error('The B3 baseline cannot be subsetted');
   const documents: Record<string, unknown> = {};
   for (const name of inventoryNames) {
     const isCsv = supplementalCsv.has(name);
@@ -443,7 +508,8 @@ export async function buildHardwarePackage(
       ? { format: 'csv', text: text.replaceAll('\r\n', '\n') }
       : (JSON.parse(text) as unknown);
   }
-  const { inventory, firmware } = inventoryOf(documents, commit === SOURCE_COMMIT);
+  const full = inventoryOf(documents, commit === SOURCE_COMMIT);
+  const { inventory, firmware } = roots ? selectHardwareInventory(full, roots) : full;
   const payloads = Object.create(null) as Record<string, string>;
   const git = (...args: string[]) =>
     execFileSync('git', ['--no-optional-locks', '-C', repository, ...args], {

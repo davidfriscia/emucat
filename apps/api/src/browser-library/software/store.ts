@@ -18,7 +18,7 @@ import type { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
 import type { z } from 'zod';
 import { withTransaction } from '../../db/pool.js';
 import { ApiError } from '../../errors.js';
-import { floppyCapacity, validGeometry } from './assets.js';
+import { legacyFloppyCapacity, validGeometry } from './assets.js';
 import { SoftwareFilesystem, sameSoftwareFingerprint, softwareFsCode } from './filesystem.js';
 import { decodeFingerprint, locationColumns, type SoftwareLocationRow } from './locations.js';
 
@@ -320,7 +320,9 @@ export async function listSoftware(pool: Pool, query: Query): Promise<BrowserSof
       : {
           ...row,
           assetPresent: row.location?.availability === 'available',
-          mountCapacity: mountCapacity({ metadata: row.metadata, size: row.asset.size }),
+          mountCapacity: legacyFloppyCapacity(
+            mountable({ metadata: row.metadata, size: row.asset.size }),
+          ),
         },
   );
   return { ...page, items };
@@ -469,52 +471,40 @@ const mountable = (row: Pick<MountImageRow, 'metadata' | 'size'>) => {
     : null;
 };
 
-function mountCapacity(row: Pick<MountImageRow, 'metadata' | 'size'>) {
-  return floppyCapacity(mountable(row));
-}
-
-function constructionDrives(
+function floppyCompatibility(
   row: Pick<MountImageRow, 'metadata' | 'size'>,
   drives: DriveGeometries,
 ) {
   const geometry = mountable(row);
-  if (!geometry) return [];
-  const chs = [
-    geometry.cylinders,
-    geometry.heads,
-    geometry.sectorsPerTrack,
-    geometry.bytesPerSector,
-  ] as const;
-  if (!browserFloppyCapacity(chs)) return [];
-  return ([0, 1, 2, 3] as const).filter((index) =>
-    drives[index]?.some((shape) => shape.every((axis, position) => axis === chs[position])),
-  );
+  const chs =
+    geometry &&
+    ([
+      geometry.cylinders,
+      geometry.heads,
+      geometry.sectorsPerTrack,
+      geometry.bytesPerSector,
+    ] as const);
+  const capacity = chs ? (browserFloppyCapacity(chs) ?? null) : null;
+  const compatibleDrives =
+    capacity && chs
+      ? ([0, 1, 2, 3] as const).filter((index) =>
+          drives[index]?.some((shape) => shape.every((axis, position) => axis === chs[position])),
+        )
+      : [];
+  return { capacity, chs, compatibleDrives };
 }
 
 async function mountImage(
   fs: SoftwareFilesystem,
   row: MountImageRow,
-  drives?: DriveGeometries,
+  drives: DriveGeometries,
 ): Promise<BrowserSoftwareMountImage> {
   const { format, geometry, originalFilename } = decode<Image['metadata']>(row.metadata);
   const { sha256 } = row;
   const size = Number(row.size);
-  const legacy = drives ? null : mountCapacity(row);
-  const compatibleDrives = drives
-    ? constructionDrives(row, drives)
-    : legacy
-      ? ([0, 1] as const)
-      : [];
-  const capacity =
-    legacy ??
-    (compatibleDrives.length && geometry
-      ? (browserFloppyCapacity([
-          geometry.cylinders,
-          geometry.heads,
-          geometry.sectorsPerTrack,
-          geometry.bytesPerSector,
-        ]) ?? null)
-      : null);
+  const compatibility = floppyCompatibility(row, drives);
+  const { compatibleDrives } = compatibility;
+  const capacity = compatibleDrives.length ? compatibility.capacity : null;
   const availability =
     row.availability === 'modified'
       ? 'modified'
@@ -554,7 +544,7 @@ async function mountImage(
     geometry,
     capacity,
     availability,
-    compatibleDrives: [...compatibleDrives],
+    compatibleDrives,
     sha256,
     size,
   };
@@ -563,7 +553,7 @@ async function mountImage(
 async function mountItem(
   fs: SoftwareFilesystem,
   row: MountRow,
-  drives?: DriveGeometries,
+  drives: DriveGeometries,
 ): Promise<BrowserSoftwareMountItem> {
   return {
     title: { id: row.titleId, name: row.titleName },
@@ -602,8 +592,8 @@ export async function listMounts(
   pool: Pool,
   root: string | SoftwareFilesystem,
   query: Query,
-  reference: BrowserSoftwareMountItem | false | null = null,
-  drives?: DriveGeometries,
+  reference: BrowserSoftwareMountItem | null,
+  drives: DriveGeometries,
 ): Promise<BrowserSoftwareWorkbenchPage> {
   const { limit, offset } = pageOptions(query);
   const filters: string[] = [];
@@ -643,7 +633,7 @@ export async function listMounts(
     items,
     nextOffset: nextOffset(offset, limit, rows.length),
     referenceImageId: REFERENCE_IMAGE_ID,
-    reference: reference || null,
+    reference,
     standaloneImages: [],
     standaloneNextOffset: null,
   };
@@ -652,7 +642,7 @@ export async function listMounts(
 export async function getMountAsset(
   pool: Pool,
   imageId: string,
-  drives?: DriveGeometries,
+  drives: DriveGeometries,
 ): Promise<{ sha256: string; size: number; relativePath: string }> {
   const [[row]] = await pool.execute<MountRow[]>(`${mountSelect} WHERE image.id = ? LIMIT 1`, [
     imageId,
@@ -664,11 +654,23 @@ export async function getMountAsset(
       'software_media_unavailable',
       'Reconcile the software image before using it',
     );
-  if (drives ? !constructionDrives(row, drives).length : !mountCapacity(row))
+  const { capacity, chs, compatibleDrives } = floppyCompatibility(row, drives);
+  if (!capacity || !chs)
     throw new ApiError(
       422,
       'software_incompatible',
-      'The image is not compatible with this machine',
+      'The image does not have a supported RAW floppy geometry.',
     );
+  if (!compatibleDrives.length) {
+    const bays = drives.map(
+      (shapes, index) =>
+        `${'ABCD'[index]}: ${shapes.map((shape) => shape.join(' x ')).join(', ') || 'none'}`,
+    );
+    throw new ApiError(
+      422,
+      'software_incompatible',
+      `No bay accepts the ${capacity} KiB floppy (${chs.join(' x ')}). Supported geometries: ${bays.join('; ')}.`,
+    );
+  }
   return { sha256: row.sha256, size: Number(row.size), relativePath: row.relativePath };
 }

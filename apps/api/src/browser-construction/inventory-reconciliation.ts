@@ -1,6 +1,11 @@
 import { canonicalPcx86Json, pcx86Compare, pcx86GeometrySchema } from '@emucat/contracts';
 import type { Pcx86ConstructionDefinition } from '@emucat/contracts';
-import { firmwareId, type VerifiedHardwarePackage } from '../browser-library/hardware/package.js';
+import {
+  catalogFirmwareId,
+  catalogTupleId,
+  SOURCE_COMMIT,
+  type VerifiedHardwarePackage,
+} from '../browser-library/hardware/package.js';
 import {
   evaluatePcx86Capability,
   type authenticatePcx86CapabilityProfile,
@@ -72,7 +77,7 @@ function historicalUses(
       return null;
     result.push({
       binding: use.id,
-      assetId: firmwareId(use.sourcePath),
+      assetId: catalogFirmwareId(definition.source.revision, use.sourcePath),
       repository: definition.source.repository,
       revision: definition.source.revision,
       sourcePath: use.sourcePath,
@@ -123,7 +128,7 @@ export async function reconcileHistoricalInventory(
   )
     throw new SourceFailure(
       'historical_receipt_mismatch',
-      'Snapshot, construction and historical inventory must share the exact verified B3 receipt and source.',
+      'Snapshot, construction and hardware inventory must share the exact verified receipt and source.',
     );
   const historicalByRoot = groupBy(baseline.tuples, (tuple) => tupleRoot(tuple) ?? '');
   const storedByRoot = groupBy(snapshot.tuples, ({ sourceRoot }) => sourceRoot ?? '');
@@ -147,21 +152,24 @@ export async function reconcileHistoricalInventory(
     if (historical.length !== 1)
       return { association: 'multiple-matches', reasons: ['multiple-historical-source-tuples'] };
     const tuple = historical[0]!;
+    const tupleId = catalogTupleId(provenance.commit, tuple.id);
     const stored = storedByRoot.get(root) ?? [];
     const current = stored.find(
-      ({ tupleId, profileId }) => tupleId === tuple.id && profileId === tuple.normalized_profile,
+      (row) => row.tupleId === tupleId && row.profileId === tuple.normalized_profile,
     );
     if (!current) return { association: 'no-match', reasons: ['historical-tuple-not-in-snapshot'] };
+    const evidence =
+      provenance.commit === SOURCE_COMMIT ? tuple : { ...tuple, sourceCommit: provenance.commit };
     if (
       current.sourceRevision !== provenance.commit ||
-      current.evidenceSha256 !== sha256(JSON.stringify(tuple)) ||
-      stored.some(({ tupleId }) => tupleId !== tuple.id)
+      current.evidenceSha256 !== sha256(JSON.stringify(evidence)) ||
+      stored.some((row) => row.tupleId !== tupleId)
     )
       return {
         association: 'conflicting-evidence',
         reasons: ['tuple-source-or-stored-evidence-mismatch'],
       };
-    const memberships = membershipsByTuple.get(tuple.id) ?? [];
+    const memberships = membershipsByTuple.get(tupleId) ?? [];
     if (!memberships.length)
       return { association: 'no-match', reasons: ['tuple-has-no-revision-membership'] };
     if (!tuple.runtime_versions.includes('2.30'))
@@ -188,7 +196,7 @@ export async function reconcileHistoricalInventory(
         association: 'unresolved-dependency',
         reasons: ['incomplete-historical-firmware-or-storage'],
       };
-    const storedUses = firmwareByTuple.get(tuple.id) ?? [];
+    const storedUses = firmwareByTuple.get(tupleId) ?? [];
     if (
       storedUses.length !== new Set(uses.map(({ assetId }) => assetId)).size ||
       uses.some((use) => {
@@ -210,7 +218,7 @@ export async function reconcileHistoricalInventory(
         association: 'conflicting-evidence',
         reasons: ['stored-firmware-associations-differ'],
       };
-    const storedDisks = disksByTuple.get(tuple.id) ?? [];
+    const storedDisks = disksByTuple.get(tupleId) ?? [];
     if (
       storedDisks.length !== disks.length ||
       disks.some(
@@ -305,10 +313,11 @@ export async function reconcileHistoricalInventory(
   const configurations = [...baseline.tuples]
     .sort((a, b) => pcx86Compare(a.id, b.id))
     .map((tuple) => {
+      const tupleId = catalogTupleId(provenance.commit, tuple.id);
       const sourceRoot = tupleRoot(tuple);
       const row = sourceRoot ? byRoot.get(sourceRoot) : undefined;
       return {
-        tupleId: tuple.id,
+        tupleId,
         profileId: tuple.normalized_profile,
         sourceRoot,
         definitionDigest: row?.digest ?? null,
@@ -318,7 +327,7 @@ export async function reconcileHistoricalInventory(
             ? 'legacy-json-source-not-an-xml-root'
             : 'no-inventory-root',
         ],
-        memberships: (membershipsByTuple.get(tuple.id) ?? []).map(
+        memberships: (membershipsByTuple.get(tupleId) ?? []).map(
           ({ revision, state, attachedDigest }) => ({
             revision,
             state,

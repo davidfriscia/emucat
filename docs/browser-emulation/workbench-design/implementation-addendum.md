@@ -12,6 +12,10 @@ the existing drive action bar. The approved D11 shell, Motif controls, byte acce
 session lifecycle continue to apply. The owner-approved D7-R1 layout reference does not
 supersede the approved design package.
 
+The [B5f.3 keyboard extension](../b5f/b5f3/keyboard-model-and-layout-support.md) adds an optional
+ISO 102-key deck on ISO102 hardware (stepped Enter, shorter left Shift and the distinct ISO key).
+It does not replace the approved ANSI reference, size options, modifier interaction or chrome.
+
 - **ADD-01 — External Software Catalog.** EmuCat owns manual catalog administration: products, releases, ordered media sets/images, metadata and disk uploads from user-supplied sources (e.g. WinWorld Library). No automatic PCjs catalog import. The Workbench provides search, filtering, selection, simulated mounting and multidisk navigation on demonstration fixtures. Personal floppy management remains inside the Workbench. Production catalog administration is out of scope.
 - **ADD-02 — Official branding.** Copy EmuCat's unchanged `apps/web/src/assets/brand/favicon.svg` and `logo-light.svg` from revision `4a3e81ca26007e26cf95299eee73949fc8ba8c2f`. Use the icon in shell chrome and the light-surface wordmark in About. `logo-dark.svg` is an existing alternative; it is not needed on the chosen surface.
 - **ADD-03 — Window decorations.** Keep the left system menu and centered title with distinct active/inactive surfaces. Remove all right-side title bar controls. Lifecycle commands remain in applicable system menus; closing a window does not close the session.

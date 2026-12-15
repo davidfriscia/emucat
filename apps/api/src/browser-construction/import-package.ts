@@ -2,6 +2,7 @@ import {
   canonicalPcx86Json,
   pcx86Compare,
   pcx86ConstructionSchema,
+  pcx86Revision,
   pcx86Sha256,
   verifyPcx86Construction,
 } from '@emucat/contracts';
@@ -44,21 +45,24 @@ const crosswalkSchema = z
     }),
   )
   .max(512);
-const bodySchema = z.strictObject({
+const bodyFields = {
   format: z.literal('emucat.pcx86.construction-inventory'),
-  version: z.literal(1),
   sourceRepository: z.literal(SOURCE_REPOSITORY),
-  sourceRevision: z.literal(SOURCE_COMMIT),
   compilerVersion,
   inventory: z.array(reference).min(1).max(512),
   definitions: z.array(pcx86ConstructionSchema).max(512),
   crosswalk: crosswalkSchema.optional(),
-});
-const packageSchema = bodySchema.extend({ packageSha256: pcx86Sha256 });
+};
+const baselineSource = { version: z.literal(1), sourceRevision: z.literal(SOURCE_COMMIT) };
+const extensionSource = { version: z.literal(2), sourceRevision: pcx86Revision };
+const packageSchema = z.discriminatedUnion('version', [
+  z.strictObject({ ...bodyFields, ...baselineSource, packageSha256: pcx86Sha256 }),
+  z.strictObject({ ...bodyFields, ...extensionSource, packageSha256: pcx86Sha256 }),
+]);
 export type ConstructionPackage = z.infer<typeof packageSchema>;
 export type ConstructionReview = z.infer<typeof crosswalkSchema>[number];
 
-function digestOf(body: z.infer<typeof bodySchema>) {
+function digestOf(body: Omit<ConstructionPackage, 'packageSha256'>) {
   return sha256(Buffer.from(canonicalPcx86Json(body)));
 }
 
@@ -67,6 +71,11 @@ export async function verifyConstructionPackage(raw: unknown): Promise<Construct
   if (!parsed.success)
     throw new SourceFailure('invalid_package', 'Invalid construction inventory package shape.');
   const { packageSha256, ...body } = parsed.data;
+  if (body.version === 2 && body.sourceRevision === SOURCE_COMMIT)
+    throw new SourceFailure(
+      'invalid_package',
+      'The historical baseline requires package version 1.',
+    );
   if (digestOf(body) !== packageSha256)
     throw new SourceFailure('invalid_package_digest', 'Construction package digest mismatch.');
 
@@ -133,11 +142,16 @@ export async function prepareConstructionPackage(
   const { compilePcx86Definition } = await import('./compiler.js');
   const baseline = z
     .object({
-      revision: z.literal(SOURCE_COMMIT),
+      revision: pcx86Revision,
       compiler: compilerVersion,
       results: z.array(reference.loose()).min(1).max(512),
     })
     .parse(expected);
+  if (source.revision !== baseline.revision)
+    throw new SourceFailure(
+      'invalid_revision',
+      'Projection evidence must match the pinned source.',
+    );
   const definitions: Pcx86ConstructionDefinition[] = [];
   const inventory = [...baseline.results]
     .sort((a, b) => pcx86Compare(a.root, b.root))
@@ -154,7 +168,7 @@ export async function prepareConstructionPackage(
     });
   const body = {
     format: 'emucat.pcx86.construction-inventory',
-    version: 1,
+    version: baseline.revision === SOURCE_COMMIT ? 1 : 2,
     sourceRepository: SOURCE_REPOSITORY,
     sourceRevision: baseline.revision,
     compilerVersion: baseline.compiler,

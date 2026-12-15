@@ -34,6 +34,7 @@ async function prepareSource(
   generatorPath: string,
   output: string,
   commit: string,
+  roots?: readonly string[],
 ) {
   sourceCommitSchema.parse(commit);
   const generator = await readBoundedFile(generatorPath, 128 * 1024);
@@ -55,14 +56,20 @@ async function prepareSource(
         env: { ...process.env, GIT_NO_LAZY_FETCH: '1', GIT_NO_REPLACE_OBJECTS: '1' },
       },
     );
-    return await prepare(repository, dir, output, commit);
+    return await prepare(repository, dir, output, commit, roots);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
 }
 
-async function prepare(repository: string, directory: string, output: string, commit: string) {
-  const bytes = await buildHardwarePackage(repository, directory, commit);
+async function prepare(
+  repository: string,
+  directory: string,
+  output: string,
+  commit: string,
+  roots?: readonly string[],
+) {
+  const bytes = await buildHardwarePackage(repository, directory, commit, roots);
   await writeFile(output, bytes, { flag: 'wx', mode: 0o600 });
   return verifyHardwarePackage(bytes).preview;
 }
@@ -71,6 +78,17 @@ try {
   const [command, ...args] = process.argv.slice(2);
   const [first, second, third, commit = SOURCE_COMMIT] = args;
   if (
+    command === 'prepare-selected-source' &&
+    args.length >= 5 &&
+    args.length <= 36 &&
+    first &&
+    second &&
+    third
+  ) {
+    console.log(
+      JSON.stringify(await prepareSource(first, second, third, commit, args.slice(4)), null, 2),
+    );
+  } else if (
     (command === 'prepare' || command === 'prepare-source') &&
     (args.length === 3 || args.length === 4) &&
     first &&
@@ -107,7 +125,7 @@ try {
     }
   } else {
     throw new Error(
-      'Usage: prepare PCJS_REPOSITORY INVENTORY_DIRECTORY OUTPUT [SOURCE_COMMIT] | prepare-source PCJS_REPOSITORY REVIEWED_B03_SCRIPT OUTPUT [SOURCE_COMMIT] | preview PACKAGE | verify PACKAGE | import [--expect SHA256] < PACKAGE',
+      'Usage: prepare PCJS_REPOSITORY INVENTORY_DIRECTORY OUTPUT [SOURCE_COMMIT] | prepare-source PCJS_REPOSITORY REVIEWED_B03_SCRIPT OUTPUT [SOURCE_COMMIT] | prepare-selected-source PCJS_REPOSITORY REVIEWED_B03_SCRIPT OUTPUT SOURCE_COMMIT ROOT... | preview PACKAGE | verify PACKAGE | import [--expect SHA256] < PACKAGE',
     );
   }
 } catch (error) {

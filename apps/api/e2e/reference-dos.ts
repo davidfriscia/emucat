@@ -155,6 +155,10 @@ export async function installAndBootReferenceDos(
   const taskbar = (name: string) =>
     page.locator('.wb-taskbar').getByRole('button', { name, exact: true });
   const state = page.getByLabel('Machine state');
+  const waitForStop = () =>
+    vi.waitFor(async () => expect(await state.textContent()).toBe('Stopped'), {
+      timeout: 30_000,
+    });
   const press = (key: string) => page.keyboard.press(key, { delay: 75 });
   async function reloadDiscardingVolatileState() {
     const confirmReload = (dialog: import('playwright-core').Dialog) =>
@@ -456,7 +460,7 @@ export async function installAndBootReferenceDos(
       await taskbar('Machine Control').click();
       const started = performance.now();
       await control('Stop').click();
-      await vi.waitFor(async () => expect(await state.textContent()).toBe('Stopped'));
+      await waitForStop();
       observe(key, started);
     }
     const markerOnDisk = (value: string) => new RegExp(`^\\s*${value}\\s*$`, 'im');
@@ -550,7 +554,7 @@ export async function installAndBootReferenceDos(
     await page.getByRole('button', { name: /^Eject A\b/ }).click();
     await taskbar('Machine Control').click();
     await control('Stop').click();
-    await vi.waitFor(async () => expect(await state.textContent()).toBe('Stopped'));
+    await waitForStop();
     await control('Start').click();
     await boot('C');
     await command('ver');
@@ -566,7 +570,7 @@ export async function installAndBootReferenceDos(
     await waitForScreen('guest marker', new RegExp(`^\\s*${marker}\\s*$`, 'im'));
     const capturedAt = performance.now();
     await control('Stop').click();
-    await vi.waitFor(async () => expect(await state.textContent()).toBe('Stopped'));
+    await waitForStop();
     observe('terminalCaptureMs', capturedAt);
     if (options.hybridHdd) {
       const storage = page.getByRole('region', { name: 'Storage Manager', exact: true });

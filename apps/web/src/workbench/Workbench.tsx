@@ -17,7 +17,7 @@ import {
 import { UNSAFE_DataRouterContext, useBlocker } from 'react-router';
 import { useAsync } from '../useAsync';
 import { ConfirmDialog } from '../components/Dialogs';
-import { Keyboard, keyboardWidths, type KeyboardSize } from './Keyboard';
+import { Keyboard, keyboardWidths, type KeyboardLayout, type KeyboardSize } from './Keyboard';
 import { adjacentDisk, type CollectionMember, type WorkbenchLibrary } from './library-media';
 import { MediaBrowser } from './MediaBrowser';
 import { WorkbenchIcon, type WorkbenchIconName } from './WorkbenchIcon';
@@ -403,6 +403,13 @@ export function Workbench({
   const [physical, setPhysical] = useState(false);
   const [keyboardEpoch, setKeyboardEpoch] = useState(0);
   const [keyboardSize, setKeyboardSize] = useState<KeyboardSize>('Standard');
+  const [keyboardLayout, setKeyboardLayout] = useState<KeyboardLayout>(() => {
+    try {
+      return localStorage.getItem('emucat.workbench.keyboard.layout') === 'ISO' ? 'ISO' : 'ANSI';
+    } catch {
+      return 'ANSI';
+    }
+  });
   const [aspect, setAspect] = useState('Historical 4:3');
   const [scale, setScale] = useState('Default');
   const [full, setFull] = useState(false);
@@ -1061,6 +1068,20 @@ export function Workbench({
             send={guest.key}
             size={keyboardSize}
             onSize={setKeyboardSize}
+            layout={keyboard === 'iso102' ? keyboardLayout : 'ANSI'}
+            onLayout={
+              keyboard === 'iso102'
+                ? (layout) => {
+                    clearInput();
+                    setKeyboardLayout(layout);
+                    try {
+                      localStorage.setItem('emucat.workbench.keyboard.layout', layout);
+                    } catch {
+                      // The selection still applies for this Workbench if storage is blocked.
+                    }
+                  }
+                : undefined
+            }
           />,
         )}
         {tool(
@@ -1074,6 +1095,11 @@ export function Workbench({
             initial={library.reference?.id ?? ''}
             drive={drive}
             drives={bays}
+            supportedCapacities={(bay) =>
+              browserFloppyCapacities.filter((capacity) =>
+                compatibleFloppy(launch, bay, capacity, personalFormats[capacity]),
+              )
+            }
             onDrive={setDrive}
             onDrag={(member) => {
               draggedMedia.current = member;

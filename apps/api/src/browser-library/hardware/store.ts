@@ -17,6 +17,8 @@ import {
   B2_TUPLE,
   PC_5150_TUPLE,
   XT_5160_TUPLE,
+  catalogFirmwareId,
+  catalogTupleId,
   digestSchema,
   firmwareId,
   MAX_ORIGINAL_BYTES,
@@ -159,9 +161,8 @@ export async function importHardwareLibrary(
   const digest = data.preview.packageSha256;
   const commit = data.preview.source.commit;
   const pinned = commit === SOURCE_COMMIT;
-  const scopeTuple = (id: string) =>
-    pinned ? id : `config-${sha256(Buffer.from(`${commit}:${id}`)).slice(0, 20)}`;
-  const scopeFirmware = (path: string) => firmwareId(pinned ? path : `${commit}:${path}`);
+  const scopeTuple = (id: string) => catalogTupleId(commit, id);
+  const scopeFirmware = (path: string) => catalogFirmwareId(commit, path);
   return withTransaction(pool, async (db) => {
     if (!pinned) {
       const [baseline] = await db.execute<DigestRow[]>(

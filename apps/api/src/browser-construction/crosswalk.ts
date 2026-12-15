@@ -12,8 +12,8 @@ import {
 import type { Pcx86ConstructionDefinition } from '@emucat/contracts';
 import { z } from 'zod';
 import {
+  catalogFirmwareId,
   diskIdSchema,
-  firmwareId,
   profileIdSchema,
   tupleIdSchema,
 } from '../browser-library/hardware/package.js';
@@ -122,7 +122,7 @@ function validAssets(value: Evidence): boolean {
         match.sourcePath === use.sourcePath &&
         match.repository === definition.source.repository &&
         match.revision === definition.source.revision &&
-        match.assetId === firmwareId(use.sourcePath) &&
+        match.assetId === catalogFirmwareId(definition.source.revision, use.sourcePath) &&
         (size === undefined || match.decoded.bytes === size) &&
         (use.originalSha256 === undefined || match.originalSha256 === use.originalSha256) &&
         (use.decoded === undefined ||

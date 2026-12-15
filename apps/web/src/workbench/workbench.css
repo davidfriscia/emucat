@@ -441,6 +441,9 @@
   display: block;
   font-size: 0.88em;
 }
+.wb-keydeck button[data-iso-enter] {
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 16% 100%, 16% 53%, 0 53%);
+}
 .wb-keydeck button[data-pressed='true'] {
   background: #a9a590;
   border-color: var(--wb-recessed-edge);

@@ -9,6 +9,10 @@ import {
   PCX86_COMPILER_VERSION,
 } from '../src/browser-construction/compiler.js';
 import {
+  prepareConstructionPackage,
+  verifyConstructionPackage,
+} from '../src/browser-construction/import-package.js';
+import {
   gitPcx86Source,
   MAX_XML_BYTES,
   sha256,
@@ -96,6 +100,34 @@ it('projects effective embedded overrides, exact closure hashes and exclusions r
   expect(compile(machine(), { [fragment]: `${video}\n` }).report.definition?.digest).not.toBe(
     report.definition?.digest,
   );
+});
+
+it('prepares an extension package only from the same exact pinned revision', async () => {
+  const source = {
+    revision,
+    readXml: (path: string) =>
+      path === root ? Buffer.from(machine()) : path === fragment ? Buffer.from(video) : undefined,
+    assetMetadata: (path: string) => (path === firmware || path === font ? {} : undefined),
+  };
+  const projection = compilePcx86Definition(source, root, PCX86_COMPILER_VERSION);
+  const evidence = {
+    revision,
+    compiler: PCX86_COMPILER_VERSION,
+    results: [{ root, status: projection.status, digest: projection.definition?.digest }],
+  };
+  const data = await prepareConstructionPackage(source, evidence);
+  expect(data).toMatchObject({
+    version: 2,
+    sourceRevision: revision,
+    definitions: [projection.definition],
+  });
+  expect(await prepareConstructionPackage(source, evidence)).toEqual(data);
+  await expect(
+    prepareConstructionPackage(source, { ...evidence, revision: '2'.repeat(40) }),
+  ).rejects.toMatchObject({ code: 'invalid_revision' });
+  await expect(verifyConstructionPackage({ ...data, version: 1 })).rejects.toMatchObject({
+    code: 'invalid_package',
+  });
 });
 
 it('resolves bounded nested refs but stops cycles and missing references', () => {

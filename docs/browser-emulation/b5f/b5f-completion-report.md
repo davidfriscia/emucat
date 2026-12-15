@@ -12,6 +12,9 @@
 
 ## Catalog census
 
+The counts below describe the historical B5f baseline. The [B5f.3 update](b5f3/floppy-topology-inventory.md)
+appends twelve explicitly marked bay rows for six additional XML definitions.
+
 The [machine-readable matrix](hardware-floppy-capability-matrix.csv) uses the complete private B3 inventory (130 tuples, 81 profiles across 13 families), the independently pinned B5.5 attachment proposal (109 XML roots, 88 projected definitions, 85 exact attachments) and the currently pinned B5c.2 profile. Each physical bay has its own row; missing projections have an explicit unknown row. Three curated ABI 2 bindings are listed separately. It is an offline inventory, **not** a MARS database dump. There are 225 rows: 177 ABI 3 bay rows (88×360, 67×1200, 22×1440), six curated ABI 2 bay rows, and 42 without a projected definition. C/D appear when present; `drive=none` with `physical_kib` empty is not a claim that the original board has no drive.
 
 | Family                           | Tuples | Physical KiB in projected/curated rows              |

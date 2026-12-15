@@ -198,6 +198,7 @@ it('uses exact compatibility per bay, keeps clone semantics, and explains disabl
       drives={[0, 2]}
       members={[first, unavailable]}
       compatible={compatible}
+      supportedCapacities={(bay) => (bay === 0 ? [360, 720, 1200] : [360, 720, 1200, 1440])}
       clone={clone}
     />,
   );
@@ -207,6 +208,8 @@ it('uses exact compatibility per bay, keeps clone semantics, and explains disabl
   ).toBeTruthy();
   expect(within(row('Disk 1')).getByRole('img', { name: 'Compatible with Drive C' })).toBeTruthy();
   expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Insert' }).disabled).toBe(true);
+  expect(screen.getByText('Drive A media')).toBeTruthy();
+  expect(screen.getByText('360, 720, 1200 KiB')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Create Writable Copy' }));
   expect(clone).toHaveBeenCalledExactlyOnceWith(first);
   fireEvent.change(screen.getByLabelText('Target drive'), { target: { value: '2' } });

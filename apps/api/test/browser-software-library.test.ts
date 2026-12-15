@@ -17,6 +17,7 @@ import {
 } from '@emucat/contracts';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { digest } from '../src/browser-library/software/assets.js';
+import { SOURCE_COMMIT, XT_5160_TUPLE } from '../src/browser-library/hardware/package.js';
 import {
   SOFTWARE_ROOT_MARKER,
   SoftwareFilesystem,
@@ -53,6 +54,7 @@ let admin: TestClient;
 let owner: TestClient;
 let anonymous: TestClient;
 let adminOnly: TestClient;
+let ownerId: string;
 
 beforeAll(async () => {
   context = await startBrowserApp();
@@ -79,11 +81,11 @@ beforeAll(async () => {
   admin = new TestClient(routeApp);
   admin.cookie = auth.cookie;
   admin.csrfToken = auth.csrfToken;
-  const id = randomUUID();
+  ownerId = randomUUID();
   const password = randomUUID();
   await context.pool.execute(
     "INSERT INTO users (id, username, display_name, role, password_hash) VALUES (?, 'owner', 'Owner', 'user', ?)",
-    [id, await context.dependencies.passwords.hash(password)],
+    [ownerId, await context.dependencies.passwords.hash(password)],
   );
   const ownerAuth = new TestClient(context.app);
   expect((await ownerAuth.login('owner', password)).statusCode).toBe(200);
@@ -91,7 +93,7 @@ beforeAll(async () => {
   owner.cookie = ownerAuth.cookie;
   owner.csrfToken = ownerAuth.csrfToken;
   anonymous = new TestClient(routeApp);
-  await seedBrowserVm(context.pool, id);
+  await seedBrowserVm(context.pool, ownerId);
   await bindReference(context.pool, root, reference);
 });
 
@@ -457,7 +459,7 @@ it('lists 720 KiB immutable media only for a bay admitting its exact CHS', async
   if (!exact || !mismatch) throw new Error('Expected both shapes in the private library.');
   const drives = [[browserFloppyShapes[360]], [browserFloppyShapes[360], browserFloppyShapes[720]]];
   const query = browserSoftwareQuerySchema.parse({ q: 'Synthetic 720 KiB' });
-  const result = await listMounts(context.pool, softwareRoot, query, false, drives);
+  const result = await listMounts(context.pool, softwareRoot, query, null, drives);
   expect(browserSoftwareWorkbenchPageSchema.parse(result).items.map(({ image }) => image)).toEqual(
     expect.arrayContaining([
       expect.objectContaining({
@@ -482,6 +484,92 @@ it('lists 720 KiB immutable media only for a bay admitting its exact CHS', async
     code: 'software_incompatible',
   });
   expect((await owner.get(`${vm}/${exact}`)).statusCode).toBe(422);
+});
+
+it('projects both mixed bay orders and refuses ABI 2 reads outside the curated bays', async () => {
+  const capacities = [360, 720, 1200, 1440] as const;
+  const images = capacities.map((capacity) => {
+    const [cylinders, heads, sectorsPerTrack, bytesPerSector] = browserFloppyShapes[capacity];
+    return image(`Topology ${capacity}`, Buffer.alloc(capacity * 1024, 0x31), {
+      cylinders,
+      heads,
+      sectorsPerTrack,
+      bytesPerSector,
+    });
+  });
+  const imported = await batch({ mode: 'commit', images }, 201);
+  const query = browserSoftwareQuerySchema.parse({ q: 'Topology', sort: 'name' });
+  const low = [browserFloppyShapes[360], browserFloppyShapes[720], browserFloppyShapes[1200]];
+  const high = [...low, browserFloppyShapes[1440]];
+  for (const [drives, bay] of [
+    [[low, high], 1],
+    [[high, low], 0],
+  ] as const) {
+    const { items } = await listMounts(context.pool, softwareRoot, query, null, drives);
+    for (const capacity of capacities) {
+      expect(items.find(({ image }) => image.capacity === capacity)?.image).toMatchObject({
+        compatibleDrives: capacity === 1440 ? [bay] : [0, 1],
+        availability: 'available',
+      });
+    }
+  }
+  const id = imported.items.find(({ index }) => index === 3)?.imageId;
+  expect(id).toBeTruthy();
+  const rejected = await owner.get(`${vm}/${id}`);
+  expect(rejected.statusCode).toBe(422);
+  expect(rejected.json().error.message).toMatch(/1440 KiB.*80 x 2 x 18 x 512.*A:.*B:/);
+
+  const { pool } = context;
+  const xt = 'Synthetic XT 360-only';
+  const profile = `profile-${'2'.repeat(20)}`;
+  const receipt = '1'.repeat(64);
+  await pool.execute(
+    'INSERT INTO browser_hardware_imports (package_sha256, source_commit, preview) VALUES (?, ?, ?)',
+    [receipt, SOURCE_COMMIT, '{}'],
+  );
+  await pool.execute(
+    'INSERT INTO browser_hardware_profiles (id, package_sha256, family, evidence) VALUES (?, ?, ?, ?)',
+    [profile, receipt, 'ibm/5160', '{}'],
+  );
+  await pool.execute(
+    "INSERT INTO browser_hardware_tuples (id, profile_id, qualification, evidence) VALUES (?, ?, 'experimental', '{}')",
+    [XT_5160_TUPLE, profile],
+  );
+  await pool.execute(
+    'INSERT INTO browser_hardware_revisions (profile_id, revision, default_tuple_id, title) VALUES (?, 1, ?, ?)',
+    [profile, XT_5160_TUPLE, xt],
+  );
+  await pool.execute('INSERT INTO browser_hardware_revision_tuples VALUES (?, 1, ?)', [
+    profile,
+    XT_5160_TUPLE,
+  ]);
+  await pool.execute(
+    "INSERT INTO virtual_machines (emulator_type, vm_name, execution_model) VALUES ('pcjs', ?, 'browser')",
+    [xt],
+  );
+  await pool.execute(
+    "INSERT INTO browser_vms (emulator_type, vm_name, owner_user_id) VALUES ('pcjs', ?, ?)",
+    [xt, ownerId],
+  );
+  await pool.execute(
+    `INSERT INTO browser_vm_hardware
+     (emulator_type, vm_name, profile_id, revision, tuple_id, creation_sha256)
+     VALUES ('pcjs', ?, ?, 1, ?, ?)`,
+    [xt, profile, XT_5160_TUPLE, receipt],
+  );
+  const legacy = `/browser/vms/pcjs/${encodeURIComponent(xt)}/library`;
+  const listing = await owner.get(`${legacy}?q=Topology`);
+  expect(listing.statusCode, listing.body).toBe(200);
+  const files = browserSoftwareWorkbenchPageSchema
+    .parse(listing.json())
+    .items.map(({ image }) => image);
+  const exact = files.find(({ name }) => name === 'Topology 360');
+  const tooLarge = files.find(({ name }) => name === 'Topology 1200');
+  expect(exact?.compatibleDrives).toEqual([0, 1]);
+  expect(tooLarge).toMatchObject({ compatibleDrives: [], availability: 'incompatible' });
+  expect((await owner.get(`${legacy}/${exact?.id}`)).statusCode).toBe(200);
+  expect((await owner.get(`${legacy}/${tooLarge?.id}`)).statusCode).toBe(422);
+  expect((await owner.get(`${vm}/${tooLarge?.id}`)).statusCode).toBe(200);
 });
 
 async function overview() {

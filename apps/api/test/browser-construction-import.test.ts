@@ -30,6 +30,7 @@ import {
 } from '../src/browser-construction/inventory-snapshot.js';
 import { gitPcx86Source } from '../src/browser-construction/source.js';
 import { firmwareId, verifyHardwarePackage } from '../src/browser-library/hardware/package.js';
+import { importHardwareLibrary } from '../src/browser-library/hardware/store.js';
 import {
   findOwnedVmBinding,
   listCreatorConfigurations,
@@ -68,6 +69,7 @@ const campaign = {
   profileDigest: process.env.EMUCAT_B5_PRODUCTION_PROFILE_SHA256,
   output: process.env.EMUCAT_B5_RECONCILE_OUTPUT,
 };
+const extensionPath = process.env.EMUCAT_CONSTRUCTION_EXTENSION_HARDWARE;
 
 function signed<T extends object>(body: T) {
   return { ...body, packageSha256: digest(canonicalPcx86Json(body)) };
@@ -542,6 +544,72 @@ it('rolls back every write on import conflict and permits an exact retry after r
     await database.drop();
   }
 }, 60_000);
+
+it.skipIf(!extensionPath)(
+  'rehearses an incremental reviewed construction import without changing historical bindings',
+  async () => {
+    const { pcjs, profile, profileDigest, output } = campaign;
+    const historical = process.env.EMUCAT_B5_QUALIFICATION_PACKAGE;
+    const input = process.env.EMUCAT_CONSTRUCTION_EXTENSION_INVENTORY;
+    if (!extensionPath || !historical || !input || !pcjs || !profile || !profileDigest || !output)
+      throw new Error('Supply the private incremental and historical catalog inputs');
+    const mediaRoot = await mkdtemp(join(tmpdir(), 'emucat-extension-media-'));
+    let context: BrowserTestContext | undefined;
+    try {
+      context = await startB3App({});
+      await populateAndUpgradeB3(context, mediaRoot);
+      const { pool } = context;
+      const old = await verifyConstructionPackage(JSON.parse(await readFile(historical, 'utf8')));
+      await importConstructionPackage(pool, old, mediaRoot);
+      const before = verifyInventorySnapshot(await exportInventorySnapshot(pool));
+      const hardware = verifyHardwarePackage(await readFile(extensionPath));
+      const inventory = await verifyConstructionPackage(JSON.parse(await readFile(input, 'utf8')));
+      const capability = authenticatePcx86CapabilityProfile(
+        JSON.parse(await readFile(profile, 'utf8')),
+        profileDigest,
+      );
+      expect(hardware.preview.tuples).toBe(inventory.definitions.length);
+      expect(await importHardwareLibrary(pool, mediaRoot, hardware)).toBe('imported');
+      const snapshot = verifyInventorySnapshot(await exportInventorySnapshot(pool));
+      const { report, reviewed } = await reconcileHistoricalInventory(
+        inventory,
+        hardware,
+        snapshot,
+        gitPcx86Source(pcjs, inventory.sourceRevision),
+        capability,
+      );
+      const admitted = report.roots.filter(
+        ({ runtimeAdmission }) => runtimeAdmission === 'admitted',
+      );
+      expect(admitted.length).toBeGreaterThan(0);
+      expect(reviewed).toHaveLength(admitted.length);
+      const proposal = await reviewedConstructionPackage(inventory, reviewed);
+      expect(await importConstructionPackage(pool, proposal, mediaRoot)).toMatchObject({
+        attached: admitted.length,
+      });
+      expect(await importHardwareLibrary(pool, mediaRoot, hardware)).toBe('already_imported');
+      expect(await importConstructionPackage(pool, proposal, mediaRoot)).toMatchObject({
+        attached: 0,
+      });
+      const after = verifyInventorySnapshot(await exportInventorySnapshot(pool));
+      expect(
+        after.tuples.filter(({ sourceRevision }) => sourceRevision === old.sourceRevision),
+      ).toEqual(before.tuples);
+      const oldTupleIds = new Set(before.tuples.map(({ tupleId }) => tupleId));
+      expect(after.memberships.filter(({ tupleId }) => oldTupleIds.has(tupleId))).toEqual(
+        before.memberships,
+      );
+      await writeFile(join(output, 'b5f3-crosswalk-report.json'), JSON.stringify(report), {
+        flag: 'wx',
+      });
+      await writeFile(join(output, 'b5f3-reviewed.json'), JSON.stringify(proposal), { flag: 'wx' });
+    } finally {
+      await context?.close();
+      await rm(mediaRoot, { recursive: true, force: true });
+    }
+  },
+  120_000,
+);
 
 it.skipIf(!campaign.pcjs)(
   'reconciles and rehearses the exact historical B3 population against a consistent upgraded census',

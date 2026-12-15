@@ -461,7 +461,7 @@
               },
               "model": {
                 "type": "string",
-                "enum": ["us62", "us83", "us84", "us101"]
+                "enum": ["us62", "us83", "us84", "us101", "iso102"]
               }
             },
             "required": ["id", "sourcePath", "type", "model"],
@@ -788,6 +788,7 @@
           "video.vdu",
           "keyboard.us62",
           "keyboard.us83",
+          "keyboard.iso102",
           "keyboard.us84",
           "keyboard.us101",
           "fdc.pcx86",

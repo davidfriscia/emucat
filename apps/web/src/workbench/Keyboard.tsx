@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 
 type Cap = [id: string, primary: string, width?: number, secondary?: string, label?: string];
+export type KeyboardLayout = 'ANSI' | 'ISO';
 const letters = (text: string): Cap[] => [...text].map((letter) => [`Key${letter}`, letter]);
 const digits = [...'1234567890'].map((digit, index): Cap => [
   `Digit${digit}`,
@@ -146,23 +147,45 @@ const rows: [number, number, Cap[]][] = [
   ],
   [577, 171, [num(0, 'Ins', 60), ['NumpadDecimal', '.', 28, 'Del', 'Num .']]],
 ];
-const keys = rows.flatMap(([rowX, y, caps]) => {
-  let x = rowX;
-  return caps.map(([id, primary, width = 28, secondary, label = primary]) => {
-    const cap = {
-      id,
-      primary,
-      secondary,
-      label,
-      x,
-      y,
-      width,
-      height: id === 'NumpadEnter' || id === 'NumpadAdd' ? 60 : 28,
-    };
-    x += width + 4;
-    return cap;
+function layoutKeys(layout: KeyboardLayout) {
+  return rows.flatMap(([rowX, y, caps]) => {
+    let x = rowX;
+    return caps
+      .flatMap<Cap>((cap) => {
+        if (layout !== 'ISO') return [cap];
+        switch (cap[0]) {
+          case 'Backslash':
+            return [['Enter', 'Enter', 38]];
+          case 'Enter':
+            return [['Backslash', '\\', 28, '|']];
+          case 'ShiftLeft':
+            return [
+              ['ShiftLeft', 'Shift', 26, undefined, 'Shift Left'],
+              ['IntlBackslash', 'ISO', 28, undefined, 'ISO extra key'],
+            ];
+          default:
+            return [cap];
+        }
+      })
+      .map(([id, primary, width = 28, secondary, label = primary]) => {
+        const isoEnter = layout === 'ISO' && id === 'Enter';
+        const cap = {
+          id,
+          primary,
+          secondary,
+          label,
+          x,
+          y,
+          width,
+          isoEnter,
+          height: isoEnter || id === 'NumpadEnter' || id === 'NumpadAdd' ? 60 : 28,
+        };
+        x += width + 4;
+        return cap;
+      });
   });
-});
+}
+const keys = { ANSI: layoutKeys('ANSI'), ISO: layoutKeys('ISO') };
 const modifier = (id: string) => /^(Control|Alt|Shift)(Left|Right)$/.test(id);
 
 export const keyboardWidths = { Compact: 646, Standard: 738, Large: 862 };
@@ -174,12 +197,16 @@ export function Keyboard({
   send,
   size,
   onSize,
+  layout = 'ANSI',
+  onLayout,
 }: {
   active: boolean;
   leds: number | null;
   send: (id: string, down: boolean) => void;
   size: KeyboardSize;
   onSize: (size: KeyboardSize) => void;
+  layout?: KeyboardLayout;
+  onLayout?: (layout: KeyboardLayout) => void;
 }) {
   const [latched, setLatched] = useState<readonly string[]>([]);
   const [pressed, setPressed] = useState<string | null>(null);
@@ -218,6 +245,21 @@ export function Keyboard({
             ))}
           </select>
         </label>
+        {onLayout && (
+          <label>
+            Layout{' '}
+            <select
+              value={layout}
+              onChange={(event) => {
+                const requested = event.target.value;
+                if (requested === 'ANSI' || requested === 'ISO') onLayout(requested);
+              }}
+            >
+              <option value="ANSI">Enhanced 101-key ANSI</option>
+              <option value="ISO">Enhanced 102-key ISO</option>
+            </select>
+          </label>
+        )}
         <span className="wb-leds">
           {['Num Lock', 'Caps Lock', 'Scroll Lock'].map((label, index) => (
             <span key={label} data-on={leds !== null && Boolean(leds & (1 << ((index + 1) % 3)))}>
@@ -226,8 +268,11 @@ export function Keyboard({
           ))}
         </span>
       </div>
-      <div className="wb-keydeck" aria-label="US ANSI 101 keys">
-        {keys.map(({ id, primary, secondary, label, x, y, width, height }) => (
+      <div
+        className="wb-keydeck"
+        aria-label={layout === 'ISO' ? 'ISO 102 keys' : 'US ANSI 101 keys'}
+      >
+        {keys[layout].map(({ id, primary, secondary, label, x, y, width, height, isoEnter }) => (
           <button
             key={id}
             type="button"
@@ -235,6 +280,7 @@ export function Keyboard({
             aria-label={label}
             aria-pressed={modifier(id) ? latched.includes(id) : undefined}
             data-pressed={pressed === id || latched.includes(id)}
+            data-iso-enter={isoEnter || undefined}
             style={{
               left: `${x / 7.01}%`,
               top: `${y / 1.99}%`,

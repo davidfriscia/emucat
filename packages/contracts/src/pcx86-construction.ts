@@ -59,6 +59,8 @@ const romUse = z.strictObject({
 });
 const romRole = z.enum(['bios', 'basic', 'disk-option', 'video-option', 'expansion']);
 const firmwareRole = z.enum([...romRole.options, 'video-font']);
+export const pcx86KeyboardModels = ['us62', 'us83', 'us84', 'us101', 'iso102'] as const;
+
 const componentSchema = z.discriminatedUnion('type', [
   z.strictObject({
     ...component,
@@ -129,7 +131,7 @@ const componentSchema = z.discriminatedUnion('type', [
   z.strictObject({
     ...component,
     type: z.literal('keyboard'),
-    model: z.enum(['us62', 'us83', 'us84', 'us101']),
+    model: z.enum(pcx86KeyboardModels),
   }),
   z.strictObject({
     ...component,
@@ -201,6 +203,7 @@ export const pcx86CapabilitySchema = z.enum([
   'video.vdu',
   'keyboard.us62',
   'keyboard.us83',
+  'keyboard.iso102',
   'keyboard.us84',
   'keyboard.us101',
   'fdc.pcx86',

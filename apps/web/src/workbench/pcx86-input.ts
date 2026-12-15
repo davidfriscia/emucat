@@ -32,8 +32,10 @@ export function scanBytes(code: string, down: boolean): number[] {
 }
 
 export function constructionScanBytes(code: string, down: boolean, keyboard: string | undefined) {
+  if (code === 'IntlBackslash') return keyboard === 'iso102' ? [down ? 0x56 : 0xd6] : [];
   const keys = scanBytes(code, down);
   return keyboard === 'us101' ||
+    keyboard === 'iso102' ||
     ((keyboard === 'us83' || keyboard === 'us84') &&
       keys.length === 1 &&
       code !== 'F11' &&

@@ -39,7 +39,8 @@ import { expect, it, vi } from 'vitest';
 import preview from '../../../deploy/test/fixtures/pcx86-abi3/preview-pin.example.json' with { type: 'json' };
 import { importConstructionPackage } from '../src/browser-construction/import-store.js';
 import { verifyConstructionPackage } from '../src/browser-construction/import-package.js';
-import { firmwareId } from '../src/browser-library/hardware/package.js';
+import { firmwareId, verifyHardwarePackage } from '../src/browser-library/hardware/package.js';
+import { importHardwareLibrary } from '../src/browser-library/hardware/store.js';
 import { verifyConstructionRuntime } from '../src/browser-workbench/construction-runtime.js';
 import {
   ADMIN_PASSWORD,
@@ -87,6 +88,7 @@ const deskproDisk = {
   type: 5,
   chs: [940, 6, 17, 512],
 } as const;
+const deskproVga4 = 'machines/pcx86/compaq/deskpro386/vga/4096kb';
 const dosScenarios = {
   at: {
     root: 'machines/pcx86/ibm/5170/cga/640kb/rev3/machine.xml',
@@ -137,8 +139,50 @@ const dosScenarios = {
   },
   'deskpro-vga-4': {
     ...deskproDisk,
-    root: 'machines/pcx86/compaq/deskpro386/vga/4096kb/machine.xml',
+    root: `${deskproVga4}/machine.xml`,
     name: 'COMPAQ DeskPro 386 VGA 4 MiB',
+  },
+  'b5f3-a1200-b1440': {
+    ...deskproDisk,
+    root: `${deskproVga4}/fdc-a1200-b1440/machine.xml`,
+    name: 'COMPAQ DeskPro 386 A1200 B1440',
+    extension: true,
+  },
+  'b5f3-a1440-b1200': {
+    ...deskproDisk,
+    root: `${deskproVga4}/fdc-a1440-b1200/machine.xml`,
+    name: 'COMPAQ DeskPro 386 A1440 B1200',
+    extension: true,
+  },
+  'b5f3-hdd-type1': {
+    ...deskproDisk,
+    root: `${deskproVga4}/hdd-type1/machine.xml`,
+    name: 'COMPAQ DeskPro 386 Type 1',
+    templateId: 'compaq-type-1',
+    type: 1,
+    chs: [306, 4, 17, 512],
+    extension: true,
+  },
+  'b5f3-hdd-type2': {
+    ...deskproDisk,
+    root: `${deskproVga4}/hdd-type2/machine.xml`,
+    name: 'COMPAQ DeskPro 386 Type 2',
+    templateId: 'compaq-type-2',
+    type: 2,
+    chs: [615, 4, 17, 512],
+    extension: true,
+  },
+  'b5f3-keyboard-us101': {
+    ...deskproDisk,
+    root: `${deskproVga4}/keyboard-us101/machine.xml`,
+    name: 'COMPAQ DeskPro 386 ANSI 101',
+    extension: true,
+  },
+  'b5f3-keyboard-iso102': {
+    ...deskproDisk,
+    root: `${deskproVga4}/keyboard-iso102/machine.xml`,
+    name: 'COMPAQ DeskPro 386 ISO 102',
+    extension: true,
   },
 } as const;
 const dosMachine = process.env.EMUCAT_B5_DOS_MACHINE ?? 'at';
@@ -1237,12 +1281,23 @@ it.skipIf(!realDos && (!archive || !inventory))(
       expect((await admin.setup()).statusCode).toBe(201);
       if (realDos) {
         if (!dosScenario) throw new Error(`Unknown real DOS scenario: ${dosMachine}`);
-        const path = process.env.EMUCAT_B5_QUALIFICATION_PACKAGE;
-        if (!path) throw new Error('Supply the verified historical review proposal');
+        const extension = 'extension' in dosScenario;
+        const path = extension
+          ? process.env.EMUCAT_CONSTRUCTION_EXTENSION_REVIEWED
+          : process.env.EMUCAT_B5_QUALIFICATION_PACKAGE;
+        if (!path) throw new Error('Supply the verified construction review proposal');
+        if (extension) {
+          const hardware = process.env.EMUCAT_CONSTRUCTION_EXTENSION_HARDWARE;
+          if (!hardware) throw new Error('Supply the verified extension hardware package');
+          await importHardwareLibrary(
+            context.pool,
+            mediaRoot,
+            verifyHardwarePackage(await readFile(hardware)),
+          );
+        }
         const proposal = await verifyConstructionPackage(JSON.parse(await readFile(path, 'utf8')));
-        expect(await importConstructionPackage(context.pool, proposal, mediaRoot)).toMatchObject({
-          attached: 85,
-        });
+        const imported = await importConstructionPackage(context.pool, proposal, mediaRoot);
+        expect(imported.attached).toBe(extension ? proposal.crosswalk?.length : 85);
         const definition = proposal.definitions.find(
           ({ source }) => source.root === dosScenario.root,
         );
@@ -1250,7 +1305,7 @@ it.skipIf(!realDos && (!archive || !inventory))(
           ({ definitionDigest }) => definitionDigest === definition?.digest,
         );
         if (!definition || !review?.attach)
-          throw new Error('Expected an exact historical qualification scope');
+          throw new Error('Expected an exact qualification scope');
         const { profileId, revision } = review.attach;
         const revisionPath = `/admin/browser-library/hardware/profiles/${profileId}/revisions/${revision}`;
         const publication = await admin.request({ method: 'POST', url: `${revisionPath}/publish` });
@@ -1690,7 +1745,15 @@ it.skipIf(!realDos && (!archive || !inventory))(
           Object.assign(metrics, await sampleBrowserStorage(browser, page));
         }
         await page.getByRole('button', { name: 'Capture Screenshot' }).click();
+        const screenshotUpload = page.waitForResponse(
+          (response) =>
+            response.request().method() === 'POST' &&
+            new URL(response.url()).pathname === `/api/v1${apiPath}/screenshots`,
+          { timeout: 15_000 },
+        );
         await page.getByRole('button', { name: 'Save to Gallery' }).click();
+        const screenshotResponse = await screenshotUpload;
+        expect(screenshotResponse.ok(), await screenshotResponse.text()).toBe(true);
         await vi.waitFor(async () => {
           expect(
             browserVmDetailSchema.parse((await admin.get(apiPath)).json()).gallery,

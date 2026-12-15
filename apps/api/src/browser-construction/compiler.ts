@@ -7,6 +7,7 @@ import {
   pcx86DiskGeometry,
   pcx86FloppySwitches,
   pcx86FontRoutes,
+  pcx86KeyboardModels,
   pcx86RequiredCapabilities,
   pcx86SwitchMemory,
   pcx86XmlPath,
@@ -707,7 +708,7 @@ export function compilePcx86Definition(
           components.push({
             ...identity,
             type: 'keyboard',
-            model: known(part, required(part, 'model'), ['us62', 'us83', 'us84', 'us101'] as const),
+            model: known(part, required(part, 'model'), pcx86KeyboardModels),
           });
           break;
         case 'fdc': {

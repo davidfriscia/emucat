@@ -28,6 +28,10 @@ The engine produces frames, the display adapter exposes frame dimensions and pix
 
 Provide the full IBM Enhanced 101-key US ANSI layout with F1–F12 separated in groups of four, navigation block, numpad and separate left/right modifiers. Include Caps Lock, Num Lock and Scroll Lock indicators. Use industrial keycaps inside standard chrome. Provide Compact, Standard and Large profiles with Standard default, command and status bars, optional physical-key reflection and three modifier modes. Keyboard preferences are global and geometry is per VM. The keyboard begins closed, with initial placement near the bottom of the workspace. It participates in normal stacking.
 
+The [B5f.3 D5 extension](../b5f/b5f3/keyboard-model-and-layout-support.md) keeps ANSI as default
+and adds an ISO deck preference on an exact Enhanced ISO102 construction. The layout preference
+does not select the guest's national keyboard map. Neither deck overrides emulated model limits.
+
 ### Machine Control
 
 The Industrial Operator Panel displays lifecycle state, uptime and status indicators, with separate Start, Stop, Pause, Resume and Reset controls. Provide Screenshot, Fullscreen and Storage Manager shortcuts. Put Close session in a dedicated Session group. Stop and Reset confirmations default enabled and are configurable. Machine Control delegates source selection and storage operations to their workflows.

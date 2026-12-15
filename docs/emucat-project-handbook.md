@@ -81,6 +81,9 @@ The [B5c.2 DeskPro assessment and evidence](browser-emulation/b5c/b5c2-deskpro-e
 maps the exact CGA/EGA/VGA definitions and the authenticated ABI 3 drive/media table.
 Follow the [owner runbook](browser-emulation/b5c/b5c2-mars-runbook.md) only for a verified
 immutable release and exact qualification package; there is no new migration or Agent update.
+The [B5f.3 report](browser-emulation/b5f/b5f3/b5f3-completion-report.md) documents incremental
+DeskPro XML variants and the model-gated enhanced keyboard path. Structural catalog import,
+runtime admission and guest qualification remain independent.
 The intended B5c.2 rollout from B5c.1 uses the [B5c.3 bootstrap and owner runbook](browser-emulation/b5c/b5c3-mars-runbook.md).
 [ADR 0074](decisions/0074-approved-operator-deployments.md) describes `emucatctl`'s exact-commit
 CLI refresh, quiescent backup, audited qualification and recovery. The policy and disposable

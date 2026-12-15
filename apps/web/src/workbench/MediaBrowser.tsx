@@ -114,6 +114,7 @@ export function MediaBrowser({
   drive,
   onDrive,
   drives = [0, 1],
+  supportedCapacities,
   insert,
   insertionBlock,
   compatible = (_drive, { disk }) => disk.capacity !== null,
@@ -129,6 +130,7 @@ export function MediaBrowser({
   drive: DriveIndex;
   onDrive: (drive: DriveIndex) => void;
   drives?: readonly DriveIndex[];
+  supportedCapacities?: (bay: DriveIndex) => readonly number[];
   insert: (disk: CollectionMember) => void;
   insertionBlock: (disk: CollectionMember) => string | null;
   compatible?: (drive: DriveIndex, disk: CollectionMember) => boolean;
@@ -517,6 +519,12 @@ export function MediaBrowser({
                     <Property label="Format" value={selected.disk.format.toUpperCase()} />
                     <Property label="Geometry" value={selected.disk.geometry ?? 'Unknown'} />
                     <Property label="Capacity" value={capacity(selected.disk.size)} />
+                    {canTarget && supportedCapacities && (
+                      <Property
+                        label={`Drive ${driveLabels[drive]} media`}
+                        value={`${supportedCapacities(drive).join(', ')} KiB`}
+                      />
+                    )}
                     <Property label="Availability" value={selected.disk.availability} />
                     <Property label="Compatibility" value={reason} />
                     <Property label="Access" value="Private library · write protected" />
