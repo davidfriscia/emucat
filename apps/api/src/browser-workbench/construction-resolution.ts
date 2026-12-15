@@ -13,6 +13,7 @@ import {
   constructionFloppyGeometries,
   evaluatePcx86Capability,
 } from '../browser-construction/capability-profile.js';
+import { sha256 } from '../browser-construction/source.js';
 import { readDecodedFirmware } from '../browser-library/hardware/store.js';
 import { UploadGate } from '../media/uploads.js';
 import type { ConstructionRuntime } from './construction-runtime.js';
@@ -23,6 +24,11 @@ type Media = ConstructionBrowserLaunch['media'];
 export const constructionGeometryBytes = (chs: readonly number[]) =>
   chs.reduce((size, axis) => size * axis, 1);
 const equal = (a: unknown, b: unknown) => canonicalPcx86Json(a) === canonicalPcx86Json(b);
+const deskProBios = new Map([
+  ['256fab4c5e5f76c9e9d029e45030176ab6eadba5e5a162d5a7b576887b1f0921', 'Rev E'],
+  ['834ce0ae3865e1be69c81eaedf32e7d663b4927c29dcea38748659bf15da4d43', 'Rev F'],
+  ['fe25babe6bc7281f19a90c5bd8d958d35b2c2c98c6897da7773fb20b790e234a', 'Rev J.4'],
+]);
 
 interface FirmwareRow extends RowDataPacket {
   use: string;
@@ -119,9 +125,17 @@ export async function resolveConstruction(
   }
   if (qualification !== 'experimental' && qualification !== 'validated') {
     reasons.push(qualification === 'unsupported' ? 'unsupported' : 'qualification_pending');
-    return;
   }
-  if (reasons.length) return;
+  const deskPro =
+    configuration.family === 'compaq/deskpro386' &&
+    configuration.construction?.chipset === 'deskpro386' &&
+    configuration.construction.diskTable === 'COMPAQ';
+  const previewStorage =
+    deskPro &&
+    reasons.every(
+      (reason) => reason === 'revision_not_published' || reason === 'qualification_pending',
+    );
+  if (reasons.length && !previewStorage) return;
   const { parameters, budgets } = runtime.profile;
   const fdc = definition.components.find((part) => part.type === 'fdc');
   const hdc = definition.components.find((part) => part.type === 'hdc');
@@ -267,7 +281,7 @@ export async function resolveConstruction(
       continue;
     }
     try {
-      if (options.verifyFirmware !== false)
+      if (options.verifyFirmware !== false && !reasons.length)
         await readConstructionFirmware(options.mediaRoot, expected.data);
       firmware.push(expected.data);
     } catch (error) {
@@ -289,7 +303,60 @@ export async function resolveConstruction(
     configuration.diskSlots[0].templates = configuration.diskSlots[0].templates.filter(
       (disk) => disk.logicalBytes + firmwareBytes <= budgets.transferBytes,
     );
+  if (
+    deskPro &&
+    configuration.construction &&
+    firmware.length === definition.firmware.length &&
+    configuration.diskSlots[0]?.templates.length === 1 &&
+    hdc?.slots[0]?.constraint &&
+    hdc.slots[1]?.constraint === null
+  ) {
+    const bios = firmware.find(({ role }) => role === 'bios');
+    const revision = bios && deskProBios.get(bios.decoded.sha256);
+    if (revision) configuration.construction.biosRevision = revision;
+    // Group only exact hardware twins. Source provenance and primary-disk type are not hardware.
+    configuration.construction.deskProStorageGroup = sha256(
+      canonicalPcx86Json({
+        engine: definition.engine,
+        components: definition.components.map((part) => {
+          const fields = Object.fromEntries(
+            Object.entries(part).filter(([field]) => field !== 'sourcePath'),
+          );
+          return part.type === 'hdc'
+            ? {
+                ...fields,
+                slots: part.slots.map((slot) =>
+                  slot.index === 0 ? { ...slot, constraint: null } : slot,
+                ),
+              }
+            : fields;
+        }),
+        firmware: firmware.map(
+          ({
+            use,
+            consumer,
+            role,
+            sourcePath,
+            format,
+            originalSha256,
+            originalBytes,
+            decoded,
+          }) => ({
+            use,
+            consumer,
+            role,
+            sourcePath,
+            format,
+            originalSha256,
+            originalBytes,
+            decoded,
+          }),
+        ),
+      }),
+    );
+  }
   if (reasons.length) return;
+  if (qualification !== 'experimental' && qualification !== 'validated') return;
   return { definition, runtime, qualification, firmware, media: { floppy, hardDisk } };
 }
 

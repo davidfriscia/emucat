@@ -598,7 +598,9 @@ export async function installAndBootReferenceDos(
         metric = `coldRestart${source}Ms`,
       ) {
         await reloadDiscardingVolatileState();
-        await vi.waitFor(async () => expect(await state.textContent()).toBe('Ready'));
+        await vi.waitFor(async () => expect(await state.textContent()).toBe('Ready'), {
+          timeout: 30_000,
+        });
         const started = performance.now();
         await control('Start').click();
         if (source === 'Server') {

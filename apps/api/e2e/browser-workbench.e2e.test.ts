@@ -518,10 +518,15 @@ it.skipIf(!localDos && !process.env.EMUCAT_B2_RUNTIME_ARCHIVE)(
             await page.goto(`${appOrigin}/`);
             await page.getByRole('link', { name: 'Create browser VM' }).click();
             await page.getByLabel('VM name', { exact: true }).fill(name);
-            await page.getByLabel('Search families, profiles and configurations').fill(family);
+            await page.getByLabel('Search families and configurations').fill(family);
             await page.getByLabel('Hardware family', { exact: true }).selectOption(family);
-            await page.getByLabel('Hardware profile').selectOption(profile);
-            await page.getByLabel('Configuration', { exact: true }).selectOption({ index: 1 });
+            const configuration = page.getByLabel('Configuration', { exact: true });
+            const firstMatching = await configuration
+              .locator(`option[value^="${profile}/"]`)
+              .first()
+              .getAttribute('value');
+            if (!firstMatching) throw new Error('Expected an exact configuration for the profile');
+            await configuration.selectOption(firstMatching);
             if (diskTemplate)
               await page
                 .getByLabel(/Compatible storage configuration · slot C/)

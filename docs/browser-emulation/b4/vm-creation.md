@@ -7,11 +7,16 @@ and the exact scope is qualified, the Creator offers that choice alongside eligi
 
 Sign in as the account that will own the VM. In **Catalog**, select **Create browser VM**.
 Enter a unique VM name and optional display name or description. Select a hardware family
-by name, select a profile, then choose an exact configuration and compatible storage, if
+by name, then choose a configuration and compatible storage, if
 offered. Search is optional and filters all results, not just one page. Configuration
 labels distinguish the revision, qualification and Legacy/ABI 3 variants. Inspect the
 fixed hardware and any availability reason before creating. The revision and hardware binding
 cannot be edited afterward; changing the hardware means creating another VM.
+
+For a DeskPro with disk alternatives, the Creator shows one hardware choice for equivalent
+constructions. Each storage choice identifies an exact underlying construction and exposes its
+own qualification and availability. Leave empty still creates a diskless VM where supported;
+the selected disk's qualification does not qualify the empty slot.
 
 For an approved ABI 3 configuration, choose its explicit ABI 3 entry rather than the legacy
 choice. For example, the synthetic preview exercised an XT EGA with one display and a 5150

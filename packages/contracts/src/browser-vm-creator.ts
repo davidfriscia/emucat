@@ -89,6 +89,12 @@ export const browserCreatorConfigurationSchema = hardwareSelectionSchema.extend(
       diskTable: z.enum(['XT', 'AT', 'COMPAQ']).nullable(),
       peripherals: z.array(z.enum(['serial', 'parallel', 'mouse'])).max(48),
       firmwareUses: z.array(z.string().min(1).max(24)).max(16),
+      deskProStorageGroup: z
+        .string()
+        .regex(/^[0-9a-f]{64}$/)
+        .optional(),
+      biosRevision: z.string().min(1).max(24).optional(),
+      memoryBytes: positiveInteger.optional(),
     })
     .optional(),
 });

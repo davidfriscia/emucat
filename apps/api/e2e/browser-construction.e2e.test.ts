@@ -186,7 +186,28 @@ const dosScenarios = {
   },
 } as const;
 const dosMachine = process.env.EMUCAT_B5_DOS_MACHINE ?? 'at';
-const dosScenario = Object.entries(dosScenarios).find(([key]) => key === dosMachine)?.[1];
+const parityRoots = [
+  'cga/640kb',
+  'ega/2048kb',
+  'ega/4096kb',
+  'vga/2048kb',
+  'vga/4096kb/fdc-a1200-b1440',
+  'vga/4096kb/fdc-a1440-b1200',
+];
+const parity = /^r1-(\d)-type([12])$/.exec(dosMachine);
+const parityRoot = parity && parityRoots[Number(parity[1])];
+const dosScenario =
+  parityRoot && parity
+    ? {
+        ...deskproDisk,
+        root: `machines/pcx86/compaq/deskpro386/${parityRoot}/hdd-type${parity[2]}/machine.xml`,
+        name: `COMPAQ DeskPro 386 ${parityRoot.replaceAll('/', ' ')} Type ${parity[2]}`,
+        templateId: `compaq-type-${parity[2]}`,
+        type: Number(parity[2]),
+        chs: [parity[2] === '1' ? 306 : 615, 4, 17, 512],
+        extension: true,
+      }
+    : Object.entries(dosScenarios).find(([key]) => key === dosMachine)?.[1];
 const isDeskpro = dosScenario?.table === 'COMPAQ';
 
 it.skipIf(!productionArchive)(
@@ -1289,6 +1310,13 @@ it.skipIf(!realDos && (!archive || !inventory))(
         if (extension) {
           const hardware = process.env.EMUCAT_CONSTRUCTION_EXTENSION_HARDWARE;
           if (!hardware) throw new Error('Supply the verified extension hardware package');
+          const priorHardware = process.env.EMUCAT_CONSTRUCTION_PRIOR_HARDWARE;
+          if (priorHardware)
+            await importHardwareLibrary(
+              context.pool,
+              mediaRoot,
+              verifyHardwarePackage(await readFile(priorHardware)),
+            );
           await importHardwareLibrary(
             context.pool,
             mediaRoot,
@@ -1319,7 +1347,7 @@ it.skipIf(!realDos && (!archive || !inventory))(
         });
         const batchPath = '/admin/browser-library/hardware/construction-qualification';
         const existingReviewPath = process.env.EMUCAT_B5B_APPROVED_REVIEW;
-        if (hybridHdd && (!serverPersistenceE2e || !existingReviewPath))
+        if (hybridHdd && (!serverPersistenceE2e || (!existingReviewPath && !parityRoot)))
           throw new Error(
             'Supply the existing approved qualification package for the hybrid HDD campaign',
           );
@@ -1447,7 +1475,9 @@ it.skipIf(!realDos && (!archive || !inventory))(
             })
           ).statusCode,
         ).toBe(409);
-        const vmName = `Real DOS ${dosScenario.name} ABI 3`;
+        const vmName = parityRoot
+          ? `Real DOS ${dosMachine} ABI 3`
+          : `Real DOS ${dosScenario.name} ABI 3`;
         const vmPath = `/vms/pcjs/${encodeURIComponent(vmName)}`;
         const apiPath = `/browser${vmPath}`;
         const created = await admin.request({
@@ -1464,10 +1494,40 @@ it.skipIf(!realDos && (!archive || !inventory))(
           },
         });
         expect(created.statusCode, created.body).toBe(201);
+        if (parityRoot) {
+          const wrongDisk = await admin.request({
+            method: 'POST',
+            url: '/browser/vms',
+            payload: {
+              emulatorType: 'pcjs',
+              vmName: `${vmName} wrong disk`,
+              displayName: null,
+              description: null,
+              hardware: review.attach,
+              constructionDigest: definition.digest,
+              diskTemplateId: 'compaq-type-5',
+            },
+          });
+          expect(wrongDisk.statusCode, wrongDisk.body).toBe(422);
+        }
         const launch = constructionBrowserLaunchSchema.parse(
           (await admin.get(`${apiPath}/launch`)).json(),
         );
         expect(launch.media.hardDisk?.slots[0]?.selected).toMatchObject({ chs: dosScenario.chs });
+        if (parityRoot && parityRoot.includes('/fdc-')) {
+          const high = parityRoot.endsWith('a1440-b1200') ? 0 : 1;
+          expect(
+            launch.media.floppy.slots.map(({ capacityKiB, supportedGeometries }) => ({
+              capacityKiB,
+              accepts1440: supportedGeometries.some((geometry) => geometry[2] === 18),
+            })),
+          ).toEqual(
+            [0, 1].map((index) => ({
+              capacityKiB: index === high ? 1440 : 1200,
+              accepts1440: index === high,
+            })),
+          );
+        }
         if (serverPersistenceE2e && !baseline) {
           expect(launch.serverPersistence).toBe(true);
           const initial = await admin.get(
@@ -2085,7 +2145,6 @@ it.skipIf(!realDos && (!archive || !inventory))(
         await page.goto(`${appOrigin}/browser-vms/new`);
         await page.getByLabel('VM name').fill(name);
         await page.getByLabel('Hardware family').selectOption('fixture/construction');
-        await page.getByLabel('Hardware profile').selectOption(membership.profileId);
         await page
           .getByLabel('Configuration', { exact: true })
           .selectOption(
@@ -2410,5 +2469,5 @@ it.skipIf(!realDos && (!archive || !inventory))(
       }
     }
   },
-  personalE2e || hybridHdd || upgradeBaseline ? 420_000 : 240_000,
+  personalE2e || hybridHdd || upgradeBaseline || parityRoot ? 420_000 : 240_000,
 );

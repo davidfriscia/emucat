@@ -207,6 +207,11 @@ async function resolve(
             type === 'mouse' || type === 'serial' || type === 'parallel' ? [type] : [],
           ),
           firmwareUses: verified.definition.firmware.map(({ role }) => role),
+          ...(board.model === 'deskpro386'
+            ? {
+                memoryBytes: ram.reduce((sum, part) => sum + part.length, 0),
+              }
+            : {}),
         };
       }
       configuration.cpu = cpu?.model ?? null;

@@ -73,28 +73,19 @@ describe('private browser catalog and detail', () => {
       'IBM PC AT 5170',
       'IBM PC XT 5160',
     ]);
-    const profile = screen.getByLabelText<HTMLSelectElement>('Hardware profile');
+    expect(screen.queryByLabelText('Hardware profile')).toBeNull();
     const variants = screen.getByLabelText<HTMLSelectElement>('Configuration', { exact: true });
     const available = creatorInventory.filter(({ reasons }) => !reasons.length);
     const labels = [];
     for (const id of [...family.options].slice(1).map((option) => option.value)) {
       fireEvent.change(family, { target: { value: id } });
-      expect(profile.value).toBe('');
+      expect(variants.value).toBe('');
       const familyItems = available.filter((item) => item.family === id);
-      expect([...profile.options].slice(1).map((option) => option.value)).toEqual([
-        ...new Set(familyItems.map((item) => item.profileId)),
-      ]);
-      for (const pid of [...profile.options].slice(1).map((option) => option.value)) {
-        fireEvent.change(profile, { target: { value: pid } });
-        expect(variants.value).toBe('');
-        const options = [...variants.options].slice(1);
-        expect(options.map((option) => option.value)).toEqual(
-          familyItems
-            .filter((item) => item.profileId === pid)
-            .map((item) => `${pid}/${item.revision}/${item.tupleId}/abi3`),
-        );
-        labels.push(...options.map((option) => option.textContent));
-      }
+      const options = [...variants.options].slice(1);
+      expect(options.map((option) => option.value)).toEqual(
+        familyItems.map((item) => `${item.profileId}/${item.revision}/${item.tupleId}/abi3`),
+      );
+      labels.push(...options.map((option) => option.textContent));
     }
     expect(labels.filter((label) => label?.endsWith('Validated'))).toHaveLength(4);
     expect(labels.filter((label) => label?.endsWith('Experimental'))).toHaveLength(16);
@@ -105,19 +96,18 @@ describe('private browser catalog and detail', () => {
     fireEvent.change(screen.getByLabelText(/Compatible storage configuration/), {
       target: { value: 'xt-type-3' },
     });
-    fireEvent.change(profile, { target: { value: profile.options[1]!.value } });
+    fireEvent.change(variants, { target: { value: '' } });
     fireEvent.change(variants, { target: { value: variants.options[1]!.value } });
     expect(screen.getByLabelText<HTMLSelectElement>(/Compatible storage configuration/).value).toBe(
       '',
     );
-    fireEvent.change(screen.getByLabelText('Search families, profiles and configurations'), {
+    fireEvent.change(screen.getByLabelText('Search families and configurations'), {
       target: { value: 'IBM PC AT 5170' },
     });
     expect([...family.options].slice(1).map((option) => option.value)).toEqual(['ibm/5170']);
     expect(api.callsTo('GET', '/browser/configurations')).toHaveLength(3);
     fireEvent.click(screen.getByLabelText('Show unavailable configurations'));
     fireEvent.change(family, { target: { value: 'ibm/5170' } });
-    fireEvent.change(profile, { target: { value: profile.options[1]!.value } });
     expect(
       within(variants).getAllByRole('option', { name: /Unqualified · Unavailable/ }).length,
     ).toBeGreaterThan(0);
@@ -175,17 +165,14 @@ describe('private browser catalog and detail', () => {
     renderAt('/browser-vms/new');
     fireEvent.change(await screen.findByLabelText('VM name'), { target: { value: vmName } });
     const family = await screen.findByLabelText('Hardware family');
-    const selectProfile = () => {
+    const selectFamily = () => {
       fireEvent.change(family, { target: { value: configuration.family } });
-      fireEvent.change(screen.getByLabelText('Hardware profile'), {
-        target: { value: configuration.profileId },
-      });
     };
-    selectProfile();
+    selectFamily();
     const variants = screen.getByLabelText('Configuration');
     expect(within(variants).queryByRole('option', { name: /Construction preview/ })).toBeNull();
     fireEvent.click(screen.getByLabelText('Show unavailable configurations'));
-    selectProfile();
+    selectFamily();
     const choose = (name: RegExp) => {
       const option = within(variants).getByRole<HTMLOptionElement>('option', { name });
       fireEvent.change(variants, { target: { value: option.value } });
@@ -217,6 +204,143 @@ describe('private browser catalog and detail', () => {
         },
       }),
     ]);
+  });
+
+  it('groups DeskPro HDD twins and switches the exact selection and qualification with the disk', async () => {
+    const base = {
+      family: 'compaq/deskpro386',
+      familyTitle: 'COMPAQ DeskPro 386',
+      profileId: `profile-${'1'.repeat(20)}`,
+      profileTitle: 'Type 1 (10 MB) HDD',
+      revision: 1,
+      bridgeProtocol: 3,
+      title: 'COMPAQ DeskPro 386 Type 5 (50 MB) HDD',
+      tupleId: `config-${'5'.repeat(20)}`,
+      qualification: 'validated',
+      reasons: [],
+      cpu: 80386,
+      cpuHz: 16_000_000,
+      conventionalBytes: 655360,
+      extendedBytes: 3145728,
+      video: 'VGA',
+      floppyBays: [
+        { id: 'A', capacityKiB: 1440, mediaKiB: [360, 720, 1200, 1440] },
+        { id: 'B', capacityKiB: 1200, mediaKiB: [360, 720, 1200] },
+      ],
+      firmware: [],
+      construction: {
+        definitionDigest: '5'.repeat(64),
+        deskProStorageGroup: 'a'.repeat(64),
+        memoryBytes: 4194304,
+        biosRevision: 'Rev J.4',
+        busAddressBits: 32,
+        chipset: 'deskpro386',
+        keyboard: 'us84',
+        diskController: 'AT',
+        diskTable: 'COMPAQ',
+        peripherals: ['serial', 'mouse'],
+        firmwareUses: ['bios', 'video-option'],
+      },
+      diskSlots: [
+        {
+          id: 'C',
+          controller: 'COMPAQ',
+          templates: [
+            {
+              id: 'compaq-type-5',
+              controller: 'COMPAQ',
+              driveType: 5,
+              chs: [940, 6, 17, 512],
+              logicalBytes: 49090560,
+            },
+          ],
+        },
+      ],
+    } satisfies BrowserCreatorConfiguration;
+    const type1: BrowserCreatorConfiguration = {
+      ...base,
+      title: 'COMPAQ DeskPro 386 Type 1 (10 MB) HDD',
+      profileId: `profile-${'2'.repeat(20)}`,
+      tupleId: `config-${'1'.repeat(20)}`,
+      revision: 3,
+      reasons: ['qualification_pending'],
+      qualification: 'inventoried',
+      construction: { ...base.construction, definitionDigest: '1'.repeat(64) },
+      diskSlots: [
+        {
+          ...base.diskSlots[0]!,
+          templates: [
+            {
+              id: 'compaq-type-1',
+              controller: 'COMPAQ',
+              driveType: 1,
+              chs: [306, 4, 17, 512],
+              logicalBytes: 10653696,
+            },
+          ],
+        },
+      ],
+    };
+    const type2: BrowserCreatorConfiguration = {
+      ...type1,
+      title: 'COMPAQ DeskPro 386 Type 2 (20 MB) HDD',
+      tupleId: `config-${'2'.repeat(20)}`,
+      qualification: 'experimental',
+      reasons: [],
+      construction: { ...base.construction, definitionDigest: '2'.repeat(64) },
+      diskSlots: [
+        {
+          ...base.diskSlots[0]!,
+          templates: [
+            {
+              id: 'compaq-type-2',
+              controller: 'COMPAQ',
+              driveType: 2,
+              chs: [615, 4, 17, 512],
+              logicalBytes: 21411840,
+            },
+          ],
+        },
+      ],
+    };
+    const vmName = 'Exact HDD choice';
+    const api = mockApi({
+      ...owner,
+      'GET /browser/configurations': { items: [type1, type2, base], nextOffset: null },
+      'POST /browser/vms': { emulatorType: 'pcjs', vmName },
+      [`GET /browser/vms/pcjs/${vmName}`]: { ...detail, vmName },
+    });
+    renderAt('/browser-vms/new');
+    fireEvent.change(await screen.findByLabelText('Hardware family'), {
+      target: { value: base.family },
+    });
+    const configs = screen.getByLabelText<HTMLSelectElement>('Configuration');
+    expect(configs.options).toHaveLength(2);
+    expect(configs.options[1]?.textContent).toMatch(
+      /4 MiB RAM, IBM VGA.*A: 1440 KiB \/ B: 1200 KiB/,
+    );
+    expect(configs.options[1]?.textContent).not.toMatch(/HDD/);
+    fireEvent.change(configs, { target: { value: base.construction.deskProStorageGroup } });
+    const disk = screen.getByLabelText<HTMLSelectElement>(/Compatible storage configuration/);
+    const submit = screen.getByRole<HTMLButtonElement>('button', { name: 'Create private VM' });
+    expect(disk.options).toHaveLength(4);
+    expect(screen.getByText(/does not cover the empty slot/)).toBeTruthy();
+    fireEvent.change(disk, { target: { value: 'compaq-type-1' } });
+    expect(submit.disabled).toBe(true);
+    expect(
+      screen.getByText('This definition and runtime have not been qualified together.'),
+    ).toBeTruthy();
+    fireEvent.change(disk, { target: { value: 'compaq-type-2' } });
+    expect(screen.getByText('ABI 3 · Experimental')).toBeTruthy();
+    expect(screen.getByText('A: 1440 KiB, B: 1200 KiB')).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('VM name'), { target: { value: vmName } });
+    fireEvent.click(submit);
+    await waitFor(() => expect(api.callsTo('POST', '/browser/vms')).toHaveLength(1));
+    expect(api.callsTo('POST', '/browser/vms')[0]?.body).toMatchObject({
+      hardware: { profileId: type2.profileId, revision: type2.revision, tupleId: type2.tupleId },
+      diskTemplateId: 'compaq-type-2',
+      constructionDigest: type2.construction?.definitionDigest,
+    });
   });
 
   it('binds administrative approval to the dry run and verifies state after an uncertain response, without retrying the write', async () => {

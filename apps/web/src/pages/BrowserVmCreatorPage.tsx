@@ -2,6 +2,7 @@ import {
   browserVmRoute,
   createBrowserVmSchema,
   type BrowserCreatorConfiguration,
+  type BrowserCreatorDisk,
 } from '@emucat/contracts';
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router';
@@ -35,8 +36,10 @@ const reasons: Record<BrowserCreatorConfiguration['reasons'][number], string> = 
 
 export function BrowserHardwareSummary({
   configuration,
+  emptyDisk = false,
 }: {
   configuration: BrowserCreatorConfiguration;
+  emptyDisk?: boolean;
 }) {
   const { cpu, cpuHz, conventionalBytes, extendedBytes, video, qualification, construction } =
     configuration;
@@ -44,8 +47,8 @@ export function BrowserHardwareSummary({
     <>
       <p className="mb-2">
         <strong>
-          {configuration.bridgeProtocol === 3 ? 'ABI 3' : 'Legacy'} ·{' '}
-          {qualificationLabel(qualification)}
+          {configuration.bridgeProtocol === 3 ? 'ABI 3' : 'ABI 2 (Legacy)'} ·{' '}
+          {emptyDisk ? 'No HDD selected' : qualificationLabel(qualification)}
         </strong>
         {' · '}
         {configuration.reasons.length ? 'Unavailable' : 'Technically available'}
@@ -54,6 +57,7 @@ export function BrowserHardwareSummary({
         (!construction || configuration.reasons.length === 0) && (
           <p>Experimental hardware may not boot or work with every guest.</p>
         )}
+      {emptyDisk && <p>The disk-specific qualification does not cover the empty slot.</p>}
       <dl className="vm-facts">
         <div>
           <dt>CPU</dt>
@@ -65,9 +69,11 @@ export function BrowserHardwareSummary({
         <div>
           <dt>Memory</dt>
           <dd>
-            {conventionalBytes === null
-              ? 'Unknown'
-              : `${conventionalBytes / 1024} KiB conventional${extendedBytes ? ` + ${extendedBytes / 1024} KiB extended` : ''}`}
+            {construction?.memoryBytes
+              ? memoryLabel(construction.memoryBytes)
+              : conventionalBytes === null
+                ? 'Unknown'
+                : `${conventionalBytes / 1024} KiB conventional${extendedBytes ? ` + ${extendedBytes / 1024} KiB extended` : ''}`}
           </dd>
         </div>
         <div>
@@ -88,6 +94,12 @@ export function BrowserHardwareSummary({
               <dt>Guest keyboard</dt>
               <dd>{construction.keyboard.toUpperCase()}</dd>
             </div>
+            {construction.biosRevision && (
+              <div>
+                <dt>BIOS</dt>
+                <dd>{construction.biosRevision}</dd>
+              </div>
+            )}
             <div>
               <dt>Declared peripherals</dt>
               <dd>{construction.peripherals.join(', ') || 'None'}</dd>
@@ -137,21 +149,50 @@ export function BrowserHardwareSummary({
 const keyOf = (item: BrowserCreatorConfiguration) =>
   `${item.profileId}/${item.revision}/${item.tupleId}${item.bridgeProtocol === 3 ? '/abi3' : ''}`;
 
+const memoryLabel = (bytes: number) =>
+  bytes % (1024 * 1024) === 0 ? `${bytes / (1024 * 1024)} MiB` : `${bytes / 1024} KiB`;
+const storageGroup = (item: BrowserCreatorConfiguration) => item.construction?.deskProStorageGroup;
+const configurationKey = (item: BrowserCreatorConfiguration) => storageGroup(item) ?? keyOf(item);
+const available = (item: BrowserCreatorConfiguration) => item.reasons.length === 0;
+
 function configurationLabel(item: BrowserCreatorConfiguration) {
+  const construction = item.construction;
+  const title =
+    construction?.deskProStorageGroup && construction.memoryBytes
+      ? [
+          `${memoryLabel(construction.memoryBytes)} RAM`,
+          item.video && `IBM ${item.video}`,
+          construction.biosRevision,
+          construction.keyboard.toUpperCase(),
+          item.floppyBays.map(({ id, capacityKiB }) => `${id}: ${capacityKiB} KiB`).join(' / '),
+        ]
+          .filter(Boolean)
+          .join(', ')
+      : item.title;
   return [
-    item.title,
-    `Rev. ${item.revision}`,
-    item.bridgeProtocol === 3 ? 'ABI 3' : 'Legacy',
-    qualificationLabel(item.qualification),
+    title,
+    ...(!storageGroup(item) ? [`Rev. ${item.revision}`] : []),
+    item.bridgeProtocol === 3 ? 'ABI 3' : 'ABI 2 (Legacy)',
+    ...(!storageGroup(item) ? [qualificationLabel(item.qualification)] : []),
     ...(item.reasons.length ? ['Unavailable'] : []),
   ].join(' · ');
+}
+
+const compaqNominalMB = new Map([
+  [1, 10],
+  [2, 20],
+  [5, 50],
+]);
+function diskLabel(disk: BrowserCreatorDisk) {
+  const nominal = disk.controller === 'COMPAQ' ? compaqNominalMB.get(disk.driveType) : undefined;
+  const bytes = `${disk.logicalBytes.toLocaleString()} bytes`;
+  return `${disk.controller} Type ${disk.driveType} · ${nominal ? `${nominal} MB` : bytes} · ${disk.chs.join(' × ')} (CHS × sector bytes)${nominal ? ` · ${bytes}` : ''}`;
 }
 
 export function BrowserVmCreatorPage() {
   const navigate = useNavigate();
   const [q, setQuery] = useState('');
   const [family, setFamily] = useState('');
-  const [profile, setProfile] = useState('');
   const [configurationId, setConfigurationId] = useState('');
   const [includeUnavailable, setIncludeUnavailable] = useState(false);
   const [disk, setDisk] = useState('');
@@ -162,40 +203,66 @@ export function BrowserVmCreatorPage() {
   const [busy, setBusy] = useState(false);
   const { state, reload } = useAsync(fetchCreatorConfigurations);
   const query = q.trim().toLowerCase();
-  const items =
-    state.status === 'success'
-      ? state.data.filter(
-          (item) =>
-            (includeUnavailable || item.reasons.length === 0) &&
-            [
-              hardwareFamilyLabel(item.family, item.familyTitle),
-              item.family,
-              item.profileTitle,
-              item.profileId,
-              configurationLabel(item),
-              item.tupleId,
-            ].some((value) => value.toLowerCase().includes(query)),
-        )
+  const groups = new Map<string, BrowserCreatorConfiguration[]>();
+  if (state.status === 'success') {
+    for (const item of state.data) {
+      const key = configurationKey(item);
+      const entries = groups.get(key);
+      if (entries) entries.push(item);
+      else groups.set(key, [item]);
+    }
+  }
+  const items = [...groups.values()].flatMap((members) => {
+    const representative =
+      members.find(
+        (item) =>
+          available(item) && item.diskSlots[0]?.templates.some(({ id }) => id === 'compaq-type-5'),
+      ) ??
+      members.find(available) ??
+      members[0]!;
+    return (includeUnavailable || available(representative)) &&
+      members.some((item) =>
+        [
+          hardwareFamilyLabel(item.family, item.familyTitle),
+          item.family,
+          item.profileTitle,
+          item.profileId,
+          configurationLabel(item),
+          item.title,
+          item.tupleId,
+        ].some((value) => value.toLowerCase().includes(query)),
+      )
+      ? [representative]
       : [];
+  });
   const families = new Map(
     items.map((item) => [item.family, hardwareFamilyLabel(item.family, item.familyTitle)]),
   );
-  const familyItems = items.filter((item) => item.family === family);
-  const profiles = new Map<string, BrowserCreatorConfiguration>();
-  for (const item of familyItems) {
-    if (item.revision > (profiles.get(item.profileId)?.revision ?? 0))
-      profiles.set(item.profileId, item);
-  }
-  const options = familyItems.filter((item) => item.profileId === profile);
+  const options = items.filter((item) => item.family === family);
   const labelCounts = new Map<string, number>();
   for (const item of options) {
     const label = configurationLabel(item);
     labelCounts.set(label, (labelCounts.get(label) ?? 0) + 1);
   }
-  const selected = options.find((item) => keyOf(item) === configurationId);
+  const representative = options.find((item) => configurationKey(item) === configurationId);
+  const diskChoices = new Map<
+    string,
+    { item: BrowserCreatorConfiguration; template: BrowserCreatorDisk }
+  >();
+  for (const item of representative ? (groups.get(configurationId) ?? []) : []) {
+    for (const template of item.diskSlots[0]?.templates ?? []) {
+      const previous = diskChoices.get(template.id)?.item;
+      if (
+        !previous ||
+        (available(item) && !available(previous)) ||
+        (available(item) === available(previous) && item.revision > previous.revision)
+      )
+        diskChoices.set(template.id, { item, template });
+    }
+  }
+  const selected = disk ? diskChoices.get(disk)?.item : representative;
   function resetSelection() {
     setFamily('');
-    setProfile('');
     setConfigurationId('');
     setDisk('');
   }
@@ -281,7 +348,7 @@ export function BrowserVmCreatorPage() {
         <fieldset disabled={busy} className="mb-3">
           <legend className="h5">Hardware and storage</legend>
           <label className="form-label" htmlFor="creator-search">
-            Search families, profiles and configurations
+            Search families and configurations
           </label>
           <input
             id="creator-search"
@@ -330,7 +397,6 @@ export function BrowserVmCreatorPage() {
                 value={family}
                 onChange={(event) => {
                   setFamily(event.target.value);
-                  setProfile('');
                   setConfigurationId('');
                   setDisk('');
                 }}
@@ -344,39 +410,13 @@ export function BrowserVmCreatorPage() {
                     </option>
                   ))}
               </select>
-              <label className="form-label" htmlFor="creator-profile">
-                Hardware profile
-              </label>
-              <select
-                id="creator-profile"
-                className="form-select mb-2"
-                disabled={!family}
-                value={profile}
-                onChange={(event) => {
-                  setProfile(event.target.value);
-                  setConfigurationId('');
-                  setDisk('');
-                }}
-              >
-                <option value="">Select a profile</option>
-                {[...profiles].map(([id, item]) => (
-                  <option key={id} value={id}>
-                    {item.profileTitle}
-                    {[...profiles.values()].filter(
-                      (other) => other.profileTitle === item.profileTitle,
-                    ).length > 1
-                      ? ` · ${id}`
-                      : ''}
-                  </option>
-                ))}
-              </select>
               <label className="form-label" htmlFor="creator-tuple">
                 Configuration
               </label>
               <select
                 id="creator-tuple"
                 className="form-select mb-3"
-                disabled={!profile}
+                disabled={!family}
                 value={configurationId}
                 onChange={(event) => {
                   setConfigurationId(event.target.value);
@@ -387,7 +427,7 @@ export function BrowserVmCreatorPage() {
                 {options.map((item) => {
                   const label = configurationLabel(item);
                   return (
-                    <option key={keyOf(item)} value={keyOf(item)}>
+                    <option key={configurationKey(item)} value={configurationKey(item)}>
                       {label}
                       {(labelCounts.get(label) ?? 0) > 1 ? ` · ${item.tupleId}` : ''}
                     </option>
@@ -396,11 +436,14 @@ export function BrowserVmCreatorPage() {
               </select>
             </>
           )}
-          {selected && (
+          {representative && selected && (
             <>
-              <BrowserHardwareSummary configuration={selected} />
+              <BrowserHardwareSummary
+                configuration={selected}
+                emptyDisk={!!storageGroup(selected) && !disk}
+              />
               <p>CPU, memory, video, firmware and floppy drives are fixed by this configuration.</p>
-              {selected.diskSlots.map((slot) => (
+              {representative.diskSlots.map((slot) => (
                 <div key={slot.id}>
                   <label className="form-label" htmlFor="creator-disk">
                     Compatible storage configuration · slot {slot.id} ({slot.controller})
@@ -408,18 +451,21 @@ export function BrowserVmCreatorPage() {
                   <select
                     id="creator-disk"
                     className="form-select"
-                    disabled={selected.reasons.length > 0}
+                    disabled={diskChoices.size === 0}
                     value={disk}
                     onChange={(event) => setDisk(event.target.value)}
                   >
                     <option value="">Leave empty</option>
-                    {slot.templates.map((template) => (
-                      <option key={template.id} value={template.id}>
-                        {template.controller} type {template.driveType} ·{' '}
-                        {template.logicalBytes.toLocaleString()} bytes · {template.chs.join(' × ')}{' '}
-                        (CHS × bytes/sector)
-                      </option>
-                    ))}
+                    {[...diskChoices.values()]
+                      .sort((a, b) => a.template.driveType - b.template.driveType)
+                      .map(({ item, template }) => (
+                        <option key={template.id} value={template.id}>
+                          {diskLabel(template)}
+                          {storageGroup(item)
+                            ? ` · ${available(item) ? qualificationLabel(item.qualification) : 'Unavailable'}`
+                            : ''}
+                        </option>
+                      ))}
                   </select>
                   {slot.controller === 'XT' && disk === '' && (
                     <p className="form-text">
@@ -430,7 +476,8 @@ export function BrowserVmCreatorPage() {
                 </div>
               ))}
               <p className="mt-2">
-                New disks are blank. Guest changes are lost when the Workbench closes or reloads.
+                New disks are blank. Use the Workbench save controls to persist guest changes where
+                supported.
               </p>
             </>
           )}

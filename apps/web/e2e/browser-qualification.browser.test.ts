@@ -60,7 +60,7 @@ it('browses late-page IBM hardware and reviews and publishes a file through the 
     await family.selectOption({ label: 'IBM PC AT 5170' });
     await page.getByLabel('VM name', { exact: true }).fill('IBM PC AT 5170 demonstration');
     const { profileId, tupleId } = evidencePackage.entries[0]!;
-    await page.getByLabel('Hardware profile').selectOption(profileId);
+    expect(await page.getByLabel('Hardware profile').count()).toBe(0);
     await page
       .getByLabel('Configuration', { exact: true })
       .selectOption(`${profileId}/1/${tupleId}/abi3`);

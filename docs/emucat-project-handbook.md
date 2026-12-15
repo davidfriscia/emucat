@@ -84,6 +84,9 @@ immutable release and exact qualification package; there is no new migration or 
 The [B5f.3 report](browser-emulation/b5f/b5f3/b5f3-completion-report.md) documents incremental
 DeskPro XML variants and the model-gated enhanced keyboard path. Structural catalog import,
 runtime admission and guest qualification remain independent.
+[B5f.3-R1](browser-emulation/b5f/b5f3-r1/completion-report.md) replaces the Creator's profile
+selector with a two-level family/configuration view. Its DeskPro HDD choices bind to exact,
+independently qualified constructions; published revisions and the runtime pins are unchanged.
 The intended B5c.2 rollout from B5c.1 uses the [B5c.3 bootstrap and owner runbook](browser-emulation/b5c/b5c3-mars-runbook.md).
 [ADR 0074](decisions/0074-approved-operator-deployments.md) describes `emucatctl`'s exact-commit
 CLI refresh, quiescent backup, audited qualification and recovery. The policy and disposable

@@ -31,6 +31,7 @@ import {
 import { gitPcx86Source } from '../src/browser-construction/source.js';
 import { firmwareId, verifyHardwarePackage } from '../src/browser-library/hardware/package.js';
 import { importHardwareLibrary } from '../src/browser-library/hardware/store.js';
+import { verifyConstructionRuntime } from '../src/browser-workbench/construction-runtime.js';
 import {
   findOwnedVmBinding,
   listCreatorConfigurations,
@@ -561,6 +562,22 @@ it.skipIf(!extensionPath)(
       const { pool } = context;
       const old = await verifyConstructionPackage(JSON.parse(await readFile(historical, 'utf8')));
       await importConstructionPackage(pool, old, mediaRoot);
+      const priorHardware = process.env.EMUCAT_CONSTRUCTION_PRIOR_HARDWARE;
+      const priorReviewed = process.env.EMUCAT_CONSTRUCTION_PRIOR_REVIEWED;
+      if (priorHardware || priorReviewed) {
+        if (!priorHardware || !priorReviewed)
+          throw new Error('Supply both prior extension packages');
+        await importHardwareLibrary(
+          pool,
+          mediaRoot,
+          verifyHardwarePackage(await readFile(priorHardware)),
+        );
+        await importConstructionPackage(
+          pool,
+          JSON.parse(await readFile(priorReviewed, 'utf8')),
+          mediaRoot,
+        );
+      }
       const before = verifyInventorySnapshot(await exportInventorySnapshot(pool));
       const hardware = verifyHardwarePackage(await readFile(extensionPath));
       const inventory = await verifyConstructionPackage(JSON.parse(await readFile(input, 'utf8')));
@@ -592,13 +609,74 @@ it.skipIf(!extensionPath)(
         attached: 0,
       });
       const after = verifyInventorySnapshot(await exportInventorySnapshot(pool));
-      expect(
-        after.tuples.filter(({ sourceRevision }) => sourceRevision === old.sourceRevision),
-      ).toEqual(before.tuples);
       const oldTupleIds = new Set(before.tuples.map(({ tupleId }) => tupleId));
+      expect(after.tuples.filter(({ tupleId }) => oldTupleIds.has(tupleId))).toEqual(before.tuples);
       expect(after.memberships.filter(({ tupleId }) => oldTupleIds.has(tupleId))).toEqual(
         before.memberships,
       );
+      const runtimeArchive = process.env.EMUCAT_ABI3_PRODUCTION_ARCHIVE;
+      if (priorReviewed && runtimeArchive) {
+        const pin = JSON.parse(
+          await readFile(
+            new URL('../../../deploy/browser-construction-runtime-pin.json', import.meta.url),
+            'utf8',
+          ),
+        );
+        const constructionRuntime = await verifyConstructionRuntime(
+          await readFile(runtimeArchive),
+          pin,
+          `https://runtime.example.test/${capability.sha256 === pin.profile.sha256 ? pin.archiveSha256 : 'invalid'}/runtime.html`,
+          'https://app.example.test',
+          'production',
+        );
+        const { items } = await listCreatorConfigurations(
+          pool,
+          { offset: 0, limit: 200, q: 'compaq/deskpro386' },
+          {
+            mediaRoot,
+            constructionRuntime,
+            dynamicRuntime: true,
+            verifyFirmware: false,
+            onFirmwareError: (error) => {
+              throw error;
+            },
+          },
+        );
+        for (const definition of inventory.definitions) {
+          const row = items.find(
+            (item) => item.construction?.definitionDigest === definition.digest,
+          );
+          const group = row?.construction?.deskProStorageGroup;
+          expect(group, definition.source.root).toBeTruthy();
+          expect(row?.reasons).toContain('qualification_pending');
+          const sizes = new Set(
+            items
+              .filter((item) => item.construction?.deskProStorageGroup === group)
+              .flatMap(
+                (item) => item.diskSlots[0]?.templates.map(({ driveType }) => driveType) ?? [],
+              ),
+          );
+          expect([...sizes].sort(), definition.source.root).toEqual([1, 2, 5]);
+          const expectedBays = definition.source.root.includes('fdc-a1200-b1440')
+            ? [
+                [360, 720, 1200],
+                [360, 720, 1200, 1440],
+              ]
+            : definition.source.root.includes('fdc-a1440-b1200')
+              ? [
+                  [360, 720, 1200, 1440],
+                  [360, 720, 1200],
+                ]
+              : [
+                  [360, 720, 1200],
+                  [360, 720, 1200],
+                ];
+          expect(
+            row?.floppyBays.map(({ mediaKiB }) => mediaKiB),
+            definition.source.root,
+          ).toEqual(expectedBays);
+        }
+      }
       await writeFile(join(output, 'b5f3-crosswalk-report.json'), JSON.stringify(report), {
         flag: 'wx',
       });
