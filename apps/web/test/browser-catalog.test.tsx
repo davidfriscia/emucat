@@ -206,142 +206,164 @@ describe('private browser catalog and detail', () => {
     ]);
   });
 
-  it('groups DeskPro HDD twins and switches the exact selection and qualification with the disk', async () => {
-    const base = {
-      family: 'compaq/deskpro386',
-      familyTitle: 'COMPAQ DeskPro 386',
-      profileId: `profile-${'1'.repeat(20)}`,
-      profileTitle: 'Type 1 (10 MB) HDD',
-      revision: 1,
-      bridgeProtocol: 3,
-      title: 'COMPAQ DeskPro 386 Type 5 (50 MB) HDD',
-      tupleId: `config-${'5'.repeat(20)}`,
-      qualification: 'validated',
-      reasons: [],
-      cpu: 80386,
-      cpuHz: 16_000_000,
-      conventionalBytes: 655360,
-      extendedBytes: 3145728,
+  it.each([
+    {
       video: 'VGA',
-      floppyBays: [
-        { id: 'A', capacityKiB: 1440, mediaKiB: [360, 720, 1200, 1440] },
-        { id: 'B', capacityKiB: 1200, mediaKiB: [360, 720, 1200] },
-      ],
-      firmware: [],
-      construction: {
-        definitionDigest: '5'.repeat(64),
-        deskProStorageGroup: 'a'.repeat(64),
-        memoryBytes: 4194304,
-        biosRevision: 'Rev J.4',
-        busAddressBits: 32,
-        chipset: 'deskpro386',
-        keyboard: 'us84',
-        diskController: 'AT',
-        diskTable: 'COMPAQ',
-        peripherals: ['serial', 'mouse'],
-        firmwareUses: ['bios', 'video-option'],
-      },
-      diskSlots: [
-        {
-          id: 'C',
-          controller: 'COMPAQ',
-          templates: [
-            {
-              id: 'compaq-type-5',
-              controller: 'COMPAQ',
-              driveType: 5,
-              chs: [940, 6, 17, 512],
-              logicalBytes: 49090560,
-            },
-          ],
+      physical: 4194304,
+      extended: 3145728,
+      firstBay: 1440,
+      title: '4 MiB RAM, IBM VGA',
+    },
+    { video: 'CGA', physical: 1048576, extended: 0, firstBay: 1200, title: '640 KiB RAM, IBM CGA' },
+  ])(
+    'groups $video DeskPro HDD twins and switches exact selection and qualification',
+    async ({ video, physical, extended, firstBay, title }) => {
+      const base = {
+        family: 'compaq/deskpro386',
+        familyTitle: 'COMPAQ DeskPro 386',
+        profileId: `profile-${'1'.repeat(20)}`,
+        profileTitle: 'Type 1 (10 MB) HDD',
+        revision: 1,
+        bridgeProtocol: 3,
+        title: 'COMPAQ DeskPro 386 Type 5 (50 MB) HDD',
+        tupleId: `config-${'5'.repeat(20)}`,
+        qualification: 'validated',
+        reasons: [],
+        cpu: 80386,
+        cpuHz: 16_000_000,
+        conventionalBytes: 655360,
+        extendedBytes: extended,
+        video,
+        floppyBays: [
+          {
+            id: 'A',
+            capacityKiB: firstBay,
+            mediaKiB: firstBay === 1440 ? [360, 720, 1200, 1440] : [360, 720, 1200],
+          },
+          { id: 'B', capacityKiB: 1200, mediaKiB: [360, 720, 1200] },
+        ],
+        firmware: [],
+        construction: {
+          definitionDigest: '5'.repeat(64),
+          deskProStorageGroup: 'a'.repeat(64),
+          memoryBytes: physical,
+          biosRevision: video === 'CGA' ? 'Rev F' : 'Rev J.4',
+          busAddressBits: 32,
+          chipset: 'deskpro386',
+          keyboard: 'us84',
+          diskController: 'AT',
+          diskTable: 'COMPAQ',
+          peripherals: ['serial', 'mouse'],
+          firmwareUses: ['bios', 'video-option'],
         },
-      ],
-    } satisfies BrowserCreatorConfiguration;
-    const type1: BrowserCreatorConfiguration = {
-      ...base,
-      title: 'COMPAQ DeskPro 386 Type 1 (10 MB) HDD',
-      profileId: `profile-${'2'.repeat(20)}`,
-      tupleId: `config-${'1'.repeat(20)}`,
-      revision: 3,
-      reasons: ['qualification_pending'],
-      qualification: 'inventoried',
-      construction: { ...base.construction, definitionDigest: '1'.repeat(64) },
-      diskSlots: [
-        {
-          ...base.diskSlots[0]!,
-          templates: [
-            {
-              id: 'compaq-type-1',
-              controller: 'COMPAQ',
-              driveType: 1,
-              chs: [306, 4, 17, 512],
-              logicalBytes: 10653696,
-            },
-          ],
-        },
-      ],
-    };
-    const type2: BrowserCreatorConfiguration = {
-      ...type1,
-      title: 'COMPAQ DeskPro 386 Type 2 (20 MB) HDD',
-      tupleId: `config-${'2'.repeat(20)}`,
-      qualification: 'experimental',
-      reasons: [],
-      construction: { ...base.construction, definitionDigest: '2'.repeat(64) },
-      diskSlots: [
-        {
-          ...base.diskSlots[0]!,
-          templates: [
-            {
-              id: 'compaq-type-2',
-              controller: 'COMPAQ',
-              driveType: 2,
-              chs: [615, 4, 17, 512],
-              logicalBytes: 21411840,
-            },
-          ],
-        },
-      ],
-    };
-    const vmName = 'Exact HDD choice';
-    const api = mockApi({
-      ...owner,
-      'GET /browser/configurations': { items: [type1, type2, base], nextOffset: null },
-      'POST /browser/vms': { emulatorType: 'pcjs', vmName },
-      [`GET /browser/vms/pcjs/${vmName}`]: { ...detail, vmName },
-    });
-    renderAt('/browser-vms/new');
-    fireEvent.change(await screen.findByLabelText('Hardware family'), {
-      target: { value: base.family },
-    });
-    const configs = screen.getByLabelText<HTMLSelectElement>('Configuration');
-    expect(configs.options).toHaveLength(2);
-    expect(configs.options[1]?.textContent).toMatch(
-      /4 MiB RAM, IBM VGA.*A: 1440 KiB \/ B: 1200 KiB/,
-    );
-    expect(configs.options[1]?.textContent).not.toMatch(/HDD/);
-    fireEvent.change(configs, { target: { value: base.construction.deskProStorageGroup } });
-    const disk = screen.getByLabelText<HTMLSelectElement>(/Compatible storage configuration/);
-    const submit = screen.getByRole<HTMLButtonElement>('button', { name: 'Create private VM' });
-    expect(disk.options).toHaveLength(4);
-    expect(screen.getByText(/does not cover the empty slot/)).toBeTruthy();
-    fireEvent.change(disk, { target: { value: 'compaq-type-1' } });
-    expect(submit.disabled).toBe(true);
-    expect(
-      screen.getByText('This definition and runtime have not been qualified together.'),
-    ).toBeTruthy();
-    fireEvent.change(disk, { target: { value: 'compaq-type-2' } });
-    expect(screen.getByText('ABI 3 · Experimental')).toBeTruthy();
-    expect(screen.getByText('A: 1440 KiB, B: 1200 KiB')).toBeTruthy();
-    fireEvent.change(screen.getByLabelText('VM name'), { target: { value: vmName } });
-    fireEvent.click(submit);
-    await waitFor(() => expect(api.callsTo('POST', '/browser/vms')).toHaveLength(1));
-    expect(api.callsTo('POST', '/browser/vms')[0]?.body).toMatchObject({
-      hardware: { profileId: type2.profileId, revision: type2.revision, tupleId: type2.tupleId },
-      diskTemplateId: 'compaq-type-2',
-      constructionDigest: type2.construction?.definitionDigest,
-    });
-  });
+        diskSlots: [
+          {
+            id: 'C',
+            controller: 'COMPAQ',
+            templates: [
+              {
+                id: 'compaq-type-5',
+                controller: 'COMPAQ',
+                driveType: 5,
+                chs: [940, 6, 17, 512],
+                logicalBytes: 49090560,
+              },
+            ],
+          },
+        ],
+      } satisfies BrowserCreatorConfiguration;
+      const type1: BrowserCreatorConfiguration = {
+        ...base,
+        title: 'COMPAQ DeskPro 386 Type 1 (10 MB) HDD',
+        profileId: base.profileId,
+        tupleId: `config-${'1'.repeat(20)}`,
+        revision: 2,
+        reasons: ['qualification_pending'],
+        qualification: 'inventoried',
+        construction: { ...base.construction, definitionDigest: '1'.repeat(64) },
+        diskSlots: [
+          {
+            ...base.diskSlots[0]!,
+            templates: [
+              {
+                id: 'compaq-type-1',
+                controller: 'COMPAQ',
+                driveType: 1,
+                chs: [306, 4, 17, 512],
+                logicalBytes: 10653696,
+              },
+            ],
+          },
+        ],
+      };
+      const type2: BrowserCreatorConfiguration = {
+        ...type1,
+        title: 'COMPAQ DeskPro 386 Type 2 (20 MB) HDD',
+        tupleId: `config-${'2'.repeat(20)}`,
+        qualification: 'experimental',
+        reasons: [],
+        construction: { ...base.construction, definitionDigest: '2'.repeat(64) },
+        diskSlots: [
+          {
+            ...base.diskSlots[0]!,
+            templates: [
+              {
+                id: 'compaq-type-2',
+                controller: 'COMPAQ',
+                driveType: 2,
+                chs: [615, 4, 17, 512],
+                logicalBytes: 21411840,
+              },
+            ],
+          },
+        ],
+      };
+      const vmName = 'Exact HDD choice';
+      const api = mockApi({
+        ...owner,
+        'GET /browser/configurations': { items: [type1, type2, base], nextOffset: null },
+        'POST /browser/vms': { emulatorType: 'pcjs', vmName },
+        [`GET /browser/vms/pcjs/${vmName}`]: { ...detail, vmName },
+      });
+      renderAt('/browser-vms/new');
+      if (video === 'CGA') {
+        fireEvent.change(await screen.findByLabelText('Search families and configurations'), {
+          target: { value: '640 KiB RAM, IBM CGA' },
+        });
+      }
+      fireEvent.change(await screen.findByLabelText('Hardware family'), {
+        target: { value: base.family },
+      });
+      const configs = screen.getByLabelText<HTMLSelectElement>('Configuration');
+      expect(configs.options).toHaveLength(2);
+      expect(configs.options[1]?.textContent).toContain(title);
+      expect(configs.options[1]?.textContent).toContain(`A: ${firstBay} KiB / B: 1200 KiB`);
+      expect(configs.options[1]?.textContent).not.toMatch(/HDD/);
+      fireEvent.change(configs, { target: { value: base.construction.deskProStorageGroup } });
+      const disk = screen.getByLabelText<HTMLSelectElement>(/Compatible storage configuration/);
+      const submit = screen.getByRole<HTMLButtonElement>('button', { name: 'Create private VM' });
+      expect(disk.options).toHaveLength(4);
+      if (video === 'CGA')
+        expect(screen.getByText('640 KiB conventional · 1 MiB total')).toBeTruthy();
+      expect(screen.getByText(/does not cover the empty slot/)).toBeTruthy();
+      fireEvent.change(disk, { target: { value: 'compaq-type-1' } });
+      expect(submit.disabled).toBe(true);
+      expect(
+        screen.getByText('This definition and runtime have not been qualified together.'),
+      ).toBeTruthy();
+      fireEvent.change(disk, { target: { value: 'compaq-type-2' } });
+      expect(screen.getByText('ABI 3 · Experimental')).toBeTruthy();
+      expect(screen.getByText(`A: ${firstBay} KiB, B: 1200 KiB`)).toBeTruthy();
+      fireEvent.change(screen.getByLabelText('VM name'), { target: { value: vmName } });
+      fireEvent.click(submit);
+      await waitFor(() => expect(api.callsTo('POST', '/browser/vms')).toHaveLength(1));
+      expect(api.callsTo('POST', '/browser/vms')[0]?.body).toMatchObject({
+        hardware: { profileId: type2.profileId, revision: type2.revision, tupleId: type2.tupleId },
+        diskTemplateId: 'compaq-type-2',
+        constructionDigest: type2.construction?.definitionDigest,
+      });
+    },
+  );
 
   it('binds administrative approval to the dry run and verifies state after an uncertain response, without retrying the write', async () => {
     const base = '/admin/browser-library/hardware/construction-qualification/batch';

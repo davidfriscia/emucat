@@ -6,7 +6,11 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+  browserCreatorConfigurationsSchema,
   canonicalPcx86Json,
+  constructionBrowserLaunchSchema,
+  constructionQualificationBatchSchema,
+  constructionQualificationReportSchema,
   pcx86Compare,
   pcx86ConstructionSchema,
   pcx86FontRoutes,
@@ -615,6 +619,14 @@ it.skipIf(!extensionPath)(
         before.memberships,
       );
       const runtimeArchive = process.env.EMUCAT_ABI3_PRODUCTION_ARCHIVE;
+      const qualificationFiles = process.env.EMUCAT_DESKPRO_CREATOR_REVIEWS?.split(';');
+      if (
+        qualificationFiles &&
+        (!runtimeArchive || !priorReviewed || qualificationFiles.length !== 3)
+      )
+        throw new Error(
+          'Supply the B5c.2 runtime and all three reviewed DeskPro campaign packages',
+        );
       if (priorReviewed && runtimeArchive) {
         const pin = JSON.parse(
           await readFile(
@@ -675,6 +687,112 @@ it.skipIf(!extensionPath)(
             row?.floppyBays.map(({ mediaKiB }) => mediaKiB),
             definition.source.root,
           ).toEqual(expectedBays);
+        }
+        if (qualificationFiles) {
+          const app = await context.buildAnother({
+            browserEmulationEnabled: true,
+            browserLibraryMediaRoot: mediaRoot,
+            browserConstructionRuntime: constructionRuntime,
+          });
+          const client = new TestClient(app);
+          expect((await client.setup()).statusCode).toBe(201);
+          const entries = [];
+          for (const file of qualificationFiles) {
+            const evidence = constructionQualificationBatchSchema.parse(
+              JSON.parse(await readFile(file, 'utf8')),
+            );
+            const path = '/admin/browser-library/hardware/construction-qualification/batch';
+            const result = await client.request({
+              method: 'POST',
+              url: `${path}/dry-run`,
+              payload: evidence,
+            });
+            expect(result.statusCode, result.body).toBe(200);
+            const plan = constructionQualificationReportSchema.parse(result.json());
+            expect(plan.conflicts).toEqual([]);
+            const published = await client.request({
+              method: 'POST',
+              url: `${path}/publish`,
+              payload: {
+                evidence,
+                approveSha256: plan.packageSha256,
+                revisionImpactSha256: plan.revisionImpactSha256,
+              },
+            });
+            expect(published.statusCode, published.body).toBe(200);
+            expect(constructionQualificationReportSchema.parse(published.json()).verified).toBe(
+              true,
+            );
+            entries.push(
+              ...evidence.entries.filter(({ diskTemplateId }) =>
+                ['compaq-type-1', 'compaq-type-2', 'compaq-type-5'].includes(diskTemplateId ?? ''),
+              ),
+            );
+          }
+          const items = [];
+          let offset: number | null = 0;
+          while (offset !== null) {
+            const result = await client.get(`/browser/configurations?offset=${offset}`);
+            expect(result.statusCode, result.body).toBe(200);
+            const page = browserCreatorConfigurationsSchema.parse(result.json());
+            items.push(...page.items);
+            offset = page.nextOffset;
+          }
+          expect(entries).toHaveLength(21);
+          const recipeGroups = new Set();
+          for (const {
+            profileId,
+            revision,
+            tupleId,
+            definitionDigest,
+            diskTemplateId,
+          } of entries) {
+            const item = items.find(
+              (item) =>
+                item.profileId === profileId &&
+                item.revision === revision &&
+                item.tupleId === tupleId &&
+                item.construction?.definitionDigest === definitionDigest,
+            );
+            expect(item, tupleId).toMatchObject({ qualification: 'validated', reasons: [] });
+            expect(item?.construction?.deskProStorageGroup, tupleId).toBeTruthy();
+            recipeGroups.add(item?.construction?.deskProStorageGroup);
+            const disks = item?.diskSlots[0]?.templates;
+            expect(
+              disks?.map(({ id }) => id),
+              tupleId,
+            ).toEqual([diskTemplateId]);
+            const vmName = `Creator matrix ${tupleId}`;
+            const binding = { profileId, revision, tupleId };
+            const result = await client.request({
+              method: 'POST',
+              url: '/browser/vms',
+              payload: {
+                emulatorType: 'pcjs',
+                vmName,
+                displayName: null,
+                description: null,
+                hardware: binding,
+                constructionDigest: definitionDigest,
+                diskTemplateId,
+              },
+            });
+            expect(result.statusCode, result.body).toBe(201);
+            const launch = await client.get(
+              `/browser/vms/pcjs/${encodeURIComponent(vmName)}/launch`,
+            );
+            expect(launch.statusCode, launch.body).toBe(200);
+            const descriptor = constructionBrowserLaunchSchema.parse(launch.json());
+            expect(descriptor.binding).toEqual({ ...binding, definitionDigest });
+            expect(descriptor.media.hardDisk?.slots[0]?.selected).toMatchObject({
+              id: diskTemplateId,
+              chs: disks?.[0]?.chs,
+            });
+          }
+          expect(recipeGroups.size).toBe(7);
+          await writeFile(join(output, 'deskpro-creator-inventory.json'), JSON.stringify(items), {
+            flag: 'wx',
+          });
         }
       }
       await writeFile(join(output, 'b5f3-crosswalk-report.json'), JSON.stringify(report), {

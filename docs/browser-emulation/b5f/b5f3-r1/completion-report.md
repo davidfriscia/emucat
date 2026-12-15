@@ -21,3 +21,6 @@ representative configurations recorded in the test report.
 See [regression results](test-report.md) and the [MARS runbook](deployment-runbook.md)
 for private package checksums, setup, reconciliation, acceptance and recovery.
 No live installation or publication of qualifications was performed by the implementation.
+
+The [CGA Creator follow-up](creator-cga-fix.md) restores the 640 KiB identification
+without changing the exact R1 hardware and HDD bindings.

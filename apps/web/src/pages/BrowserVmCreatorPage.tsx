@@ -43,6 +43,7 @@ export function BrowserHardwareSummary({
 }) {
   const { cpu, cpuHz, conventionalBytes, extendedBytes, video, qualification, construction } =
     configuration;
+  const conventionalLabel = conventionalMemoryLabel(configuration);
   return (
     <>
       <p className="mb-2">
@@ -70,7 +71,9 @@ export function BrowserHardwareSummary({
           <dt>Memory</dt>
           <dd>
             {construction?.memoryBytes
-              ? memoryLabel(construction.memoryBytes)
+              ? conventionalLabel && construction.memoryBytes !== conventionalBytes
+                ? `${conventionalLabel} conventional · ${memoryLabel(construction.memoryBytes)} total`
+                : memoryLabel(construction.memoryBytes)
               : conventionalBytes === null
                 ? 'Unknown'
                 : `${conventionalBytes / 1024} KiB conventional${extendedBytes ? ` + ${extendedBytes / 1024} KiB extended` : ''}`}
@@ -151,6 +154,11 @@ const keyOf = (item: BrowserCreatorConfiguration) =>
 
 const memoryLabel = (bytes: number) =>
   bytes % (1024 * 1024) === 0 ? `${bytes / (1024 * 1024)} MiB` : `${bytes / 1024} KiB`;
+const conventionalMemoryLabel = ({
+  conventionalBytes,
+  extendedBytes,
+}: BrowserCreatorConfiguration) =>
+  extendedBytes === 0 && conventionalBytes ? memoryLabel(conventionalBytes) : null;
 const storageGroup = (item: BrowserCreatorConfiguration) => item.construction?.deskProStorageGroup;
 const configurationKey = (item: BrowserCreatorConfiguration) => storageGroup(item) ?? keyOf(item);
 const available = (item: BrowserCreatorConfiguration) => item.reasons.length === 0;
@@ -160,7 +168,7 @@ function configurationLabel(item: BrowserCreatorConfiguration) {
   const title =
     construction?.deskProStorageGroup && construction.memoryBytes
       ? [
-          `${memoryLabel(construction.memoryBytes)} RAM`,
+          `${conventionalMemoryLabel(item) ?? memoryLabel(construction.memoryBytes)} RAM`,
           item.video && `IBM ${item.video}`,
           construction.biosRevision,
           construction.keyboard.toUpperCase(),
