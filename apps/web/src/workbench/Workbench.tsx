@@ -24,7 +24,7 @@ import { WorkbenchIcon, type WorkbenchIconName } from './WorkbenchIcon';
 import { LocalMediaRepository } from './local-media';
 import { compatibleFloppy, personalFormats } from './personal-media';
 import { PersonalLibrary, SessionMediaPool, StorageManager } from './StorageTools';
-import { constructionScanBytes, scanBytes } from './pcx86-input';
+import { workbenchScanBytes } from './pcx86-input';
 import { useWorkbenchSession } from './session';
 import { driveIndices, driveLabels, type DriveIndex } from './adapter';
 import './workbench.css';
@@ -167,6 +167,7 @@ function Menu({ label, children }: { label: string; children: ReactNode }) {
 
 function ToolWindow({
   tool,
+  title,
   point,
   layer,
   active,
@@ -183,6 +184,7 @@ function ToolWindow({
   children,
 }: {
   tool: Tool;
+  title?: string;
   point: Point;
   layer: number;
   active: boolean;
@@ -222,7 +224,7 @@ function ToolWindow({
           {onLower && <button onClick={onLower}>Lower</button>}
           <button onClick={() => hide(true)}>Close</button>
         </Menu>
-        <strong>{tool === 'keyboard' ? 'Virtual Keyboard — US ANSI 101' : tools[tool]}</strong>
+        <strong>{title ?? tools[tool]}</strong>
       </header>
       {children}
       {!maximized &&
@@ -401,6 +403,7 @@ export function Workbench({
     storage: 'closed',
   });
   const [physical, setPhysical] = useState(false);
+  const [physicalKeys, setPhysicalKeys] = useState<readonly string[]>([]);
   const [keyboardEpoch, setKeyboardEpoch] = useState(0);
   const [keyboardSize, setKeyboardSize] = useState<KeyboardSize>('Standard');
   const [keyboardLayout, setKeyboardLayout] = useState<KeyboardLayout>(() => {
@@ -461,6 +464,7 @@ export function Workbench({
   const clearInput = useCallback(() => {
     captured.current = false;
     heldPhysical.current.clear();
+    setPhysicalKeys([]);
     setPhysical(false);
     setKeyboardEpoch((value) => value + 1);
     releaseRef.current();
@@ -541,12 +545,23 @@ export function Workbench({
         event.currentTarget.blur();
         return;
       }
-      const scan = (pressed: boolean) =>
-        construction ? constructionScanBytes(code, pressed, keyboard) : scanBytes(code, pressed);
-      if (event.metaKey || !scan(true).length) return;
-      if (scan(false).length) heldPhysical.current.add(code);
-    } else if (!heldPhysical.current.delete(code)) {
-      return;
+      if (event.metaKey || !workbenchScanBytes(code, true, !!construction, keyboard).length) return;
+      // A repeat from before blur must not become a new make on recapture.
+      if (event.repeat && !heldPhysical.current.has(code)) {
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
+      if (
+        !heldPhysical.current.has(code) &&
+        workbenchScanBytes(code, false, !!construction, keyboard).length
+      ) {
+        heldPhysical.current.add(code);
+        setPhysicalKeys([...heldPhysical.current]);
+      }
+    } else {
+      if (!heldPhysical.current.delete(code)) return;
+      setPhysicalKeys([...heldPhysical.current]);
     }
     event.preventDefault();
     event.stopPropagation();
@@ -679,6 +694,11 @@ export function Workbench({
     return (
       <ToolWindow
         tool={tool}
+        {...(tool === 'keyboard'
+          ? {
+              title: `Virtual Keyboard — ${keyboard === 'iso102' && keyboardLayout === 'ISO' ? 'ISO 102' : 'US ANSI 101'}`,
+            }
+          : {})}
         point={location}
         width={actual}
         {...(resizable && height
@@ -1066,6 +1086,8 @@ export function Workbench({
             active={active}
             leds={guest.status?.leds ?? null}
             send={guest.key}
+            accepts={(code) => workbenchScanBytes(code, true, !!construction, keyboard).length > 0}
+            physicalKeys={physicalKeys}
             size={keyboardSize}
             onSize={setKeyboardSize}
             layout={keyboard === 'iso102' ? keyboardLayout : 'ANSI'}

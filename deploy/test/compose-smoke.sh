@@ -199,9 +199,9 @@ check "no container is privileged" test "$(inspect "$api" '{{.HostConfig.Privile
 check "all capabilities dropped" has "$(inspect "$api" '{{.HostConfig.CapDrop}}')" 'ALL'
 mounts=$(inspect "$api" '{{range .Mounts}}{{.Destination}}:{{.RW}} {{end}}')
 check "no Docker socket in the API" bash -c "! grep -q docker.sock <<<'$mounts'"
-check "API mounts only private browser media, screenshots, notes, transfers, the socket directory, repository SSH and token" \
+check "API mounts only private browser media, Software Library, screenshots, notes, transfers, the socket directory, repository SSH and token" \
   test "$(tr ' ' '\n' <<<"$mounts" | grep -v '^$' | sort | tr '\n' ' ')" = \
-  "/data/browser-media:true /data/notes:true /data/storage:true /data/transfers:true /run/emucat-deployer:false /run/secrets/deployer_token:false /run/secrets/repository-ssh:false "
+  "/data/browser-media:true /data/notes:true /data/software-library:true /data/storage:true /data/transfers:true /run/emucat-deployer:false /run/secrets/deployer_token:false /run/secrets/repository-ssh:false "
 check "the API port is not published" test -z "$(inspect "$api" '{{range $p, $b := .NetworkSettings.Ports}}{{if $b}}{{$p}}{{end}}{{end}}')"
 check "the ingress is bound to the configured address only" \
   has "$(docker port "$web")" "127.0.0.1:$http_port"

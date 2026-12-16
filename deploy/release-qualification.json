@@ -1,14 +1,12 @@
 {
   "version": 1,
-  "release": "B5c.2/B5c.3",
-  "packageSha256": "d37631fe97a6f82fd030d9d1d5178d9b4875bd95f3bd13427caafcd2f0482232",
-  "revisionImpactSha256": "1194d47ad00e296e51a6ae380eb0e1c037d8611f234c36993456df7122389057",
+  "release": "B5f.4",
+  "packageSha256": "37185e87d634efd146367506c5732b9fbfe6478ce01da5fbaad5036c4e53c0fc",
+  "revisionImpactSha256": "b71d5e4d96119c463c0a6400e566bcbdc4a0912ef6ec174b99a2e884dca613b2",
   "experimental": 16,
-  "validated": 8,
+  "validated": 26,
   "additions": [
-    "profile-6035f0f34b14e396c98a/1/config-9a0ae2bc1b7e47cab38d",
-    "profile-66b7656e4ef34c6683fb/1/config-0a9c22d99c887f08c521",
-    "profile-8f522536ab989c834b4d/1/config-b2d8fe534dbf274e52ee",
-    "profile-e2012c756fd1cfed29e6/1/config-c76dc7fc3c82e2871e39"
+    "profile-9ca2f8ef45bb51cc5358/1/config-b45ca793cb6eeed2eaa3",
+    "profile-a62c82a9687f47525c55/1/config-78932b0cc9b38a949776"
   ]
 }

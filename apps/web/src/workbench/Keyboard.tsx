@@ -195,6 +195,8 @@ export function Keyboard({
   active,
   leds,
   send,
+  accepts,
+  physicalKeys = [],
   size,
   onSize,
   layout = 'ANSI',
@@ -203,6 +205,8 @@ export function Keyboard({
   active: boolean;
   leds: number | null;
   send: (id: string, down: boolean) => void;
+  accepts?: (id: string) => boolean;
+  physicalKeys?: readonly string[];
   size: KeyboardSize;
   onSize: (size: KeyboardSize) => void;
   layout?: KeyboardLayout;
@@ -276,10 +280,10 @@ export function Keyboard({
           <button
             key={id}
             type="button"
-            disabled={!active}
+            disabled={!active || accepts?.(id) === false}
             aria-label={label}
             aria-pressed={modifier(id) ? latched.includes(id) : undefined}
-            data-pressed={pressed === id || latched.includes(id)}
+            data-pressed={pressed === id || latched.includes(id) || physicalKeys.includes(id)}
             data-iso-enter={isoEnter || undefined}
             style={{
               left: `${x / 7.01}%`,

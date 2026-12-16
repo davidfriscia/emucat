@@ -44,13 +44,50 @@ it.each([
   ['AltRight', 0x38],
   ['NumpadEnter', 0x1c],
   ['NumpadDivide', 0x35],
-])('sends extended %s only to the enhanced construction models', (code, make) => {
+])('limits extended %s to the applicable construction models', (code, make) => {
   for (const model of ['us101', 'iso102']) {
     expect(constructionScanBytes(code, true, model)).toEqual([0xe0, make]);
     expect(constructionScanBytes(code, false, model)).toEqual([0xe0, make | 0x80]);
   }
-  expect(constructionScanBytes(code, true, 'us84')).toEqual([]);
-  expect(constructionScanBytes(code, false, 'us84')).toEqual([]);
+  const cursor = code.startsWith('Arrow');
+  expect(constructionScanBytes(code, true, 'us84')).toEqual(cursor ? [0xe0, make] : []);
+  expect(constructionScanBytes(code, false, 'us84')).toEqual(cursor ? [0xe0, make | 0x80] : []);
+  expect(constructionScanBytes(code, true, 'us83')).toEqual([]);
+});
+
+it.each([11, 12])('keeps F%s gated by the declared hardware model', (number) => {
+  const byte = number === 11 ? 0x57 : 0x58;
+  for (const model of ['us101', 'iso102']) {
+    expect(constructionScanBytes(`F${number}`, true, model)).toEqual([byte]);
+    expect(constructionScanBytes(`F${number}`, false, model)).toEqual([byte | 0x80]);
+  }
+  expect(constructionScanBytes(`F${number}`, true, 'us84')).toEqual([]);
+});
+
+it('disables unsupported caps on US84 and reflects held host cursor input', () => {
+  const send = vi.fn();
+  render(
+    <Keyboard
+      active
+      leds={null}
+      send={send}
+      size="Standard"
+      onSize={vi.fn()}
+      accepts={(code) => constructionScanBytes(code, true, 'us84').length > 0}
+      physicalKeys={['ArrowUp']}
+    />,
+  );
+  const up = screen.getByRole<HTMLButtonElement>('button', { name: 'Up Arrow' });
+  const f12 = screen.getByRole<HTMLButtonElement>('button', { name: 'F12' });
+  expect(up.disabled).toBe(false);
+  expect(up.dataset.pressed).toBe('true');
+  expect(f12.disabled).toBe(true);
+  fireEvent.click(f12);
+  fireEvent.click(up);
+  expect(send.mock.calls).toEqual([
+    ['ArrowUp', true],
+    ['ArrowUp', false],
+  ]);
 });
 
 it('preserves keypad scans and sends the distinct ISO key only to ISO 102', () => {

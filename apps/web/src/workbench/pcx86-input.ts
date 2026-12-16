@@ -20,6 +20,7 @@ const extended = new Map(
     Delete: 0x53,
   }),
 );
+const cursorKeys = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
 
 export function scanBytes(code: string, down: boolean): number[] {
   if (code === 'Pause') return down ? [0xe1, 0x1d, 0x45, 0xe1, 0x9d, 0xc5] : [];
@@ -34,12 +35,23 @@ export function scanBytes(code: string, down: boolean): number[] {
 export function constructionScanBytes(code: string, down: boolean, keyboard: string | undefined) {
   if (code === 'IntlBackslash') return keyboard === 'iso102' ? [down ? 0x56 : 0xd6] : [];
   const keys = scanBytes(code, down);
+  // The AT path accepts dedicated cursor scans without aliasing the numeric keypad.
   return keyboard === 'us101' ||
     keyboard === 'iso102' ||
+    (keyboard === 'us84' && cursorKeys.has(code)) ||
     ((keyboard === 'us83' || keyboard === 'us84') &&
       keys.length === 1 &&
       code !== 'F11' &&
       code !== 'F12')
     ? keys
     : [];
+}
+
+export function workbenchScanBytes(
+  code: string,
+  down: boolean,
+  construction: boolean,
+  keyboard: string | undefined,
+) {
+  return construction ? constructionScanBytes(code, down, keyboard) : scanBytes(code, down);
 }

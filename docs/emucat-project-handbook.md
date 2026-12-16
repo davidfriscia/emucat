@@ -87,6 +87,8 @@ runtime admission and guest qualification remain independent.
 [B5f.3-R1](browser-emulation/b5f/b5f3-r1/completion-report.md) replaces the Creator's profile
 selector with a two-level family/configuration view. Its DeskPro HDD choices bind to exact,
 independently qualified constructions; published revisions and the runtime pins are unchanged.
+[B5f.4](browser-emulation/b5f/b5f4/completion-report.md) restores dedicated cursor input on
+existing US84 bindings and stages an independently requalified ABI 3 runtime for owner activation.
 The intended B5c.2 rollout from B5c.1 uses the [B5c.3 bootstrap and owner runbook](browser-emulation/b5c/b5c3-mars-runbook.md).
 [ADR 0074](decisions/0074-approved-operator-deployments.md) describes `emucatctl`'s exact-commit
 CLI refresh, quiescent backup, audited qualification and recovery. The policy and disposable
