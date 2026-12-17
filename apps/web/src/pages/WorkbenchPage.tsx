@@ -171,6 +171,7 @@ function OwnedWorkbench({ vm, accountId }: { vm: BrowserVmIdentity; accountId: s
   }
   return (
     <Workbench
+      key={state.data.launch.storageIdentity?.vmId ?? vm.vmName}
       vm={vm}
       accountId={accountId}
       launch={state.data.launch}

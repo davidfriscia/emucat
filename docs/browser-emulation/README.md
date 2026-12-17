@@ -48,5 +48,6 @@ qualification evidence and the current v1 package requirements are not changed b
 - **B5f.3:** [DeskPro hardware and enhanced keyboard implementation](b5f/b5f3/b5f3-completion-report.md), including exact catalog scopes and activation gates.
 - **B5f.3-R1:** [Two-level Creator and DeskPro HDD parity](b5f/b5f3-r1/completion-report.md), with [hardware scope](b5f/b5f3-r1/hdd-compatibility.md) and [MARS deployment](b5f/b5f3-r1/deployment-runbook.md).
 - **B5f.4:** [Enhanced keyboard and ABI 3 consolidation](b5f/b5f4/completion-report.md), with [owner acceptance](b5f/b5f4/owner-acceptance.md) and [MARS update](b5f/b5f4/mars-runbook.md).
+- **B5f.4-R1:** [Hardware-specific Virtual Keyboard](b5f/b5f4-r1/completion-report.md), including capability boundaries, Chromium comparison, and the MARS app-only update.
 
 Accepted ADRs: [0067 dual execution](../decisions/0067-dual-vm-execution-model.md), [0068 private first](../decisions/0068-private-first-browser-execution.md), [0069 explicit persistence](../decisions/0069-explicit-browser-media-persistence.md). **S** inspected source/artifact; **R** prior report/test (not rerun); **O** owner-verified; **P** approved design direction or proposed implementation detail, not an implemented result; **A** assumption; **U** unverified or missing. Historical paths are provenance, not runtime dependencies.

@@ -1,0 +1,205 @@
+@font-face {
+  font-family: 'Workbench Keyboard Sans';
+  src: url('./keyboard-data/fonts/LiberationSans-Regular.woff') format('woff');
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Workbench Keyboard Sans';
+  src: url('./keyboard-data/fonts/LiberationSans-Bold.woff') format('woff');
+  font-weight: 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Workbench Keyboard Symbols';
+  src: url('./keyboard-data/fonts/DejaVuSans-Symbols.woff') format('woff');
+  font-display: swap;
+}
+.wb-window[data-tool='keyboard'] {
+  box-sizing: border-box;
+  font:
+    12px 'Workbench Keyboard Sans',
+    'Workbench Keyboard Symbols',
+    sans-serif;
+}
+.wb-keyboard {
+  user-select: none;
+}
+.wb-window[data-tool='keyboard'] .wb-title > .wb-menu[open] {
+  z-index: 5;
+}
+.wb-keyboard-menu {
+  position: absolute;
+  inset: 25px 2px auto;
+  height: 23px;
+  display: flex;
+  align-items: center;
+  border-bottom: 2px groove var(--wb-surface);
+  z-index: 4;
+}
+.wb-keyboard-menu > .wb-menu > summary {
+  border: 0;
+  padding: 3px 8px;
+}
+.wb-keyboard-menu > .wb-menu[open] > summary {
+  background: var(--wb-active-title);
+  color: white;
+}
+.wb-keyboard-menu .wb-menu-items {
+  min-width: 174px;
+}
+.wb-keyboard-menu .wb-menu-items > :is(button, details > summary) {
+  display: flex;
+  min-height: 23px;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+}
+.wb-keyboard-menu .wb-menu-items > details > summary {
+  border-color: transparent;
+  padding-inline-start: 29px;
+}
+.wb-keyboard-menu .wb-menu-items > details:is([open], :hover) > summary,
+.wb-keyboard-menu .wb-menu-items > details > summary:focus-visible {
+  background: var(--wb-active-title);
+  color: white;
+}
+.wb-keyboard-menu [aria-checked]::before {
+  content: '';
+  width: 10px;
+  height: 10px;
+  border: 1px solid #403f39;
+  box-shadow: inset 1px 1px var(--wb-light);
+  background: var(--wb-surface);
+}
+.wb-keyboard-menu [role='menuitemradio']::before {
+  transform: rotate(45deg);
+}
+.wb-keyboard-menu [aria-checked='true']::before {
+  background: #49678d;
+}
+.wb-submenu-arrow {
+  margin-left: auto;
+  border: 4px solid transparent;
+  border-right-width: 0;
+  border-left-color: currentColor;
+}
+.wb-keyboard-actions {
+  position: absolute;
+  inset: 51px auto auto 10px;
+  height: 25px;
+  display: flex;
+  gap: 6px;
+}
+.wb-keyboard .wb-keyboard-actions button {
+  white-space: nowrap;
+  padding: 1px 3px;
+}
+.wb-keyboard .wb-keyboard-actions button:disabled {
+  color: var(--wb-shadow);
+  text-shadow: 1px 1px var(--wb-light);
+  opacity: 1;
+}
+.wb-keyboard-actions button:nth-child(1) {
+  width: 108px;
+}
+.wb-keyboard-actions button:nth-child(2) {
+  width: 72px;
+}
+.wb-keyboard-actions button:nth-child(3) {
+  width: 97px;
+}
+.wb-keyboard-actions button:nth-child(4) {
+  width: 116px;
+}
+.wb-keyboard-lamps {
+  position: absolute;
+  top: 55px;
+  right: 40px;
+  display: grid;
+  gap: 5px;
+  grid-template-columns: repeat(3, 73px);
+}
+.wb-keyboard-lamps span {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.wb-keyboard-lamps i {
+  width: 15px;
+  height: 15px;
+  border: 1px solid;
+  border-color: var(--wb-recessed-edge);
+  background: #96958a;
+  box-shadow: inset 0 0 0 3px #403f39;
+}
+.wb-keydeck {
+  position: absolute;
+  inset: 82px 3px 23px;
+  overflow: hidden;
+  background: #aaa79c;
+  box-shadow:
+    inset 2px 2px var(--wb-shadow),
+    inset -2px -2px var(--wb-light);
+  touch-action: none;
+}
+.wb-keyboard .wb-keydeck > button {
+  position: absolute;
+  display: block;
+  border: 0;
+  padding: 0;
+  background: none;
+  touch-action: none;
+}
+.wb-keyboard .wb-keydeck > button:disabled {
+  opacity: 1;
+}
+.wb-keydeck button:focus-visible {
+  outline: 1px dotted #243b59;
+  outline-offset: -5px;
+}
+.wb-keydeck svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.wb-disabled-legend {
+  filter: drop-shadow(0.5px 0.5px #f2efe3);
+}
+.wb-keyboard-status {
+  position: absolute;
+  inset: auto 3px 3px;
+  display: flex;
+  gap: 2px;
+  height: 17px;
+}
+.wb-keyboard-status span {
+  flex: 1 1 0;
+  min-width: max-content;
+  padding: 0 6px;
+  line-height: 17px;
+  white-space: nowrap;
+  box-shadow:
+    inset 1px 1px var(--wb-shadow),
+    inset -1px -1px var(--wb-light);
+}
+.wb-keyboard-status span:last-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.wb-keyboard[data-model='US84'][data-size='Standard'] .wb-keyboard-status span:first-child {
+  flex: 0 0 225px;
+}
+.wb-keyboard[data-model='US84'][data-size='Standard'] .wb-keyboard-status span:last-child {
+  flex: 0 0 435px;
+}
+.wb-window[data-tool='keyboard']:has(.wb-keyboard-notice) .wb-keyboard-status span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.wb-keyboard-notice {
+  position: absolute;
+  inset: 58px 8px auto;
+}

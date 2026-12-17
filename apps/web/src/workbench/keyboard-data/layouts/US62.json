@@ -1,0 +1,2836 @@
+{
+  "revision": "D5-R1.3",
+  "status": "draft-owner-review",
+  "keyboardModelIdentifier": "US62",
+  "pcjsModelIdentifier": null,
+  "historicalModel": "IBM PCjr 62-key cordless",
+  "legendReference": "IBM US English cordless overlay, adapted to workstation keycaps; Alt and Fn tertiary legends retained.",
+  "keyCount": 62,
+  "coordinateSystem": {
+    "origin": "upper-left occupied keyboard grid",
+    "unit": "1 standard key pitch; x right, y down",
+    "width": 16.5,
+    "height": 5,
+    "outlineCoordinates": "relative to key bounding-box origin; implicitly closed clockwise orthogonal polygon; inset does not alter occupied geometry"
+  },
+  "standardPreview": {
+    "keyPitchCssPixels": 44,
+    "keyGapCssPixels": 3,
+    "windowCssWidth": 750,
+    "windowCssHeight": 344
+  },
+  "scalingProfiles": {
+    "Compact": 0.8,
+    "Standard": 1,
+    "Large": 1.18
+  },
+  "indicators": {
+    "hardware": [],
+    "preferredSource": "guest-authoritative LED state only if exposed by validated adapter",
+    "fallback": "explicitly marked simulated lock state or unknown; never infer from host LEDs",
+    "previewState": "not-applicable",
+    "colors": {
+      "on": "#72B35D",
+      "off": "#4C5149",
+      "unknown": "#96958A"
+    }
+  },
+  "inputContract": "Position-based model-specific binding; legends are not character injection. No host remapping. Verify actual bridge and chords; do not promote upstream names to runtime validation.",
+  "runtimeBaseline": {
+    "emucat": "9e591154d02d97edaf53403c102cfd2dce78cc4d",
+    "pcjsFork": "66bf9c592e9384d2c14482b197c2a63bd6c1d482",
+    "runtime": "pcx86-emucat-abi3-b5f4",
+    "evidence": "Owner-supplied B5f.4 baseline; fork and application source not independently inspected in this design phase."
+  },
+  "modelCapability": "Historical-only model: upstream US62 XML references only Esc; no complete KeyboardX86 US62 model established. Exact EmuCat fork status unverified.",
+  "commands": [
+    {
+      "label": "Ctrl + Alt + Del",
+      "physicalKeyIds": [
+        "ControlLeft",
+        "AltLeft",
+        "Delete"
+      ],
+      "availability": "unqualified-model",
+      "detail": null
+    },
+    {
+      "label": "Ctrl + C",
+      "physicalKeyIds": [
+        "ControlLeft",
+        "KeyC"
+      ],
+      "availability": "unqualified-model",
+      "detail": null
+    },
+    {
+      "label": "Ctrl + Break",
+      "physicalKeyIds": [
+        "Fn",
+        "KeyB"
+      ],
+      "availability": "unqualified-model",
+      "detail": "IBM maps the 83-key Ctrl+Break function to Fn+B (without Ctrl). Do not dispatch unless exact equivalent validated."
+    },
+    {
+      "label": "Release all keys",
+      "physicalKeyIds": [],
+      "availability": "scoped-cleanup-only",
+      "detail": "Enable only when local held/latched/reflected state or a valid pending scoped release exists."
+    }
+  ],
+  "modelSpecificLimitations": [
+    "No physical function row, numeric keypad or lock LEDs.",
+    "Fn functions and Alt symbol overlays are historical, not runtime support. Fn+Shift+Esc toggles historical Function Lock; Alt+Fn+N selects numeric mode; no new software controls or lock lamps.",
+    "PCjr IDs are numbered physical positions, not adapter bindings. No virtual presses or physical highlights until model capability and individual positions validated.",
+    "Cordless overlay legend arrangement adapted to shared keycaps; widths/pitches quantized from diagram, not mechanical measurements."
+  ],
+  "historicalReferences": [
+    "IBM-PCJR",
+    "IBM-PCJR-GUIDE",
+    "PCJS-PCJR",
+    "PCJS-ENGINE",
+    "PCJS-CHIPSET"
+  ],
+  "preview": {
+    "modelStatus": "IBM PCjr · US62 · 62 keys",
+    "modifiersStatus": "Modifiers: None",
+    "inputStatus": "Input unavailable — unqualified model",
+    "commandEnabled": false
+  },
+  "keys": [
+    {
+      "keyId": "Escape",
+      "primaryLegend": "Esc",
+      "secondaryLegend": null,
+      "displayLines": [
+        "Esc"
+      ],
+      "x": 0,
+      "y": 0,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "system",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "historical-position",
+        "value": "IBM-PCjr-01"
+      },
+      "hardwareAvailability": [
+        "US62"
+      ],
+      "historicalPosition": 1
+    },
+    {
+      "keyId": "Digit1",
+      "primaryLegend": "1",
+      "secondaryLegend": "!",
+      "displayLines": [
+        "!",
+        "1",
+        "F1"
+      ],
+      "x": 1,
+      "y": 0,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "historical-position",
+        "value": "IBM-PCjr-02"
+      },
+      "hardwareAvailability": [
+        "US62"
+      ],
+      "alternateLegends": [
+        {
+          "modifier": "Fn",
+          "legend": "F1"
+        }
+      ],
+      "historicalPosition": 2
+    },
+    {
+      "keyId": "Digit2",
+      "primaryLegend": "2",
+      "secondaryLegend": "@",
+      "displayLines": [
+        "@",
+        "2",
+        "F2"
+      ],
+      "x": 2,
+      "y": 0,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "historical-position",
+        "value": "IBM-PCjr-03"
+      },
+      "hardwareAvailability": [
+        "US62"
+      ],
+      "alternateLegends": [
+        {
+          "modifier": "Fn",
+          "legend": "F2"
+        }
+      ],
+      "historicalPosition": 3
+    },
+    {
+      "keyId": "Digit3",
+      "primaryLegend": "3",
+      "secondaryLegend": "#",
+      "displayLines": [
+        "#",
+        "3",
+        "F3"
+      ],
+      "x": 3,
+      "y": 0,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "historical-position",
+        "value": "IBM-PCjr-04"
+      },
+      "hardwareAvailability": [
+        "US62"
+      ],
+      "alternateLegends": [
+        {
+          "modifier": "Fn",
+          "legend": "F3"
+        }
+      ],
+      "historicalPosition": 4
+    },
+    {
+      "keyId": "Digit4",
+      "primaryLegend": "4",
+      "secondaryLegend": "$",
+      "displayLines": [
+        "$",
+        "4",
+        "F4"
+      ],
+      "x": 4,
+      "y": 0,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "historical-position",
+        "value": "IBM-PCjr-05"
+      },
+      "hardwareAvailability": [
+        "US62"
+      ],
+      "alternateLegends": [
+        {
+          "modifier": "Fn",
+          "legend": "F4"
+        }
+      ],
+      "historicalPosition": 5
+    },
+    {
+      "keyId": "Digit5",
+      "primaryLegend": "5",
+      "secondaryLegend": "%",
+      "displayLines": [
+        "%",
+        "5",
+        "F5"
+      ],
+      "x": 5,
+      "y": 0,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "historical-position",
+        "value": "IBM-PCjr-06"
+      },
+      "hardwareAvailability": [
+        "US62"
+      ],
+      "alternateLegends": [
+        {
+          "modifier": "Fn",
+          "legend": "F5"
+        }
+      ],
+      "historicalPosition": 6
+    },
+    {
+      "keyId": "Digit6",
+      "primaryLegend": "6",
+      "secondaryLegend": "^",
+      "displayLines": [
+        "^",
+        "6",
+        "F6"
+      ],
+      "x": 6,
+      "y": 0,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "historical-position",
+        "value": "IBM-PCjr-07"
+      },
+      "hardwareAvailability": [
+        "US62"
+      ],
+      "alternateLegends": [
+        {
+          "modifier": "Fn",
+          "legend": "F6"
+        }
+      ],
+      "historicalPosition": 7
+    },
+    {
+      "keyId": "Digit7",
+      "primaryLegend": "7",
+      "secondaryLegend": "&",
+      "displayLines": [
+        "&",
+        "7",
+        "F7"
+      ],
+      "x": 7,
+      "y": 0,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "historical-position",
+        "value": "IBM-PCjr-08"
+      },
+      "hardwareAvailability": [
+        "US62"
+      ],
+      "alternateLegends": [
+        {
+          "modifier": "Fn",
+          "legend": "F7"
+        }
+      ],
+      "historicalPosition": 8
+    },
+    {
+      "keyId": "Digit8",
+      "primaryLegend": "8",
+      "secondaryLegend": "*",
+      "displayLines": [
+        "*",
+        "8",
+        "F8"
+      ],
+      "x": 8,
+      "y": 0,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "historical-position",
+        "value": "IBM-PCjr-09"
+      },
+      "hardwareAvailability": [
+        "US62"
+      ],
+      "alternateLegends": [
+        {
+          "modifier": "Fn",
+          "legend": "F8"
+        }
+      ],
+      "historicalPosition": 9
+    },
+    {
+      "keyId": "Digit9",
+      "primaryLegend": "9",
+      "secondaryLegend": "(",
+      "displayLines": [
+        "(",
+        "9",
+        "F9"
+      ],
+      "x": 9,
+      "y": 0,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "historical-position",
+        "value": "IBM-PCjr-10"
+      },
+      "hardwareAvailability": [
+        "US62"
+      ],
+      "alternateLegends": [
+        {
+          "modifier": "Fn",
+          "legend": "F9"
+        }
+      ],
+      "historicalPosition": 10
+    },
+    {
+      "keyId": "Digit0",
+      "primaryLegend": "0",
+      "secondaryLegend": ")",
+      "displayLines": [
+        ")",
+        "0",
+        "F10"
+      ],
+      "x": 10,
+      "y": 0,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "historical-position",
+        "value": "IBM-PCjr-11"
+      },
+      "hardwareAvailability": [
+        "US62"
+      ],
+      "alternateLegends": [
+        {
+          "modifier": "Fn",
+          "legend": "F10"
+        }
+      ],
+      "historicalPosition": 11
+    },
+    {
+      "keyId": "Minus",
+      "primaryLegend": "-",
+      "secondaryLegend": "_",
+      "displayLines": [
+        "_",
+        "-"
+      ],
+      "x": 11,
+      "y": 0,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "historical-position",
+        "value": "IBM-PCjr-12"
+      },
+      "hardwareAvailability": [
+        "US62"
+      ],
+      "historicalPosition": 12
+    },
+    {
+      "keyId": "Equal",
+      "primaryLegend": "=",
+      "secondaryLegend": "+",
+      "displayLines": [
+        "+",
+        "="
+      ],
+      "x": 12,
+      "y": 0,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "historical-position",
+        "value": "IBM-PCjr-13"
+      },
+      "hardwareAvailability": [
+        "US62"
+      ],
+      "historicalPosition": 13
+    },
+    {
+      "keyId": "Backspace",
+      "primaryLegend": "Backspace",
+      "secondaryLegend": null,
+      "displayLines": [
+        "← Backspace"
+      ],
+      "x": 13,
+      "y": 0,
+      "width": 1.5,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1.5,
+          0
+        ],
+        [
+          1.5,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "editing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "historical-position",
+        "value": "IBM-PCjr-14"
+      },
+      "hardwareAvailability": [
+        "US62"
+      ],
+      "historicalPosition": 14
+    },
+    {
+      "keyId": "Fn",
+      "primaryLegend": "Fn",
+      "secondaryLegend": null,
+      "displayLines": [
+        "Fn"
+      ],
+      "x": 15,
+      "y": 0,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "modifier",
+      "modifierBehavior": "hardware-function-modifier-unqualified",
+      "inputIdentifier": {
+        "kind": "historical-position",
+        "value": "IBM-PCjr-15"
+      },
+      "hardwareAvailability": [
+        "US62"
+      ],
+      "historicalPosition": 15
+    },
+    {
+      "keyId": "Tab",
+      "primaryLegend": "Tab",
+      "secondaryLegend": null,
+      "displayLines": [
+        "Tab ↹"
+      ],
+      "x": 0,
+      "y": 1,
+      "width": 1.5,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1.5,
+          0
+        ],
+        [
+          1.5,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "editing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "historical-position",
+        "value": "IBM-PCjr-16"
+      },
+      "hardwareAvailability": [
+        "US62"
+      ],
+      "historicalPosition": 16
+    },
+    {
+      "keyId": "KeyQ",
+      "primaryLegend": "Q",
+      "secondaryLegend": null,
+      "displayLines": [
+        "Q",
+        "Pause"
+      ],
+      "x": 1.5,
+      "y": 1,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "historical-position",
+        "value": "IBM-PCjr-17"
+      },
+      "hardwareAvailability": [
+        "US62"
+      ],
+      "alternateLegends": [
+        {
+          "modifier": "Fn",
+          "legend": "Pause"
+        }
+      ],
+      "historicalPosition": 17
+    },
+    {
+      "keyId": "KeyW",
+      "primaryLegend": "W",
+      "secondaryLegend": null,
+      "displayLines": [
+        "W"
+      ],
+      "x": 2.5,
+      "y": 1,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "historical-position",
+        "value": "IBM-PCjr-18"
+      },
+      "hardwareAvailability": [
+        "US62"
+      ],
+      "historicalPosition": 18
+    },
+    {
+      "keyId": "KeyE",
+      "primaryLegend": "E",
+      "secondaryLegend": null,
+      "displayLines": [
+        "E",
+        "Echo"
+      ],
+      "x": 3.5,
+      "y": 1,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "historical-position",
+        "value": "IBM-PCjr-19"
+      },
+      "hardwareAvailability": [
+        "US62"
+      ],
+      "alternateLegends": [
+        {
+          "modifier": "Fn",
+          "legend": "Echo"
+        }
+      ],
+      "historicalPosition": 19
+    },
+    {
+      "keyId": "KeyR",
+      "primaryLegend": "R",
+      "secondaryLegend": null,
+      "displayLines": [
+        "R"
+      ],
+      "x": 4.5,
+      "y": 1,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "historical-position",
+        "value": "IBM-PCjr-20"
+      },
+      "hardwareAvailability": [
+        "US62"
+      ],
+      "historicalPosition": 20
+    },
+    {
+      "keyId": "KeyT",
+      "primaryLegend": "T",
+      "secondaryLegend": null,
+      "displayLines": [
+        "T"
+      ],
+      "x": 5.5,
+      "y": 1,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "historical-position",
+        "value": "IBM-PCjr-21"
+      },
+      "hardwareAvailability": [
+        "US62"
+      ],
+      "historicalPosition": 21
+    },
+    {
+      "keyId": "KeyY",
+      "primaryLegend": "Y",
+      "secondaryLegend": null,
+      "displayLines": [
+        "Y"
+      ],
+      "x": 6.5,
+      "y": 1,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "historical-position",
+        "value": "IBM-PCjr-22"
+      },
+      "hardwareAvailability": [
+        "US62"
+      ],
+      "historicalPosition": 22
+    },
+    {
+      "keyId": "KeyU",
+      "primaryLegend": "U",
+      "secondaryLegend": null,
+      "displayLines": [
+        "U"
+      ],
+      "x": 7.5,
+      "y": 1,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "historical-position",
+        "value": "IBM-PCjr-23"
+      },
+      "hardwareAvailability": [
+        "US62"
+      ],
+      "historicalPosition": 23
+    },
+    {
+      "keyId": "KeyI",
+      "primaryLegend": "I",
+      "secondaryLegend": null,
+      "displayLines": [
+        "I"
+      ],
+      "x": 8.5,
+      "y": 1,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "historical-position",
+        "value": "IBM-PCjr-24"
+      },
+      "hardwareAvailability": [
+        "US62"
+      ],
+      "historicalPosition": 24
+    },
+    {
+      "keyId": "KeyO",
+      "primaryLegend": "O",
+      "secondaryLegend": null,
+      "displayLines": [
+        "O"
+      ],
+      "x": 9.5,
+      "y": 1,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "historical-position",
+        "value": "IBM-PCjr-25"
+      },
+      "hardwareAvailability": [
+        "US62"
+      ],
+      "historicalPosition": 25
+    },
+    {
+      "keyId": "KeyP",
+      "primaryLegend": "P",
+      "secondaryLegend": null,
+      "displayLines": [
+        "P",
+        "PrtSc"
+      ],
+      "x": 10.5,
+      "y": 1,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "historical-position",
+        "value": "IBM-PCjr-26"
+      },
+      "hardwareAvailability": [
+        "US62"
+      ],
+      "alternateLegends": [
+        {
+          "modifier": "Fn",
+          "legend": "PrtSc"
+        }
+      ],
+      "historicalPosition": 26
+    },
+    {
+      "keyId": "BracketLeft",
+      "primaryLegend": "[",
+      "secondaryLegend": "{",
+      "displayLines": [
+        "{",
+        "[",
+        "|"
+      ],
+      "x": 11.5,
+      "y": 1,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "historical-position",
+        "value": "IBM-PCjr-27"
+      },
+      "hardwareAvailability": [
+        "US62"
+      ],
+      "alternateLegends": [
+        {
+          "modifier": "Alt",
+          "legend": "|"
+        }
+      ],
+      "historicalPosition": 27
+    },
+    {
+      "keyId": "BracketRight",
+      "primaryLegend": "]",
+      "secondaryLegend": "}",
+      "displayLines": [
+        "}",
+        "]",
+        "~"
+      ],
+      "x": 12.5,
+      "y": 1,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "historical-position",
+        "value": "IBM-PCjr-28"
+      },
+      "hardwareAvailability": [
+        "US62"
+      ],
+      "alternateLegends": [
+        {
+          "modifier": "Alt",
+          "legend": "~"
+        }
+      ],
+      "historicalPosition": 28
+    },
+    {
+      "keyId": "Enter",
+      "primaryLegend": "Enter",
+      "secondaryLegend": null,
+      "displayLines": [
+        "↵"
+      ],
+      "x": 12.75,
+      "y": 1,
+      "width": 1.75,
+      "height": 2,
+      "shape": "stepped-enter-pcjr",
+      "outline": [
+        [
+          0.75,
+          0
+        ],
+        [
+          1.75,
+          0
+        ],
+        [
+          1.75,
+          2
+        ],
+        [
+          0,
+          2
+        ],
+        [
+          0,
+          1
+        ],
+        [
+          0.75,
+          1
+        ]
+      ],
+      "category": "editing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "historical-position",
+        "value": "IBM-PCjr-29"
+      },
+      "hardwareAvailability": [
+        "US62"
+      ],
+      "legendCenter": [
+        0.875,
+        1.5
+      ],
+      "historicalPosition": 29
+    },
+    {
+      "keyId": "ControlLeft",
+      "primaryLegend": "Ctrl",
+      "secondaryLegend": null,
+      "displayLines": [
+        "Ctrl"
+      ],
+      "x": 0,
+      "y": 2,
+      "width": 1.5,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1.5,
+          0
+        ],
+        [
+          1.5,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "modifier",
+      "modifierBehavior": "shared-modifier-policy",
+      "inputIdentifier": {
+        "kind": "historical-position",
+        "value": "IBM-PCjr-30"
+      },
+      "hardwareAvailability": [
+        "US62"
+      ],
+      "historicalPosition": 30
+    },
+    {
+      "keyId": "KeyA",
+      "primaryLegend": "A",
+      "secondaryLegend": null,
+      "displayLines": [
+        "A"
+      ],
+      "x": 1.75,
+      "y": 2,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "historical-position",
+        "value": "IBM-PCjr-31"
+      },
+      "hardwareAvailability": [
+        "US62"
+      ],
+      "historicalPosition": 31
+    },
+    {
+      "keyId": "KeyS",
+      "primaryLegend": "S",
+      "secondaryLegend": null,
+      "displayLines": [
+        "S",
+        "Sc Lock"
+      ],
+      "x": 2.75,
+      "y": 2,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "historical-position",
+        "value": "IBM-PCjr-32"
+      },
+      "hardwareAvailability": [
+        "US62"
+      ],
+      "alternateLegends": [
+        {
+          "modifier": "Fn",
+          "legend": "Scroll Lock"
+        }
+      ],
+      "historicalPosition": 32
+    },
+    {
+      "keyId": "KeyD",
+      "primaryLegend": "D",
+      "secondaryLegend": null,
+      "displayLines": [
+        "D"
+      ],
+      "x": 3.75,
+      "y": 2,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "historical-position",
+        "value": "IBM-PCjr-33"
+      },
+      "hardwareAvailability": [
+        "US62"
+      ],
+      "historicalPosition": 33
+    },
+    {
+      "keyId": "KeyF",
+      "primaryLegend": "F",
+      "secondaryLegend": null,
+      "displayLines": [
+        "F"
+      ],
+      "x": 4.75,
+      "y": 2,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "historical-position",
+        "value": "IBM-PCjr-34"
+      },
+      "hardwareAvailability": [
+        "US62"
+      ],
+      "historicalPosition": 34
+    },
+    {
+      "keyId": "KeyG",
+      "primaryLegend": "G",
+      "secondaryLegend": null,
+      "displayLines": [
+        "G"
+      ],
+      "x": 5.75,
+      "y": 2,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "historical-position",
+        "value": "IBM-PCjr-35"
+      },
+      "hardwareAvailability": [
+        "US62"
+      ],
+      "historicalPosition": 35
+    },
+    {
+      "keyId": "KeyH",
+      "primaryLegend": "H",
+      "secondaryLegend": null,
+      "displayLines": [
+        "H"
+      ],
+      "x": 6.75,
+      "y": 2,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "historical-position",
+        "value": "IBM-PCjr-36"
+      },
+      "hardwareAvailability": [
+        "US62"
+      ],
+      "historicalPosition": 36
+    },
+    {
+      "keyId": "KeyJ",
+      "primaryLegend": "J",
+      "secondaryLegend": null,
+      "displayLines": [
+        "J"
+      ],
+      "x": 7.75,
+      "y": 2,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "historical-position",
+        "value": "IBM-PCjr-37"
+      },
+      "hardwareAvailability": [
+        "US62"
+      ],
+      "historicalPosition": 37
+    },
+    {
+      "keyId": "KeyK",
+      "primaryLegend": "K",
+      "secondaryLegend": null,
+      "displayLines": [
+        "K"
+      ],
+      "x": 8.75,
+      "y": 2,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "historical-position",
+        "value": "IBM-PCjr-38"
+      },
+      "hardwareAvailability": [
+        "US62"
+      ],
+      "historicalPosition": 38
+    },
+    {
+      "keyId": "KeyL",
+      "primaryLegend": "L",
+      "secondaryLegend": null,
+      "displayLines": [
+        "L"
+      ],
+      "x": 9.75,
+      "y": 2,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "historical-position",
+        "value": "IBM-PCjr-39"
+      },
+      "hardwareAvailability": [
+        "US62"
+      ],
+      "historicalPosition": 39
+    },
+    {
+      "keyId": "Semicolon",
+      "primaryLegend": ";",
+      "secondaryLegend": ":",
+      "displayLines": [
+        ":",
+        ";"
+      ],
+      "x": 10.75,
+      "y": 2,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "historical-position",
+        "value": "IBM-PCjr-40"
+      },
+      "hardwareAvailability": [
+        "US62"
+      ],
+      "historicalPosition": 40
+    },
+    {
+      "keyId": "Quote",
+      "primaryLegend": "'",
+      "secondaryLegend": "\"",
+      "displayLines": [
+        "\"",
+        "'",
+        "`"
+      ],
+      "x": 11.75,
+      "y": 2,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "historical-position",
+        "value": "IBM-PCjr-41"
+      },
+      "hardwareAvailability": [
+        "US62"
+      ],
+      "alternateLegends": [
+        {
+          "modifier": "Alt",
+          "legend": "`"
+        }
+      ],
+      "historicalPosition": 41
+    },
+    {
+      "keyId": "ArrowUp",
+      "primaryLegend": "↑",
+      "secondaryLegend": "Home",
+      "displayLines": [
+        "↑",
+        "Home"
+      ],
+      "x": 15,
+      "y": 2,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "editing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "historical-position",
+        "value": "IBM-PCjr-42"
+      },
+      "hardwareAvailability": [
+        "US62"
+      ],
+      "alternateLegends": [
+        {
+          "modifier": "Fn",
+          "legend": "Home"
+        }
+      ],
+      "historicalPosition": 42
+    },
+    {
+      "keyId": "ShiftLeft",
+      "primaryLegend": "Shift",
+      "secondaryLegend": null,
+      "displayLines": [
+        "⇧ Shift"
+      ],
+      "x": 0.5,
+      "y": 3,
+      "width": 1.5,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1.5,
+          0
+        ],
+        [
+          1.5,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "modifier",
+      "modifierBehavior": "shared-modifier-policy",
+      "inputIdentifier": {
+        "kind": "historical-position",
+        "value": "IBM-PCjr-43"
+      },
+      "hardwareAvailability": [
+        "US62"
+      ],
+      "historicalPosition": 43
+    },
+    {
+      "keyId": "KeyZ",
+      "primaryLegend": "Z",
+      "secondaryLegend": null,
+      "displayLines": [
+        "Z"
+      ],
+      "x": 2.25,
+      "y": 3,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "historical-position",
+        "value": "IBM-PCjr-44"
+      },
+      "hardwareAvailability": [
+        "US62"
+      ],
+      "historicalPosition": 44
+    },
+    {
+      "keyId": "KeyX",
+      "primaryLegend": "X",
+      "secondaryLegend": null,
+      "displayLines": [
+        "X"
+      ],
+      "x": 3.25,
+      "y": 3,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "historical-position",
+        "value": "IBM-PCjr-45"
+      },
+      "hardwareAvailability": [
+        "US62"
+      ],
+      "historicalPosition": 45
+    },
+    {
+      "keyId": "KeyC",
+      "primaryLegend": "C",
+      "secondaryLegend": null,
+      "displayLines": [
+        "C"
+      ],
+      "x": 4.25,
+      "y": 3,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "historical-position",
+        "value": "IBM-PCjr-46"
+      },
+      "hardwareAvailability": [
+        "US62"
+      ],
+      "historicalPosition": 46
+    },
+    {
+      "keyId": "KeyV",
+      "primaryLegend": "V",
+      "secondaryLegend": null,
+      "displayLines": [
+        "V"
+      ],
+      "x": 5.25,
+      "y": 3,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "historical-position",
+        "value": "IBM-PCjr-47"
+      },
+      "hardwareAvailability": [
+        "US62"
+      ],
+      "historicalPosition": 47
+    },
+    {
+      "keyId": "KeyB",
+      "primaryLegend": "B",
+      "secondaryLegend": null,
+      "displayLines": [
+        "B",
+        "Break"
+      ],
+      "x": 6.25,
+      "y": 3,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "historical-position",
+        "value": "IBM-PCjr-48"
+      },
+      "hardwareAvailability": [
+        "US62"
+      ],
+      "alternateLegends": [
+        {
+          "modifier": "Fn",
+          "legend": "Break"
+        }
+      ],
+      "historicalPosition": 48
+    },
+    {
+      "keyId": "KeyN",
+      "primaryLegend": "N",
+      "secondaryLegend": null,
+      "displayLines": [
+        "N"
+      ],
+      "x": 7.25,
+      "y": 3,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "historical-position",
+        "value": "IBM-PCjr-49"
+      },
+      "hardwareAvailability": [
+        "US62"
+      ],
+      "historicalPosition": 49
+    },
+    {
+      "keyId": "KeyM",
+      "primaryLegend": "M",
+      "secondaryLegend": null,
+      "displayLines": [
+        "M"
+      ],
+      "x": 8.25,
+      "y": 3,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "historical-position",
+        "value": "IBM-PCjr-50"
+      },
+      "hardwareAvailability": [
+        "US62"
+      ],
+      "historicalPosition": 50
+    },
+    {
+      "keyId": "Comma",
+      "primaryLegend": ",",
+      "secondaryLegend": "<",
+      "displayLines": [
+        "<",
+        ","
+      ],
+      "x": 9.25,
+      "y": 3,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "historical-position",
+        "value": "IBM-PCjr-51"
+      },
+      "hardwareAvailability": [
+        "US62"
+      ],
+      "historicalPosition": 51
+    },
+    {
+      "keyId": "Period",
+      "primaryLegend": ".",
+      "secondaryLegend": ">",
+      "displayLines": [
+        ">",
+        "."
+      ],
+      "x": 10.25,
+      "y": 3,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "historical-position",
+        "value": "IBM-PCjr-52"
+      },
+      "hardwareAvailability": [
+        "US62"
+      ],
+      "historicalPosition": 52
+    },
+    {
+      "keyId": "Slash",
+      "primaryLegend": "/",
+      "secondaryLegend": "?",
+      "displayLines": [
+        "?",
+        "/",
+        "\\"
+      ],
+      "x": 11.25,
+      "y": 3,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "historical-position",
+        "value": "IBM-PCjr-53"
+      },
+      "hardwareAvailability": [
+        "US62"
+      ],
+      "alternateLegends": [
+        {
+          "modifier": "Alt",
+          "legend": "\\"
+        }
+      ],
+      "historicalPosition": 53
+    },
+    {
+      "keyId": "ShiftRight",
+      "primaryLegend": "Shift",
+      "secondaryLegend": null,
+      "displayLines": [
+        "⇧ Shift"
+      ],
+      "x": 12.5,
+      "y": 3,
+      "width": 1.5,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1.5,
+          0
+        ],
+        [
+          1.5,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "modifier",
+      "modifierBehavior": "shared-modifier-policy",
+      "inputIdentifier": {
+        "kind": "historical-position",
+        "value": "IBM-PCjr-54"
+      },
+      "hardwareAvailability": [
+        "US62"
+      ],
+      "historicalPosition": 54
+    },
+    {
+      "keyId": "ArrowLeft",
+      "primaryLegend": "←",
+      "secondaryLegend": "PgUp",
+      "displayLines": [
+        "←",
+        "PgUp"
+      ],
+      "x": 14.5,
+      "y": 3,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "editing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "historical-position",
+        "value": "IBM-PCjr-55"
+      },
+      "hardwareAvailability": [
+        "US62"
+      ],
+      "alternateLegends": [
+        {
+          "modifier": "Fn",
+          "legend": "PgUp"
+        }
+      ],
+      "historicalPosition": 55
+    },
+    {
+      "keyId": "ArrowRight",
+      "primaryLegend": "→",
+      "secondaryLegend": "PgDn",
+      "displayLines": [
+        "→",
+        "PgDn"
+      ],
+      "x": 15.5,
+      "y": 3,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "editing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "historical-position",
+        "value": "IBM-PCjr-56"
+      },
+      "hardwareAvailability": [
+        "US62"
+      ],
+      "alternateLegends": [
+        {
+          "modifier": "Fn",
+          "legend": "PgDn"
+        }
+      ],
+      "historicalPosition": 56
+    },
+    {
+      "keyId": "AltLeft",
+      "primaryLegend": "Alt",
+      "secondaryLegend": null,
+      "displayLines": [
+        "Alt"
+      ],
+      "x": 3.25,
+      "y": 4,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "modifier",
+      "modifierBehavior": "shared-modifier-policy",
+      "inputIdentifier": {
+        "kind": "historical-position",
+        "value": "IBM-PCjr-57"
+      },
+      "hardwareAvailability": [
+        "US62"
+      ],
+      "historicalPosition": 57
+    },
+    {
+      "keyId": "Space",
+      "primaryLegend": "Space",
+      "secondaryLegend": null,
+      "displayLines": [],
+      "x": 4.5,
+      "y": 4,
+      "width": 6,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          6,
+          0
+        ],
+        [
+          6,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "historical-position",
+        "value": "IBM-PCjr-58"
+      },
+      "hardwareAvailability": [
+        "US62"
+      ],
+      "historicalPosition": 58
+    },
+    {
+      "keyId": "CapsLock",
+      "primaryLegend": "Caps Lock",
+      "secondaryLegend": null,
+      "displayLines": [
+        "Caps",
+        "Lock"
+      ],
+      "x": 11.25,
+      "y": 4,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "lock",
+      "modifierBehavior": "guest-lock-toggle",
+      "inputIdentifier": {
+        "kind": "historical-position",
+        "value": "IBM-PCjr-59"
+      },
+      "hardwareAvailability": [
+        "US62"
+      ],
+      "historicalPosition": 59
+    },
+    {
+      "keyId": "Insert",
+      "primaryLegend": "Insert",
+      "secondaryLegend": null,
+      "displayLines": [
+        "Ins"
+      ],
+      "x": 12.25,
+      "y": 4,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "editing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "historical-position",
+        "value": "IBM-PCjr-60"
+      },
+      "hardwareAvailability": [
+        "US62"
+      ],
+      "historicalPosition": 60
+    },
+    {
+      "keyId": "Delete",
+      "primaryLegend": "Delete",
+      "secondaryLegend": null,
+      "displayLines": [
+        "Del"
+      ],
+      "x": 13.25,
+      "y": 4,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "editing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "historical-position",
+        "value": "IBM-PCjr-61"
+      },
+      "hardwareAvailability": [
+        "US62"
+      ],
+      "historicalPosition": 61
+    },
+    {
+      "keyId": "ArrowDown",
+      "primaryLegend": "↓",
+      "secondaryLegend": "End",
+      "displayLines": [
+        "↓",
+        "End"
+      ],
+      "x": 15,
+      "y": 4,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "editing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "historical-position",
+        "value": "IBM-PCjr-62"
+      },
+      "hardwareAvailability": [
+        "US62"
+      ],
+      "alternateLegends": [
+        {
+          "modifier": "Fn",
+          "legend": "End"
+        }
+      ],
+      "historicalPosition": 62
+    }
+  ]
+}

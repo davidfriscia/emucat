@@ -87,8 +87,13 @@ runtime admission and guest qualification remain independent.
 [B5f.3-R1](browser-emulation/b5f/b5f3-r1/completion-report.md) replaces the Creator's profile
 selector with a two-level family/configuration view. Its DeskPro HDD choices bind to exact,
 independently qualified constructions; published revisions and the runtime pins are unchanged.
-[B5f.4](browser-emulation/b5f/b5f4/completion-report.md) restores dedicated cursor input on
-existing US84 bindings and stages an independently requalified ABI 3 runtime for owner activation.
+[B5f.4](browser-emulation/b5f/b5f4/completion-report.md) exposes the dedicated cursor scan path
+on US84 and stages an independently requalified ABI 3 runtime for owner activation. Owner-reported
+physical cursor failures remain open.
+[B5f.4-R1](browser-emulation/b5f/b5f4-r1/completion-report.md) replaces the generic Workbench deck
+with five bound hardware geometries and adds ISO102 display-only legends per VM. The keyboard entry
+points are `apps/web/src/workbench/Keyboard.tsx` and `keyboard-layout.ts`; the pinned runtimes and
+qualification ledger are unchanged.
 The intended B5c.2 rollout from B5c.1 uses the [B5c.3 bootstrap and owner runbook](browser-emulation/b5c/b5c3-mars-runbook.md).
 [ADR 0074](decisions/0074-approved-operator-deployments.md) describes `emucatctl`'s exact-commit
 CLI refresh, quiescent backup, audited qualification and recovery. The policy and disposable

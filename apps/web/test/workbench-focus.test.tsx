@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import type { BrowserLaunch, BrowserVmIdentity } from '@emucat/contracts';
 import { afterEach, expect, it, vi } from 'vitest';
 import { Workbench } from '../src/workbench/Workbench';
@@ -16,7 +16,7 @@ it('delivers the matching break even if an operation or modifier changes after t
       disconnect() {}
     },
   );
-  const key = vi.fn();
+  const key = vi.fn(() => true);
   const release = vi.fn();
   const reference: CollectionMember = {
     id: 'reference',
@@ -37,6 +37,8 @@ it('delivers the matching break even if an operation or modifier changes after t
     state: 'Running' as const,
     nvram: null,
     status: null,
+    inputEpoch: 0,
+    inputRecovering: false,
     drives: [
       { mounted: reference, last: reference },
       { mounted: null, last: null },
@@ -73,6 +75,7 @@ it('delivers the matching break even if an operation or modifier changes after t
     saveScreenshot: vi.fn(),
     close: vi.fn(),
     key,
+    keyChord: vi.fn(),
     release,
   };
   vi.mocked(useWorkbenchSession).mockImplementation(() => guest);
@@ -103,4 +106,43 @@ it('delivers the matching break even if an operation or modifier changes after t
   ]);
   act(() => display.blur());
   expect(release).toHaveBeenCalledTimes(2);
+  guest.pending = false;
+  rerender(<Workbench {...props} />);
+  const menu = within(screen.getByRole('navigation', { name: 'Workbench menu' }));
+  const openKeyboard = () => {
+    fireEvent.click(menu.getByText('Window', { exact: true }));
+    fireEvent.click(menu.getByRole('button', { name: 'Virtual Keyboard' }));
+    return within(screen.getByRole('region', { name: 'Virtual Keyboard' }));
+  };
+  const keyboard = openKeyboard();
+  const ctrl = () => keyboard.getByRole('button', { name: /^ControlLeft/ });
+  fireEvent.click(ctrl());
+  expect(ctrl().getAttribute('aria-pressed')).toBe('true');
+  fireEvent.click(screen.getByRole('button', { name: 'Pause' }));
+  expect(guest.run).toHaveBeenCalledWith('pause');
+  expect(release).toHaveBeenCalledTimes(3);
+  expect(ctrl().getAttribute('aria-pressed')).toBe('false');
+  guest.state = 'Paused';
+  rerender(<Workbench {...props} />);
+  expect(ctrl()).toHaveProperty('disabled', true);
+  guest.state = 'Running';
+  rerender(<Workbench {...props} />);
+  fireEvent.click(ctrl());
+  fireEvent.keyDown(keyboard.getByText('Virtual Keyboard system menu'), { key: 'ArrowDown' });
+  fireEvent.click(keyboard.getByRole('button', { name: 'Close' }));
+  expect(release).toHaveBeenCalledTimes(4);
+  openKeyboard();
+  expect(ctrl().getAttribute('aria-pressed')).toBe('false');
+  fireEvent.click(ctrl());
+  act(() => window.dispatchEvent(new Event('blur')));
+  expect(release).toHaveBeenCalledTimes(5);
+  expect(ctrl().getAttribute('aria-pressed')).toBe('false');
+  fireEvent.click(ctrl());
+  fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
+  expect(guest.stop).toHaveBeenCalledTimes(1);
+  expect(release).toHaveBeenCalledTimes(6);
+  guest.state = 'Stopped';
+  rerender(<Workbench {...props} />);
+  expect(ctrl()).toHaveProperty('disabled', true);
+  expect(ctrl().getAttribute('aria-pressed')).toBe('false');
 });

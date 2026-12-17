@@ -9,6 +9,7 @@ import { LocalMediaRepository, mediaDigest } from '../../src/workbench/local-med
 import { Workbench } from '../../src/workbench/Workbench';
 import type { CollectionMember } from '../../src/workbench/library-media';
 import { mediaBrowserFixture } from './media-browser-fixture';
+import { keyboardFixture } from './keyboard-fixture';
 
 /**
  * Archive Explorer on its own, for the browser tests (decision 0058). `?theme=dark` picks the theme. The page also
@@ -104,7 +105,25 @@ async function measure(url: string, entryIndex: number) {
 Object.assign(window, { LocalMediaRepository });
 
 const root = createRoot(document.getElementById('root') as HTMLElement);
-if (params.has('localMedia') || params.has('mediaBrowser')) {
+if (params.has('keyboardFixture')) {
+  const launch = keyboardFixture(params.get('keyboardFixture'), params.get('vm') === 'b');
+  root.render(
+    <StrictMode>
+      <Workbench
+        vm={launch.vm}
+        launch={launch}
+        library={{
+          members: [],
+          reference: null,
+          readDisk: () => Promise.reject(new Error('No media in the keyboard visual fixture')),
+        }}
+        exit={() => {
+          throw new Error('The keyboard harness must not leave the Workbench.');
+        }}
+      />
+    </StrictMode>,
+  );
+} else if (params.has('localMedia') || params.has('mediaBrowser')) {
   const pilot = params.has('mediaBrowser');
   const original = new Uint8Array(368_640).fill(0x31).buffer;
   const highDensity = new Uint8Array(1200 * 1024).fill(0x31).buffer;

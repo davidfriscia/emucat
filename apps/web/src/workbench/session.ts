@@ -135,6 +135,9 @@ export function useWorkbenchSession(
   const saveCancellation = useRef<AbortController | null>(null);
   const statusPending = useRef(false);
   const recoveringInput = useRef(false);
+  const inputGeneration = useRef(0);
+  const [inputEpoch, setInputEpoch] = useState(0);
+  const [inputRecovering, setInputRecovering] = useState(false);
   const [state, setState] = useState<State>('Ready');
   const [status, setStatus] = useState<WorkbenchStatus | null>(null);
   const [pending, setPending] = useState(false);
@@ -1278,26 +1281,40 @@ export function useWorkbenchSession(
     }, state);
   }
 
-  function input(work: (guest: WorkbenchAdapter) => Promise<void>) {
+  function input(work: (guest: WorkbenchAdapter, valid: () => boolean) => Promise<void>) {
     const current = adapter.current;
     const signal = scope.current?.signal;
-    if (!current || signal?.aborted || recoveringInput.current) return;
-    void work(current).catch((error: unknown) => {
-      if (signal?.aborted || adapter.current !== current) return;
-      if (error instanceof WorkbenchRefusal) {
-        setMessage(error.message);
-        if (recoveringInput.current) return;
-        recoveringInput.current = true;
-        void current
-          .releaseAll()
-          .catch((releaseError: unknown) => {
-            if (!signal?.aborted && adapter.current === current) faulted(releaseError);
-          })
-          .finally(() => {
-            recoveringInput.current = false;
-          });
-      } else faulted(error);
-    });
+    if (!current || signal?.aborted || recoveringInput.current) return false;
+    const generation = inputGeneration.current;
+    const valid = () =>
+      !signal?.aborted && adapter.current === current && generation === inputGeneration.current;
+    return work(current, valid).then(
+      () => valid(),
+      (error: unknown) => {
+        if (signal?.aborted || adapter.current !== current) return;
+        if (error instanceof WorkbenchRefusal) {
+          setMessage(error.message);
+          if (recoveringInput.current) return;
+          recoveringInput.current = true;
+          inputGeneration.current++;
+          setInputRecovering(true);
+          setInputEpoch((value) => value + 1);
+          void current
+            .releaseAll()
+            .catch((releaseError: unknown) => {
+              if (!signal?.aborted && adapter.current === current) faulted(releaseError);
+            })
+            .finally(() => {
+              recoveringInput.current = false;
+              if (!signal?.aborted) setInputRecovering(false);
+            });
+        } else {
+          setInputEpoch((value) => value + 1);
+          faulted(error);
+        }
+        return false;
+      },
+    );
   }
 
   function screenshot() {
@@ -1371,6 +1388,8 @@ export function useWorkbenchSession(
   return {
     state,
     status,
+    inputEpoch,
+    inputRecovering,
     drives,
     pending,
     saving,
@@ -1421,8 +1440,22 @@ export function useWorkbenchSession(
     screenshot,
     saveScreenshot,
     close,
-    key: (code: string, down: boolean) => input((guest) => guest.keyInput(code, down)),
-    release: () => input((guest) => guest.releaseAll()),
+    key: (code: string, down: boolean) => input((guest) => guest.keyInput(code, down)) !== false,
+    keyChord: (codes: readonly string[]) =>
+      input(async (guest, valid) => {
+        for (const code of codes) {
+          if (!valid()) return;
+          await guest.keyInput(code, true);
+        }
+        for (const code of codes.toReversed()) {
+          if (!valid()) return;
+          await guest.keyInput(code, false);
+        }
+      }),
+    release: () => {
+      inputGeneration.current++;
+      return input((guest) => guest.releaseAll());
+    },
     mouse: (dx: number, dy: number, buttons: number) =>
       input((guest) => guest.mouse?.(dx, dy, buttons) ?? Promise.resolve()),
   };

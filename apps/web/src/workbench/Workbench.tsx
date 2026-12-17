@@ -17,7 +17,17 @@ import {
 import { UNSAFE_DataRouterContext, useBlocker } from 'react-router';
 import { useAsync } from '../useAsync';
 import { ConfirmDialog } from '../components/Dialogs';
-import { Keyboard, keyboardWidths, type KeyboardLayout, type KeyboardSize } from './Keyboard';
+import { Keyboard } from './Keyboard';
+import {
+  keyboardDimensions,
+  keyboardPreferenceKey,
+  keyboardSizes,
+  readKeyboardPreferences,
+  readKeyboardView,
+  workbenchKeyboard,
+  writeKeyboardPreference,
+} from './keyboard-layout';
+import { Menu } from './WorkbenchMenu';
 import { adjacentDisk, type CollectionMember, type WorkbenchLibrary } from './library-media';
 import { MediaBrowser } from './MediaBrowser';
 import { WorkbenchIcon, type WorkbenchIconName } from './WorkbenchIcon';
@@ -112,59 +122,6 @@ function readStorageBounds(key: string | null): StorageBounds {
   }
 }
 
-function Menu({ label, children }: { label: string; children: ReactNode }) {
-  const menu = useRef<HTMLDetailsElement>(null);
-  const timer = useRef(0);
-  useEffect(() => {
-    const details = menu.current;
-    const dismiss = (event: globalThis.PointerEvent) => {
-      if (details?.open && event.target instanceof Node && !details.contains(event.target))
-        details.open = false;
-    };
-    document.addEventListener('pointerdown', dismiss);
-    return () => {
-      window.clearTimeout(timer.current);
-      document.removeEventListener('pointerdown', dismiss);
-    };
-  }, []);
-  return (
-    <details
-      ref={menu}
-      className="wb-menu"
-      onPointerEnter={(event) => {
-        if (event.pointerType !== 'mouse') return;
-        window.clearTimeout(timer.current);
-        timer.current = window.setTimeout(() => {
-          if (menu.current) menu.current.open = true;
-        }, 120);
-      }}
-      onPointerLeave={() => {
-        window.clearTimeout(timer.current);
-        timer.current = window.setTimeout(() => {
-          if (menu.current) menu.current.open = false;
-        }, 280);
-      }}
-      onKeyDown={(event) => {
-        if (event.key === 'Escape' && menu.current?.open) {
-          menu.current.open = false;
-          menu.current.querySelector('summary')?.focus();
-          event.stopPropagation();
-        }
-      }}
-    >
-      <summary>{label}</summary>
-      <div
-        className="wb-menu-items"
-        onClick={(event) => {
-          if (event.target instanceof HTMLButtonElement && menu.current) menu.current.open = false;
-        }}
-      >
-        {children}
-      </div>
-    </details>
-  );
-}
-
 function ToolWindow({
   tool,
   title,
@@ -218,7 +175,10 @@ function ToolWindow({
           if (event.target instanceof Element && !event.target.closest('details')) onMaximize?.();
         }}
       >
-        <Menu label={`${tools[tool]} system menu`}>
+        <Menu
+          label={`${tools[tool]} system menu`}
+          placement={tool === 'keyboard' ? 'down' : undefined}
+        >
           <button onClick={() => hide(false)}>Minimize</button>
           {onMaximize && <button onClick={onMaximize}>{maximized ? 'Restore' : 'Maximize'}</button>}
           {onLower && <button onClick={onLower}>Lower</button>}
@@ -326,7 +286,8 @@ export function Workbench({
   const construction = 'kind' in launch ? launch : null;
   const parts = construction?.definition.components;
   const displays = parts?.filter((part) => part.type === 'video') ?? [];
-  const keyboard = parts?.find((part) => part.type === 'keyboard')?.model;
+  const keyboardBinding = workbenchKeyboard(launch);
+  const keyboard = keyboardBinding.configured;
   const displayModel = displays.find(({ id }) => id === guest.status?.activeDisplay) ?? displays[0];
   const cpu = parts?.find((part) => part.type === 'cpu');
   const ram = parts?.reduce((total, part) => total + (part.type === 'ram' ? part.length : 0), 0);
@@ -358,9 +319,26 @@ export function Workbench({
   const releaseRef = useRef(guest.release);
   const captured = useRef(false);
   const heldPhysical = useRef(new Set<string>());
+  const heldVirtual = useRef(new Set<string>());
   const [area, setArea] = useState({ width: 1440, height: 840 });
+  const keyboardViewKey = keyboardPreferenceKey(vm, launch, accountId);
+  const [keyboardView, setKeyboardView] = useState(() => readKeyboardView(keyboardViewKey));
+  const [keyboardPreferences, setKeyboardPreferences] = useState(readKeyboardPreferences);
   const [storedBounds] = useState(() => readStorageBounds(layoutKey));
-  const [positions, setPositions] = useState({ ...defaults, ...storedBounds });
+  const [positions, setPositions] = useState(() => ({
+    ...defaults,
+    ...storedBounds,
+    keyboard: keyboardView.point ?? defaults.keyboard,
+  }));
+  useEffect(() => {
+    writeKeyboardPreference(keyboardViewKey, {
+      ...positions.keyboard,
+      legend: keyboardView.legend,
+    });
+  }, [keyboardViewKey, keyboardView.legend, positions.keyboard]);
+  useEffect(() => {
+    writeKeyboardPreference(null, keyboardPreferences);
+  }, [keyboardPreferences]);
   const [storageGeometry, setStorageGeometry] = useState({ ...storageSizes, ...storedBounds });
   useEffect(() => {
     if (!layoutKey) return;
@@ -403,16 +381,16 @@ export function Workbench({
     storage: 'closed',
   });
   const [physical, setPhysical] = useState(false);
-  const [physicalKeys, setPhysicalKeys] = useState<readonly string[]>([]);
+  const [reflection, setReflection] = useState<{
+    state: typeof guest.state;
+    epoch: number;
+    keys: readonly string[];
+  }>();
+  const physicalKeys =
+    reflection?.state === guest.state && reflection.epoch === guest.inputEpoch
+      ? reflection.keys
+      : [];
   const [keyboardEpoch, setKeyboardEpoch] = useState(0);
-  const [keyboardSize, setKeyboardSize] = useState<KeyboardSize>('Standard');
-  const [keyboardLayout, setKeyboardLayout] = useState<KeyboardLayout>(() => {
-    try {
-      return localStorage.getItem('emucat.workbench.keyboard.layout') === 'ISO' ? 'ISO' : 'ANSI';
-    } catch {
-      return 'ANSI';
-    }
-  });
   const [aspect, setAspect] = useState('Historical 4:3');
   const [scale, setScale] = useState('Default');
   const [full, setFull] = useState(false);
@@ -422,6 +400,20 @@ export function Workbench({
   const draggedMedia = useRef<CollectionMember | null>(null);
   const [fullscreenError, setFullscreenError] = useState('');
   const active = guest.state === 'Running' && !guest.pending;
+  const { model: keyboardModel } = keyboardBinding;
+  const fittingSizes = keyboardModel
+    ? keyboardSizes.filter((size) => {
+        const { width, height } = keyboardDimensions(keyboardModel, size);
+        return width + 4 <= area.width && height + 4 <= area.height;
+      })
+    : [];
+  const keyboardSize = fittingSizes.findLast(
+    (size) => keyboardSizes.indexOf(size) <= keyboardSizes.indexOf(keyboardPreferences.size),
+  );
+  const keyboardBounds =
+    keyboardSize && keyboardModel
+      ? keyboardDimensions(keyboardModel, keyboardSize)
+      : { width: Math.min(540, Math.max(120, area.width - 4)), height: 114 };
   const hasGuest = guest.state === 'Running' || guest.state === 'Paused';
   const exchangeAllowed =
     !guest.pending && (hasGuest || guest.state === 'Ready' || guest.state === 'Stopped');
@@ -439,7 +431,10 @@ export function Workbench({
     x: Math.min(positions[tool].x, floor(area.width - width - 4)),
     y: Math.min(
       positions[tool].y,
-      floor(area.height - (tool === 'display' ? 110 : tool === 'keyboard' ? 260 : 160)),
+      floor(
+        area.height -
+          (tool === 'display' ? 110 : tool === 'keyboard' ? keyboardBounds.height + 4 : 160),
+      ),
     ),
   });
   const maxDisplay = Math.max(160, floor(Math.min(area.width - 28, (area.height - 112) * ratio)));
@@ -464,11 +459,30 @@ export function Workbench({
   const clearInput = useCallback(() => {
     captured.current = false;
     heldPhysical.current.clear();
-    setPhysicalKeys([]);
+    heldVirtual.current.clear();
+    setReflection(undefined);
     setPhysical(false);
     setKeyboardEpoch((value) => value + 1);
     releaseRef.current();
   }, []);
+  function sendVirtual(code: string, down: boolean) {
+    if (down) {
+      if (!active || heldVirtual.current.has(code)) return false;
+      if (!heldPhysical.current.has(code) && !guest.key(code, true)) return false;
+      heldVirtual.current.add(code);
+    } else {
+      if (!heldVirtual.current.delete(code)) return false;
+      if (!heldPhysical.current.has(code)) return guest.key(code, false);
+    }
+    return true;
+  }
+  useEffect(() => {
+    heldVirtual.current.clear();
+    heldPhysical.current.clear();
+  }, [guest.inputEpoch, guest.state]);
+  useEffect(() => {
+    if (!keyboardSize && heldVirtual.current.size) clearInput();
+  }, [clearInput, keyboardSize]);
   const untrackedFixedDisk =
     !!(construction ? primary?.selected : dynamic ? dynamic.disk : true) &&
     !guest.storageRows.some(({ media }) => media.kind === 'hard-disk');
@@ -545,7 +559,12 @@ export function Workbench({
         event.currentTarget.blur();
         return;
       }
-      if (event.metaKey || !workbenchScanBytes(code, true, !!construction, keyboard).length) return;
+      if (
+        event.metaKey ||
+        code === 'ControlBreak' ||
+        !workbenchScanBytes(code, true, !!construction, keyboard).length
+      )
+        return;
       // A repeat from before blur must not become a new make on recapture.
       if (event.repeat && !heldPhysical.current.has(code)) {
         event.preventDefault();
@@ -557,15 +576,23 @@ export function Workbench({
         workbenchScanBytes(code, false, !!construction, keyboard).length
       ) {
         heldPhysical.current.add(code);
-        setPhysicalKeys([...heldPhysical.current]);
+        setReflection({
+          keys: [...heldPhysical.current],
+          epoch: guest.inputEpoch,
+          state: guest.state,
+        });
       }
     } else {
       if (!heldPhysical.current.delete(code)) return;
-      setPhysicalKeys([...heldPhysical.current]);
+      setReflection({
+        keys: [...heldPhysical.current],
+        epoch: guest.inputEpoch,
+        state: guest.state,
+      });
     }
     event.preventDefault();
     event.stopPropagation();
-    guest.key(code, down);
+    if (!heldVirtual.current.has(code)) guest.key(code, down);
   }
   function toggleFull() {
     setFullscreenError('');
@@ -678,13 +705,21 @@ export function Workbench({
   function tool(tool: Tool, preferred: number, children: ReactNode) {
     const resizable = isResizableTool(tool);
     const isMaximized = maximized === tool;
-    const actual = isMaximized
-      ? area.width - 8
-      : Math.min(
-          resizable ? storageGeometry[tool].width : preferred,
-          Math.max(120, area.width - 24),
-        );
-    const height = resizable ? Math.min(storageGeometry[tool].height, area.height - 8) : undefined;
+    const actual =
+      tool === 'keyboard'
+        ? keyboardBounds.width
+        : isMaximized
+          ? area.width - 8
+          : Math.min(
+              resizable ? storageGeometry[tool].width : preferred,
+              Math.max(120, area.width - 24),
+            );
+    const height =
+      tool === 'keyboard'
+        ? keyboardBounds.height
+        : resizable
+          ? Math.min(storageGeometry[tool].height, area.height - 8)
+          : undefined;
     const normal = point(tool, actual);
     const location = isMaximized
       ? { x: 4, y: 4 }
@@ -696,11 +731,12 @@ export function Workbench({
         tool={tool}
         {...(tool === 'keyboard'
           ? {
-              title: `Virtual Keyboard — ${keyboard === 'iso102' && keyboardLayout === 'ISO' ? 'ISO 102' : 'US ANSI 101'}`,
+              title: `Virtual Keyboard — ${keyboardModel ?? 'Model unavailable'}`,
             }
           : {})}
         point={location}
         width={actual}
+        height={height}
         {...(resizable && height
           ? {
               height: isMaximized ? area.height - 8 : height,
@@ -861,6 +897,7 @@ export function Workbench({
                   onFocus={() => {
                     captured.current = true;
                     setPhysical(true);
+                    heldVirtual.current.clear();
                     setKeyboardEpoch((value) => value + 1);
                     guest.release();
                   }}
@@ -1080,31 +1117,35 @@ export function Workbench({
         )}
         {tool(
           'keyboard',
-          keyboardWidths[keyboardSize],
-          <Keyboard
-            key={keyboardEpoch}
-            active={active}
-            leds={guest.status?.leds ?? null}
-            send={guest.key}
-            accepts={(code) => workbenchScanBytes(code, true, !!construction, keyboard).length > 0}
-            physicalKeys={physicalKeys}
-            size={keyboardSize}
-            onSize={setKeyboardSize}
-            layout={keyboard === 'iso102' ? keyboardLayout : 'ANSI'}
-            onLayout={
-              keyboard === 'iso102'
-                ? (layout) => {
-                    clearInput();
-                    setKeyboardLayout(layout);
-                    try {
-                      localStorage.setItem('emucat.workbench.keyboard.layout', layout);
-                    } catch {
-                      // The selection still applies for this Workbench if storage is blocked.
-                    }
-                  }
-                : undefined
-            }
-          />,
+          keyboardBounds.width,
+          visibility.keyboard === 'open' && (
+            <Keyboard
+              key={`${keyboardViewKey}:${guest.inputEpoch}:${keyboardEpoch}:${guest.state}`}
+              {...keyboardBinding}
+              reason={
+                keyboardBinding.reason ??
+                (guest.inputRecovering ? 'Recovering keyboard state' : guest.fault || null)
+              }
+              session={guest.state}
+              active={active && visibility.keyboard === 'open' && !guest.inputRecovering}
+              captured={physical}
+              send={sendVirtual}
+              sendChord={(codes) =>
+                guest.keyChord(codes.filter((code) => !heldPhysical.current.has(code)))
+              }
+              protocol={launch.runtime.protocol}
+              release={clearInput}
+              physicalKeys={physicalKeys}
+              size={keyboardSize}
+              fittingSizes={fittingSizes}
+              preferences={keyboardPreferences}
+              onPreferences={(preference) =>
+                setKeyboardPreferences((current) => ({ ...current, ...preference }))
+              }
+              legend={keyboardView.legend}
+              onLegend={(legend) => setKeyboardView((current) => ({ ...current, legend }))}
+            />
+          ),
         )}
         {tool(
           'media',

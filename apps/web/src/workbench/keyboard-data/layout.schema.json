@@ -1,0 +1,813 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:emucat:design:d5-r1.4:keyboard-layout-with-legend-profiles",
+  "title": "EmuCat hardware-specific keyboard design layout",
+  "$defs": {
+    "model": {
+      "enum": [
+        "US83",
+        "US84",
+        "ANSI101",
+        "ISO102",
+        "US62"
+      ]
+    },
+    "point": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "items": {
+        "type": "number"
+      }
+    },
+    "key": {
+      "type": "object",
+      "required": [
+        "keyId",
+        "primaryLegend",
+        "secondaryLegend",
+        "displayLines",
+        "x",
+        "y",
+        "width",
+        "height",
+        "shape",
+        "outline",
+        "category",
+        "modifierBehavior",
+        "inputIdentifier",
+        "hardwareAvailability"
+      ],
+      "properties": {
+        "keyId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "primaryLegend": {
+          "type": "string"
+        },
+        "secondaryLegend": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "displayLines": {
+          "type": "array",
+          "maxItems": 3,
+          "items": {
+            "type": "string"
+          }
+        },
+        "x": {
+          "type": "number",
+          "minimum": 0
+        },
+        "y": {
+          "type": "number",
+          "minimum": 0
+        },
+        "width": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "height": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "shape": {
+          "enum": [
+            "rectangle",
+            "stepped-enter-at",
+            "stepped-enter-iso",
+            "stepped-enter-pcjr"
+          ]
+        },
+        "outline": {
+          "type": "array",
+          "minItems": 4,
+          "items": {
+            "$ref": "#/$defs/point"
+          }
+        },
+        "legendCenter": {
+          "$ref": "#/$defs/point"
+        },
+        "category": {
+          "enum": [
+            "typing",
+            "editing",
+            "function",
+            "modifier",
+            "lock",
+            "system",
+            "keypad"
+          ]
+        },
+        "modifierBehavior": {
+          "enum": [
+            "ordinary-make-break",
+            "shared-modifier-policy",
+            "guest-lock-toggle",
+            "hardware-function-modifier-unqualified"
+          ]
+        },
+        "inputIdentifier": {
+          "type": "object",
+          "required": [
+            "kind",
+            "value"
+          ],
+          "properties": {
+            "kind": {
+              "enum": [
+                "pcjs-soft-code",
+                "upstream-soft-code-reference",
+                "historical-position",
+                "unverified-adapter-binding"
+              ]
+            },
+            "value": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        },
+        "hardwareAvailability": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 1,
+          "items": {
+            "$ref": "#/$defs/model"
+          }
+        },
+        "historicalPosition": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 62
+        },
+        "alternateLegends": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "modifier",
+              "legend"
+            ],
+            "properties": {
+              "modifier": {
+                "enum": [
+                  "Fn",
+                  "Alt",
+                  "AltGr"
+                ]
+              },
+              "legend": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "observedScanCodes": {
+          "type": "object",
+          "required": [
+            "make",
+            "break",
+            "evidence"
+          ],
+          "properties": {
+            "make": {
+              "type": "string",
+              "pattern": "^[0-9A-F]{2}$"
+            },
+            "break": {
+              "type": "string",
+              "pattern": "^[0-9A-F]{2}$"
+            },
+            "evidence": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "physicalKey": {
+      "type": "object",
+      "required": [
+        "keyId",
+        "x",
+        "y",
+        "width",
+        "height",
+        "shape",
+        "outline",
+        "category",
+        "modifierBehavior",
+        "inputIdentifier",
+        "hardwareAvailability"
+      ],
+      "properties": {
+        "keyId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "x": {
+          "type": "number",
+          "minimum": 0
+        },
+        "y": {
+          "type": "number",
+          "minimum": 0
+        },
+        "width": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "height": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "shape": {
+          "enum": [
+            "rectangle",
+            "stepped-enter-at",
+            "stepped-enter-iso",
+            "stepped-enter-pcjr"
+          ]
+        },
+        "outline": {
+          "type": "array",
+          "minItems": 4,
+          "items": {
+            "$ref": "#/$defs/point"
+          }
+        },
+        "legendCenter": {
+          "$ref": "#/$defs/point"
+        },
+        "category": {
+          "enum": [
+            "typing",
+            "editing",
+            "function",
+            "modifier",
+            "lock",
+            "system",
+            "keypad"
+          ]
+        },
+        "modifierBehavior": {
+          "enum": [
+            "ordinary-make-break",
+            "shared-modifier-policy",
+            "guest-lock-toggle",
+            "hardware-function-modifier-unqualified"
+          ]
+        },
+        "inputIdentifier": {
+          "type": "object",
+          "required": [
+            "kind",
+            "value"
+          ],
+          "properties": {
+            "kind": {
+              "enum": [
+                "pcjs-soft-code",
+                "upstream-soft-code-reference",
+                "historical-position",
+                "unverified-adapter-binding"
+              ]
+            },
+            "value": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        },
+        "hardwareAvailability": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 1,
+          "items": {
+            "$ref": "#/$defs/model"
+          }
+        },
+        "historicalPosition": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 62
+        },
+        "observedScanCodes": {
+          "type": "object",
+          "required": [
+            "make",
+            "break",
+            "evidence"
+          ],
+          "properties": {
+            "make": {
+              "type": "string",
+              "pattern": "^[0-9A-F]{2}$"
+            },
+            "break": {
+              "type": "string",
+              "pattern": "^[0-9A-F]{2}$"
+            },
+            "evidence": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "legendRecord": {
+      "type": "object",
+      "required": [
+        "primaryLegend",
+        "secondaryLegend",
+        "displayLines"
+      ],
+      "properties": {
+        "primaryLegend": {
+          "type": "string"
+        },
+        "secondaryLegend": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "displayLines": {
+          "type": "array",
+          "maxItems": 3,
+          "items": {
+            "type": "string"
+          }
+        },
+        "alternateLegends": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "modifier",
+              "legend"
+            ],
+            "properties": {
+              "modifier": {
+                "enum": [
+                  "Fn",
+                  "Alt",
+                  "AltGr"
+                ]
+              },
+              "legend": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "legendProfile": {
+      "type": "object",
+      "required": [
+        "keyboardModelIdentifier",
+        "profileIdentifier",
+        "label",
+        "description",
+        "sourceReferences",
+        "legendsByKeyId"
+      ],
+      "properties": {
+        "keyboardModelIdentifier": {
+          "const": "ISO102"
+        },
+        "profileIdentifier": {
+          "enum": [
+            "en-US",
+            "it-IT"
+          ]
+        },
+        "label": {
+          "enum": [
+            "US English",
+            "Italian"
+          ]
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sourceReferences": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string"
+          }
+        },
+        "legendsByKeyId": {
+          "type": "object",
+          "minProperties": 102,
+          "maxProperties": 102,
+          "additionalProperties": {
+            "$ref": "#/$defs/legendRecord"
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "profileIdentifier": {
+                "const": "en-US"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "label": {
+                "const": "US English"
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "label": {
+                "const": "Italian"
+              }
+            }
+          }
+        }
+      ],
+      "additionalProperties": false
+    },
+    "layout": {
+      "type": "object",
+      "required": [
+        "revision",
+        "status",
+        "keyboardModelIdentifier",
+        "pcjsModelIdentifier",
+        "historicalModel",
+        "legendReference",
+        "keyCount",
+        "coordinateSystem",
+        "standardPreview",
+        "scalingProfiles",
+        "indicators",
+        "inputContract",
+        "runtimeBaseline",
+        "modelCapability",
+        "commands",
+        "modelSpecificLimitations",
+        "historicalReferences",
+        "preview",
+        "keys"
+      ],
+      "properties": {
+        "revision": {
+          "const": "D5-R1.3"
+        },
+        "status": {
+          "enum": [
+            "approved-deck-W06-amended",
+            "draft-owner-review"
+          ]
+        },
+        "keyboardModelIdentifier": {
+          "$ref": "#/$defs/model"
+        },
+        "pcjsModelIdentifier": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "historicalModel": {
+          "type": "string",
+          "minLength": 1
+        },
+        "legendReference": {
+          "type": "string",
+          "minLength": 1
+        },
+        "keyCount": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "coordinateSystem": {
+          "type": "object",
+          "required": [
+            "origin",
+            "unit",
+            "width",
+            "height",
+            "outlineCoordinates"
+          ],
+          "properties": {
+            "origin": {
+              "type": "string"
+            },
+            "unit": {
+              "type": "string"
+            },
+            "width": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "height": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "outlineCoordinates": {
+              "type": "string"
+            }
+          }
+        },
+        "standardPreview": {
+          "type": "object",
+          "required": [
+            "keyPitchCssPixels",
+            "keyGapCssPixels",
+            "windowCssWidth",
+            "windowCssHeight"
+          ],
+          "properties": {
+            "keyPitchCssPixels": {
+              "const": 44
+            },
+            "keyGapCssPixels": {
+              "const": 3
+            },
+            "windowCssWidth": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "windowCssHeight": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        },
+        "scalingProfiles": {
+          "const": {
+            "Compact": 0.8,
+            "Standard": 1,
+            "Large": 1.18
+          }
+        },
+        "indicators": {
+          "type": "object",
+          "required": [
+            "hardware",
+            "preferredSource",
+            "fallback",
+            "previewState",
+            "colors"
+          ],
+          "properties": {
+            "hardware": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "enum": [
+                  "Num Lock",
+                  "Caps Lock",
+                  "Scroll Lock"
+                ]
+              }
+            },
+            "preferredSource": {
+              "type": "string"
+            },
+            "fallback": {
+              "type": "string"
+            },
+            "previewState": {
+              "enum": [
+                "unknown",
+                "not-applicable"
+              ]
+            },
+            "colors": {
+              "const": {
+                "on": "#72B35D",
+                "off": "#4C5149",
+                "unknown": "#96958A"
+              }
+            }
+          }
+        },
+        "inputContract": {
+          "type": "string"
+        },
+        "runtimeBaseline": {
+          "type": "object",
+          "required": [
+            "emucat",
+            "pcjsFork",
+            "runtime",
+            "evidence"
+          ],
+          "properties": {
+            "emucat": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{40}$"
+            },
+            "pcjsFork": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{40}$"
+            },
+            "runtime": {
+              "type": "string"
+            },
+            "evidence": {
+              "type": "string"
+            }
+          }
+        },
+        "modelCapability": {
+          "type": "string"
+        },
+        "commands": {
+          "type": "array",
+          "minItems": 4,
+          "maxItems": 4,
+          "items": {
+            "type": "object",
+            "required": [
+              "label",
+              "physicalKeyIds",
+              "availability",
+              "detail"
+            ],
+            "properties": {
+              "label": {
+                "enum": [
+                  "Ctrl + Alt + Del",
+                  "Ctrl + C",
+                  "Ctrl + Break",
+                  "Release all keys"
+                ]
+              },
+              "physicalKeyIds": {
+                "type": "array",
+                "uniqueItems": true,
+                "items": {
+                  "type": "string"
+                }
+              },
+              "availability": {
+                "enum": [
+                  "requires-exact-runtime-validation",
+                  "unqualified-model",
+                  "scoped-cleanup-only"
+                ]
+              },
+              "detail": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          }
+        },
+        "modelSpecificLimitations": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string"
+          }
+        },
+        "historicalReferences": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string"
+          }
+        },
+        "preview": {
+          "type": "object",
+          "required": [
+            "modelStatus",
+            "modifiersStatus",
+            "inputStatus",
+            "commandEnabled"
+          ],
+          "properties": {
+            "modelStatus": {
+              "type": "string"
+            },
+            "modifiersStatus": {
+              "type": "string"
+            },
+            "inputStatus": {
+              "type": "string"
+            },
+            "commandEnabled": {
+              "const": false
+            }
+          }
+        },
+        "keys": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/key"
+              },
+              {
+                "$ref": "#/$defs/physicalKey"
+              }
+            ]
+          }
+        },
+        "legendProfiles": {
+          "type": "object",
+          "required": [
+            "default",
+            "profiles"
+          ],
+          "properties": {
+            "default": {
+              "const": "en-US"
+            },
+            "profiles": {
+              "type": "object",
+              "required": [
+                "en-US",
+                "it-IT"
+              ],
+              "properties": {
+                "en-US": {
+                  "const": "legend-profiles/ISO102-en-US.json"
+                },
+                "it-IT": {
+                  "const": "legend-profiles/ISO102-it-IT.json"
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "keyboardModelIdentifier": {
+                "const": "ISO102"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "legendProfiles"
+            ],
+            "properties": {
+              "keys": {
+                "items": {
+                  "$ref": "#/$defs/physicalKey"
+                }
+              }
+            }
+          },
+          "else": {
+            "not": {
+              "required": [
+                "legendProfiles"
+              ]
+            },
+            "properties": {
+              "keys": {
+                "items": {
+                  "$ref": "#/$defs/key"
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  "oneOf": [
+    {
+      "$ref": "#/$defs/layout"
+    },
+    {
+      "$ref": "#/$defs/legendProfile"
+    }
+  ]
+}

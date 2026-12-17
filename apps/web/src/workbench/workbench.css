@@ -215,13 +215,11 @@
 }
 .wb-command,
 .wb-status,
-.wb-panel,
-.wb-keyboard {
+.wb-panel {
   padding: 5px;
 }
 .wb-command,
-.wb-actions,
-.wb-keyboard-bar {
+.wb-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -395,58 +393,6 @@
 }
 .wb-note {
   padding-top: 5px;
-}
-.wb-keyboard {
-  background: #c9c1ac;
-}
-.wb-keyboard-bar {
-  justify-content: space-between;
-  margin-bottom: 7px;
-}
-.wb-leds {
-  display: flex;
-  gap: 8px;
-}
-.wb-leds > span::before {
-  content: '';
-  display: inline-block;
-  margin-right: 3px;
-  width: 7px;
-  height: 5px;
-  background: #4d534a;
-}
-.wb-leds > [data-on='true']::before {
-  background: #72b35d;
-}
-.wb-keydeck {
-  width: 100%;
-  aspect-ratio: 701 / 199;
-  position: relative;
-  margin-inline: auto;
-}
-.wb-keyboard[data-size='Compact'] .wb-keydeck {
-  max-width: 610px;
-}
-.wb-keydeck button {
-  position: absolute;
-  padding: 1px;
-  background: #dfd9c7;
-  font-size: clamp(7px, 0.8vw, 10px);
-  text-align: center;
-  line-height: 1;
-  overflow: hidden;
-  touch-action: none;
-}
-.wb-keydeck button span {
-  display: block;
-  font-size: 0.88em;
-}
-.wb-keydeck button[data-iso-enter] {
-  clip-path: polygon(0 0, 100% 0, 100% 100%, 16% 100%, 16% 53%, 0 53%);
-}
-.wb-keydeck button[data-pressed='true'] {
-  background: #a9a590;
-  border-color: var(--wb-recessed-edge);
 }
 .wb-inset {
   border: 2px solid;

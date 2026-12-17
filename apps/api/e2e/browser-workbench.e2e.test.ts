@@ -158,10 +158,36 @@ it.skipIf(!abi2Archive)(
             await page.goto(url.href);
             await page.getByRole('button', { name: 'Start', exact: true }).click();
             const state = page.getByLabel('Machine state');
-            await expect.poll(() => state.textContent()).toBe('Running');
+            await expect.poll(() => state.textContent(), { timeout: 15_000 }).toBe('Running');
             await expectRunningDisplayContinuity(page);
+            const menu = page.getByRole('navigation', { name: 'Workbench menu' });
+            const openKeyboard = async () => {
+              await menu.locator('summary', { hasText: /^Window$/ }).press('Enter');
+              await menu
+                .getByRole('button', { name: 'Virtual Keyboard', exact: true })
+                .press('Enter');
+            };
+            const keyboard = page.getByRole('region', { name: 'Virtual Keyboard', exact: true });
+            const frame = page.locator('iframe[title="PCx86 guest display"]');
+            await openKeyboard();
+            expect(await keyboard.locator('.wb-title strong').textContent()).toContain('ANSI101');
+            expect(await keyboard.locator('[data-key="IntlBackslash"]').count()).toBe(0);
+            expect(await keyboard.locator('[data-key="ArrowUp"]').isEnabled()).toBe(true);
+            await keyboard.locator('summary', { hasText: /^View$/ }).press('ArrowDown');
+            await keyboard.getByText('Size', { exact: true }).press('ArrowRight');
+            await keyboard.getByRole('menuitemradio', { name: 'Large' }).press('Enter');
+            await keyboard.locator('.wb-title summary').press('ArrowDown');
+            await keyboard.getByRole('button', { name: 'Close', exact: true }).press('Enter');
+            await openKeyboard();
+            expect(await frame.getAttribute('data-session-probe')).toBe('live');
+            expect(await state.textContent()).toBe('Running');
+            await page
+              .locator('.wb-taskbar')
+              .getByRole('button', { name: 'Machine Control' })
+              .press('Enter');
             await page.getByRole('button', { name: 'Pause', exact: true }).click();
             await expect.poll(() => state.textContent()).toBe('Paused');
+            expect(await keyboard.locator('[data-key="ArrowUp"]').isEnabled()).toBe(false);
             await page.getByRole('button', { name: 'Resume', exact: true }).click();
             await expect.poll(() => state.textContent()).toBe('Running');
           } finally {

@@ -11,3 +11,5 @@ apps/web/e2e/dist-app
 deploy/bin/pcx86-abi3/*.json
 deploy/test/fixtures/pcx86-abi3/*.json
 packages/contracts/src/pcx86-abi3-protocol.schema.json
+# Preserve the verified D5-R1 design definitions and bundled font notices.
+apps/web/src/workbench/keyboard-data/

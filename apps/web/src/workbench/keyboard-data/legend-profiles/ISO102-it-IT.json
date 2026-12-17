@@ -1,0 +1,790 @@
+{
+  "keyboardModelIdentifier": "ISO102",
+  "profileIdentifier": "it-IT",
+  "label": "Italian",
+  "description": "Italian period Enhanced keycap reference from IBM March 1986. No euro or later assignments. Shared workstation abbreviations and symbolic modifiers retained; display only.",
+  "sourceReferences": [
+    "IBM-ENHANCED-IT",
+    "IBM-AIX-IT-1987"
+  ],
+  "legendsByKeyId": {
+    "Escape": {
+      "primaryLegend": "Esc",
+      "secondaryLegend": null,
+      "displayLines": [
+        "Esc"
+      ]
+    },
+    "F1": {
+      "primaryLegend": "F1",
+      "secondaryLegend": null,
+      "displayLines": [
+        "F1"
+      ]
+    },
+    "F2": {
+      "primaryLegend": "F2",
+      "secondaryLegend": null,
+      "displayLines": [
+        "F2"
+      ]
+    },
+    "F3": {
+      "primaryLegend": "F3",
+      "secondaryLegend": null,
+      "displayLines": [
+        "F3"
+      ]
+    },
+    "F4": {
+      "primaryLegend": "F4",
+      "secondaryLegend": null,
+      "displayLines": [
+        "F4"
+      ]
+    },
+    "F5": {
+      "primaryLegend": "F5",
+      "secondaryLegend": null,
+      "displayLines": [
+        "F5"
+      ]
+    },
+    "F6": {
+      "primaryLegend": "F6",
+      "secondaryLegend": null,
+      "displayLines": [
+        "F6"
+      ]
+    },
+    "F7": {
+      "primaryLegend": "F7",
+      "secondaryLegend": null,
+      "displayLines": [
+        "F7"
+      ]
+    },
+    "F8": {
+      "primaryLegend": "F8",
+      "secondaryLegend": null,
+      "displayLines": [
+        "F8"
+      ]
+    },
+    "F9": {
+      "primaryLegend": "F9",
+      "secondaryLegend": null,
+      "displayLines": [
+        "F9"
+      ]
+    },
+    "F10": {
+      "primaryLegend": "F10",
+      "secondaryLegend": null,
+      "displayLines": [
+        "F10"
+      ]
+    },
+    "F11": {
+      "primaryLegend": "F11",
+      "secondaryLegend": null,
+      "displayLines": [
+        "F11"
+      ]
+    },
+    "F12": {
+      "primaryLegend": "F12",
+      "secondaryLegend": null,
+      "displayLines": [
+        "F12"
+      ]
+    },
+    "PrintScreen": {
+      "primaryLegend": "Stampa",
+      "secondaryLegend": "R Sist",
+      "displayLines": [
+        "Stampa",
+        "R Sist"
+      ]
+    },
+    "ScrollLock": {
+      "primaryLegend": "Bloc Scorr",
+      "secondaryLegend": null,
+      "displayLines": [
+        "Bloc",
+        "Scorr"
+      ]
+    },
+    "Pause": {
+      "primaryLegend": "Pausa",
+      "secondaryLegend": "Interr",
+      "displayLines": [
+        "Pausa",
+        "Interr"
+      ]
+    },
+    "Backquote": {
+      "primaryLegend": "\\",
+      "secondaryLegend": "|",
+      "displayLines": [
+        "|",
+        "\\"
+      ]
+    },
+    "Digit1": {
+      "primaryLegend": "1",
+      "secondaryLegend": "!",
+      "displayLines": [
+        "!",
+        "1"
+      ]
+    },
+    "Digit2": {
+      "primaryLegend": "2",
+      "secondaryLegend": "\"",
+      "displayLines": [
+        "\"",
+        "2"
+      ]
+    },
+    "Digit3": {
+      "primaryLegend": "3",
+      "secondaryLegend": "£",
+      "displayLines": [
+        "£",
+        "3"
+      ]
+    },
+    "Digit4": {
+      "primaryLegend": "4",
+      "secondaryLegend": "$",
+      "displayLines": [
+        "$",
+        "4"
+      ]
+    },
+    "Digit5": {
+      "primaryLegend": "5",
+      "secondaryLegend": "%",
+      "displayLines": [
+        "%",
+        "5"
+      ]
+    },
+    "Digit6": {
+      "primaryLegend": "6",
+      "secondaryLegend": "&",
+      "displayLines": [
+        "&",
+        "6"
+      ]
+    },
+    "Digit7": {
+      "primaryLegend": "7",
+      "secondaryLegend": "/",
+      "displayLines": [
+        "/",
+        "7"
+      ]
+    },
+    "Digit8": {
+      "primaryLegend": "8",
+      "secondaryLegend": "(",
+      "displayLines": [
+        "(",
+        "8"
+      ]
+    },
+    "Digit9": {
+      "primaryLegend": "9",
+      "secondaryLegend": ")",
+      "displayLines": [
+        ")",
+        "9"
+      ]
+    },
+    "Digit0": {
+      "primaryLegend": "0",
+      "secondaryLegend": "=",
+      "displayLines": [
+        "=",
+        "0"
+      ]
+    },
+    "Minus": {
+      "primaryLegend": "'",
+      "secondaryLegend": "?",
+      "displayLines": [
+        "?",
+        "'"
+      ]
+    },
+    "Equal": {
+      "primaryLegend": "ì",
+      "secondaryLegend": "^",
+      "displayLines": [
+        "^",
+        "ì"
+      ]
+    },
+    "Backspace": {
+      "primaryLegend": "Backspace",
+      "secondaryLegend": null,
+      "displayLines": [
+        "← Backspace"
+      ]
+    },
+    "Tab": {
+      "primaryLegend": "Tab",
+      "secondaryLegend": null,
+      "displayLines": [
+        "Tab ↹"
+      ]
+    },
+    "KeyQ": {
+      "primaryLegend": "Q",
+      "secondaryLegend": null,
+      "displayLines": [
+        "Q"
+      ]
+    },
+    "KeyW": {
+      "primaryLegend": "W",
+      "secondaryLegend": null,
+      "displayLines": [
+        "W"
+      ]
+    },
+    "KeyE": {
+      "primaryLegend": "E",
+      "secondaryLegend": null,
+      "displayLines": [
+        "E"
+      ]
+    },
+    "KeyR": {
+      "primaryLegend": "R",
+      "secondaryLegend": null,
+      "displayLines": [
+        "R"
+      ]
+    },
+    "KeyT": {
+      "primaryLegend": "T",
+      "secondaryLegend": null,
+      "displayLines": [
+        "T"
+      ]
+    },
+    "KeyY": {
+      "primaryLegend": "Y",
+      "secondaryLegend": null,
+      "displayLines": [
+        "Y"
+      ]
+    },
+    "KeyU": {
+      "primaryLegend": "U",
+      "secondaryLegend": null,
+      "displayLines": [
+        "U"
+      ]
+    },
+    "KeyI": {
+      "primaryLegend": "I",
+      "secondaryLegend": null,
+      "displayLines": [
+        "I"
+      ]
+    },
+    "KeyO": {
+      "primaryLegend": "O",
+      "secondaryLegend": null,
+      "displayLines": [
+        "O"
+      ]
+    },
+    "KeyP": {
+      "primaryLegend": "P",
+      "secondaryLegend": null,
+      "displayLines": [
+        "P"
+      ]
+    },
+    "BracketLeft": {
+      "primaryLegend": "è",
+      "secondaryLegend": "é",
+      "displayLines": [
+        "é",
+        "è",
+        "["
+      ],
+      "alternateLegends": [
+        {
+          "modifier": "AltGr",
+          "legend": "["
+        }
+      ]
+    },
+    "BracketRight": {
+      "primaryLegend": "+",
+      "secondaryLegend": "*",
+      "displayLines": [
+        "*",
+        "+",
+        "]"
+      ],
+      "alternateLegends": [
+        {
+          "modifier": "AltGr",
+          "legend": "]"
+        }
+      ]
+    },
+    "IntlHash": {
+      "primaryLegend": "ù",
+      "secondaryLegend": "§",
+      "displayLines": [
+        "§",
+        "ù"
+      ]
+    },
+    "CapsLock": {
+      "primaryLegend": "Bloc Maiusc",
+      "secondaryLegend": null,
+      "displayLines": [
+        "Bloc",
+        "Maiusc"
+      ]
+    },
+    "KeyA": {
+      "primaryLegend": "A",
+      "secondaryLegend": null,
+      "displayLines": [
+        "A"
+      ]
+    },
+    "KeyS": {
+      "primaryLegend": "S",
+      "secondaryLegend": null,
+      "displayLines": [
+        "S"
+      ]
+    },
+    "KeyD": {
+      "primaryLegend": "D",
+      "secondaryLegend": null,
+      "displayLines": [
+        "D"
+      ]
+    },
+    "KeyF": {
+      "primaryLegend": "F",
+      "secondaryLegend": null,
+      "displayLines": [
+        "F"
+      ]
+    },
+    "KeyG": {
+      "primaryLegend": "G",
+      "secondaryLegend": null,
+      "displayLines": [
+        "G"
+      ]
+    },
+    "KeyH": {
+      "primaryLegend": "H",
+      "secondaryLegend": null,
+      "displayLines": [
+        "H"
+      ]
+    },
+    "KeyJ": {
+      "primaryLegend": "J",
+      "secondaryLegend": null,
+      "displayLines": [
+        "J"
+      ]
+    },
+    "KeyK": {
+      "primaryLegend": "K",
+      "secondaryLegend": null,
+      "displayLines": [
+        "K"
+      ]
+    },
+    "KeyL": {
+      "primaryLegend": "L",
+      "secondaryLegend": null,
+      "displayLines": [
+        "L"
+      ]
+    },
+    "Semicolon": {
+      "primaryLegend": "ò",
+      "secondaryLegend": "ç",
+      "displayLines": [
+        "ç",
+        "ò",
+        "@"
+      ],
+      "alternateLegends": [
+        {
+          "modifier": "AltGr",
+          "legend": "@"
+        }
+      ]
+    },
+    "Quote": {
+      "primaryLegend": "à",
+      "secondaryLegend": "°",
+      "displayLines": [
+        "°",
+        "à",
+        "#"
+      ],
+      "alternateLegends": [
+        {
+          "modifier": "AltGr",
+          "legend": "#"
+        }
+      ]
+    },
+    "Enter": {
+      "primaryLegend": "Invio",
+      "secondaryLegend": null,
+      "displayLines": [
+        "Invio",
+        "↵"
+      ]
+    },
+    "ShiftLeft": {
+      "primaryLegend": "Shift",
+      "secondaryLegend": null,
+      "displayLines": [
+        "⇧"
+      ]
+    },
+    "KeyZ": {
+      "primaryLegend": "Z",
+      "secondaryLegend": null,
+      "displayLines": [
+        "Z"
+      ]
+    },
+    "KeyX": {
+      "primaryLegend": "X",
+      "secondaryLegend": null,
+      "displayLines": [
+        "X"
+      ]
+    },
+    "KeyC": {
+      "primaryLegend": "C",
+      "secondaryLegend": null,
+      "displayLines": [
+        "C"
+      ]
+    },
+    "KeyV": {
+      "primaryLegend": "V",
+      "secondaryLegend": null,
+      "displayLines": [
+        "V"
+      ]
+    },
+    "KeyB": {
+      "primaryLegend": "B",
+      "secondaryLegend": null,
+      "displayLines": [
+        "B"
+      ]
+    },
+    "KeyN": {
+      "primaryLegend": "N",
+      "secondaryLegend": null,
+      "displayLines": [
+        "N"
+      ]
+    },
+    "KeyM": {
+      "primaryLegend": "M",
+      "secondaryLegend": null,
+      "displayLines": [
+        "M"
+      ]
+    },
+    "Comma": {
+      "primaryLegend": ",",
+      "secondaryLegend": ";",
+      "displayLines": [
+        ";",
+        ","
+      ]
+    },
+    "Period": {
+      "primaryLegend": ".",
+      "secondaryLegend": ":",
+      "displayLines": [
+        ":",
+        "."
+      ]
+    },
+    "Slash": {
+      "primaryLegend": "-",
+      "secondaryLegend": "_",
+      "displayLines": [
+        "_",
+        "-"
+      ]
+    },
+    "ShiftRight": {
+      "primaryLegend": "Shift",
+      "secondaryLegend": null,
+      "displayLines": [
+        "⇧"
+      ]
+    },
+    "ControlLeft": {
+      "primaryLegend": "Ctrl",
+      "secondaryLegend": null,
+      "displayLines": [
+        "Ctrl"
+      ]
+    },
+    "AltLeft": {
+      "primaryLegend": "Alt",
+      "secondaryLegend": null,
+      "displayLines": [
+        "Alt"
+      ]
+    },
+    "Space": {
+      "primaryLegend": "Space",
+      "secondaryLegend": null,
+      "displayLines": []
+    },
+    "AltRight": {
+      "primaryLegend": "Alt Gr",
+      "secondaryLegend": null,
+      "displayLines": [
+        "Alt Gr"
+      ]
+    },
+    "ControlRight": {
+      "primaryLegend": "Ctrl",
+      "secondaryLegend": null,
+      "displayLines": [
+        "Ctrl"
+      ]
+    },
+    "Insert": {
+      "primaryLegend": "Insert",
+      "secondaryLegend": null,
+      "displayLines": [
+        "Ins"
+      ]
+    },
+    "Home": {
+      "primaryLegend": "Inizio",
+      "secondaryLegend": null,
+      "displayLines": [
+        "↖"
+      ]
+    },
+    "PageUp": {
+      "primaryLegend": "Pagina su",
+      "secondaryLegend": null,
+      "displayLines": [
+        "Pag ↑"
+      ]
+    },
+    "Delete": {
+      "primaryLegend": "Canc",
+      "secondaryLegend": null,
+      "displayLines": [
+        "Canc"
+      ]
+    },
+    "End": {
+      "primaryLegend": "Fine",
+      "secondaryLegend": null,
+      "displayLines": [
+        "Fine"
+      ]
+    },
+    "PageDown": {
+      "primaryLegend": "Pagina giù",
+      "secondaryLegend": null,
+      "displayLines": [
+        "Pag ↓"
+      ]
+    },
+    "ArrowUp": {
+      "primaryLegend": "↑",
+      "secondaryLegend": null,
+      "displayLines": [
+        "↑"
+      ]
+    },
+    "ArrowLeft": {
+      "primaryLegend": "←",
+      "secondaryLegend": null,
+      "displayLines": [
+        "←"
+      ]
+    },
+    "ArrowDown": {
+      "primaryLegend": "↓",
+      "secondaryLegend": null,
+      "displayLines": [
+        "↓"
+      ]
+    },
+    "ArrowRight": {
+      "primaryLegend": "→",
+      "secondaryLegend": null,
+      "displayLines": [
+        "→"
+      ]
+    },
+    "NumLock": {
+      "primaryLegend": "Bloc Num",
+      "secondaryLegend": null,
+      "displayLines": [
+        "Bloc",
+        "Num"
+      ]
+    },
+    "NumpadDivide": {
+      "primaryLegend": "/",
+      "secondaryLegend": null,
+      "displayLines": [
+        "/"
+      ]
+    },
+    "NumpadMultiply": {
+      "primaryLegend": "*",
+      "secondaryLegend": null,
+      "displayLines": [
+        "*"
+      ]
+    },
+    "NumpadSubtract": {
+      "primaryLegend": "-",
+      "secondaryLegend": null,
+      "displayLines": [
+        "-"
+      ]
+    },
+    "Numpad7": {
+      "primaryLegend": "7",
+      "secondaryLegend": "↖",
+      "displayLines": [
+        "7",
+        "↖"
+      ]
+    },
+    "Numpad8": {
+      "primaryLegend": "8",
+      "secondaryLegend": "↑",
+      "displayLines": [
+        "8",
+        "↑"
+      ]
+    },
+    "Numpad9": {
+      "primaryLegend": "9",
+      "secondaryLegend": "Pag ↑",
+      "displayLines": [
+        "9",
+        "Pag ↑"
+      ]
+    },
+    "Numpad4": {
+      "primaryLegend": "4",
+      "secondaryLegend": "←",
+      "displayLines": [
+        "4",
+        "←"
+      ]
+    },
+    "Numpad5": {
+      "primaryLegend": "5",
+      "secondaryLegend": null,
+      "displayLines": [
+        "5"
+      ]
+    },
+    "Numpad6": {
+      "primaryLegend": "6",
+      "secondaryLegend": "→",
+      "displayLines": [
+        "6",
+        "→"
+      ]
+    },
+    "Numpad1": {
+      "primaryLegend": "1",
+      "secondaryLegend": "Fine",
+      "displayLines": [
+        "1",
+        "Fine"
+      ]
+    },
+    "Numpad2": {
+      "primaryLegend": "2",
+      "secondaryLegend": "↓",
+      "displayLines": [
+        "2",
+        "↓"
+      ]
+    },
+    "Numpad3": {
+      "primaryLegend": "3",
+      "secondaryLegend": "Pag ↓",
+      "displayLines": [
+        "3",
+        "Pag ↓"
+      ]
+    },
+    "NumpadAdd": {
+      "primaryLegend": "+",
+      "secondaryLegend": null,
+      "displayLines": [
+        "+"
+      ]
+    },
+    "NumpadEnter": {
+      "primaryLegend": "Invio",
+      "secondaryLegend": null,
+      "displayLines": [
+        "Invio"
+      ]
+    },
+    "Numpad0": {
+      "primaryLegend": "0",
+      "secondaryLegend": "Ins",
+      "displayLines": [
+        "0",
+        "Ins"
+      ]
+    },
+    "NumpadDecimal": {
+      "primaryLegend": ".",
+      "secondaryLegend": "Canc",
+      "displayLines": [
+        ".",
+        "Canc"
+      ]
+    },
+    "IntlBackslash": {
+      "primaryLegend": "<",
+      "secondaryLegend": ">",
+      "displayLines": [
+        ">",
+        "<"
+      ]
+    }
+  }
+}

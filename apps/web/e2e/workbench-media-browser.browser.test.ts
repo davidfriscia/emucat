@@ -11,6 +11,7 @@ let browser: Browser;
 const output = process.env.EMUCAT_MEDIA_BROWSER_SCREENSHOTS;
 const chromeOutput = process.env.EMUCAT_WORKBENCH_CHROME_SCREENSHOTS;
 const polishOutput = process.env.EMUCAT_WORKBENCH_POLISH_SCREENSHOTS;
+const keyboardOutput = process.env.EMUCAT_WORKBENCH_KEYBOARD_SCREENSHOTS;
 
 beforeAll(async () => {
   runVite(['build', '--config', 'e2e/vite.config.ts', '--logLevel', 'warn']);
@@ -21,7 +22,7 @@ beforeAll(async () => {
     : await chromium
         .launch({ channel: 'msedge' })
         .catch(() => chromium.launch({ channel: 'chrome' }));
-  for (const directory of [output, chromeOutput, polishOutput])
+  for (const directory of [output, chromeOutput, polishOutput, keyboardOutput])
     if (directory) await mkdir(directory, { recursive: true });
 });
 
@@ -39,6 +40,214 @@ function screenshots(directory: string | undefined) {
 const shot = screenshots(output);
 const capture = screenshots(chromeOutput);
 const polish = screenshots(polishOutput);
+const keyboardShot = screenshots(keyboardOutput);
+
+async function openKeyboardFixture(page: Page, model: string, vm = 'a') {
+  await page.goto(`${server.url}/?keyboardFixture=${model}&vm=${vm}`);
+  const nav = page.getByRole('navigation', { name: 'Workbench menu' });
+  await nav.locator('summary', { hasText: /^Window$/ }).press('Enter');
+  await nav.getByRole('button', { name: 'Virtual Keyboard', exact: true }).press('Enter');
+  return page.getByRole('region', { name: 'Virtual Keyboard', exact: true });
+}
+
+async function keyboardView(window: Locator, submenu: string, option: string) {
+  await window.locator('summary', { hasText: /^View$/ }).press('ArrowDown');
+  await window.getByText(submenu, { exact: true }).press('ArrowRight');
+  await window.getByRole('menuitemradio', { name: option }).press('Enter');
+}
+
+it('fits and renders every D5-R1 profile without clipping or replacing the key targets', async () => {
+  const page = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+    deviceScaleFactor: 1,
+  });
+  try {
+    for (const [id, model, count, dims] of [
+      [
+        'us83',
+        'US83',
+        83,
+        [
+          [798, 300],
+          [992, 344],
+          [1166, 384],
+        ],
+      ],
+      [
+        'us84',
+        'US84',
+        84,
+        [
+          [798, 300],
+          [992, 344],
+          [1166, 384],
+        ],
+      ],
+      [
+        'us101',
+        'ANSI101',
+        101,
+        [
+          [834, 362],
+          [1036, 421],
+          [1218, 474],
+        ],
+      ],
+      [
+        'iso102',
+        'ISO102',
+        102,
+        [
+          [834, 362],
+          [1036, 421],
+          [1218, 474],
+        ],
+      ],
+      [
+        'us62',
+        'US62',
+        62,
+        [
+          [605, 300],
+          [750, 344],
+          [881, 384],
+        ],
+      ],
+    ] as const) {
+      const tool = await openKeyboardFixture(page, id);
+      expect(await tool.locator('.wb-title > strong').textContent()).toBe(
+        `Virtual Keyboard — ${model}`,
+      );
+      expect(await tool.locator('.wb-title button').count()).toBe(2);
+      expect(await tool.locator('select').count()).toBe(0);
+      expect(await tool.locator('.wb-keydeck button:disabled').count()).toBe(count);
+      expect(
+        await tool
+          .locator('.wb-keydeck button')
+          .first()
+          .evaluate((element) => {
+            const style = getComputedStyle(element);
+            return [style.paddingTop, style.borderTopWidth, style.backgroundColor];
+          }),
+      ).toEqual(['0px', '0px', 'rgba(0, 0, 0, 0)']);
+      expect(await tool.getByRole('img', { name: /Lock: unknown/ }).count()).toBe(
+        model === 'US83' || model === 'US62' ? 0 : 3,
+      );
+      for (const legend of model === 'ISO102' ? ['US English', 'Italian'] : ['']) {
+        if (legend) await keyboardView(tool, 'Keyboard legends', legend);
+        for (const [index, size] of ['Compact', 'Standard', 'Large'].entries()) {
+          await keyboardView(tool, 'Size', size);
+          const [width, height] = dims[index]!;
+          expect(await tool.boundingBox()).toMatchObject({ width, height });
+          await page.evaluate(() => document.fonts.ready);
+          for (const [w, h] of [
+            [1440, 900],
+            [1280, 720],
+            [1920, 1080],
+          ] as const) {
+            await page.setViewportSize({ width: w, height: h });
+            await expect
+              .poll(() =>
+                tool.evaluate((element) => {
+                  const parent = element.closest('.wb-desktop')!.getBoundingClientRect();
+                  const window = element.getBoundingClientRect();
+                  return (
+                    window.right <= parent.right &&
+                    window.bottom <= parent.bottom &&
+                    Array.from(
+                      element.querySelectorAll('.wb-keydeck button, .wb-keyboard-status span'),
+                    ).every((node) => {
+                      const box = node.getBoundingClientRect();
+                      return box.right <= window.right && box.bottom <= window.bottom;
+                    })
+                  );
+                }),
+              )
+              .toBe(true);
+          }
+          await page.setViewportSize({ width: 1440, height: 900 });
+          await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+          await keyboardShot(
+            tool,
+            `${model}${legend ? (legend === 'Italian' ? '-it-IT' : '-en-US') : ''}-${size}.png`,
+          );
+        }
+      }
+    }
+    const unknown = await openKeyboardFixture(page, 'unrecognized');
+    expect(await unknown.getByRole('status').textContent()).toMatch(/unknown or unsupported/i);
+    expect(await unknown.locator('[data-key]').count()).toBe(0);
+  } finally {
+    await page.close();
+  }
+}, 120_000);
+
+it('preserves ISO hit areas, per-VM legends and preferred size across viewport changes and reload', async () => {
+  const page = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+    deviceScaleFactor: 1,
+  });
+  try {
+    const tool = await openKeyboardFixture(page, 'iso102');
+    const enter = tool.locator('[data-key="Enter"]');
+    const hit = () =>
+      enter.evaluate((key) => {
+        const rect = key.getBoundingClientRect();
+        const deck = key.closest('.wb-keydeck')!.getBoundingClientRect();
+        return [
+          [0.08, 0.25],
+          [0.08, 0.75],
+          [0.6, 0.75],
+        ]
+          .map(([x = 0, y = 0]) =>
+            document
+              .elementFromPoint(rect.x + rect.width * x, rect.y + rect.height * y)
+              ?.closest('[data-key]')
+              ?.getAttribute('data-key'),
+          )
+          .concat(
+            document
+              .elementFromPoint(deck.x + 7 + 1.75 * 44, deck.y + 7 + 5.25 * 44)
+              ?.closest('[data-key]')
+              ?.getAttribute('data-key'),
+          );
+      });
+    expect(await hit()).toEqual(['Enter', 'IntlHash', 'Enter', 'IntlBackslash']);
+    await enter.evaluate((element) => element.setAttribute('data-probe', 'same'));
+    await keyboardView(tool, 'Keyboard legends', 'Italian');
+    expect(await hit()).toEqual(['Enter', 'IntlHash', 'Enter', 'IntlBackslash']);
+    expect(await enter.getAttribute('data-probe')).toBe('same');
+    expect(await tool.locator('[data-key="Digit3"]').getAttribute('aria-label')).toContain('£');
+    await keyboardView(tool, 'Size', 'Large');
+    await page.setViewportSize({ width: 1000, height: 720 });
+    await expect.poll(async () => (await tool.boundingBox())?.width).toBe(834);
+    await page.setViewportSize({ width: 600, height: 690 });
+    await expect
+      .poll(() => tool.getByRole('status').textContent())
+      .toMatch(/no complete keyboard profile/i);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expect.poll(async () => (await tool.boundingBox())?.width).toBe(1218);
+    expect(
+      await (
+        await openKeyboardFixture(page, 'iso102', 'b')
+      )
+        .locator('.wb-keyboard-status')
+        .textContent(),
+    ).toContain('US English');
+    expect(
+      await (
+        await openKeyboardFixture(page, 'iso102')
+      )
+        .locator('.wb-keyboard-status')
+        .textContent(),
+    ).toContain('Italian');
+    const ansi = await openKeyboardFixture(page, 'us101');
+    await ansi.locator('summary', { hasText: /^View$/ }).press('ArrowDown');
+    expect(await ansi.getByText('Keyboard legends', { exact: true }).count()).toBe(0);
+  } finally {
+    await page.close();
+  }
+});
 
 async function expectSystemButtonGap(title: Locator, color: number[]) {
   const png = await title.screenshot();

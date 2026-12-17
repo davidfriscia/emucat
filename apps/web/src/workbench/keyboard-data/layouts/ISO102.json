@@ -1,0 +1,3705 @@
+{
+  "revision": "D5-R1.3",
+  "status": "draft-owner-review",
+  "keyboardModelIdentifier": "ISO102",
+  "pcjsModelIdentifier": "ISO102",
+  "historicalModel": "IBM Enhanced International 102-key",
+  "legendReference": "Selectable display-only profiles: en-US (project ISO adaptation) and it-IT (period IBM Italian reference).",
+  "keyCount": 102,
+  "coordinateSystem": {
+    "origin": "upper-left occupied keyboard grid",
+    "unit": "1 standard key pitch; x right, y down",
+    "width": 23,
+    "height": 6.75,
+    "outlineCoordinates": "relative to key bounding-box origin; implicitly closed clockwise orthogonal polygon; inset does not alter occupied geometry"
+  },
+  "standardPreview": {
+    "keyPitchCssPixels": 44,
+    "keyGapCssPixels": 3,
+    "windowCssWidth": 1036,
+    "windowCssHeight": 421
+  },
+  "scalingProfiles": {
+    "Compact": 0.8,
+    "Standard": 1,
+    "Large": 1.18
+  },
+  "indicators": {
+    "hardware": [
+      "Num Lock",
+      "Caps Lock",
+      "Scroll Lock"
+    ],
+    "preferredSource": "guest-authoritative LED state only if exposed by validated adapter",
+    "fallback": "explicitly marked simulated lock state or unknown; never infer from host LEDs",
+    "previewState": "unknown",
+    "colors": {
+      "on": "#72B35D",
+      "off": "#4C5149",
+      "unknown": "#96958A"
+    }
+  },
+  "inputContract": "Position-based model-specific binding; legends are not character injection. No host remapping. Verify actual bridge and chords; do not promote upstream names to runtime validation.",
+  "runtimeBaseline": {
+    "emucat": "9e591154d02d97edaf53403c102cfd2dce78cc4d",
+    "pcjsFork": "66bf9c592e9384d2c14482b197c2a63bd6c1d482",
+    "runtime": "pcx86-emucat-abi3-b5f4",
+    "evidence": "Owner-supplied B5f.4 baseline; fork and application source not independently inspected in this design phase."
+  },
+  "modelCapability": "Owner reports ISO102 introduced in EmuCat fork and 56/D6 reception verified in B5f.4. No independent audit of model resolver, adapter IDs, other keys, chords or LEDs.",
+  "commands": [
+    {
+      "label": "Ctrl + Alt + Del",
+      "physicalKeyIds": [
+        "ControlLeft",
+        "AltLeft",
+        "Delete"
+      ],
+      "availability": "requires-exact-runtime-validation",
+      "detail": null
+    },
+    {
+      "label": "Ctrl + C",
+      "physicalKeyIds": [
+        "ControlLeft",
+        "KeyC"
+      ],
+      "availability": "requires-exact-runtime-validation",
+      "detail": null
+    },
+    {
+      "label": "Ctrl + Break",
+      "physicalKeyIds": [
+        "ControlLeft",
+        "Pause"
+      ],
+      "availability": "requires-exact-runtime-validation",
+      "detail": "Break is the secondary Pause function; validate exact enhanced sequence."
+    },
+    {
+      "label": "Release all keys",
+      "physicalKeyIds": [],
+      "availability": "scoped-cleanup-only",
+      "detail": "Enable only when local held/latched/reflected state or a valid pending scoped release exists."
+    }
+  ],
+  "modelSpecificLimitations": [
+    "ISO Enter has a top-wide outline; extra position next to left Shift is a real hardware key.",
+    "Additional scan-code reception 56/D6 is owner-reported; no inferred adapter binding. Home-row ISO position is also unqualified.",
+    "Right Alt / Alt Gr legend does not imply host remapping; modifier semantics must follow existing adapter.",
+    "Legend profile is view-only, per VM; no guest national layout, host mapping, scan code, or runtime binding change.",
+    "Owner B5f.4 evidence: ISO position make 56h / break D6h received; COMPAQ DOS 5.00A KEYB US translated extra position, no character observed with KEYB IT 141/CP437. No workaround or Italian guest compatibility claim."
+  ],
+  "historicalReferences": [
+    "IBM-ENHANCED-DE",
+    "IBM-ENHANCED-US",
+    "IBM-ENHANCED-IT",
+    "IBM-AIX-IT-1987",
+    "PROJECT-ISO-US-ADAPTATION",
+    "PCJS-US101",
+    "PCJS-ENGINE",
+    "OWNER-B5F4"
+  ],
+  "preview": {
+    "modelStatus": "ISO102 · 102 keys",
+    "modifiersStatus": "Modifiers: None",
+    "inputStatus": "Ready — input inactive · Locks unknown",
+    "commandEnabled": false
+  },
+  "keys": [
+    {
+      "keyId": "Escape",
+      "x": 0,
+      "y": 0,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "system",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "esc"
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "F1",
+      "x": 2.0,
+      "y": 0,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "function",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "f1"
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "F2",
+      "x": 3.0,
+      "y": 0,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "function",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "f2"
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "F3",
+      "x": 4.0,
+      "y": 0,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "function",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "f3"
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "F4",
+      "x": 5.0,
+      "y": 0,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "function",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "f4"
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "F5",
+      "x": 6.5,
+      "y": 0,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "function",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "f5"
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "F6",
+      "x": 7.5,
+      "y": 0,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "function",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "f6"
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "F7",
+      "x": 8.5,
+      "y": 0,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "function",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "f7"
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "F8",
+      "x": 9.5,
+      "y": 0,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "function",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "f8"
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "F9",
+      "x": 11.0,
+      "y": 0,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "function",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "f9"
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "F10",
+      "x": 12.0,
+      "y": 0,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "function",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "f10"
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "F11",
+      "x": 13.0,
+      "y": 0,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "function",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "f11"
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "F12",
+      "x": 14.0,
+      "y": 0,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "function",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "f12"
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "PrintScreen",
+      "x": 15.5,
+      "y": 0,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "system",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "prtsc"
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "ScrollLock",
+      "x": 16.5,
+      "y": 0,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "lock",
+      "modifierBehavior": "guest-lock-toggle",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "scroll-lock"
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "Pause",
+      "x": 17.5,
+      "y": 0,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "system",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "pause"
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "Backquote",
+      "x": 0,
+      "y": 1.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "`"
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "Digit1",
+      "x": 1,
+      "y": 1.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "1"
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "Digit2",
+      "x": 2,
+      "y": 1.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "2"
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "Digit3",
+      "x": 3,
+      "y": 1.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "3"
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "Digit4",
+      "x": 4,
+      "y": 1.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "4"
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "Digit5",
+      "x": 5,
+      "y": 1.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "5"
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "Digit6",
+      "x": 6,
+      "y": 1.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "6"
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "Digit7",
+      "x": 7,
+      "y": 1.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "7"
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "Digit8",
+      "x": 8,
+      "y": 1.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "8"
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "Digit9",
+      "x": 9,
+      "y": 1.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "9"
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "Digit0",
+      "x": 10,
+      "y": 1.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "0"
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "Minus",
+      "x": 11,
+      "y": 1.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "-"
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "Equal",
+      "x": 12,
+      "y": 1.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "="
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "Backspace",
+      "x": 13,
+      "y": 1.75,
+      "width": 2,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          2,
+          0
+        ],
+        [
+          2,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "editing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "bs"
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "Tab",
+      "x": 0,
+      "y": 2.75,
+      "width": 1.5,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1.5,
+          0
+        ],
+        [
+          1.5,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "editing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "tab"
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "KeyQ",
+      "x": 1.5,
+      "y": 2.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "q"
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "KeyW",
+      "x": 2.5,
+      "y": 2.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "w"
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "KeyE",
+      "x": 3.5,
+      "y": 2.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "e"
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "KeyR",
+      "x": 4.5,
+      "y": 2.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "r"
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "KeyT",
+      "x": 5.5,
+      "y": 2.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "t"
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "KeyY",
+      "x": 6.5,
+      "y": 2.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "y"
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "KeyU",
+      "x": 7.5,
+      "y": 2.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "u"
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "KeyI",
+      "x": 8.5,
+      "y": 2.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "i"
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "KeyO",
+      "x": 9.5,
+      "y": 2.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "o"
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "KeyP",
+      "x": 10.5,
+      "y": 2.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "p"
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "BracketLeft",
+      "x": 11.5,
+      "y": 2.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "["
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "BracketRight",
+      "x": 12.5,
+      "y": 2.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "]"
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "IntlHash",
+      "x": 12.75,
+      "y": 3.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "unverified-adapter-binding",
+        "value": null
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "CapsLock",
+      "x": 0,
+      "y": 3.75,
+      "width": 1.75,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1.75,
+          0
+        ],
+        [
+          1.75,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "lock",
+      "modifierBehavior": "guest-lock-toggle",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "caps-lock"
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "KeyA",
+      "x": 1.75,
+      "y": 3.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "a"
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "KeyS",
+      "x": 2.75,
+      "y": 3.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "s"
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "KeyD",
+      "x": 3.75,
+      "y": 3.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "d"
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "KeyF",
+      "x": 4.75,
+      "y": 3.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "f"
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "KeyG",
+      "x": 5.75,
+      "y": 3.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "g"
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "KeyH",
+      "x": 6.75,
+      "y": 3.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "h"
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "KeyJ",
+      "x": 7.75,
+      "y": 3.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "j"
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "KeyK",
+      "x": 8.75,
+      "y": 3.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "k"
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "KeyL",
+      "x": 9.75,
+      "y": 3.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "l"
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "Semicolon",
+      "x": 10.75,
+      "y": 3.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": ";"
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "Quote",
+      "x": 11.75,
+      "y": 3.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "quote"
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "Enter",
+      "x": 13.5,
+      "y": 2.75,
+      "width": 1.5,
+      "height": 2,
+      "shape": "stepped-enter-iso",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1.5,
+          0
+        ],
+        [
+          1.5,
+          2
+        ],
+        [
+          0.25,
+          2
+        ],
+        [
+          0.25,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "editing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "enter"
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ],
+      "legendCenter": [
+        0.875,
+        1.45
+      ]
+    },
+    {
+      "keyId": "ShiftLeft",
+      "x": 0,
+      "y": 4.75,
+      "width": 1.25,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1.25,
+          0
+        ],
+        [
+          1.25,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "modifier",
+      "modifierBehavior": "shared-modifier-policy",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "shift"
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "KeyZ",
+      "x": 2.25,
+      "y": 4.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "z"
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "KeyX",
+      "x": 3.25,
+      "y": 4.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "x"
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "KeyC",
+      "x": 4.25,
+      "y": 4.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "c"
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "KeyV",
+      "x": 5.25,
+      "y": 4.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "v"
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "KeyB",
+      "x": 6.25,
+      "y": 4.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "b"
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "KeyN",
+      "x": 7.25,
+      "y": 4.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "n"
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "KeyM",
+      "x": 8.25,
+      "y": 4.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "m"
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "Comma",
+      "x": 9.25,
+      "y": 4.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": ","
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "Period",
+      "x": 10.25,
+      "y": 4.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "."
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "Slash",
+      "x": 11.25,
+      "y": 4.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "/"
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "ShiftRight",
+      "x": 12.25,
+      "y": 4.75,
+      "width": 2.75,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          2.75,
+          0
+        ],
+        [
+          2.75,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "modifier",
+      "modifierBehavior": "shared-modifier-policy",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "right-shift"
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "ControlLeft",
+      "x": 0,
+      "y": 5.75,
+      "width": 1.5,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1.5,
+          0
+        ],
+        [
+          1.5,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "modifier",
+      "modifierBehavior": "shared-modifier-policy",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "ctrl"
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "AltLeft",
+      "x": 2.5,
+      "y": 5.75,
+      "width": 1.5,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1.5,
+          0
+        ],
+        [
+          1.5,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "modifier",
+      "modifierBehavior": "shared-modifier-policy",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "alt"
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "Space",
+      "x": 4,
+      "y": 5.75,
+      "width": 7,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          7,
+          0
+        ],
+        [
+          7,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "space"
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "AltRight",
+      "x": 11,
+      "y": 5.75,
+      "width": 1.5,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1.5,
+          0
+        ],
+        [
+          1.5,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "modifier",
+      "modifierBehavior": "shared-modifier-policy",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "right-alt"
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "ControlRight",
+      "x": 13.5,
+      "y": 5.75,
+      "width": 1.5,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1.5,
+          0
+        ],
+        [
+          1.5,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "modifier",
+      "modifierBehavior": "shared-modifier-policy",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "right-ctrl"
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "Insert",
+      "x": 15.5,
+      "y": 1.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "editing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "ins"
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "Home",
+      "x": 16.5,
+      "y": 1.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "editing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "home"
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "PageUp",
+      "x": 17.5,
+      "y": 1.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "editing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "pgup"
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "Delete",
+      "x": 15.5,
+      "y": 2.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "editing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "del"
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "End",
+      "x": 16.5,
+      "y": 2.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "editing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "end"
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "PageDown",
+      "x": 17.5,
+      "y": 2.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "editing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "pgdn"
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "ArrowUp",
+      "x": 16.5,
+      "y": 4.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "editing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "up"
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "ArrowLeft",
+      "x": 15.5,
+      "y": 5.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "editing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "left"
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "ArrowDown",
+      "x": 16.5,
+      "y": 5.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "editing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "down"
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "ArrowRight",
+      "x": 17.5,
+      "y": 5.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "editing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "right"
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "NumLock",
+      "x": 19,
+      "y": 1.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "lock",
+      "modifierBehavior": "guest-lock-toggle",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "num-lock"
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "NumpadDivide",
+      "x": 20,
+      "y": 1.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "keypad",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "num-div"
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "NumpadMultiply",
+      "x": 21,
+      "y": 1.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "keypad",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "num-mul"
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "NumpadSubtract",
+      "x": 22,
+      "y": 1.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "keypad",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "num-sub"
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "Numpad7",
+      "x": 19,
+      "y": 2.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "keypad",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "num-home"
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "Numpad8",
+      "x": 20,
+      "y": 2.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "keypad",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "num-up"
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "Numpad9",
+      "x": 21,
+      "y": 2.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "keypad",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "num-pgup"
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "Numpad4",
+      "x": 19,
+      "y": 3.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "keypad",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "num-left"
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "Numpad5",
+      "x": 20,
+      "y": 3.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "keypad",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "num-center"
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "Numpad6",
+      "x": 21,
+      "y": 3.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "keypad",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "num-right"
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "Numpad1",
+      "x": 19,
+      "y": 4.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "keypad",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "num-end"
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "Numpad2",
+      "x": 20,
+      "y": 4.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "keypad",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "num-down"
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "Numpad3",
+      "x": 21,
+      "y": 4.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "keypad",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "num-pgdn"
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "NumpadAdd",
+      "x": 22,
+      "y": 2.75,
+      "width": 1,
+      "height": 2,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          2
+        ],
+        [
+          0,
+          2
+        ]
+      ],
+      "category": "keypad",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "num-add"
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "NumpadEnter",
+      "x": 22,
+      "y": 4.75,
+      "width": 1,
+      "height": 2,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          2
+        ],
+        [
+          0,
+          2
+        ]
+      ],
+      "category": "keypad",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "num-enter"
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "Numpad0",
+      "x": 19,
+      "y": 5.75,
+      "width": 2,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          2,
+          0
+        ],
+        [
+          2,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "keypad",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "num-ins"
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "NumpadDecimal",
+      "x": 21,
+      "y": 5.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "keypad",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "upstream-soft-code-reference",
+        "value": "num-del"
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ]
+    },
+    {
+      "keyId": "IntlBackslash",
+      "x": 1.25,
+      "y": 4.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "unverified-adapter-binding",
+        "value": null
+      },
+      "hardwareAvailability": [
+        "ISO102"
+      ],
+      "observedScanCodes": {
+        "make": "56",
+        "break": "D6",
+        "evidence": "Owner-reported B5f.4 receipt; does not establish exact UI adapter identifier or guest national layout."
+      }
+    }
+  ],
+  "legendProfiles": {
+    "default": "en-US",
+    "profiles": {
+      "en-US": "legend-profiles/ISO102-en-US.json",
+      "it-IT": "legend-profiles/ISO102-it-IT.json"
+    }
+  }
+}

@@ -78,6 +78,7 @@ const serverPersistenceE2e = process.env.EMUCAT_B5B_SERVER_E2E === '1';
 const nvramFixture = process.env.EMUCAT_B5C1_IBM_DIAGNOSTICS_RAW;
 const hybridHdd = process.env.EMUCAT_B5B_HYBRID_HDD_E2E === '1';
 const keyboardEvidence = process.env.EMUCAT_B5F4_KEYBOARD_E2E === '1';
+const keyboardOnly = keyboardEvidence && process.env.EMUCAT_B5F4_R1_FLOPPY_ONLY === '1';
 const requalifying = process.env.EMUCAT_B5F4_RUNTIME_REQUALIFICATION === '1';
 const crossVm = process.env.EMUCAT_B5B_CROSS_VM_E2E === '1';
 const upgradeBaseline = process.env.EMUCAT_B5B_UPGRADE_B5A_ROOT;
@@ -561,7 +562,7 @@ type InputReply = { command: string; payload: unknown; ok: boolean; error?: stri
 
 async function verifyDosWorkbenchKeyboard(
   page: Page,
-  model: 'us84' | 'us101' | 'iso102',
+  model: 'us83' | 'us84' | 'us101' | 'iso102',
   takeReplies: () => Promise<InputReply[]>,
 ) {
   const workspace = page.getByRole('application', { name: 'Guest display' });
@@ -572,21 +573,45 @@ async function verifyDosWorkbenchKeyboard(
   const menu = page.getByRole('navigation', { name: 'Workbench menu' }).locator('summary', {
     hasText: /^Window$/,
   });
-  await menu.press('Enter');
-  await page
-    .getByRole('navigation', { name: 'Workbench menu' })
-    .getByRole('button', {
-      name: 'Virtual Keyboard',
-      exact: true,
-    })
-    .press('Enter');
-  if (model === 'iso102') await keyboard.getByLabel('Layout').selectOption('ISO');
+  const openKeyboard = async () => {
+    await menu.press('Enter');
+    await page
+      .getByRole('navigation', { name: 'Workbench menu' })
+      .getByRole('button', {
+        name: 'Virtual Keyboard',
+        exact: true,
+      })
+      .press('Enter');
+  };
+  const frame = page.locator('iframe[title="PCx86 guest display"]');
+  await frame.evaluate((node) => (node.dataset.keyboardContinuity = 'same'));
+  await openKeyboard();
+  expect(await keyboard.locator('.wb-title strong').textContent()).toContain(
+    model === 'us101' ? 'ANSI101' : model.toUpperCase(),
+  );
+  const cap = (id: string) => keyboard.locator(`[data-key="${id}"]`);
+  const view = keyboard.locator('summary').filter({ hasText: /^View$/ });
+  if (model === 'iso102') {
+    await view.press('ArrowDown');
+    await keyboard.getByText('Keyboard legends', { exact: true }).press('ArrowRight');
+    await keyboard.getByRole('menuitemradio', { name: 'Italian' }).press('Enter');
+    expect(await keyboard.getByText('ISO102 · 102 keys · Italian').count()).toBe(1);
+  }
+  await view.press('ArrowDown');
+  await keyboard.getByText('Size', { exact: true }).press('ArrowRight');
+  await keyboard.getByRole('menuitemradio', { name: 'Compact' }).press('Enter');
+  await keyboard.locator('.wb-title summary').press('ArrowDown');
+  await keyboard.getByRole('button', { name: 'Close', exact: true }).press('Enter');
+  await openKeyboard();
+  expect(await frame.getAttribute('data-keyboard-continuity')).toBe('same');
+  expect(await page.getByLabel('Machine state').textContent()).toBe('Running');
   const directions = [
-    ['ArrowUp', 'Up Arrow', 0x48],
-    ['ArrowDown', 'Down Arrow', 0x50],
-    ['ArrowLeft', 'Left Arrow', 0x4b],
-    ['ArrowRight', 'Right Arrow', 0x4d],
+    ['ArrowUp', 'Numpad8', 0x48],
+    ['ArrowDown', 'Numpad2', 0x50],
+    ['ArrowLeft', 'Numpad4', 0x4b],
+    ['ArrowRight', 'Numpad6', 0x4d],
   ] as const;
+  const enhanced = model === 'us101' || model === 'iso102';
   async function expectScans(action: () => Promise<void>, scans: number[][]) {
     const observed: InputReply[] = [];
     await takeReplies();
@@ -604,64 +629,69 @@ async function verifyDosWorkbenchKeyboard(
   }
   for (const toggle of [false, true]) {
     if (toggle) {
-      const numLock = keyboard.getByText('Num Lock', { exact: true });
-      const before = await numLock.getAttribute('data-on');
       await workspace.focus();
       await expectScans(() => press('NumLock'), [[0x45], [0xc5]]);
-      await vi.waitFor(async () => expect(await numLock.getAttribute('data-on')).not.toBe(before), {
-        timeout: 12_000,
-      });
+      if (model !== 'us83')
+        expect(await keyboard.getByRole('img', { name: 'Num Lock: unknown' }).count()).toBe(1);
     }
-    for (const [code, label, make] of directions) {
-      await workspace.focus();
-      await expectScans(
-        () => press(code),
-        [
-          [0xe0, make],
-          [0xe0, make | 0x80],
-        ],
-      );
-      await taskbar.getByRole('button', { name: 'Virtual Keyboard', exact: true }).click();
-      await expectScans(
-        () => keyboard.getByRole('button', { name: label }).click(),
-        [
-          [0xe0, make],
-          [0xe0, make | 0x80],
-        ],
-      );
+    for (const [code, keypad, make] of directions) {
+      if (model !== 'us83') {
+        await workspace.focus();
+        await expectScans(
+          () => press(code),
+          [
+            [0xe0, make],
+            [0xe0, make | 0x80],
+          ],
+        );
+      }
+      await openKeyboard();
+      await expectScans(() => cap(keypad).click(), [[make], [make | 0x80]]);
+      if (enhanced)
+        await expectScans(
+          () => cap(code).click(),
+          [
+            [0xe0, make],
+            [0xe0, make | 0x80],
+          ],
+        );
+      else expect(await cap(code).count()).toBe(0);
     }
   }
-  await workspace.focus();
-  await expectScans(
-    () => workspace.dispatchEvent('keydown', { code: 'ArrowUp', key: 'ArrowUp', bubbles: true }),
-    [[0xe0, 0x48]],
-  );
-  const up = keyboard.getByRole('button', { name: 'Up Arrow' });
-  expect(await up.getAttribute('data-pressed')).toBe('true');
-  await expectScans(
-    () =>
-      workspace.dispatchEvent('keydown', {
-        code: 'ArrowUp',
-        key: 'ArrowUp',
-        repeat: true,
-        bubbles: true,
-      }),
-    [[0xe0, 0x48]],
-  );
-  await taskbar.getByRole('button', { name: 'Virtual Keyboard', exact: true }).focus();
-  const released: InputReply[] = [];
-  await vi.waitFor(async () => {
-    released.push(...(await takeReplies()));
-    expect(released).toContainEqual({ command: 'releaseAll', payload: null, ok: true });
-  });
-  expect(await up.getAttribute('data-pressed')).toBe('false');
-  await workspace.focus();
-  await expectScans(async () => {
-    await workspace.dispatchEvent('keydown', { code: 'ArrowUp', repeat: true, bubbles: true });
-    await workspace.dispatchEvent('keyup', { code: 'ArrowUp', bubbles: true });
-    await press('Numpad8');
-  }, [[0x48], [0xc8]]);
-  if (model !== 'us84') {
+  if (model !== 'us83') {
+    await workspace.focus();
+    await expectScans(
+      () => workspace.dispatchEvent('keydown', { code: 'ArrowUp', key: 'ArrowUp', bubbles: true }),
+      [[0xe0, 0x48]],
+    );
+    const up = cap(enhanced ? 'ArrowUp' : 'Numpad8');
+    expect(await up.getAttribute('data-reflected')).toBe(String(enhanced));
+    await expectScans(
+      () =>
+        workspace.dispatchEvent('keydown', {
+          code: 'ArrowUp',
+          key: 'ArrowUp',
+          repeat: true,
+          bubbles: true,
+        }),
+      [[0xe0, 0x48]],
+    );
+    await taskbar.getByRole('button', { name: 'Virtual Keyboard', exact: true }).focus();
+    const released: InputReply[] = [];
+    await vi.waitFor(async () => {
+      released.push(...(await takeReplies()));
+      expect(released).toContainEqual({ command: 'releaseAll', payload: null, ok: true });
+    });
+    expect(await up.getAttribute('data-reflected')).toBe('false');
+    await workspace.focus();
+    await expectScans(async () => {
+      await workspace.dispatchEvent('keydown', { code: 'ArrowUp', repeat: true, bubbles: true });
+      await workspace.dispatchEvent('keyup', { code: 'ArrowUp', bubbles: true });
+      await press('Numpad8');
+    }, [[0x48], [0xc8]]);
+  }
+  if (enhanced) {
+    await workspace.focus();
     for (const [code, make] of [
       ['Insert', 0x52],
       ['Delete', 0x53],
@@ -693,13 +723,38 @@ async function verifyDosWorkbenchKeyboard(
       await workspace.dispatchEvent('keydown', { code: 'IntlBackslash', bubbles: true });
       await workspace.dispatchEvent('keyup', { code: 'IntlBackslash', bubbles: true });
     }, [[0x56], [0xd6]]);
-    await taskbar.getByRole('button', { name: 'Virtual Keyboard', exact: true }).click();
-    await expectScans(
-      () => keyboard.getByRole('button', { name: 'ISO extra key' }).click(),
-      [[0x56], [0xd6]],
-    );
+    await openKeyboard();
+    await expectScans(() => cap('IntlBackslash').click(), [[0x56], [0xd6]]);
+    await expectScans(() => cap('IntlHash').click(), [[0x2b], [0xab]]);
   }
+  await openKeyboard();
+  await expectScans(
+    () => keyboard.getByRole('button', { name: 'Ctrl + C', exact: true }).click(),
+    [[0x1d], [0x2e], [0xae], [0x9d]],
+  );
+  await expectScans(
+    () => keyboard.getByRole('button', { name: 'Ctrl + Break', exact: true }).click(),
+    enhanced ? [[0x1d], [0xe0, 0x46, 0xe0, 0xc6], [0x9d]] : [[0x1d], [0x46], [0xc6], [0x9d]],
+  );
+  await expectScans(() => cap('ShiftLeft').click(), [[0x2a]]);
   await taskbar.getByRole('button', { name: 'Machine Control', exact: true }).press('Enter');
+  await takeReplies();
+  await page.getByRole('button', { name: 'Pause', exact: true }).click();
+  const lifecycle: InputReply[] = [];
+  await vi.waitFor(
+    async () => {
+      lifecycle.push(...(await takeReplies()));
+      expect(lifecycle).toContainEqual({ command: 'releaseAll', payload: null, ok: true });
+      expect(await page.getByLabel('Machine state').textContent()).toBe('Paused');
+    },
+    { timeout: 15_000 },
+  );
+  expect(await cap('ShiftLeft').getAttribute('aria-pressed')).toBe('false');
+  await page.getByRole('button', { name: 'Resume', exact: true }).click();
+  await vi.waitFor(
+    async () => expect(await page.getByLabel('Machine state').textContent()).toBe('Running'),
+    { timeout: 15_000 },
+  );
 }
 
 async function observeRuntime(page: Page) {
@@ -1306,9 +1361,11 @@ async function verifyWorkbenchNvram(
 it.skipIf(!realDos && (!archive || !inventory))(
   nvramFixture
     ? 'persists guest CMOS through authenticated Local, Server, and Both Workbench actions'
-    : realDos
-      ? `installs real DOS on the exact production ${dosScenario?.name ?? 'selected'} Workbench and reads it after cold capture`
-      : `uses the authenticated Creator and Workbench with exact ${productionArchive ? 'production' : 'preview'} runtime bytes and synthetic fixtures`,
+    : keyboardOnly
+      ? `validates real DOS keyboard input on the exact ${dosScenario?.name ?? 'selected'} Workbench`
+      : realDos
+        ? `installs real DOS on the exact production ${dosScenario?.name ?? 'selected'} Workbench and reads it after cold capture`
+        : `uses the authenticated Creator and Workbench with exact ${productionArchive ? 'production' : 'preview'} runtime bytes and synthetic fixtures`,
   async () => {
     if (realDos && !productionArchive)
       throw new Error('Real DOS requires the production candidate');
@@ -1326,7 +1383,7 @@ it.skipIf(!realDos && (!archive || !inventory))(
         'The upgrade scenario requires the IBM AT baseline and a disposable backup container.',
       );
     const work = await mkdtemp(join(tmpdir(), 'emucat-abi3-app-'));
-    let frontend: string | undefined = baseline?.web;
+    let frontend = baseline?.web ?? (realDos ? process.env.EMUCAT_B5_DOS_WEB_ROOT : undefined);
     const gateway = createServer((request, response) => {
       if (frontend && !request.url?.startsWith('/api/')) {
         void serveFixtureFrontend(frontend, request, response).catch((error: unknown) => {
@@ -1348,7 +1405,7 @@ it.skipIf(!realDos && (!archive || !inventory))(
       await ready;
       const address = gateway.address();
       if (!address || typeof address === 'string') throw new Error('Expected the API TCP listener');
-      if (!baseline)
+      if (!frontend)
         server = spawn(
           process.execPath,
           [join(web, 'node_modules/vite/bin/vite.js'), '--host', 'localhost', '--port', '0'],
@@ -1368,7 +1425,7 @@ it.skipIf(!realDos && (!archive || !inventory))(
       server?.stderr?.setEncoding('utf8').on('data', (chunk: string) => {
         output += chunk;
       });
-      const appOrigin = baseline
+      const appOrigin = frontend
         ? `http://localhost:${address.port}`
         : await vi.waitFor(
             () => {
@@ -1853,6 +1910,7 @@ it.skipIf(!realDos && (!archive || !inventory))(
           abi3: true,
           marker,
           resumeSetup: isDeskpro,
+          bootFloppyOnly: keyboardOnly,
           fontLayouts,
           companion720: compaqPersonal,
           saveLocal: !!baseline || (!serverPersistenceE2e && dosMachine !== 'deskpro'),
@@ -1864,9 +1922,16 @@ it.skipIf(!realDos && (!archive || !inventory))(
         });
         if (keyboardObserver) {
           const model = definition.components.find((part) => part.type === 'keyboard')?.model;
-          if (model !== 'us84' && model !== 'us101' && model !== 'iso102')
-            throw new Error('Expected an AT or enhanced input model for the DOS keyboard check');
+          if (model !== 'us83' && model !== 'us84' && model !== 'us101' && model !== 'iso102')
+            throw new Error('Expected a supported input model for the DOS keyboard check');
           await verifyDosWorkbenchKeyboard(page, model, keyboardObserver.takeInputReplies);
+        }
+        if (keyboardOnly) {
+          expect(keyboardObserver).toBeDefined();
+          page.once('dialog', (dialog) => dialog.accept());
+          await page.getByRole('button', { name: 'Close Session' }).click();
+          await page.waitForURL(`${appOrigin}${vmPath}`);
+          return;
         }
         if (baseline && builtCandidate) {
           async function readLocalMarker() {

@@ -131,6 +131,7 @@ export async function installAndBootReferenceDos(
     companion720?: boolean;
     hybridHdd?: boolean;
     readExisting?: { personalFloppy: boolean; floppyMarker?: string };
+    bootFloppyOnly?: boolean;
     crossVm?: boolean;
     reuseFloppy?: { original: string; updated?: string };
   } = {},
@@ -490,6 +491,7 @@ export async function installAndBootReferenceDos(
     observe('firstGuestPromptMs', bootedAt);
     await command('ver');
     await waitForScreen('PC-DOS 3.30', /DOS Version\s+3[.,]30[\s\S]*A>\s*$/i);
+    if (options.bootFloppyOnly) return;
     if (options.companion720) {
       await command('dir B:');
       await waitForScreen('720 KiB companion filesystem', /DISKINIT\s+EXE[\s\S]*A>\s*$/i);

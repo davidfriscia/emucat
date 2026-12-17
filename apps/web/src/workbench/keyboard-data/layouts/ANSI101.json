@@ -1,0 +1,4178 @@
+{
+  "revision": "D5-R1.3",
+  "status": "draft-owner-review",
+  "keyboardModelIdentifier": "ANSI101",
+  "pcjsModelIdentifier": "US101",
+  "historicalModel": "IBM Enhanced 101-key ANSI",
+  "legendReference": "IBM US English; abbreviated workstation legends",
+  "keyCount": 101,
+  "coordinateSystem": {
+    "origin": "upper-left occupied keyboard grid",
+    "unit": "1 standard key pitch; x right, y down",
+    "width": 23,
+    "height": 6.75,
+    "outlineCoordinates": "relative to key bounding-box origin; implicitly closed clockwise orthogonal polygon; inset does not alter occupied geometry"
+  },
+  "standardPreview": {
+    "keyPitchCssPixels": 44,
+    "keyGapCssPixels": 3,
+    "windowCssWidth": 1036,
+    "windowCssHeight": 421
+  },
+  "scalingProfiles": {
+    "Compact": 0.8,
+    "Standard": 1,
+    "Large": 1.18
+  },
+  "indicators": {
+    "hardware": [
+      "Num Lock",
+      "Caps Lock",
+      "Scroll Lock"
+    ],
+    "preferredSource": "guest-authoritative LED state only if exposed by validated adapter",
+    "fallback": "explicitly marked simulated lock state or unknown; never infer from host LEDs",
+    "previewState": "unknown",
+    "colors": {
+      "on": "#72B35D",
+      "off": "#4C5149",
+      "unknown": "#96958A"
+    }
+  },
+  "inputContract": "Position-based model-specific binding; legends are not character injection. No host remapping. Verify actual bridge and chords; do not promote upstream names to runtime validation.",
+  "runtimeBaseline": {
+    "emucat": "9e591154d02d97edaf53403c102cfd2dce78cc4d",
+    "pcjsFork": "66bf9c592e9384d2c14482b197c2a63bd6c1d482",
+    "runtime": "pcx86-emucat-abi3-b5f4",
+    "evidence": "Owner-supplied B5f.4 baseline; fork and application source not independently inspected in this design phase."
+  },
+  "modelCapability": "Pinned upstream US101 model and soft-code inventory; EmuCat ANSI101-to-US101 resolver exact binding not independently inspected.",
+  "commands": [
+    {
+      "label": "Ctrl + Alt + Del",
+      "physicalKeyIds": [
+        "ControlLeft",
+        "AltLeft",
+        "Delete"
+      ],
+      "availability": "requires-exact-runtime-validation",
+      "detail": null
+    },
+    {
+      "label": "Ctrl + C",
+      "physicalKeyIds": [
+        "ControlLeft",
+        "KeyC"
+      ],
+      "availability": "requires-exact-runtime-validation",
+      "detail": null
+    },
+    {
+      "label": "Ctrl + Break",
+      "physicalKeyIds": [
+        "ControlLeft",
+        "Pause"
+      ],
+      "availability": "requires-exact-runtime-validation",
+      "detail": "Break is the secondary Pause function; validate exact enhanced sequence."
+    },
+    {
+      "label": "Release all keys",
+      "physicalKeyIds": [],
+      "availability": "scoped-cleanup-only",
+      "detail": "Enable only when local held/latched/reflected state or a valid pending scoped release exists."
+    }
+  ],
+  "modelSpecificLimitations": [
+    "No Windows or Menu keys.",
+    "Separate left/right modifiers and dedicated editing cluster; verify extended scan sequences individually, especially Print Screen/SysRq and Pause/Break.",
+    "IBM bottom-row gaps retained rather than PCjs soft keyboard contiguous row."
+  ],
+  "historicalReferences": [
+    "IBM-ENHANCED-US",
+    "PCJS-US101",
+    "PCJS-ENGINE"
+  ],
+  "preview": {
+    "modelStatus": "IBM Enhanced · ANSI101 · 101 keys",
+    "modifiersStatus": "Modifiers: None",
+    "inputStatus": "Ready — input inactive · Locks unknown",
+    "commandEnabled": false
+  },
+  "keys": [
+    {
+      "keyId": "Escape",
+      "primaryLegend": "Esc",
+      "secondaryLegend": null,
+      "displayLines": [
+        "Esc"
+      ],
+      "x": 0,
+      "y": 0,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "system",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "esc"
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "F1",
+      "primaryLegend": "F1",
+      "secondaryLegend": null,
+      "displayLines": [
+        "F1"
+      ],
+      "x": 2.0,
+      "y": 0,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "function",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "f1"
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "F2",
+      "primaryLegend": "F2",
+      "secondaryLegend": null,
+      "displayLines": [
+        "F2"
+      ],
+      "x": 3.0,
+      "y": 0,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "function",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "f2"
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "F3",
+      "primaryLegend": "F3",
+      "secondaryLegend": null,
+      "displayLines": [
+        "F3"
+      ],
+      "x": 4.0,
+      "y": 0,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "function",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "f3"
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "F4",
+      "primaryLegend": "F4",
+      "secondaryLegend": null,
+      "displayLines": [
+        "F4"
+      ],
+      "x": 5.0,
+      "y": 0,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "function",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "f4"
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "F5",
+      "primaryLegend": "F5",
+      "secondaryLegend": null,
+      "displayLines": [
+        "F5"
+      ],
+      "x": 6.5,
+      "y": 0,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "function",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "f5"
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "F6",
+      "primaryLegend": "F6",
+      "secondaryLegend": null,
+      "displayLines": [
+        "F6"
+      ],
+      "x": 7.5,
+      "y": 0,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "function",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "f6"
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "F7",
+      "primaryLegend": "F7",
+      "secondaryLegend": null,
+      "displayLines": [
+        "F7"
+      ],
+      "x": 8.5,
+      "y": 0,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "function",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "f7"
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "F8",
+      "primaryLegend": "F8",
+      "secondaryLegend": null,
+      "displayLines": [
+        "F8"
+      ],
+      "x": 9.5,
+      "y": 0,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "function",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "f8"
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "F9",
+      "primaryLegend": "F9",
+      "secondaryLegend": null,
+      "displayLines": [
+        "F9"
+      ],
+      "x": 11.0,
+      "y": 0,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "function",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "f9"
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "F10",
+      "primaryLegend": "F10",
+      "secondaryLegend": null,
+      "displayLines": [
+        "F10"
+      ],
+      "x": 12.0,
+      "y": 0,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "function",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "f10"
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "F11",
+      "primaryLegend": "F11",
+      "secondaryLegend": null,
+      "displayLines": [
+        "F11"
+      ],
+      "x": 13.0,
+      "y": 0,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "function",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "f11"
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "F12",
+      "primaryLegend": "F12",
+      "secondaryLegend": null,
+      "displayLines": [
+        "F12"
+      ],
+      "x": 14.0,
+      "y": 0,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "function",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "f12"
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "PrintScreen",
+      "primaryLegend": "Print Screen",
+      "secondaryLegend": "SysRq",
+      "displayLines": [
+        "PrtSc",
+        "SysRq"
+      ],
+      "x": 15.5,
+      "y": 0,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "system",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "prtsc"
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "ScrollLock",
+      "primaryLegend": "Scroll Lock",
+      "secondaryLegend": null,
+      "displayLines": [
+        "Scroll",
+        "Lock"
+      ],
+      "x": 16.5,
+      "y": 0,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "lock",
+      "modifierBehavior": "guest-lock-toggle",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "scroll-lock"
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "Pause",
+      "primaryLegend": "Pause",
+      "secondaryLegend": "Break",
+      "displayLines": [
+        "Pause",
+        "Break"
+      ],
+      "x": 17.5,
+      "y": 0,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "system",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "pause"
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "Backquote",
+      "primaryLegend": "`",
+      "secondaryLegend": "~",
+      "displayLines": [
+        "~",
+        "`"
+      ],
+      "x": 0,
+      "y": 1.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "`"
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "Digit1",
+      "primaryLegend": "1",
+      "secondaryLegend": "!",
+      "displayLines": [
+        "!",
+        "1"
+      ],
+      "x": 1,
+      "y": 1.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "1"
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "Digit2",
+      "primaryLegend": "2",
+      "secondaryLegend": "@",
+      "displayLines": [
+        "@",
+        "2"
+      ],
+      "x": 2,
+      "y": 1.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "2"
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "Digit3",
+      "primaryLegend": "3",
+      "secondaryLegend": "#",
+      "displayLines": [
+        "#",
+        "3"
+      ],
+      "x": 3,
+      "y": 1.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "3"
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "Digit4",
+      "primaryLegend": "4",
+      "secondaryLegend": "$",
+      "displayLines": [
+        "$",
+        "4"
+      ],
+      "x": 4,
+      "y": 1.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "4"
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "Digit5",
+      "primaryLegend": "5",
+      "secondaryLegend": "%",
+      "displayLines": [
+        "%",
+        "5"
+      ],
+      "x": 5,
+      "y": 1.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "5"
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "Digit6",
+      "primaryLegend": "6",
+      "secondaryLegend": "^",
+      "displayLines": [
+        "^",
+        "6"
+      ],
+      "x": 6,
+      "y": 1.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "6"
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "Digit7",
+      "primaryLegend": "7",
+      "secondaryLegend": "&",
+      "displayLines": [
+        "&",
+        "7"
+      ],
+      "x": 7,
+      "y": 1.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "7"
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "Digit8",
+      "primaryLegend": "8",
+      "secondaryLegend": "*",
+      "displayLines": [
+        "*",
+        "8"
+      ],
+      "x": 8,
+      "y": 1.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "8"
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "Digit9",
+      "primaryLegend": "9",
+      "secondaryLegend": "(",
+      "displayLines": [
+        "(",
+        "9"
+      ],
+      "x": 9,
+      "y": 1.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "9"
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "Digit0",
+      "primaryLegend": "0",
+      "secondaryLegend": ")",
+      "displayLines": [
+        ")",
+        "0"
+      ],
+      "x": 10,
+      "y": 1.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "0"
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "Minus",
+      "primaryLegend": "-",
+      "secondaryLegend": "_",
+      "displayLines": [
+        "_",
+        "-"
+      ],
+      "x": 11,
+      "y": 1.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "-"
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "Equal",
+      "primaryLegend": "=",
+      "secondaryLegend": "+",
+      "displayLines": [
+        "+",
+        "="
+      ],
+      "x": 12,
+      "y": 1.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "="
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "Backspace",
+      "primaryLegend": "Backspace",
+      "secondaryLegend": null,
+      "displayLines": [
+        "← Backspace"
+      ],
+      "x": 13,
+      "y": 1.75,
+      "width": 2,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          2,
+          0
+        ],
+        [
+          2,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "editing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "bs"
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "Tab",
+      "primaryLegend": "Tab",
+      "secondaryLegend": null,
+      "displayLines": [
+        "Tab ↹"
+      ],
+      "x": 0,
+      "y": 2.75,
+      "width": 1.5,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1.5,
+          0
+        ],
+        [
+          1.5,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "editing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "tab"
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "KeyQ",
+      "primaryLegend": "Q",
+      "secondaryLegend": null,
+      "displayLines": [
+        "Q"
+      ],
+      "x": 1.5,
+      "y": 2.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "q"
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "KeyW",
+      "primaryLegend": "W",
+      "secondaryLegend": null,
+      "displayLines": [
+        "W"
+      ],
+      "x": 2.5,
+      "y": 2.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "w"
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "KeyE",
+      "primaryLegend": "E",
+      "secondaryLegend": null,
+      "displayLines": [
+        "E"
+      ],
+      "x": 3.5,
+      "y": 2.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "e"
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "KeyR",
+      "primaryLegend": "R",
+      "secondaryLegend": null,
+      "displayLines": [
+        "R"
+      ],
+      "x": 4.5,
+      "y": 2.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "r"
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "KeyT",
+      "primaryLegend": "T",
+      "secondaryLegend": null,
+      "displayLines": [
+        "T"
+      ],
+      "x": 5.5,
+      "y": 2.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "t"
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "KeyY",
+      "primaryLegend": "Y",
+      "secondaryLegend": null,
+      "displayLines": [
+        "Y"
+      ],
+      "x": 6.5,
+      "y": 2.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "y"
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "KeyU",
+      "primaryLegend": "U",
+      "secondaryLegend": null,
+      "displayLines": [
+        "U"
+      ],
+      "x": 7.5,
+      "y": 2.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "u"
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "KeyI",
+      "primaryLegend": "I",
+      "secondaryLegend": null,
+      "displayLines": [
+        "I"
+      ],
+      "x": 8.5,
+      "y": 2.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "i"
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "KeyO",
+      "primaryLegend": "O",
+      "secondaryLegend": null,
+      "displayLines": [
+        "O"
+      ],
+      "x": 9.5,
+      "y": 2.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "o"
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "KeyP",
+      "primaryLegend": "P",
+      "secondaryLegend": null,
+      "displayLines": [
+        "P"
+      ],
+      "x": 10.5,
+      "y": 2.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "p"
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "BracketLeft",
+      "primaryLegend": "[",
+      "secondaryLegend": "{",
+      "displayLines": [
+        "{",
+        "["
+      ],
+      "x": 11.5,
+      "y": 2.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "["
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "BracketRight",
+      "primaryLegend": "]",
+      "secondaryLegend": "}",
+      "displayLines": [
+        "}",
+        "]"
+      ],
+      "x": 12.5,
+      "y": 2.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "]"
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "Backslash",
+      "primaryLegend": "\\",
+      "secondaryLegend": "|",
+      "displayLines": [
+        "|",
+        "\\"
+      ],
+      "x": 13.5,
+      "y": 2.75,
+      "width": 1.5,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1.5,
+          0
+        ],
+        [
+          1.5,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "bslash"
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "CapsLock",
+      "primaryLegend": "Caps Lock",
+      "secondaryLegend": null,
+      "displayLines": [
+        "Caps",
+        "Lock"
+      ],
+      "x": 0,
+      "y": 3.75,
+      "width": 1.75,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1.75,
+          0
+        ],
+        [
+          1.75,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "lock",
+      "modifierBehavior": "guest-lock-toggle",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "caps-lock"
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "KeyA",
+      "primaryLegend": "A",
+      "secondaryLegend": null,
+      "displayLines": [
+        "A"
+      ],
+      "x": 1.75,
+      "y": 3.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "a"
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "KeyS",
+      "primaryLegend": "S",
+      "secondaryLegend": null,
+      "displayLines": [
+        "S"
+      ],
+      "x": 2.75,
+      "y": 3.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "s"
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "KeyD",
+      "primaryLegend": "D",
+      "secondaryLegend": null,
+      "displayLines": [
+        "D"
+      ],
+      "x": 3.75,
+      "y": 3.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "d"
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "KeyF",
+      "primaryLegend": "F",
+      "secondaryLegend": null,
+      "displayLines": [
+        "F"
+      ],
+      "x": 4.75,
+      "y": 3.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "f"
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "KeyG",
+      "primaryLegend": "G",
+      "secondaryLegend": null,
+      "displayLines": [
+        "G"
+      ],
+      "x": 5.75,
+      "y": 3.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "g"
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "KeyH",
+      "primaryLegend": "H",
+      "secondaryLegend": null,
+      "displayLines": [
+        "H"
+      ],
+      "x": 6.75,
+      "y": 3.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "h"
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "KeyJ",
+      "primaryLegend": "J",
+      "secondaryLegend": null,
+      "displayLines": [
+        "J"
+      ],
+      "x": 7.75,
+      "y": 3.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "j"
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "KeyK",
+      "primaryLegend": "K",
+      "secondaryLegend": null,
+      "displayLines": [
+        "K"
+      ],
+      "x": 8.75,
+      "y": 3.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "k"
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "KeyL",
+      "primaryLegend": "L",
+      "secondaryLegend": null,
+      "displayLines": [
+        "L"
+      ],
+      "x": 9.75,
+      "y": 3.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "l"
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "Semicolon",
+      "primaryLegend": ";",
+      "secondaryLegend": ":",
+      "displayLines": [
+        ":",
+        ";"
+      ],
+      "x": 10.75,
+      "y": 3.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": ";"
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "Quote",
+      "primaryLegend": "'",
+      "secondaryLegend": "\"",
+      "displayLines": [
+        "\"",
+        "'"
+      ],
+      "x": 11.75,
+      "y": 3.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "quote"
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "Enter",
+      "primaryLegend": "Enter",
+      "secondaryLegend": null,
+      "displayLines": [
+        "Enter ↵"
+      ],
+      "x": 12.75,
+      "y": 3.75,
+      "width": 2.25,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          2.25,
+          0
+        ],
+        [
+          2.25,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "editing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "enter"
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "ShiftLeft",
+      "primaryLegend": "Shift",
+      "secondaryLegend": null,
+      "displayLines": [
+        "⇧ Shift"
+      ],
+      "x": 0,
+      "y": 4.75,
+      "width": 2.25,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          2.25,
+          0
+        ],
+        [
+          2.25,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "modifier",
+      "modifierBehavior": "shared-modifier-policy",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "shift"
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "KeyZ",
+      "primaryLegend": "Z",
+      "secondaryLegend": null,
+      "displayLines": [
+        "Z"
+      ],
+      "x": 2.25,
+      "y": 4.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "z"
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "KeyX",
+      "primaryLegend": "X",
+      "secondaryLegend": null,
+      "displayLines": [
+        "X"
+      ],
+      "x": 3.25,
+      "y": 4.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "x"
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "KeyC",
+      "primaryLegend": "C",
+      "secondaryLegend": null,
+      "displayLines": [
+        "C"
+      ],
+      "x": 4.25,
+      "y": 4.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "c"
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "KeyV",
+      "primaryLegend": "V",
+      "secondaryLegend": null,
+      "displayLines": [
+        "V"
+      ],
+      "x": 5.25,
+      "y": 4.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "v"
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "KeyB",
+      "primaryLegend": "B",
+      "secondaryLegend": null,
+      "displayLines": [
+        "B"
+      ],
+      "x": 6.25,
+      "y": 4.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "b"
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "KeyN",
+      "primaryLegend": "N",
+      "secondaryLegend": null,
+      "displayLines": [
+        "N"
+      ],
+      "x": 7.25,
+      "y": 4.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "n"
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "KeyM",
+      "primaryLegend": "M",
+      "secondaryLegend": null,
+      "displayLines": [
+        "M"
+      ],
+      "x": 8.25,
+      "y": 4.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "m"
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "Comma",
+      "primaryLegend": ",",
+      "secondaryLegend": "<",
+      "displayLines": [
+        "<",
+        ","
+      ],
+      "x": 9.25,
+      "y": 4.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": ","
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "Period",
+      "primaryLegend": ".",
+      "secondaryLegend": ">",
+      "displayLines": [
+        ">",
+        "."
+      ],
+      "x": 10.25,
+      "y": 4.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "."
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "Slash",
+      "primaryLegend": "/",
+      "secondaryLegend": "?",
+      "displayLines": [
+        "?",
+        "/"
+      ],
+      "x": 11.25,
+      "y": 4.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "/"
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "ShiftRight",
+      "primaryLegend": "Shift",
+      "secondaryLegend": null,
+      "displayLines": [
+        "⇧ Shift"
+      ],
+      "x": 12.25,
+      "y": 4.75,
+      "width": 2.75,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          2.75,
+          0
+        ],
+        [
+          2.75,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "modifier",
+      "modifierBehavior": "shared-modifier-policy",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "right-shift"
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "ControlLeft",
+      "primaryLegend": "Ctrl",
+      "secondaryLegend": null,
+      "displayLines": [
+        "Ctrl"
+      ],
+      "x": 0,
+      "y": 5.75,
+      "width": 1.5,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1.5,
+          0
+        ],
+        [
+          1.5,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "modifier",
+      "modifierBehavior": "shared-modifier-policy",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "ctrl"
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "AltLeft",
+      "primaryLegend": "Alt",
+      "secondaryLegend": null,
+      "displayLines": [
+        "Alt"
+      ],
+      "x": 2.5,
+      "y": 5.75,
+      "width": 1.5,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1.5,
+          0
+        ],
+        [
+          1.5,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "modifier",
+      "modifierBehavior": "shared-modifier-policy",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "alt"
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "Space",
+      "primaryLegend": "Space",
+      "secondaryLegend": null,
+      "displayLines": [],
+      "x": 4,
+      "y": 5.75,
+      "width": 7,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          7,
+          0
+        ],
+        [
+          7,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "typing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "space"
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "AltRight",
+      "primaryLegend": "Alt",
+      "secondaryLegend": null,
+      "displayLines": [
+        "Alt"
+      ],
+      "x": 11,
+      "y": 5.75,
+      "width": 1.5,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1.5,
+          0
+        ],
+        [
+          1.5,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "modifier",
+      "modifierBehavior": "shared-modifier-policy",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "right-alt"
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "ControlRight",
+      "primaryLegend": "Ctrl",
+      "secondaryLegend": null,
+      "displayLines": [
+        "Ctrl"
+      ],
+      "x": 13.5,
+      "y": 5.75,
+      "width": 1.5,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1.5,
+          0
+        ],
+        [
+          1.5,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "modifier",
+      "modifierBehavior": "shared-modifier-policy",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "right-ctrl"
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "Insert",
+      "primaryLegend": "Insert",
+      "secondaryLegend": null,
+      "displayLines": [
+        "Ins"
+      ],
+      "x": 15.5,
+      "y": 1.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "editing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "ins"
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "Home",
+      "primaryLegend": "Home",
+      "secondaryLegend": null,
+      "displayLines": [
+        "Home"
+      ],
+      "x": 16.5,
+      "y": 1.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "editing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "home"
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "PageUp",
+      "primaryLegend": "PageUp",
+      "secondaryLegend": null,
+      "displayLines": [
+        "PgUp"
+      ],
+      "x": 17.5,
+      "y": 1.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "editing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "pgup"
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "Delete",
+      "primaryLegend": "Delete",
+      "secondaryLegend": null,
+      "displayLines": [
+        "Del"
+      ],
+      "x": 15.5,
+      "y": 2.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "editing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "del"
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "End",
+      "primaryLegend": "End",
+      "secondaryLegend": null,
+      "displayLines": [
+        "End"
+      ],
+      "x": 16.5,
+      "y": 2.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "editing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "end"
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "PageDown",
+      "primaryLegend": "PageDown",
+      "secondaryLegend": null,
+      "displayLines": [
+        "PgDn"
+      ],
+      "x": 17.5,
+      "y": 2.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "editing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "pgdn"
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "ArrowUp",
+      "primaryLegend": "↑",
+      "secondaryLegend": null,
+      "displayLines": [
+        "↑"
+      ],
+      "x": 16.5,
+      "y": 4.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "editing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "up"
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "ArrowLeft",
+      "primaryLegend": "←",
+      "secondaryLegend": null,
+      "displayLines": [
+        "←"
+      ],
+      "x": 15.5,
+      "y": 5.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "editing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "left"
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "ArrowDown",
+      "primaryLegend": "↓",
+      "secondaryLegend": null,
+      "displayLines": [
+        "↓"
+      ],
+      "x": 16.5,
+      "y": 5.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "editing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "down"
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "ArrowRight",
+      "primaryLegend": "→",
+      "secondaryLegend": null,
+      "displayLines": [
+        "→"
+      ],
+      "x": 17.5,
+      "y": 5.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "editing",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "right"
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "NumLock",
+      "primaryLegend": "Num Lock",
+      "secondaryLegend": null,
+      "displayLines": [
+        "Num",
+        "Lock"
+      ],
+      "x": 19,
+      "y": 1.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "lock",
+      "modifierBehavior": "guest-lock-toggle",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "num-lock"
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "NumpadDivide",
+      "primaryLegend": "/",
+      "secondaryLegend": null,
+      "displayLines": [
+        "/"
+      ],
+      "x": 20,
+      "y": 1.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "keypad",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "num-div"
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "NumpadMultiply",
+      "primaryLegend": "*",
+      "secondaryLegend": null,
+      "displayLines": [
+        "*"
+      ],
+      "x": 21,
+      "y": 1.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "keypad",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "num-mul"
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "NumpadSubtract",
+      "primaryLegend": "−",
+      "secondaryLegend": null,
+      "displayLines": [
+        "−"
+      ],
+      "x": 22,
+      "y": 1.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "keypad",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "num-sub"
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "Numpad7",
+      "primaryLegend": "7",
+      "secondaryLegend": "Home",
+      "displayLines": [
+        "7",
+        "Home"
+      ],
+      "x": 19,
+      "y": 2.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "keypad",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "num-home"
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "Numpad8",
+      "primaryLegend": "8",
+      "secondaryLegend": "↑",
+      "displayLines": [
+        "8",
+        "↑"
+      ],
+      "x": 20,
+      "y": 2.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "keypad",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "num-up"
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "Numpad9",
+      "primaryLegend": "9",
+      "secondaryLegend": "PgUp",
+      "displayLines": [
+        "9",
+        "PgUp"
+      ],
+      "x": 21,
+      "y": 2.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "keypad",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "num-pgup"
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "Numpad4",
+      "primaryLegend": "4",
+      "secondaryLegend": "←",
+      "displayLines": [
+        "4",
+        "←"
+      ],
+      "x": 19,
+      "y": 3.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "keypad",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "num-left"
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "Numpad5",
+      "primaryLegend": "5",
+      "secondaryLegend": null,
+      "displayLines": [
+        "5"
+      ],
+      "x": 20,
+      "y": 3.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "keypad",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "num-center"
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "Numpad6",
+      "primaryLegend": "6",
+      "secondaryLegend": "→",
+      "displayLines": [
+        "6",
+        "→"
+      ],
+      "x": 21,
+      "y": 3.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "keypad",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "num-right"
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "Numpad1",
+      "primaryLegend": "1",
+      "secondaryLegend": "End",
+      "displayLines": [
+        "1",
+        "End"
+      ],
+      "x": 19,
+      "y": 4.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "keypad",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "num-end"
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "Numpad2",
+      "primaryLegend": "2",
+      "secondaryLegend": "↓",
+      "displayLines": [
+        "2",
+        "↓"
+      ],
+      "x": 20,
+      "y": 4.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "keypad",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "num-down"
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "Numpad3",
+      "primaryLegend": "3",
+      "secondaryLegend": "PgDn",
+      "displayLines": [
+        "3",
+        "PgDn"
+      ],
+      "x": 21,
+      "y": 4.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "keypad",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "num-pgdn"
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "NumpadAdd",
+      "primaryLegend": "+",
+      "secondaryLegend": null,
+      "displayLines": [
+        "+"
+      ],
+      "x": 22,
+      "y": 2.75,
+      "width": 1,
+      "height": 2,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          2
+        ],
+        [
+          0,
+          2
+        ]
+      ],
+      "category": "keypad",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "num-add"
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "NumpadEnter",
+      "primaryLegend": "Enter",
+      "secondaryLegend": null,
+      "displayLines": [
+        "Enter"
+      ],
+      "x": 22,
+      "y": 4.75,
+      "width": 1,
+      "height": 2,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          2
+        ],
+        [
+          0,
+          2
+        ]
+      ],
+      "category": "keypad",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "num-enter"
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "Numpad0",
+      "primaryLegend": "0",
+      "secondaryLegend": "Ins",
+      "displayLines": [
+        "0",
+        "Ins"
+      ],
+      "x": 19,
+      "y": 5.75,
+      "width": 2,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          2,
+          0
+        ],
+        [
+          2,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "keypad",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "num-ins"
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    },
+    {
+      "keyId": "NumpadDecimal",
+      "primaryLegend": ".",
+      "secondaryLegend": "Del",
+      "displayLines": [
+        ".",
+        "Del"
+      ],
+      "x": 21,
+      "y": 5.75,
+      "width": 1,
+      "height": 1,
+      "shape": "rectangle",
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "category": "keypad",
+      "modifierBehavior": "ordinary-make-break",
+      "inputIdentifier": {
+        "kind": "pcjs-soft-code",
+        "value": "num-del"
+      },
+      "hardwareAvailability": [
+        "ANSI101"
+      ]
+    }
+  ]
+}

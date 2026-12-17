@@ -23,6 +23,7 @@ const extended = new Map(
 const cursorKeys = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
 
 export function scanBytes(code: string, down: boolean): number[] {
+  if (code === 'ControlBreak') return down ? [0xe0, 0x46, 0xe0, 0xc6] : [];
   if (code === 'Pause') return down ? [0xe1, 0x1d, 0x45, 0xe1, 0x9d, 0xc5] : [];
   if (code === 'PrintScreen') return down ? [0xe0, 0x2a, 0xe0, 0x37] : [0xe0, 0xb7, 0xe0, 0xaa];
   const prefix = extended.get(code);
