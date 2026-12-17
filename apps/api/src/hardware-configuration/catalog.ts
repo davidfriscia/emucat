@@ -165,7 +165,10 @@ export function hardwareCatalog(runtime: ConstructionRuntime | undefined) {
         },
         firmwareRoutes: [
           ...new Map(
-            availableRoutes(seed).map(({ asset: _asset, ...route }) => [route.route, route]),
+            availableRoutes(seed).map(({ route, bytes, role, component }) => [
+              route,
+              { route, bytes, role, component },
+            ]),
           ).values(),
         ],
       };

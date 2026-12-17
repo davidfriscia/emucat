@@ -81,10 +81,9 @@ export const generatedConstruction = z.strictObject({
 export type GeneratedConstruction = z.infer<typeof generatedConstruction>;
 export type HardwareIntent = z.infer<typeof hardwareIntent>;
 export type FirmwareSelection = z.infer<typeof firmwareSelection>;
-export function canonicalGeneratedConstruction({
-  digest: _digest,
-  ...body
-}: GeneratedConstruction) {
+export function canonicalGeneratedConstruction(definition: GeneratedConstruction) {
+  const body: Omit<GeneratedConstruction, 'digest'> & { digest?: string } = { ...definition };
+  delete body.digest;
   return canonicalPcx86Json(body);
 }
 export async function verifyGeneratedConstruction(candidate: unknown) {

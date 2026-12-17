@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readFile, writeFile } from 'node:fs/promises';
-import { pcx86FontRoutes, type FirmwareStoredFormat } from '@emucat/contracts';
+import {
+  pcx86FontRoutes,
+  type FirmwareStoredFormat,
+  type Pcx86GeneratedComponent,
+} from '@emucat/contracts';
 import {
   compilePcx86Definition,
   PCX86_COMPILER_VERSION,
@@ -110,7 +114,11 @@ for (const [id, family, kind, name, path] of sources) {
     kind,
     name,
     evidence: { revision: source.revision, root, definitionDigest: definition.digest },
-    components: definition.components.map(({ sourcePath: _sourcePath, ...component }) => component),
+    components: definition.components.map((source) => {
+      const component: Pcx86GeneratedComponent & { sourcePath?: string } = { ...source };
+      delete component.sourcePath;
+      return component;
+    }),
     firmware: definition.firmware.map(({ sourcePath, id, consumer, role, required, format }) => {
       const owner = definition.components.find((part) => part.id === consumer);
       assert(owner);

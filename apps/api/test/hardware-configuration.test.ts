@@ -202,11 +202,11 @@ describe('hardware configuration API', () => {
         expect((await preview(intent)).issues).toContainEqual(
           expect.objectContaining({ code: 'firmware_mapping_unverified' }),
         );
-        const { use: _use, ...approved } = replacement;
+        const { assetId, originalSha256, format } = replacement;
         const approval = await client.request({
           method: 'POST',
           url: `${endpoint}/firmware-associations`,
-          payload: { ...approved, recipe: at, route: bios.route },
+          payload: { assetId, originalSha256, format, recipe: at, route: bios.route },
         });
         expect(approval.statusCode, approval.body).toBe(200);
         const changed = await preview(intent);

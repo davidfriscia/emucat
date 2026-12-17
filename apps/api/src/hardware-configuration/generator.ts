@@ -10,7 +10,6 @@ import {
   validatePcx86Graph,
   type FirmwareSelection,
   type HardwareIntent,
-  type Pcx86GeneratedComponent,
   type hardwareFirmwareApproval,
   type hardwarePreviewIssue,
 } from '@emucat/contracts';
