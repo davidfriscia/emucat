@@ -1,0 +1,9 @@
+manifest,line,named_raw_dump,claimed_digest,tracked_hex_equivalent,decoded_match
+machines/pcx86/compaq/lte286/rom/1989-09-07/MD5SUM,1,117221-003.rom,95b316ceace5be4e778271316f3c91ae,machines/pcx86/compaq/lte286/rom/1989-09-07/117221-003.hex,true
+machines/pcx86/compaq/lte286/rom/1989-09-07/MD5SUM,2,117222-003.rom,d2b3a545066e70943eba31c2c2689404,machines/pcx86/compaq/lte286/rom/1989-09-07/117222-003.hex,true
+machines/pcx86/compaq/lte286/rom/1989-09-07/SHA256SUM,1,117221-003.rom,41fc97ac999ed67ad9efba88054503427e0b4a2d5f084dcec4f40f4466f6b586,machines/pcx86/compaq/lte286/rom/1989-09-07/117221-003.hex,true
+machines/pcx86/compaq/lte286/rom/1989-09-07/SHA256SUM,2,117222-003.rom,175767ecb8cfaead3ae8272feb795255bceda6b7be769998255bd54f484775d7,machines/pcx86/compaq/lte286/rom/1989-09-07/117222-003.hex,true
+machines/pcx86/compaq/lte286/rom/1990-02-22/MD5SUM,1,117221-004.rom,d515e55597f2e86fe31c89c43a0d7157,machines/pcx86/compaq/lte286/rom/1990-02-22/117221-004.hex,true
+machines/pcx86/compaq/lte286/rom/1990-02-22/MD5SUM,2,117222-004.rom,44d15bc77db772516ca8b88451eb0f47,machines/pcx86/compaq/lte286/rom/1990-02-22/117222-004.hex,true
+machines/pcx86/compaq/lte286/rom/1990-02-22/SHA256SUM,1,117221-004.rom,8c54d56c1c3ae8eb69953acc9001d421ee78fd855171886119b141f5b19751f5,machines/pcx86/compaq/lte286/rom/1990-02-22/117221-004.hex,true
+machines/pcx86/compaq/lte286/rom/1990-02-22/SHA256SUM,2,117222-004.rom,20aaed3825d2f72892bac2625585a336f6433764b65bdf081fa24759766f7666,machines/pcx86/compaq/lte286/rom/1990-02-22/117222-004.hex,true

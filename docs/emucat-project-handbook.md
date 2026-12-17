@@ -100,6 +100,9 @@ Sound Blaster and ATAPI construction, Motif controls, and bounded ISO 9660 censu
 reader over the isolated ABI 3 bridge; ISO 9660 uploads and reads use independently
 bounded private application routes. Use the [single MARS update](browser-emulation/b5f/b5f5/mars-handoff.md)
 for the combined artifact and verified private imports.
+[B5g.0](browser-emulation/b5g/README.md) assesses private firmware ingest, reusable hardware
+presets, generated ABI 3 constructions and revisioned VM bindings. It includes a reproducible
+firmware census and a Motif UX handover; it changes no launch, persistence or deployment policy.
 The intended B5c.2 rollout from B5c.1 uses the [B5c.3 bootstrap and owner runbook](browser-emulation/b5c/b5c3-mars-runbook.md).
 [ADR 0074](decisions/0074-approved-operator-deployments.md) describes `emucatctl`'s exact-commit
 CLI refresh, quiescent backup, audited qualification and recovery. The policy and disposable
