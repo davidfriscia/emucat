@@ -140,3 +140,38 @@ test('does not follow a private package symlink', { skip: process.platform === '
   assert.equal(result.status, 1);
   assert.equal(result.stdout.length, 0);
 });
+
+test('a refused managed import cannot continue to qualification publication', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'emucat-deployment-catalog-'));
+  t.after(() => rmSync(root, { force: true, recursive: true }));
+  for (const name of ['hardware', 'construction']) writeFileSync(join(root, `${name}.json`), '{}');
+  const shellPath = (path) => path.replaceAll('\\', '/');
+  const helper = fileURLToPath(new URL('../bin/deployment.sh', import.meta.url));
+  const script = `
+    set -Eeuo pipefail
+    source "$1"
+    CATALOG_STAGED=$2
+    CATALOG_IMPORT_DIGESTS=(first second)
+    TARGET=fixture
+    QUALIFICATION_REQUIRED=1
+    compose_for() {
+      local arg
+      for arg in "$@"; do
+        case "$arg" in
+          dist/browser-library/hardware/cli.js) printf 'hardware\\n'; return 0 ;;
+          dist/browser-construction/import-cli.js) printf 'construction\\n'; return 1 ;;
+        esac
+      done
+      printf 'unexpected publication\\n'
+    }
+    fail() { printf '%s\\n' "$1" >&2; exit 9; }
+    managed_qualification
+  `;
+  const result = spawnSync('bash', ['-c', script, 'test', shellPath(helper), shellPath(root)], {
+    encoding: 'utf8',
+  });
+  if (result.error?.code === 'ENOENT') return t.skip('Bash is not installed');
+  assert.equal(result.status, 9, result.stderr);
+  assert.equal(result.stderr.trim(), 'catalog_import_failed');
+  assert.equal(result.stdout, '');
+});

@@ -1,6 +1,6 @@
 # B5f.5a — Sound Blaster assessment and construction checkpoint
 
-**Status: local ABI 3 candidate; not enabled by the production pin.** The
+**Status: qualified on the combined ABI 3 release; not deployed to MARS.** The
 construction, native playback bridge and Workbench controls are independent of
 the catalog's runtime-specific qualification.
 
@@ -62,5 +62,6 @@ earlier uncompiled PCM probe. Real PC-DOS 3.30 ran separate directly generated
 PCM and OPL utilities and produced measurable signals in the Workbench. The
 exact Type-5 HDD passed installation, explicit Server save and cold marker
 readback. Windows 95 driver playback
-and the larger Type-4 HDD's persistence were not established. No production pin,
-review, media envelope or VM binding has been changed.
+and the larger Type-4 HDD's persistence were not established. The combined
+pin and its exact review descriptor are delivered together; there is no
+media envelope or existing VM binding change.

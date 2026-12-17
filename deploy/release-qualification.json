@@ -1,12 +1,18 @@
 {
   "version": 1,
-  "release": "B5f.4",
-  "packageSha256": "37185e87d634efd146367506c5732b9fbfe6478ce01da5fbaad5036c4e53c0fc",
-  "revisionImpactSha256": "b71d5e4d96119c463c0a6400e566bcbdc4a0912ef6ec174b99a2e884dca613b2",
+  "release": "B5f.5",
+  "packageSha256": "326ec3aedcfde5b3ddb8d715cb18ba290955aee9eb2678bb6c015ed403a9ae1e",
+  "revisionImpactSha256": "edbd550661a3bf66d50e16b4b67e58e44c5e805c8350f18e63cf2ff6f4eeb1e3",
   "experimental": 16,
-  "validated": 26,
+  "validated": 28,
   "additions": [
-    "profile-9ca2f8ef45bb51cc5358/1/config-b45ca793cb6eeed2eaa3",
-    "profile-a62c82a9687f47525c55/1/config-78932b0cc9b38a949776"
-  ]
+    "profile-940334c837dcfb84c599/2/config-46631fe684e2241eb507",
+    "profile-c9cd9d0dd9224c31508a/2/config-4788351a03cfb9d05cb5"
+  ],
+  "catalogImports": {
+    "bundleSha256": "0a1d13b93073e2679c97f3e27af11b6691ab0c87964dfb1e359d32a7b66af5b9",
+    "hardwareSha256": "3d2bba2c8d7d5c5087cc80d15fe6756bee6bc0b159411ff3d765efc37d07beab",
+    "constructionFileSha256": "ec114213b34aae3974b22aafcce0c1198204b67325f180bafe689a64b3ec839a",
+    "constructionSha256": "5b6867a8501922b4ea2535a4a8abc155331f13b3a1f9dcc41fe1837d151e9949"
+  }
 }

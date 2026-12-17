@@ -1,9 +1,9 @@
-# B5f.5 — Integrated candidate validation
+# B5f.5 — Integrated release validation
 
 The first checkpoints projected both construction components without changing
-the runtime. The combined candidate now exercises both devices through the
-isolated ABI 3 runtime and EmuCat. It stays separate from the installed pin
-until the exact retained-scope campaign and managed cutover are verified.
+the runtime. The combined release exercises both devices through the isolated
+ABI 3 runtime and EmuCat. The app pin and verified private release descriptor
+are advanced together; MARS has not been updated by this work.
 
 ## Baseline and capability matrix
 
@@ -20,6 +20,12 @@ from its descendant `39729bd4e0ee2070147e4c0e76feb2de1f5f862c`.
 Two independent Windows builds produced the same 704,000-byte archive,
 SHA-256 `178bcba9caaf38221edd1fda8dad76c5a87e1765229d37a4a3d9e13edf76f97f`,
 with capability profile `02a9dc1b9193bc3f2d806870393c3d457f4eedf5f56683630ca42409a071b4c5`.
+GitHub marked the [single prerelease](https://github.com/davidfriscia/pcjs/releases/tag/pcx86-emucat-abi3-b5f5)
+immutable. `gh release verify pcx86-emucat-abi3-b5f5 -R davidfriscia/pcjs`
+verified the attestation, commit, archive and separate checksum asset.
+`node deploy/bin/browser-runtime.mjs acquire deploy/browser-construction-runtime-pin.json CACHE`
+and the matching `verify` invocation acquired the public artifact and verified
+the resulting cache offline.
 
 | Capability | Offline construction | Native PCjs evidence | EmuCat ABI 3 / Workbench |
 | --- | --- | --- | --- |
@@ -39,10 +45,11 @@ The SQL tests use isolated disposable schemas, not the application database.
 | API and files | `pnpm --filter @emucat/api exec vitest run test/software-filesystem.test.ts test/pcx86-construction.test.ts test/pcx86-capability-profile.test.ts test/browser-software-library.test.ts --maxWorkers=1 --testTimeout=30000`: 50 passed. Includes content validation without an `.iso` suffix, format spoofing, HTTP auth and floppy-mount refusal, verify/rescan, orphan retention, and API upload to the same set. |
 | Creator/persistence | `pnpm --filter @emucat/api exec vitest run test/browser-vm-creator.test.ts test/browser-persistence.test.ts test/browser-construction-import.test.ts test/qualification-package.test.ts --maxWorkers=1 --testTimeout=30000`: 11 passed, five opt-in cases skipped. |
 | Workbench and Web tests | `pnpm --filter @emucat/web exec vitest run test/browser-software-library.test.tsx test/browser-catalog.test.tsx test/workbench-keyboard.test.tsx test/workbench-media-session.test.tsx test/workbench-focus.test.tsx --maxWorkers=1 --testTimeout=30000`: 53 passed. With the final optical presentation, `pnpm --filter @emucat/web exec vitest run test/workbench-media-browser.test.tsx test/browser-software-library.test.tsx --maxWorkers=1 --testTimeout=30000`: 20 passed. |
-| Chromium | `pnpm --filter @emucat/web test:browser e2e/workbench-media-browser.browser.test.ts --maxWorkers=1`: six passed, including optical icon, size, read-only rendering, filtering and mount refusal in the real renderer with synthetic catalog data. |
+| Chromium | `pnpm --filter @emucat/web test:browser e2e/workbench-media-browser.browser.test.ts --maxWorkers=1`: seven passed, including optical compatibility, insertion/ejection UI, read-only presentation, and application-local Audio preferences. |
 | Existing guest | `pnpm --filter @emucat/api test:e2e e2e/browser-construction.e2e.test.ts -t 'real DOS' --maxWorkers=1`, IBM AT with the existing B5f.4 artifact and `EMUCAT_B5B_HYBRID_HDD_E2E=1`: one passed, one unrelated case skipped. The guest installed and cold-booted, then read the marker in a fresh browser profile using Server persistence. MariaDB 10.11.14 ran in a separate disposable container. |
 | Existing guest CMOS | `pnpm --filter @emucat/api test:e2e e2e/browser-construction.e2e.test.ts -t 'persists guest CMOS' --maxWorkers=1`, exact B5f.4 artifact and the private IBM Diagnostics 2.00 fixture: one passed, one unrelated case skipped. The existing Workbench exercised NVRAM Local, Server and Both. |
-| Compose | `bash deploy/test/compose-smoke.sh`: 64 passed, zero failed on the final application sources (build, readiness, schema retry, isolation, storage, and container replacement). This was a disposable smoke test, not a populated MARS cutover. |
+| Compose | `bash deploy/test/compose-smoke.sh`: 64 passed on the integrated application (build, readiness, schema retry, isolation, storage, and container replacement). |
+| Owner tooling | `node --test deploy/test/deployment.test.mjs deploy/test/browser-runtime.test.mjs` and `bash -n deploy/bin/deployment.sh`: bundle identity, preflight, rollback and import-failure ordering checks. The exact deployed pin and extracted private bundle verified locally. |
 | Types and lint | `pnpm --filter @emucat/api check`, `pnpm --filter @emucat/web check`, and focused ESLint/Prettier on changed sources. |
 
 A separate filesystem probe hashed and classified a **681,574,400-byte** synthetic
@@ -64,7 +71,10 @@ end-to-end test against a verified candidate accepted aligned HTTP 206 reads
 for an exact approved binding and rejected bad ranges, stale identities and
 cross-origin or anonymous requests. A separate test verified both real DOS
 guests, and the retained firmware observers produced eight passing L2 and eight
-passing BIOS bootstrap records on the candidate.
+passing BIOS bootstrap records on the candidate. All **26 retained L3 Workbench
+scopes** also passed individually, including the exact HDD geometries and
+ANSI101/ISO102 scopes. The independent evidence was normalized into 44 exact
+scopes: 16 Experimental and 28 Validated. No earlier review was transferred.
 
 The session's `workbench\optical-data-cd.png` is a live Chromium capture of
 the Workbench Inspector with synthetic catalog data; SHA-256
@@ -72,10 +82,17 @@ the Workbench Inspector with synthetic catalog data; SHA-256
 `b5f5-device-probe.cjs` holds the local playback and packet probe. The public
 PCjs DOS/Windows screenshots are separate from EmuCat and not tracked.
 
-The Windows 95 installation/driver path and larger COMPAQ Type-4 HDD were
-not validated. No historical qualification was copied to the new artifact.
-The private catalog packages were generated at the new runtime source and
-rehearsed against the existing B3/B5f imports. See the [release gate](mars-handoff.md).
+The private catalog packages were generated at the new runtime source because
+the B5f.3-R1 source already has a distinct import receipt. In disposable MariaDB,
+the B3/B5f population and exact B5f.4 evidence recreated the expected 42-scope
+baseline. Both new imports passed with idempotent retry; dry-run and publication
+verified all 44 scopes and left all prior reviews intact. Bash tests check that
+the update cannot publish after a refused import. No live MARS host maintenance
+was run. See the [owner procedure](mars-handoff.md) for the single verified bundle.
+
+The Windows 95 installation/driver path and larger COMPAQ Type-4 HDD were not
+validated. CD audio, mixed-mode, BIN/CUE mounting, and persistent optical
+insertion across a closed Workbench remain outside the delivered subset.
 
 For the combined runtime, keep Sound Blaster gain separate from the guest
 DSP/mixer and preserve the PC Speaker path. Test explicit activation in the

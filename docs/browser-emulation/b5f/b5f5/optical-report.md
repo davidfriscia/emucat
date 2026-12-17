@@ -1,6 +1,6 @@
 # B5f.5b — Optical assessment and catalog checkpoint
 
-**Status: local ABI 3 candidate; not enabled by the production pin.** Content
+**Status: qualified on the combined ABI 3 release; not deployed to MARS.** Content
 detection, upload and catalog browsing are available independently of whether
 a particular VM has a qualified optical runtime.
 
