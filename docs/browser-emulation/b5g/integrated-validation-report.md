@@ -28,6 +28,8 @@ Private test inputs and the disposable container name are environment variables 
 
 **Publication gate:** the exact candidate must be exported by a non-root Linux user with a temporary Git index and `umask 027`. Build both targets with the recorded full commit, using the [handbook gate](../../emucat-project-handbook.md#deployment-verification-before-publication). The final delivery records the immutable candidate and outcome of the uncached `verify` steps; the commit cannot contain its own final SHA. Do not treat successful fixture tests as a substitute.
 
+The first candidate's API gate caught a change in the published v1 JSON Schema's `required` array order (`sourcePath` before `id`) after extracting the common component schema. The correction restores the original order; the v1 fixture, protocol and definition digests are unchanged. The refused candidate was never published.
+
 ```bash
 for part in api web; do
   docker build --progress=plain --no-cache-filter verify \

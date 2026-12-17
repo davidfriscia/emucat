@@ -61,7 +61,7 @@ const firmwareRole = z.enum([...romRole.options, 'video-font']);
 export const pcx86KeyboardModels = ['us62', 'us83', 'us84', 'us101', 'iso102'] as const;
 
 function componentSchemaFor<T extends z.ZodRawShape>(provenance: T) {
-  const component = { ...provenance, id };
+  const component = { id, ...provenance };
   return z.discriminatedUnion('type', [
     z.strictObject({
       ...component,
