@@ -86,14 +86,17 @@ export const firmwareSource = z.strictObject({
   revision: text(64).nullable(),
   runtimeEvidence: firmwareRuntimeEvidence,
 });
+export const firmwareSourceRecord = firmwareSource.extend({
+  recordedMetadata: firmwareMetadata.optional(),
+});
 export const firmwareRepresentation = z.strictObject({
   format: firmwareStoredFormat,
   original: firmwareDigest,
-  sources: firmwareSource.array(),
+  sources: firmwareSourceRecord.array(),
 });
 export const firmwareDetail = firmwareRecord.extend({
   representations: firmwareRepresentation.array(),
-  unresolvedSources: firmwareSource.array(),
+  unresolvedSources: firmwareSourceRecord.array(),
   legacyAssetIds: z.string().array(),
 });
 export const firmwareInspection = z.strictObject({

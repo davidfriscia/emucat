@@ -13,7 +13,8 @@ import {
   pcx86XmlPath,
 } from './pcx86-construction.js';
 import type {
-  Pcx86Component,
+  Pcx86GeneratedComponent as Pcx86Component,
+  Pcx86Graph,
   Pcx86ConstructionDefinition,
   Pcx86ConstructionDiagnostic,
 } from './pcx86-construction.js';
@@ -31,7 +32,10 @@ const diagnostic = (
   category,
   code,
   message,
-  ...(part && { component: part.id, sourcePath: part.sourcePath }),
+  ...(part && { component: part.id }),
+  ...(part &&
+    'sourcePath' in part &&
+    typeof part.sourcePath === 'string' && { sourcePath: part.sourcePath }),
 });
 
 function bounded(value: unknown): boolean {
@@ -137,11 +141,18 @@ export function validatePcx86Construction(value: unknown): Result {
         ),
       ],
     };
+  const errors = validatePcx86Graph(definition, definition);
+  return errors.length ? { ok: false, errors } : { ok: true, definition };
+}
+
+export function validatePcx86Graph(
+  { components, firmware, capabilities }: Pcx86Graph,
+  provenance?: Pick<Pcx86ConstructionDefinition, 'source' | 'defaults' | 'overrides' | 'excluded'>,
+): Pcx86ConstructionDiagnostic[] {
   const errors: Pcx86ConstructionDiagnostic[] = [];
   function error(code: string, message: string, part?: Pcx86Component) {
     if (errors.length < 64) errors.push(diagnostic('semantics', code, message, part));
   }
-  const { components, firmware, capabilities, source, defaults, overrides, excluded } = definition;
   const selected = <T extends Pcx86Component['type']>(type: T) =>
     components.filter((part): part is Pcx86Component & { type: T } => part.type === type);
   const byId = new Map(components.map((part) => [part.id, part]));
@@ -150,16 +161,18 @@ export function validatePcx86Construction(value: unknown): Result {
     error('duplicate_component', 'Component IDs must be unique.');
   if (assets.size !== firmware.length)
     error('duplicate_firmware', 'Firmware binding IDs must be unique.');
-  const sources = new Set(source.closure.map((entry) => entry.path));
+  const source = provenance?.source;
+  const sources = new Set(source?.closure.map((entry) => entry.path));
   if (
-    !sources.has(source.root) ||
-    source.closure.some(
-      ({ path }, index) => index > 0 && pcx86Compare(source.closure[index - 1]!.path, path) >= 0,
-    )
+    source &&
+    (!sources.has(source.root) ||
+      source.closure.some(
+        ({ path }, index) => index > 0 && pcx86Compare(source.closure[index - 1]!.path, path) >= 0,
+      ))
   )
     error('source_closure', 'Closure must contain the root and sorted unique source paths.');
   const defaultKeys = new Set<string>();
-  for (const entry of defaults) {
+  for (const entry of provenance?.defaults ?? []) {
     const part = byId.get(entry.component);
     const key = `${entry.component}:${entry.field}`;
     if (
@@ -176,13 +189,13 @@ export function validatePcx86Construction(value: unknown): Result {
     defaultKeys.add(key);
   }
   if (
-    overrides.some(
+    provenance?.overrides.some(
       (entry) =>
         !sources.has(entry.from) ||
         !sources.has(entry.target) ||
         entry.fields.some((field, i) => i > 0 && pcx86Compare(entry.fields[i - 1]!, field) >= 0),
     ) ||
-    excluded.some((entry) => !sources.has(entry.path))
+    provenance?.excluded.some((entry) => !sources.has(entry.path))
   )
     error(
       'invalid_provenance',
@@ -413,7 +426,10 @@ export function validatePcx86Construction(value: unknown): Result {
       error('video_aperture', 'A mapped RAM/ROM region intersects the video aperture.', part);
   }
   for (const asset of firmware) {
-    if (!asset.sourcePath.endsWith(`.${asset.format}`) || !claimed.has(asset.id))
+    if (
+      ('sourcePath' in asset && !asset.sourcePath.endsWith(`.${asset.format}`)) ||
+      !claimed.has(asset.id)
+    )
       error(
         'unclaimed_firmware',
         'Firmware must have an exact source format and one compatible consumer.',
@@ -484,7 +500,12 @@ export function validatePcx86Construction(value: unknown): Result {
       error('component_reference', 'Mouse must reference a declared serial port.', part);
   }
   for (const part of components)
-    if (!sources.has(part.sourcePath))
+    if (
+      source &&
+      (!('sourcePath' in part) ||
+        typeof part.sourcePath !== 'string' ||
+        !sources.has(part.sourcePath))
+    )
       error('source_closure', 'Component source is not in the closure.', part);
   const expected = pcx86RequiredCapabilities(components);
   if (
@@ -495,7 +516,7 @@ export function validatePcx86Construction(value: unknown): Result {
       'required_capabilities',
       'Capability list must exactly match the sorted component requirements.',
     );
-  return errors.length ? { ok: false, errors } : { ok: true, definition };
+  return errors;
 }
 
 export async function verifyPcx86Construction(value: unknown): Promise<Result> {

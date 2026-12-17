@@ -304,6 +304,8 @@ describe('migration runner', () => {
           '0032_browser_server_media',
           '0033_browser_nvram',
           '0034_browser_software_filesystem',
+          '0035_firmware_library',
+          '0036_hardware_configuration',
         ]);
         expect(await vmSnapshot()).toEqual(before);
         const [identity] = await db.query(
@@ -368,6 +370,8 @@ describe('migration runner', () => {
           '0032_browser_server_media',
           '0033_browser_nvram',
           '0034_browser_software_filesystem',
+          '0035_firmware_library',
+          '0036_hardware_configuration',
         ]);
         expect(await snapshot()).toEqual(before);
         await db.execute('DELETE FROM browser_reference_bindings WHERE vm_name = ?', [
@@ -451,6 +455,8 @@ describe('migration runner', () => {
         const before = await snapshot();
         expect((await migrate(scratch.options)).applied).toEqual([
           '0034_browser_software_filesystem',
+          '0035_firmware_library',
+          '0036_hardware_configuration',
         ]);
         expect(await snapshot()).toEqual(before);
         for (const table of [

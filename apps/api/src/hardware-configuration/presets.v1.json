@@ -1,0 +1,2606 @@
+{
+  "revision": 1,
+  "sourceRevision": "39729bd4e0ee2070147e4c0e76feb2de1f5f862c",
+  "profileSha256": "02a9dc1b9193bc3f2d806870393c3d457f4eedf5f56683630ca42409a071b4c5",
+  "seeds": [
+    {
+      "id": "ibm-at-cga",
+      "kind": "historical",
+      "name": "IBM PC AT 5170 · CGA · 640 KiB",
+      "evidence": {
+        "revision": "39729bd4e0ee2070147e4c0e76feb2de1f5f862c",
+        "root": "machines/pcx86/ibm/5170/cga/640kb/rev3/machine.xml",
+        "definitionDigest": "3f4799e977ff14b6c406f87a45fde27b2a344a24968333adfaddda70623770bb"
+      },
+      "family": "ibm-at",
+      "components": [
+        {
+          "id": "at-mda-640k",
+          "type": "bus",
+          "addressBits": 24
+        },
+        {
+          "id": "cpu286",
+          "type": "cpu",
+          "model": 80286,
+          "hz": 8000000
+        },
+        {
+          "id": "ramLow",
+          "type": "ram",
+          "role": "conventional",
+          "address": 0,
+          "length": 655360,
+          "allocation": "fixed",
+          "biosTest": true
+        },
+        {
+          "id": "romBIOS",
+          "type": "rom",
+          "role": "bios",
+          "address": 983040,
+          "length": 65536,
+          "aliases": [
+            16711680
+          ],
+          "firmware": "fw-romBIOS"
+        },
+        {
+          "id": "videoCGA",
+          "type": "video",
+          "model": "cga",
+          "memoryBytes": 16384,
+          "screenWidth": 1280,
+          "screenHeight": 800,
+          "font": {
+            "kind": "asset",
+            "firmware": "fw-videoCGA",
+            "layout": "ibm-cga-mda-8k"
+          }
+        },
+        {
+          "id": "fdcNEC",
+          "type": "fdc",
+          "model": "pcx86-fdc",
+          "slots": [
+            {
+              "id": "A",
+              "capacityKiB": 1200,
+              "empty": "no-medium"
+            },
+            {
+              "id": "B",
+              "capacityKiB": 1200,
+              "empty": "no-medium"
+            }
+          ]
+        },
+        {
+          "id": "hdcAT",
+          "type": "hdc",
+          "model": "AT",
+          "interface": "at-pio",
+          "table": "AT",
+          "slots": [
+            {
+              "index": 0,
+              "empty": "no-medium",
+              "selection": "vm-specific",
+              "constraint": {
+                "type": 2,
+                "chs": [
+                  615,
+                  4,
+                  17,
+                  512
+                ]
+              }
+            },
+            {
+              "index": 1,
+              "empty": "no-medium",
+              "selection": "vm-specific",
+              "constraint": null
+            }
+          ]
+        },
+        {
+          "id": "keyboard",
+          "type": "keyboard",
+          "model": "us84"
+        },
+        {
+          "id": "chipset",
+          "type": "chipset",
+          "model": "5170",
+          "monitor": "color",
+          "speaker": true
+        },
+        {
+          "id": "com1",
+          "type": "serial",
+          "adapter": 1
+        },
+        {
+          "id": "mouse",
+          "type": "mouse",
+          "serial": "com1"
+        }
+      ],
+      "firmware": [
+        {
+          "assetId": "fw-53a2e855c94933df880528be03510d2d458f5c4ac7fe244632b1795d67854d62",
+          "originalSha256": "7977701c277a8a02b7341b261c3d0fc4dc65306c1ad432be6aa539a073cae5ea",
+          "format": "pcjs-json5",
+          "use": {
+            "id": "fw-romBIOS",
+            "consumer": "romBIOS",
+            "role": "bios",
+            "required": true,
+            "encoding": "raw",
+            "decoded": {
+              "bytes": 65536,
+              "sha256": "872febf7d7034bfadf72ed1936e06600eca72456b9ded41d15b7a284de20337d"
+            }
+          },
+          "sourcePath": "machines/pcx86/ibm/5170/rom/bios/1985-11-15/ATBIOS-REV3.json5"
+        },
+        {
+          "assetId": "fw-8b225bf455f2ab8303c6e449c8177da300cb0cb9066c516f4e2900d24ef554b8",
+          "originalSha256": "e6213e6282f1c9f20b8ebfb2f27471dd97e9810668715ed5f9c7e275c41752a8",
+          "format": "pcjs-json5",
+          "use": {
+            "id": "fw-videoCGA",
+            "consumer": "videoCGA",
+            "role": "video-font",
+            "required": true,
+            "encoding": "raw",
+            "decoded": {
+              "bytes": 8192,
+              "sha256": "37527f661580e5a09710051cec67422abfadf31c61b841537a91e7f27be19304"
+            }
+          },
+          "sourcePath": "machines/pcx86/ibm/video/cga/IBM-CGA.json5"
+        }
+      ]
+    },
+    {
+      "id": "ibm-at-ega-rev1",
+      "kind": "extended",
+      "name": "IBM PC AT 5170 · EGA · BIOS Rev 1",
+      "evidence": {
+        "revision": "39729bd4e0ee2070147e4c0e76feb2de1f5f862c",
+        "root": "machines/pcx86/ibm/5170/ega/1024kb/rev1/machine.xml",
+        "definitionDigest": "3ac3b073374a40937dd1c3645b90701ecf169f1a8e94352b68fd9425b9b6243f"
+      },
+      "family": "ibm-at",
+      "components": [
+        {
+          "id": "at-ega-1024k-rev1",
+          "type": "bus",
+          "addressBits": 24
+        },
+        {
+          "id": "cpu286",
+          "type": "cpu",
+          "model": 80286,
+          "hz": 6000000
+        },
+        {
+          "id": "ramLow",
+          "type": "ram",
+          "role": "conventional",
+          "address": 0,
+          "length": 655360,
+          "allocation": "fixed",
+          "biosTest": false
+        },
+        {
+          "id": "ramExt",
+          "type": "ram",
+          "role": "extended",
+          "address": 1048576,
+          "length": 393216,
+          "allocation": "fixed",
+          "biosTest": true
+        },
+        {
+          "id": "romBIOS",
+          "type": "rom",
+          "role": "bios",
+          "address": 983040,
+          "length": 65536,
+          "aliases": [
+            16711680
+          ],
+          "firmware": "fw-romBIOS"
+        },
+        {
+          "id": "videoEGA",
+          "type": "video",
+          "model": "ega",
+          "memoryBytes": 131072,
+          "screenWidth": 1280,
+          "screenHeight": 700,
+          "switches": "0110",
+          "irq": 2,
+          "font": {
+            "kind": "option-rom",
+            "rom": "romEGA"
+          }
+        },
+        {
+          "id": "romEGA",
+          "type": "rom",
+          "role": "video-option",
+          "address": 786432,
+          "length": 16384,
+          "aliases": [],
+          "firmware": "fw-romEGA",
+          "notify": {
+            "video": "videoEGA",
+            "offsets": [
+              12640,
+              8752
+            ]
+          }
+        },
+        {
+          "id": "fdcNEC",
+          "type": "fdc",
+          "model": "pcx86-fdc",
+          "slots": [
+            {
+              "id": "A",
+              "capacityKiB": 1200,
+              "empty": "no-medium"
+            },
+            {
+              "id": "B",
+              "capacityKiB": 1200,
+              "empty": "no-medium"
+            }
+          ]
+        },
+        {
+          "id": "hdcAT",
+          "type": "hdc",
+          "model": "AT",
+          "interface": "at-pio",
+          "table": "AT",
+          "slots": [
+            {
+              "index": 0,
+              "empty": "no-medium",
+              "selection": "vm-specific",
+              "constraint": {
+                "type": 2,
+                "chs": [
+                  615,
+                  4,
+                  17,
+                  512
+                ]
+              }
+            },
+            {
+              "index": 1,
+              "empty": "no-medium",
+              "selection": "vm-specific",
+              "constraint": null
+            }
+          ]
+        },
+        {
+          "id": "keyboard",
+          "type": "keyboard",
+          "model": "us84"
+        },
+        {
+          "id": "chipset",
+          "type": "chipset",
+          "model": "5170",
+          "monitor": "ega",
+          "speaker": true
+        },
+        {
+          "id": "com1",
+          "type": "serial",
+          "adapter": 1
+        },
+        {
+          "id": "mouse",
+          "type": "mouse",
+          "serial": "com1"
+        }
+      ],
+      "firmware": [
+        {
+          "assetId": "fw-2056975043ace0ece2b25dfabff174a4403a511596fb0e080df42a6437c38c23",
+          "originalSha256": "3b1a6c8cd59a5ac725809a90de0808f7965c34be229099339203fccba0b2bde6",
+          "format": "pcjs-json5",
+          "use": {
+            "id": "fw-romBIOS",
+            "consumer": "romBIOS",
+            "role": "bios",
+            "required": true,
+            "encoding": "raw",
+            "decoded": {
+              "bytes": 65536,
+              "sha256": "74e7b36b4ec0adc5ac3277a887579996c1d2aa755b9892ef3afe7485c10ce04f"
+            }
+          },
+          "sourcePath": "machines/pcx86/ibm/5170/rom/bios/1984-01-10/ATBIOS-REV1.json5"
+        },
+        {
+          "assetId": "fw-f006f0ccb3804d9df6c9fa4d99e05387152734337860329ac848b2c264cfb49c",
+          "originalSha256": "0eba1177dfbe939ccd1c05c44dbdc3fa34dfa2e5ce4de5fb9bf21bb50d47bd6f",
+          "format": "pcjs-json5",
+          "use": {
+            "id": "fw-romEGA",
+            "consumer": "romEGA",
+            "role": "video-option",
+            "required": true,
+            "encoding": "raw",
+            "decoded": {
+              "bytes": 16384,
+              "sha256": "bf1583dd387d6e078ab3f5039bcb3f7020a66a63d5f0e57039883c5081dbbf9c"
+            }
+          },
+          "sourcePath": "machines/pcx86/ibm/video/ega/1984-09-13/IBM-EGA.json5"
+        }
+      ]
+    },
+    {
+      "id": "ibm-at-vga",
+      "kind": "extended",
+      "name": "IBM PC AT 5170 · VGA",
+      "evidence": {
+        "revision": "39729bd4e0ee2070147e4c0e76feb2de1f5f862c",
+        "root": "machines/pcx86/ibm/5170/vga/2048kb/machine.xml",
+        "definitionDigest": "7fcda5db4083004e10913366931298e8230031d510dd9ef96d7f10827ec2ccb6"
+      },
+      "family": "ibm-at",
+      "components": [
+        {
+          "id": "at-vga-2048k",
+          "type": "bus",
+          "addressBits": 24
+        },
+        {
+          "id": "ramLow",
+          "type": "ram",
+          "role": "conventional",
+          "address": 0,
+          "length": 655360,
+          "allocation": "fixed",
+          "biosTest": false
+        },
+        {
+          "id": "ramExt",
+          "type": "ram",
+          "role": "extended",
+          "address": 1048576,
+          "length": 1441792,
+          "allocation": "fixed",
+          "biosTest": true
+        },
+        {
+          "id": "romBIOS",
+          "type": "rom",
+          "role": "bios",
+          "address": 983040,
+          "length": 65536,
+          "aliases": [
+            16711680
+          ],
+          "firmware": "fw-romBIOS"
+        },
+        {
+          "id": "videoVGA",
+          "type": "video",
+          "model": "vga",
+          "memoryBytes": 262144,
+          "screenWidth": 1280,
+          "screenHeight": 960,
+          "irq": 2,
+          "font": {
+            "kind": "option-rom",
+            "rom": "romVGA"
+          }
+        },
+        {
+          "id": "romVGA",
+          "type": "rom",
+          "role": "video-option",
+          "address": 786432,
+          "length": 24576,
+          "aliases": [],
+          "firmware": "fw-romVGA",
+          "notify": {
+            "video": "videoVGA",
+            "offsets": [
+              14221,
+              16269,
+              20154
+            ]
+          }
+        },
+        {
+          "id": "fdcNEC",
+          "type": "fdc",
+          "model": "pcx86-fdc",
+          "slots": [
+            {
+              "id": "A",
+              "capacityKiB": 1440,
+              "empty": "no-medium"
+            },
+            {
+              "id": "B",
+              "capacityKiB": 1200,
+              "empty": "no-medium"
+            }
+          ]
+        },
+        {
+          "id": "hdcAT",
+          "type": "hdc",
+          "model": "AT",
+          "interface": "at-pio",
+          "table": "AT",
+          "slots": [
+            {
+              "index": 0,
+              "empty": "no-medium",
+              "selection": "vm-specific",
+              "constraint": {
+                "type": 2,
+                "chs": [
+                  615,
+                  4,
+                  17,
+                  512
+                ]
+              }
+            },
+            {
+              "index": 1,
+              "empty": "no-medium",
+              "selection": "vm-specific",
+              "constraint": null
+            }
+          ]
+        },
+        {
+          "id": "keyboard",
+          "type": "keyboard",
+          "model": "us84"
+        },
+        {
+          "id": "cpu286",
+          "type": "cpu",
+          "model": 80286,
+          "hz": 8000000
+        },
+        {
+          "id": "chipset",
+          "type": "chipset",
+          "model": "5170",
+          "monitor": "ega",
+          "speaker": true
+        },
+        {
+          "id": "com1",
+          "type": "serial",
+          "adapter": 1
+        },
+        {
+          "id": "mouse",
+          "type": "mouse",
+          "serial": "com1"
+        }
+      ],
+      "firmware": [
+        {
+          "assetId": "fw-53a2e855c94933df880528be03510d2d458f5c4ac7fe244632b1795d67854d62",
+          "originalSha256": "7977701c277a8a02b7341b261c3d0fc4dc65306c1ad432be6aa539a073cae5ea",
+          "format": "pcjs-json5",
+          "use": {
+            "id": "fw-romBIOS",
+            "consumer": "romBIOS",
+            "role": "bios",
+            "required": true,
+            "encoding": "raw",
+            "decoded": {
+              "bytes": 65536,
+              "sha256": "872febf7d7034bfadf72ed1936e06600eca72456b9ded41d15b7a284de20337d"
+            }
+          },
+          "sourcePath": "machines/pcx86/ibm/5170/rom/bios/1985-11-15/ATBIOS-REV3.json5"
+        },
+        {
+          "assetId": "fw-e84ff468424d792a012262035ef31f368cb57a85b66991b843766abc888d25bc",
+          "originalSha256": "23eb37065b3d25aff17263b583ddf545c5cda30ff8981e1cf1eb2e878bec891e",
+          "format": "pcjs-json5",
+          "use": {
+            "id": "fw-romVGA",
+            "consumer": "romVGA",
+            "role": "video-option",
+            "required": true,
+            "encoding": "raw",
+            "decoded": {
+              "bytes": 24576,
+              "sha256": "14b8506381837caa7b1b99be671fa5fac650cc74cf1de28b2d13ad1101f51a3d"
+            }
+          },
+          "sourcePath": "machines/pcx86/ibm/video/vga/1986-10-27/IBM-VGA.json5"
+        }
+      ]
+    },
+    {
+      "id": "ibm-at-mda",
+      "kind": "historical",
+      "name": "IBM PC AT 5170 · MDA",
+      "evidence": {
+        "revision": "39729bd4e0ee2070147e4c0e76feb2de1f5f862c",
+        "root": "machines/pcx86/ibm/5170/mda/640kb/rev3/machine.xml",
+        "definitionDigest": "720f84daf083b1f43f859817b0a9d2dafdd807d8404a573b688f8537ec93b47b"
+      },
+      "family": "ibm-at",
+      "components": [
+        {
+          "id": "at-mda-640k",
+          "type": "bus",
+          "addressBits": 24
+        },
+        {
+          "id": "cpu286",
+          "type": "cpu",
+          "model": 80286,
+          "hz": 8000000
+        },
+        {
+          "id": "ramLow",
+          "type": "ram",
+          "role": "conventional",
+          "address": 0,
+          "length": 655360,
+          "allocation": "fixed",
+          "biosTest": true
+        },
+        {
+          "id": "romBIOS",
+          "type": "rom",
+          "role": "bios",
+          "address": 983040,
+          "length": 65536,
+          "aliases": [
+            16711680
+          ],
+          "firmware": "fw-romBIOS"
+        },
+        {
+          "id": "videoMDA",
+          "type": "video",
+          "model": "mda",
+          "memoryBytes": 4096,
+          "screenWidth": 1440,
+          "screenHeight": 900,
+          "font": {
+            "kind": "asset",
+            "firmware": "fw-videoMDA",
+            "layout": "ibm-cga-mda-8k"
+          }
+        },
+        {
+          "id": "fdcNEC",
+          "type": "fdc",
+          "model": "pcx86-fdc",
+          "slots": [
+            {
+              "id": "A",
+              "capacityKiB": 1200,
+              "empty": "no-medium"
+            },
+            {
+              "id": "B",
+              "capacityKiB": 1200,
+              "empty": "no-medium"
+            }
+          ]
+        },
+        {
+          "id": "hdcAT",
+          "type": "hdc",
+          "model": "AT",
+          "interface": "at-pio",
+          "table": "AT",
+          "slots": [
+            {
+              "index": 0,
+              "empty": "no-medium",
+              "selection": "vm-specific",
+              "constraint": {
+                "type": 2,
+                "chs": [
+                  615,
+                  4,
+                  17,
+                  512
+                ]
+              }
+            },
+            {
+              "index": 1,
+              "empty": "no-medium",
+              "selection": "vm-specific",
+              "constraint": null
+            }
+          ]
+        },
+        {
+          "id": "keyboard",
+          "type": "keyboard",
+          "model": "us84"
+        },
+        {
+          "id": "chipset",
+          "type": "chipset",
+          "model": "5170",
+          "monitor": "mono",
+          "speaker": true
+        },
+        {
+          "id": "com1",
+          "type": "serial",
+          "adapter": 1
+        },
+        {
+          "id": "mouse",
+          "type": "mouse",
+          "serial": "com1"
+        }
+      ],
+      "firmware": [
+        {
+          "assetId": "fw-53a2e855c94933df880528be03510d2d458f5c4ac7fe244632b1795d67854d62",
+          "originalSha256": "7977701c277a8a02b7341b261c3d0fc4dc65306c1ad432be6aa539a073cae5ea",
+          "format": "pcjs-json5",
+          "use": {
+            "id": "fw-romBIOS",
+            "consumer": "romBIOS",
+            "role": "bios",
+            "required": true,
+            "encoding": "raw",
+            "decoded": {
+              "bytes": 65536,
+              "sha256": "872febf7d7034bfadf72ed1936e06600eca72456b9ded41d15b7a284de20337d"
+            }
+          },
+          "sourcePath": "machines/pcx86/ibm/5170/rom/bios/1985-11-15/ATBIOS-REV3.json5"
+        },
+        {
+          "assetId": "fw-8b225bf455f2ab8303c6e449c8177da300cb0cb9066c516f4e2900d24ef554b8",
+          "originalSha256": "e6213e6282f1c9f20b8ebfb2f27471dd97e9810668715ed5f9c7e275c41752a8",
+          "format": "pcjs-json5",
+          "use": {
+            "id": "fw-videoMDA",
+            "consumer": "videoMDA",
+            "role": "video-font",
+            "required": true,
+            "encoding": "raw",
+            "decoded": {
+              "bytes": 8192,
+              "sha256": "37527f661580e5a09710051cec67422abfadf31c61b841537a91e7f27be19304"
+            }
+          },
+          "sourcePath": "machines/pcx86/ibm/video/mda/IBM-MDA.json5"
+        }
+      ]
+    },
+    {
+      "id": "ibm-at-cdrom",
+      "kind": "experimental",
+      "name": "IBM PC AT 5170 · VGA · ATAPI CD-ROM",
+      "evidence": {
+        "revision": "39729bd4e0ee2070147e4c0e76feb2de1f5f862c",
+        "root": "machines/pcx86/ibm/5170/vga/2048kb/cdrom/machine.xml",
+        "definitionDigest": "770e7a9f328a44e8d9a6aed5222f766b061aaba5d1cfa80fb5a355f0d8cc8d3a"
+      },
+      "family": "ibm-at",
+      "components": [
+        {
+          "id": "at-vga-2048k",
+          "type": "bus",
+          "addressBits": 24
+        },
+        {
+          "id": "cpu286",
+          "type": "cpu",
+          "model": 80286,
+          "hz": 8000000
+        },
+        {
+          "id": "ramLow",
+          "type": "ram",
+          "role": "conventional",
+          "address": 0,
+          "length": 655360,
+          "allocation": "fixed",
+          "biosTest": false
+        },
+        {
+          "id": "ramExt",
+          "type": "ram",
+          "role": "extended",
+          "address": 1048576,
+          "length": 3538944,
+          "allocation": "fixed",
+          "biosTest": true
+        },
+        {
+          "id": "romBIOS",
+          "type": "rom",
+          "role": "bios",
+          "address": 983040,
+          "length": 65536,
+          "aliases": [
+            16711680
+          ],
+          "firmware": "fw-romBIOS"
+        },
+        {
+          "id": "videoVGA",
+          "type": "video",
+          "model": "vga",
+          "memoryBytes": 262144,
+          "screenWidth": 1280,
+          "screenHeight": 960,
+          "irq": 2,
+          "font": {
+            "kind": "option-rom",
+            "rom": "romVGA"
+          }
+        },
+        {
+          "id": "romVGA",
+          "type": "rom",
+          "role": "video-option",
+          "address": 786432,
+          "length": 24576,
+          "aliases": [],
+          "firmware": "fw-romVGA",
+          "notify": {
+            "video": "videoVGA",
+            "offsets": [
+              14221,
+              16269,
+              20154
+            ]
+          }
+        },
+        {
+          "id": "fdcNEC",
+          "type": "fdc",
+          "model": "pcx86-fdc",
+          "slots": [
+            {
+              "id": "A",
+              "capacityKiB": 1440,
+              "empty": "no-medium"
+            },
+            {
+              "id": "B",
+              "capacityKiB": 1200,
+              "empty": "no-medium"
+            }
+          ]
+        },
+        {
+          "id": "keyboard",
+          "type": "keyboard",
+          "model": "us84"
+        },
+        {
+          "id": "hdcAT",
+          "type": "hdc",
+          "model": "AT",
+          "interface": "at-pio",
+          "table": "AT",
+          "slots": [
+            {
+              "index": 0,
+              "empty": "no-medium",
+              "selection": "vm-specific",
+              "constraint": {
+                "type": 2,
+                "chs": [
+                  615,
+                  4,
+                  17,
+                  512
+                ]
+              }
+            },
+            {
+              "index": 1,
+              "empty": "no-medium",
+              "selection": "vm-specific",
+              "constraint": null
+            }
+          ]
+        },
+        {
+          "id": "cdrom",
+          "type": "atapi",
+          "interface": "secondary-pio",
+          "drive": {
+            "index": 0,
+            "model": "pcx86-cdrom",
+            "empty": "no-medium"
+          }
+        },
+        {
+          "id": "chipset",
+          "type": "chipset",
+          "model": "5170",
+          "monitor": "ega",
+          "speaker": true
+        },
+        {
+          "id": "com1",
+          "type": "serial",
+          "adapter": 1
+        },
+        {
+          "id": "com2",
+          "type": "serial",
+          "adapter": 2
+        },
+        {
+          "id": "mouse",
+          "type": "mouse",
+          "serial": "com1"
+        }
+      ],
+      "firmware": [
+        {
+          "assetId": "fw-53a2e855c94933df880528be03510d2d458f5c4ac7fe244632b1795d67854d62",
+          "originalSha256": "7977701c277a8a02b7341b261c3d0fc4dc65306c1ad432be6aa539a073cae5ea",
+          "format": "pcjs-json5",
+          "use": {
+            "id": "fw-romBIOS",
+            "consumer": "romBIOS",
+            "role": "bios",
+            "required": true,
+            "encoding": "raw",
+            "decoded": {
+              "bytes": 65536,
+              "sha256": "872febf7d7034bfadf72ed1936e06600eca72456b9ded41d15b7a284de20337d"
+            }
+          },
+          "sourcePath": "machines/pcx86/ibm/5170/rom/bios/1985-11-15/ATBIOS-REV3.json5"
+        },
+        {
+          "assetId": "fw-e84ff468424d792a012262035ef31f368cb57a85b66991b843766abc888d25bc",
+          "originalSha256": "23eb37065b3d25aff17263b583ddf545c5cda30ff8981e1cf1eb2e878bec891e",
+          "format": "pcjs-json5",
+          "use": {
+            "id": "fw-romVGA",
+            "consumer": "romVGA",
+            "role": "video-option",
+            "required": true,
+            "encoding": "raw",
+            "decoded": {
+              "bytes": 24576,
+              "sha256": "14b8506381837caa7b1b99be671fa5fac650cc74cf1de28b2d13ad1101f51a3d"
+            }
+          },
+          "sourcePath": "machines/pcx86/ibm/video/vga/1986-10-27/IBM-VGA.json5"
+        }
+      ]
+    },
+    {
+      "id": "deskpro-cga",
+      "kind": "historical",
+      "name": "COMPAQ DeskPro 386 · CGA",
+      "evidence": {
+        "revision": "39729bd4e0ee2070147e4c0e76feb2de1f5f862c",
+        "root": "machines/pcx86/compaq/deskpro386/cga/640kb/machine.xml",
+        "definitionDigest": "61facb62e1f444f3df9b4077a44caf5d4e965f29130a4d9073fc7e9144cae106"
+      },
+      "family": "deskpro-386",
+      "components": [
+        {
+          "id": "deskpro386-ega-2048k",
+          "type": "bus",
+          "addressBits": 32
+        },
+        {
+          "id": "cpu386",
+          "type": "cpu",
+          "model": 80386,
+          "hz": 16000000
+        },
+        {
+          "id": "ramLow",
+          "type": "ram",
+          "role": "conventional",
+          "address": 0,
+          "length": 655360,
+          "allocation": "fixed",
+          "biosTest": false
+        },
+        {
+          "id": "ramCPQ",
+          "type": "ram",
+          "role": "compaq-high",
+          "address": 16384000,
+          "length": 393216,
+          "allocation": "fixed",
+          "biosTest": true
+        },
+        {
+          "id": "romBIOS",
+          "type": "rom",
+          "role": "bios",
+          "address": 1015808,
+          "length": 32768,
+          "aliases": [
+            983040,
+            4294901760,
+            4294934528
+          ],
+          "firmware": "fw-romBIOS"
+        },
+        {
+          "id": "videoCGA",
+          "type": "video",
+          "model": "cga",
+          "memoryBytes": 16384,
+          "screenWidth": 1280,
+          "screenHeight": 800,
+          "font": {
+            "kind": "asset",
+            "firmware": "fw-videoCGA",
+            "layout": "ibm-cga-mda-8k"
+          }
+        },
+        {
+          "id": "fdcNEC",
+          "type": "fdc",
+          "model": "pcx86-fdc",
+          "slots": [
+            {
+              "id": "A",
+              "capacityKiB": 1200,
+              "empty": "no-medium"
+            },
+            {
+              "id": "B",
+              "capacityKiB": 1200,
+              "empty": "no-medium"
+            }
+          ]
+        },
+        {
+          "id": "hdcAT",
+          "type": "hdc",
+          "model": "AT",
+          "interface": "at-pio",
+          "table": "COMPAQ",
+          "slots": [
+            {
+              "index": 0,
+              "empty": "no-medium",
+              "selection": "vm-specific",
+              "constraint": {
+                "type": 5,
+                "chs": [
+                  940,
+                  6,
+                  17,
+                  512
+                ]
+              }
+            },
+            {
+              "index": 1,
+              "empty": "no-medium",
+              "selection": "vm-specific",
+              "constraint": null
+            }
+          ]
+        },
+        {
+          "id": "keyboard",
+          "type": "keyboard",
+          "model": "us84"
+        },
+        {
+          "id": "chipset",
+          "type": "chipset",
+          "model": "deskpro386",
+          "monitor": "ega",
+          "speaker": true
+        },
+        {
+          "id": "lpt1",
+          "type": "parallel",
+          "adapter": 2
+        },
+        {
+          "id": "com1",
+          "type": "serial",
+          "adapter": 1
+        },
+        {
+          "id": "com2",
+          "type": "serial",
+          "adapter": 2
+        },
+        {
+          "id": "mouse",
+          "type": "mouse",
+          "serial": "com1"
+        }
+      ],
+      "firmware": [
+        {
+          "assetId": "fw-e3a4e645ea679bd019225190295c3a61313f6adaac35f402099e0a0e46bc90d5",
+          "originalSha256": "ecb3b3795f4cba28d7a69095c32f7f9fe97164440fc0679ec994a2dbdaf3cc66",
+          "format": "pcjs-json5",
+          "use": {
+            "id": "fw-romBIOS",
+            "consumer": "romBIOS",
+            "role": "bios",
+            "required": true,
+            "encoding": "raw",
+            "decoded": {
+              "bytes": 32768,
+              "sha256": "834ce0ae3865e1be69c81eaedf32e7d663b4927c29dcea38748659bf15da4d43"
+            }
+          },
+          "sourcePath": "machines/pcx86/compaq/deskpro386/rom/1986-09-04/1986-09-04-HI.json5"
+        },
+        {
+          "assetId": "fw-8b225bf455f2ab8303c6e449c8177da300cb0cb9066c516f4e2900d24ef554b8",
+          "originalSha256": "e6213e6282f1c9f20b8ebfb2f27471dd97e9810668715ed5f9c7e275c41752a8",
+          "format": "pcjs-json5",
+          "use": {
+            "id": "fw-videoCGA",
+            "consumer": "videoCGA",
+            "role": "video-font",
+            "required": true,
+            "encoding": "raw",
+            "decoded": {
+              "bytes": 8192,
+              "sha256": "37527f661580e5a09710051cec67422abfadf31c61b841537a91e7f27be19304"
+            }
+          },
+          "sourcePath": "machines/pcx86/ibm/video/cga/IBM-CGA.json5"
+        }
+      ]
+    },
+    {
+      "id": "deskpro-ega",
+      "kind": "extended",
+      "name": "COMPAQ DeskPro 386 · EGA",
+      "evidence": {
+        "revision": "39729bd4e0ee2070147e4c0e76feb2de1f5f862c",
+        "root": "machines/pcx86/compaq/deskpro386/ega/2048kb/machine.xml",
+        "definitionDigest": "6551b7ed2e066e243bae9c86d6fc9af681ff6aae7c5eea5e1c9096ebc7a126e2"
+      },
+      "family": "deskpro-386",
+      "components": [
+        {
+          "id": "deskpro386-ega-2048k",
+          "type": "bus",
+          "addressBits": 32
+        },
+        {
+          "id": "cpu386",
+          "type": "cpu",
+          "model": 80386,
+          "hz": 16000000
+        },
+        {
+          "id": "ramLow",
+          "type": "ram",
+          "role": "conventional",
+          "address": 0,
+          "length": 655360,
+          "allocation": "fixed",
+          "biosTest": false
+        },
+        {
+          "id": "ramCPQ",
+          "type": "ram",
+          "role": "compaq-high",
+          "address": 16384000,
+          "length": 393216,
+          "allocation": "fixed",
+          "biosTest": true
+        },
+        {
+          "id": "ramExt",
+          "type": "ram",
+          "role": "extended",
+          "address": 1048576,
+          "length": 1048576,
+          "allocation": "fixed",
+          "biosTest": true
+        },
+        {
+          "id": "romBIOS",
+          "type": "rom",
+          "role": "bios",
+          "address": 1015808,
+          "length": 32768,
+          "aliases": [
+            983040,
+            4294901760,
+            4294934528
+          ],
+          "firmware": "fw-romBIOS"
+        },
+        {
+          "id": "videoEGA",
+          "type": "video",
+          "model": "ega",
+          "memoryBytes": 131072,
+          "screenWidth": 1280,
+          "screenHeight": 700,
+          "switches": "0110",
+          "irq": 2,
+          "font": {
+            "kind": "option-rom",
+            "rom": "romEGA"
+          }
+        },
+        {
+          "id": "romEGA",
+          "type": "rom",
+          "role": "video-option",
+          "address": 786432,
+          "length": 16384,
+          "aliases": [],
+          "firmware": "fw-romEGA",
+          "notify": {
+            "video": "videoEGA",
+            "offsets": [
+              12640,
+              8752
+            ]
+          }
+        },
+        {
+          "id": "fdcNEC",
+          "type": "fdc",
+          "model": "pcx86-fdc",
+          "slots": [
+            {
+              "id": "A",
+              "capacityKiB": 1200,
+              "empty": "no-medium"
+            },
+            {
+              "id": "B",
+              "capacityKiB": 1200,
+              "empty": "no-medium"
+            }
+          ]
+        },
+        {
+          "id": "hdcAT",
+          "type": "hdc",
+          "model": "AT",
+          "interface": "at-pio",
+          "table": "COMPAQ",
+          "slots": [
+            {
+              "index": 0,
+              "empty": "no-medium",
+              "selection": "vm-specific",
+              "constraint": {
+                "type": 5,
+                "chs": [
+                  940,
+                  6,
+                  17,
+                  512
+                ]
+              }
+            },
+            {
+              "index": 1,
+              "empty": "no-medium",
+              "selection": "vm-specific",
+              "constraint": null
+            }
+          ]
+        },
+        {
+          "id": "keyboard",
+          "type": "keyboard",
+          "model": "us84"
+        },
+        {
+          "id": "chipset",
+          "type": "chipset",
+          "model": "deskpro386",
+          "monitor": "ega",
+          "speaker": true
+        },
+        {
+          "id": "lpt1",
+          "type": "parallel",
+          "adapter": 2
+        },
+        {
+          "id": "com1",
+          "type": "serial",
+          "adapter": 1
+        },
+        {
+          "id": "com2",
+          "type": "serial",
+          "adapter": 2
+        },
+        {
+          "id": "mouse",
+          "type": "mouse",
+          "serial": "com1"
+        }
+      ],
+      "firmware": [
+        {
+          "assetId": "fw-5e5cf154935cdb944c090980efe5305107efcb394147121d4fee438d00bc5032",
+          "originalSha256": "5d34b03e979ef3a595acd20702c0f0b13d06aa946a0a40cacb18d68ac72f0d51",
+          "format": "pcjs-json5",
+          "use": {
+            "id": "fw-romBIOS",
+            "consumer": "romBIOS",
+            "role": "bios",
+            "required": true,
+            "encoding": "raw",
+            "decoded": {
+              "bytes": 32768,
+              "sha256": "256fab4c5e5f76c9e9d029e45030176ab6eadba5e5a162d5a7b576887b1f0921"
+            }
+          },
+          "sourcePath": "machines/pcx86/compaq/deskpro386/rom/1986-08-19/1986-08-19.json5"
+        },
+        {
+          "assetId": "fw-f006f0ccb3804d9df6c9fa4d99e05387152734337860329ac848b2c264cfb49c",
+          "originalSha256": "0eba1177dfbe939ccd1c05c44dbdc3fa34dfa2e5ce4de5fb9bf21bb50d47bd6f",
+          "format": "pcjs-json5",
+          "use": {
+            "id": "fw-romEGA",
+            "consumer": "romEGA",
+            "role": "video-option",
+            "required": true,
+            "encoding": "raw",
+            "decoded": {
+              "bytes": 16384,
+              "sha256": "bf1583dd387d6e078ab3f5039bcb3f7020a66a63d5f0e57039883c5081dbbf9c"
+            }
+          },
+          "sourcePath": "machines/pcx86/ibm/video/ega/1984-09-13/IBM-EGA.json5"
+        }
+      ]
+    },
+    {
+      "id": "deskpro-vga",
+      "kind": "extended",
+      "name": "COMPAQ DeskPro 386 · VGA",
+      "evidence": {
+        "revision": "39729bd4e0ee2070147e4c0e76feb2de1f5f862c",
+        "root": "machines/pcx86/compaq/deskpro386/vga/2048kb/machine.xml",
+        "definitionDigest": "449c9cf277f1187ce1004958ea79b478bb1196559ad45366466956f866f99124"
+      },
+      "family": "deskpro-386",
+      "components": [
+        {
+          "id": "deskpro386-vga-2048k",
+          "type": "bus",
+          "addressBits": 32
+        },
+        {
+          "id": "cpu386",
+          "type": "cpu",
+          "model": 80386,
+          "hz": 16000000
+        },
+        {
+          "id": "ramLow",
+          "type": "ram",
+          "role": "conventional",
+          "address": 0,
+          "length": 655360,
+          "allocation": "fixed",
+          "biosTest": false
+        },
+        {
+          "id": "ramCPQ",
+          "type": "ram",
+          "role": "compaq-high",
+          "address": 16384000,
+          "length": 393216,
+          "allocation": "fixed",
+          "biosTest": true
+        },
+        {
+          "id": "ramExt",
+          "type": "ram",
+          "role": "extended",
+          "address": 1048576,
+          "length": 1048576,
+          "allocation": "fixed",
+          "biosTest": true
+        },
+        {
+          "id": "romBIOS",
+          "type": "rom",
+          "role": "bios",
+          "address": 1015808,
+          "length": 32768,
+          "aliases": [
+            983040,
+            4294901760,
+            4294934528
+          ],
+          "firmware": "fw-romBIOS"
+        },
+        {
+          "id": "videoVGA",
+          "type": "video",
+          "model": "vga",
+          "memoryBytes": 262144,
+          "screenWidth": 1280,
+          "screenHeight": 960,
+          "irq": 2,
+          "font": {
+            "kind": "option-rom",
+            "rom": "romVGA"
+          }
+        },
+        {
+          "id": "romVGA",
+          "type": "rom",
+          "role": "video-option",
+          "address": 786432,
+          "length": 24576,
+          "aliases": [],
+          "firmware": "fw-romVGA",
+          "notify": {
+            "video": "videoVGA",
+            "offsets": [
+              14221,
+              16269,
+              20154
+            ]
+          }
+        },
+        {
+          "id": "fdcNEC",
+          "type": "fdc",
+          "model": "pcx86-fdc",
+          "slots": [
+            {
+              "id": "A",
+              "capacityKiB": 1200,
+              "empty": "no-medium"
+            },
+            {
+              "id": "B",
+              "capacityKiB": 1200,
+              "empty": "no-medium"
+            }
+          ]
+        },
+        {
+          "id": "hdcAT",
+          "type": "hdc",
+          "model": "AT",
+          "interface": "at-pio",
+          "table": "COMPAQ",
+          "slots": [
+            {
+              "index": 0,
+              "empty": "no-medium",
+              "selection": "vm-specific",
+              "constraint": {
+                "type": 5,
+                "chs": [
+                  940,
+                  6,
+                  17,
+                  512
+                ]
+              }
+            },
+            {
+              "index": 1,
+              "empty": "no-medium",
+              "selection": "vm-specific",
+              "constraint": null
+            }
+          ]
+        },
+        {
+          "id": "keyboard",
+          "type": "keyboard",
+          "model": "us84"
+        },
+        {
+          "id": "chipset",
+          "type": "chipset",
+          "model": "deskpro386",
+          "monitor": "vga",
+          "speaker": true
+        },
+        {
+          "id": "com1",
+          "type": "serial",
+          "adapter": 1
+        },
+        {
+          "id": "com2",
+          "type": "serial",
+          "adapter": 2
+        },
+        {
+          "id": "mouse",
+          "type": "mouse",
+          "serial": "com1"
+        }
+      ],
+      "firmware": [
+        {
+          "assetId": "fw-2f29ca8c5c96f78acfc1046688478af73effd6f3ea15fe155cbf762a80b07977",
+          "originalSha256": "83fa42b6c68a47a587ae1264c1e00a3662c3cc9e878b0d3ae68701a37e900bdf",
+          "format": "pcjs-json5",
+          "use": {
+            "id": "fw-romBIOS",
+            "consumer": "romBIOS",
+            "role": "bios",
+            "required": true,
+            "encoding": "raw",
+            "decoded": {
+              "bytes": 32768,
+              "sha256": "fe25babe6bc7281f19a90c5bd8d958d35b2c2c98c6897da7773fb20b790e234a"
+            }
+          },
+          "sourcePath": "machines/pcx86/compaq/deskpro386/rom/1988-01-28/1988-01-28.json5"
+        },
+        {
+          "assetId": "fw-e84ff468424d792a012262035ef31f368cb57a85b66991b843766abc888d25bc",
+          "originalSha256": "23eb37065b3d25aff17263b583ddf545c5cda30ff8981e1cf1eb2e878bec891e",
+          "format": "pcjs-json5",
+          "use": {
+            "id": "fw-romVGA",
+            "consumer": "romVGA",
+            "role": "video-option",
+            "required": true,
+            "encoding": "raw",
+            "decoded": {
+              "bytes": 24576,
+              "sha256": "14b8506381837caa7b1b99be671fa5fac650cc74cf1de28b2d13ad1101f51a3d"
+            }
+          },
+          "sourcePath": "machines/pcx86/ibm/video/vga/1986-10-27/IBM-VGA.json5"
+        }
+      ]
+    },
+    {
+      "id": "deskpro-sound",
+      "kind": "extended",
+      "name": "COMPAQ DeskPro 386 · VGA · Sound Blaster 2.0",
+      "evidence": {
+        "revision": "39729bd4e0ee2070147e4c0e76feb2de1f5f862c",
+        "root": "machines/pcx86/compaq/deskpro386/vga/2048kb/soundblaster/machine.xml",
+        "definitionDigest": "fd534f506bdec256b370a01f2b5f8676f00f63c4bccf5dad270e90291ab4ba6a"
+      },
+      "family": "deskpro-386",
+      "components": [
+        {
+          "id": "deskpro386-vga-2048k",
+          "type": "bus",
+          "addressBits": 32
+        },
+        {
+          "id": "cpu386",
+          "type": "cpu",
+          "model": 80386,
+          "hz": 16000000
+        },
+        {
+          "id": "ramLow",
+          "type": "ram",
+          "role": "conventional",
+          "address": 0,
+          "length": 655360,
+          "allocation": "fixed",
+          "biosTest": false
+        },
+        {
+          "id": "ramCPQ",
+          "type": "ram",
+          "role": "compaq-high",
+          "address": 16384000,
+          "length": 393216,
+          "allocation": "fixed",
+          "biosTest": true
+        },
+        {
+          "id": "ramExt",
+          "type": "ram",
+          "role": "extended",
+          "address": 1048576,
+          "length": 1048576,
+          "allocation": "fixed",
+          "biosTest": true
+        },
+        {
+          "id": "romBIOS",
+          "type": "rom",
+          "role": "bios",
+          "address": 1015808,
+          "length": 32768,
+          "aliases": [
+            983040,
+            4294901760,
+            4294934528
+          ],
+          "firmware": "fw-romBIOS"
+        },
+        {
+          "id": "videoVGA",
+          "type": "video",
+          "model": "vga",
+          "memoryBytes": 262144,
+          "screenWidth": 1280,
+          "screenHeight": 960,
+          "irq": 2,
+          "font": {
+            "kind": "option-rom",
+            "rom": "romVGA"
+          }
+        },
+        {
+          "id": "romVGA",
+          "type": "rom",
+          "role": "video-option",
+          "address": 786432,
+          "length": 24576,
+          "aliases": [],
+          "firmware": "fw-romVGA",
+          "notify": {
+            "video": "videoVGA",
+            "offsets": [
+              14221,
+              16269,
+              20154
+            ]
+          }
+        },
+        {
+          "id": "fdcNEC",
+          "type": "fdc",
+          "model": "pcx86-fdc",
+          "slots": [
+            {
+              "id": "A",
+              "capacityKiB": 1200,
+              "empty": "no-medium"
+            },
+            {
+              "id": "B",
+              "capacityKiB": 1200,
+              "empty": "no-medium"
+            }
+          ]
+        },
+        {
+          "id": "hdcAT",
+          "type": "hdc",
+          "model": "AT",
+          "interface": "at-pio",
+          "table": "COMPAQ",
+          "slots": [
+            {
+              "index": 0,
+              "empty": "no-medium",
+              "selection": "vm-specific",
+              "constraint": {
+                "type": 5,
+                "chs": [
+                  940,
+                  6,
+                  17,
+                  512
+                ]
+              }
+            },
+            {
+              "index": 1,
+              "empty": "no-medium",
+              "selection": "vm-specific",
+              "constraint": null
+            }
+          ]
+        },
+        {
+          "id": "keyboard",
+          "type": "keyboard",
+          "model": "us84"
+        },
+        {
+          "id": "chipset",
+          "type": "chipset",
+          "model": "deskpro386",
+          "monitor": "vga",
+          "speaker": true
+        },
+        {
+          "id": "com1",
+          "type": "serial",
+          "adapter": 1
+        },
+        {
+          "id": "com2",
+          "type": "serial",
+          "adapter": 2
+        },
+        {
+          "id": "mouse",
+          "type": "mouse",
+          "serial": "com1"
+        },
+        {
+          "id": "sb",
+          "type": "soundblaster",
+          "model": "sb2",
+          "port": 544,
+          "irq": 7,
+          "dma": 1
+        }
+      ],
+      "firmware": [
+        {
+          "assetId": "fw-2f29ca8c5c96f78acfc1046688478af73effd6f3ea15fe155cbf762a80b07977",
+          "originalSha256": "83fa42b6c68a47a587ae1264c1e00a3662c3cc9e878b0d3ae68701a37e900bdf",
+          "format": "pcjs-json5",
+          "use": {
+            "id": "fw-romBIOS",
+            "consumer": "romBIOS",
+            "role": "bios",
+            "required": true,
+            "encoding": "raw",
+            "decoded": {
+              "bytes": 32768,
+              "sha256": "fe25babe6bc7281f19a90c5bd8d958d35b2c2c98c6897da7773fb20b790e234a"
+            }
+          },
+          "sourcePath": "machines/pcx86/compaq/deskpro386/rom/1988-01-28/1988-01-28.json5"
+        },
+        {
+          "assetId": "fw-e84ff468424d792a012262035ef31f368cb57a85b66991b843766abc888d25bc",
+          "originalSha256": "23eb37065b3d25aff17263b583ddf545c5cda30ff8981e1cf1eb2e878bec891e",
+          "format": "pcjs-json5",
+          "use": {
+            "id": "fw-romVGA",
+            "consumer": "romVGA",
+            "role": "video-option",
+            "required": true,
+            "encoding": "raw",
+            "decoded": {
+              "bytes": 24576,
+              "sha256": "14b8506381837caa7b1b99be671fa5fac650cc74cf1de28b2d13ad1101f51a3d"
+            }
+          },
+          "sourcePath": "machines/pcx86/ibm/video/vga/1986-10-27/IBM-VGA.json5"
+        }
+      ]
+    },
+    {
+      "id": "ibm-pc-cga",
+      "kind": "historical",
+      "name": "IBM PC 5150 · CGA",
+      "evidence": {
+        "revision": "39729bd4e0ee2070147e4c0e76feb2de1f5f862c",
+        "root": "machines/pcx86/ibm/5150/cga/64kb/machine.xml",
+        "definitionDigest": "32ce243430125895d166a3a91a832b04116cdc4c146c7f86523645f292f78530"
+      },
+      "family": "ibm-pc",
+      "components": [
+        {
+          "id": "pc-cga-64k",
+          "type": "bus",
+          "addressBits": 20
+        },
+        {
+          "id": "ramLow",
+          "type": "ram",
+          "role": "conventional",
+          "address": 0,
+          "length": 65536,
+          "allocation": "chipset-switches",
+          "biosTest": true
+        },
+        {
+          "id": "romBASIC",
+          "type": "rom",
+          "role": "basic",
+          "address": 1007616,
+          "length": 32768,
+          "aliases": [],
+          "firmware": "fw-romBASIC"
+        },
+        {
+          "id": "romBIOS",
+          "type": "rom",
+          "role": "bios",
+          "address": 1040384,
+          "length": 8192,
+          "aliases": [],
+          "firmware": "fw-romBIOS"
+        },
+        {
+          "id": "videoCGA",
+          "type": "video",
+          "model": "cga",
+          "memoryBytes": 16384,
+          "screenWidth": 1280,
+          "screenHeight": 800,
+          "font": {
+            "kind": "asset",
+            "firmware": "fw-videoCGA",
+            "layout": "ibm-cga-mda-8k"
+          }
+        },
+        {
+          "id": "fdcNEC",
+          "type": "fdc",
+          "model": "pcx86-fdc",
+          "slots": [
+            {
+              "id": "A",
+              "capacityKiB": 360,
+              "empty": "no-medium"
+            },
+            {
+              "id": "B",
+              "capacityKiB": 360,
+              "empty": "no-medium"
+            }
+          ]
+        },
+        {
+          "id": "cpu8088",
+          "type": "cpu",
+          "model": 8088,
+          "hz": 4772727
+        },
+        {
+          "id": "keyboard",
+          "type": "keyboard",
+          "model": "us83"
+        },
+        {
+          "id": "chipset",
+          "type": "chipset",
+          "model": "5150",
+          "sw1": "01001001",
+          "sw2": "11111000",
+          "monitor": "color",
+          "speaker": true
+        },
+        {
+          "id": "com1",
+          "type": "serial",
+          "adapter": 1
+        },
+        {
+          "id": "lpt1",
+          "type": "parallel",
+          "adapter": 2
+        }
+      ],
+      "firmware": [
+        {
+          "assetId": "fw-eca813876707c1d0765a68f98178d172168b8e0ff711d6d9286caa93e4ffbcdd",
+          "originalSha256": "597ac804184885880dc6c25e2a8f0e8c3a52427e47fb97d1af2981e72a2a76c4",
+          "format": "pcjs-json5",
+          "use": {
+            "id": "fw-romBASIC",
+            "consumer": "romBASIC",
+            "role": "basic",
+            "required": true,
+            "encoding": "raw",
+            "decoded": {
+              "bytes": 32768,
+              "sha256": "2452b03b4b724b5b81e8cc367809c521144f5fe4e0425caee42ac71240b9b102"
+            }
+          },
+          "sourcePath": "machines/pcx86/ibm/5150/rom/basic/BASIC100.json5"
+        },
+        {
+          "assetId": "fw-1fd72dbb27838a913f0fbca9509471ececaf5c0c7c1d4cbbae0995321e8cc5d9",
+          "originalSha256": "60820eaa5dfece4e701fd5a987331d4da330e52a982e6dab09a9b68c85e610fd",
+          "format": "pcjs-json5",
+          "use": {
+            "id": "fw-romBIOS",
+            "consumer": "romBIOS",
+            "role": "bios",
+            "required": true,
+            "encoding": "raw",
+            "decoded": {
+              "bytes": 8192,
+              "sha256": "a259306c47b43e14ef6378d7bdeff67331a2519d363bc36b3f354bc91a6874c8"
+            }
+          },
+          "sourcePath": "machines/pcx86/ibm/5150/rom/bios/1981-04-24/PCBIOS-REV1.json5"
+        },
+        {
+          "assetId": "fw-8b225bf455f2ab8303c6e449c8177da300cb0cb9066c516f4e2900d24ef554b8",
+          "originalSha256": "e6213e6282f1c9f20b8ebfb2f27471dd97e9810668715ed5f9c7e275c41752a8",
+          "format": "pcjs-json5",
+          "use": {
+            "id": "fw-videoCGA",
+            "consumer": "videoCGA",
+            "role": "video-font",
+            "required": true,
+            "encoding": "raw",
+            "decoded": {
+              "bytes": 8192,
+              "sha256": "37527f661580e5a09710051cec67422abfadf31c61b841537a91e7f27be19304"
+            }
+          },
+          "sourcePath": "machines/pcx86/ibm/video/cga/IBM-CGA.json5"
+        }
+      ]
+    },
+    {
+      "id": "ibm-pc-mda",
+      "kind": "historical",
+      "name": "IBM PC 5150 · MDA",
+      "evidence": {
+        "revision": "39729bd4e0ee2070147e4c0e76feb2de1f5f862c",
+        "root": "machines/pcx86/ibm/5150/mda/64kb/machine.xml",
+        "definitionDigest": "32dd2847036db3238b85c031fba9a054ab7a3cca3eaeb3f09ddcde47fab94d2e"
+      },
+      "family": "ibm-pc",
+      "components": [
+        {
+          "id": "pc-mda-64k",
+          "type": "bus",
+          "addressBits": 20
+        },
+        {
+          "id": "ramLow",
+          "type": "ram",
+          "role": "conventional",
+          "address": 0,
+          "length": 65536,
+          "allocation": "chipset-switches",
+          "biosTest": true
+        },
+        {
+          "id": "romBASIC",
+          "type": "rom",
+          "role": "basic",
+          "address": 1007616,
+          "length": 32768,
+          "aliases": [],
+          "firmware": "fw-romBASIC"
+        },
+        {
+          "id": "romBIOS",
+          "type": "rom",
+          "role": "bios",
+          "address": 1040384,
+          "length": 8192,
+          "aliases": [],
+          "firmware": "fw-romBIOS"
+        },
+        {
+          "id": "videoMDA",
+          "type": "video",
+          "model": "mda",
+          "memoryBytes": 4096,
+          "screenWidth": 1440,
+          "screenHeight": 900,
+          "font": {
+            "kind": "asset",
+            "firmware": "fw-videoMDA",
+            "layout": "ibm-cga-mda-8k"
+          }
+        },
+        {
+          "id": "fdcNEC",
+          "type": "fdc",
+          "model": "pcx86-fdc",
+          "slots": [
+            {
+              "id": "A",
+              "capacityKiB": 360,
+              "empty": "no-medium"
+            },
+            {
+              "id": "B",
+              "capacityKiB": 360,
+              "empty": "no-medium"
+            }
+          ]
+        },
+        {
+          "id": "cpu8088",
+          "type": "cpu",
+          "model": 8088,
+          "hz": 4772727
+        },
+        {
+          "id": "keyboard",
+          "type": "keyboard",
+          "model": "us83"
+        },
+        {
+          "id": "chipset",
+          "type": "chipset",
+          "model": "5150",
+          "sw1": "01000001",
+          "sw2": "11111000",
+          "monitor": "mono",
+          "speaker": true
+        },
+        {
+          "id": "com1",
+          "type": "serial",
+          "adapter": 1
+        },
+        {
+          "id": "lpt1",
+          "type": "parallel",
+          "adapter": 2
+        }
+      ],
+      "firmware": [
+        {
+          "assetId": "fw-eca813876707c1d0765a68f98178d172168b8e0ff711d6d9286caa93e4ffbcdd",
+          "originalSha256": "597ac804184885880dc6c25e2a8f0e8c3a52427e47fb97d1af2981e72a2a76c4",
+          "format": "pcjs-json5",
+          "use": {
+            "id": "fw-romBASIC",
+            "consumer": "romBASIC",
+            "role": "basic",
+            "required": true,
+            "encoding": "raw",
+            "decoded": {
+              "bytes": 32768,
+              "sha256": "2452b03b4b724b5b81e8cc367809c521144f5fe4e0425caee42ac71240b9b102"
+            }
+          },
+          "sourcePath": "machines/pcx86/ibm/5150/rom/basic/BASIC100.json5"
+        },
+        {
+          "assetId": "fw-1fd72dbb27838a913f0fbca9509471ececaf5c0c7c1d4cbbae0995321e8cc5d9",
+          "originalSha256": "60820eaa5dfece4e701fd5a987331d4da330e52a982e6dab09a9b68c85e610fd",
+          "format": "pcjs-json5",
+          "use": {
+            "id": "fw-romBIOS",
+            "consumer": "romBIOS",
+            "role": "bios",
+            "required": true,
+            "encoding": "raw",
+            "decoded": {
+              "bytes": 8192,
+              "sha256": "a259306c47b43e14ef6378d7bdeff67331a2519d363bc36b3f354bc91a6874c8"
+            }
+          },
+          "sourcePath": "machines/pcx86/ibm/5150/rom/bios/1981-04-24/PCBIOS-REV1.json5"
+        },
+        {
+          "assetId": "fw-8b225bf455f2ab8303c6e449c8177da300cb0cb9066c516f4e2900d24ef554b8",
+          "originalSha256": "e6213e6282f1c9f20b8ebfb2f27471dd97e9810668715ed5f9c7e275c41752a8",
+          "format": "pcjs-json5",
+          "use": {
+            "id": "fw-videoMDA",
+            "consumer": "videoMDA",
+            "role": "video-font",
+            "required": true,
+            "encoding": "raw",
+            "decoded": {
+              "bytes": 8192,
+              "sha256": "37527f661580e5a09710051cec67422abfadf31c61b841537a91e7f27be19304"
+            }
+          },
+          "sourcePath": "machines/pcx86/ibm/video/mda/IBM-MDA.json5"
+        }
+      ]
+    },
+    {
+      "id": "ibm-xt-cga",
+      "kind": "historical",
+      "name": "IBM PC XT 5160 · CGA",
+      "evidence": {
+        "revision": "39729bd4e0ee2070147e4c0e76feb2de1f5f862c",
+        "root": "machines/pcx86/ibm/5160/cga/640kb/machine.xml",
+        "definitionDigest": "a34c8be7a2d2b7d9d9cffc66b99a7c4baae71db6769b8a9db7f3abdc916d0de7"
+      },
+      "family": "ibm-xt",
+      "components": [
+        {
+          "id": "xt-cga-640k",
+          "type": "bus",
+          "addressBits": 20
+        },
+        {
+          "id": "ramLow",
+          "type": "ram",
+          "role": "conventional",
+          "address": 0,
+          "length": 655360,
+          "allocation": "fixed",
+          "biosTest": false
+        },
+        {
+          "id": "romHDC",
+          "type": "rom",
+          "role": "disk-option",
+          "address": 819200,
+          "length": 8192,
+          "aliases": [],
+          "firmware": "fw-romHDC"
+        },
+        {
+          "id": "romBASIC",
+          "type": "rom",
+          "role": "basic",
+          "address": 1007616,
+          "length": 32768,
+          "aliases": [],
+          "firmware": "fw-romBASIC"
+        },
+        {
+          "id": "romBIOS",
+          "type": "rom",
+          "role": "bios",
+          "address": 1040384,
+          "length": 8192,
+          "aliases": [],
+          "firmware": "fw-romBIOS"
+        },
+        {
+          "id": "videoCGA",
+          "type": "video",
+          "model": "cga",
+          "memoryBytes": 16384,
+          "screenWidth": 1280,
+          "screenHeight": 800,
+          "font": {
+            "kind": "asset",
+            "firmware": "fw-videoCGA",
+            "layout": "ibm-cga-mda-8k"
+          }
+        },
+        {
+          "id": "fdcNEC",
+          "type": "fdc",
+          "model": "pcx86-fdc",
+          "slots": [
+            {
+              "id": "A",
+              "capacityKiB": 360,
+              "empty": "no-medium"
+            },
+            {
+              "id": "B",
+              "capacityKiB": 360,
+              "empty": "no-medium"
+            }
+          ]
+        },
+        {
+          "id": "hdcXT",
+          "type": "hdc",
+          "model": "XT",
+          "interface": "xt-dma",
+          "table": "XT",
+          "slots": [
+            {
+              "index": 0,
+              "empty": "no-medium",
+              "selection": "vm-specific",
+              "constraint": {
+                "type": 3,
+                "chs": [
+                  306,
+                  4,
+                  17,
+                  512
+                ]
+              }
+            },
+            {
+              "index": 1,
+              "empty": "no-medium",
+              "selection": "vm-specific",
+              "constraint": null
+            }
+          ]
+        },
+        {
+          "id": "cpu8088",
+          "type": "cpu",
+          "model": 8088,
+          "hz": 4772727
+        },
+        {
+          "id": "keyboard",
+          "type": "keyboard",
+          "model": "us83"
+        },
+        {
+          "id": "chipset",
+          "type": "chipset",
+          "model": "5160",
+          "sw1": "01001001",
+          "monitor": "color",
+          "speaker": true
+        },
+        {
+          "id": "com1",
+          "type": "serial",
+          "adapter": 1
+        }
+      ],
+      "firmware": [
+        {
+          "assetId": "fw-6a8faa3dedafdec5f126f73f5ed09e6e1883558794c14426f999f4c5b931b2e4",
+          "originalSha256": "fcff4d2b7457cddc3393e1d74948b867ad8deadaf4e0247c334b94e453afa34d",
+          "format": "pcjs-json5",
+          "use": {
+            "id": "fw-romHDC",
+            "consumer": "romHDC",
+            "role": "disk-option",
+            "required": true,
+            "encoding": "raw",
+            "decoded": {
+              "bytes": 8192,
+              "sha256": "63119ba238f27a602ef893f447fae96e138d3e59803a298ee678b7b4fbdfe2db"
+            }
+          },
+          "sourcePath": "machines/pcx86/ibm/5160/rom/hdc/IBM-XEBEC-1982.json5"
+        },
+        {
+          "assetId": "fw-6d88e6b4f5b356bbf82cfb5183b22166042cd80e5c0409d3e1fe2802d007f758",
+          "originalSha256": "1b7d7c018e3bc234d9c1fcacf9997fd5059bf811f7c7f7a8a9f08f7cfbc78518",
+          "format": "pcjs-json5",
+          "use": {
+            "id": "fw-romBASIC",
+            "consumer": "romBASIC",
+            "role": "basic",
+            "required": true,
+            "encoding": "raw",
+            "decoded": {
+              "bytes": 32768,
+              "sha256": "3033d1a54c99d7e2aa1fc7c8c2e51a56ae1b61bf4e70e8aa580f43c43e37a63e"
+            }
+          },
+          "sourcePath": "machines/pcx86/ibm/5160/rom/basic/BASIC110.json5"
+        },
+        {
+          "assetId": "fw-44b00488c10e0999b6cdd40cdff96bd97a06fc7b78ea50b8cbaca4b48d733ba6",
+          "originalSha256": "04c09f00d3ba2b0fb6f0b55dcc923272d81404251805a26d65323c72beb7e28e",
+          "format": "pcjs-json5",
+          "use": {
+            "id": "fw-romBIOS",
+            "consumer": "romBIOS",
+            "role": "bios",
+            "required": true,
+            "encoding": "raw",
+            "decoded": {
+              "bytes": 8192,
+              "sha256": "2798f8a9a7dcab651ede40373d35269ad573b75acf811115c263e034ef80a1f2"
+            }
+          },
+          "sourcePath": "machines/pcx86/ibm/5160/rom/bios/1982-11-08/XTBIOS-REV1.json5"
+        },
+        {
+          "assetId": "fw-8b225bf455f2ab8303c6e449c8177da300cb0cb9066c516f4e2900d24ef554b8",
+          "originalSha256": "e6213e6282f1c9f20b8ebfb2f27471dd97e9810668715ed5f9c7e275c41752a8",
+          "format": "pcjs-json5",
+          "use": {
+            "id": "fw-videoCGA",
+            "consumer": "videoCGA",
+            "role": "video-font",
+            "required": true,
+            "encoding": "raw",
+            "decoded": {
+              "bytes": 8192,
+              "sha256": "37527f661580e5a09710051cec67422abfadf31c61b841537a91e7f27be19304"
+            }
+          },
+          "sourcePath": "machines/pcx86/ibm/video/cga/IBM-CGA.json5"
+        }
+      ]
+    },
+    {
+      "id": "att-6300",
+      "kind": "historical",
+      "name": "AT&T 6300 · CGA",
+      "evidence": {
+        "revision": "39729bd4e0ee2070147e4c0e76feb2de1f5f862c",
+        "root": "machines/pcx86/att/6300/cga/640kb/machine.xml",
+        "definitionDigest": "e2253863446c3b012ef377086df3057dc4a5f599793646b934acb3e8d67e7034"
+      },
+      "family": "att-6300",
+      "components": [
+        {
+          "id": "att6300-640k",
+          "type": "bus",
+          "addressBits": 20
+        },
+        {
+          "id": "ramLow",
+          "type": "ram",
+          "role": "conventional",
+          "address": 0,
+          "length": 655360,
+          "allocation": "fixed",
+          "biosTest": true
+        },
+        {
+          "id": "romBIOS",
+          "type": "rom",
+          "role": "bios",
+          "address": 1032192,
+          "length": 16384,
+          "aliases": [],
+          "firmware": "fw-romBIOS"
+        },
+        {
+          "id": "videoCGA",
+          "type": "video",
+          "model": "cga",
+          "memoryBytes": 16384,
+          "screenWidth": 960,
+          "screenHeight": 480,
+          "font": {
+            "kind": "asset",
+            "firmware": "fw-videoCGA",
+            "layout": "cga-2k"
+          }
+        },
+        {
+          "id": "fdcNEC",
+          "type": "fdc",
+          "model": "pcx86-fdc",
+          "slots": [
+            {
+              "id": "A",
+              "capacityKiB": 360,
+              "empty": "no-medium"
+            },
+            {
+              "id": "B",
+              "capacityKiB": 360,
+              "empty": "no-medium"
+            }
+          ]
+        },
+        {
+          "id": "cpu8086",
+          "type": "cpu",
+          "model": 8086,
+          "hz": 8000000
+        },
+        {
+          "id": "keyboard",
+          "type": "keyboard",
+          "model": "us83"
+        },
+        {
+          "id": "chipset",
+          "type": "chipset",
+          "model": "att6300",
+          "sw1": "01001000",
+          "sw2": "11111001",
+          "monitor": "color",
+          "speaker": true
+        }
+      ],
+      "firmware": [
+        {
+          "assetId": "fw-b857e41799eb7419b36ee6c4d732cb2eb037fdc17c722299f4da82848d3bec0c",
+          "originalSha256": "d9c974a657049e31ed3dfcf4647541eb56642b359121028a8e83bf4c020a6e75",
+          "format": "pcjs-json5",
+          "use": {
+            "id": "fw-romBIOS",
+            "consumer": "romBIOS",
+            "role": "bios",
+            "required": true,
+            "encoding": "raw",
+            "decoded": {
+              "bytes": 16384,
+              "sha256": "708e321b6638ae26918d85ea2156af56b3aa098db41b723a5e2eb4b5d856982b"
+            }
+          },
+          "sourcePath": "machines/pcx86/att/6300/rom/BIOS-143.json5"
+        },
+        {
+          "assetId": "fw-0ce9452458b5820eb7695c9efdccbc8a007f2cd90e4f5c18fd8ce47aa360d4f9",
+          "originalSha256": "e4f1298fc47f135bd5df68504d5169fdf176dcc65dc3641017f487738f78dc2d",
+          "format": "pcjs-json5",
+          "use": {
+            "id": "fw-videoCGA",
+            "consumer": "videoCGA",
+            "role": "video-font",
+            "required": true,
+            "encoding": "raw",
+            "decoded": {
+              "bytes": 2048,
+              "sha256": "e1935cd2bfdf0188775e0bcfd9fdc263dcfb17c81fd465ce1c671269f3d6a2a3"
+            }
+          },
+          "sourcePath": "machines/pcx86/cdp/video/cga/MPC_VID-1.0.json5"
+        }
+      ]
+    },
+    {
+      "id": "columbia-mpc1600",
+      "kind": "historical",
+      "name": "Columbia MPC 1600 · CGA",
+      "evidence": {
+        "revision": "39729bd4e0ee2070147e4c0e76feb2de1f5f862c",
+        "root": "machines/pcx86/cdp/mpc1600/cga/640kb/machine.xml",
+        "definitionDigest": "bdd7a9ddfaadb18856a14fbe5b040bf8852d0e1341ceb065d2d7baa4ad12bc0d"
+      },
+      "family": "columbia-mpc1600",
+      "components": [
+        {
+          "id": "mpc1600-640k",
+          "type": "bus",
+          "addressBits": 20
+        },
+        {
+          "id": "ramLow",
+          "type": "ram",
+          "role": "conventional",
+          "address": 0,
+          "length": 655360,
+          "allocation": "fixed",
+          "biosTest": true
+        },
+        {
+          "id": "romBIOS",
+          "type": "rom",
+          "role": "bios",
+          "address": 1036288,
+          "length": 12288,
+          "aliases": [],
+          "firmware": "fw-romBIOS"
+        },
+        {
+          "id": "videoCGA",
+          "type": "video",
+          "model": "cga",
+          "memoryBytes": 16384,
+          "screenWidth": 960,
+          "screenHeight": 480,
+          "font": {
+            "kind": "asset",
+            "firmware": "fw-videoCGA",
+            "layout": "cga-2k"
+          }
+        },
+        {
+          "id": "fdcNEC",
+          "type": "fdc",
+          "model": "pcx86-fdc",
+          "slots": [
+            {
+              "id": "A",
+              "capacityKiB": 360,
+              "empty": "no-medium"
+            },
+            {
+              "id": "B",
+              "capacityKiB": 360,
+              "empty": "no-medium"
+            }
+          ]
+        },
+        {
+          "id": "cpu8088",
+          "type": "cpu",
+          "model": 8088,
+          "hz": 4772727
+        },
+        {
+          "id": "keyboard",
+          "type": "keyboard",
+          "model": "us83"
+        },
+        {
+          "id": "chipset",
+          "type": "chipset",
+          "model": "mpc1600",
+          "sw1": "01001001",
+          "sw2": "11110000",
+          "monitor": "color",
+          "speaker": true
+        }
+      ],
+      "firmware": [
+        {
+          "assetId": "fw-eef43c71ef57642e9116735a8cdeb7eeab0c76bda2e6a3bef443dde6f0895a8e",
+          "originalSha256": "603e93d681ad5c0e9e0961b128d404fff6ae8df6b6422245f9146fe5d78010b8",
+          "format": "pcjs-json5",
+          "use": {
+            "id": "fw-romBIOS",
+            "consumer": "romBIOS",
+            "role": "bios",
+            "required": true,
+            "encoding": "raw",
+            "decoded": {
+              "bytes": 12288,
+              "sha256": "6f1a4a83d3c3890156d1b65e07fc8e65f8f1d476c14f35b5213738af82c54217"
+            }
+          },
+          "sourcePath": "machines/pcx86/cdp/mpc1600/rom/BIOS-434.json5"
+        },
+        {
+          "assetId": "fw-0ce9452458b5820eb7695c9efdccbc8a007f2cd90e4f5c18fd8ce47aa360d4f9",
+          "originalSha256": "e4f1298fc47f135bd5df68504d5169fdf176dcc65dc3641017f487738f78dc2d",
+          "format": "pcjs-json5",
+          "use": {
+            "id": "fw-videoCGA",
+            "consumer": "videoCGA",
+            "role": "video-font",
+            "required": true,
+            "encoding": "raw",
+            "decoded": {
+              "bytes": 2048,
+              "sha256": "e1935cd2bfdf0188775e0bcfd9fdc263dcfb17c81fd465ce1c671269f3d6a2a3"
+            }
+          },
+          "sourcePath": "machines/pcx86/cdp/video/cga/MPC_VID-1.0.json5"
+        }
+      ]
+    },
+    {
+      "id": "zenith-z150",
+      "kind": "historical",
+      "name": "Zenith Z-150 · CGA",
+      "evidence": {
+        "revision": "39729bd4e0ee2070147e4c0e76feb2de1f5f862c",
+        "root": "machines/pcx86/zenith/z150/cga/640kb/machine.xml",
+        "definitionDigest": "170bad234f533e0d750b26a0e0a92dbfb192de0a4e0c5eb3cbf105dc3cef644f"
+      },
+      "family": "zenith-z150",
+      "components": [
+        {
+          "id": "z150-640k",
+          "type": "bus",
+          "addressBits": 20
+        },
+        {
+          "id": "ramLow",
+          "type": "ram",
+          "role": "conventional",
+          "address": 0,
+          "length": 655360,
+          "allocation": "fixed",
+          "biosTest": true
+        },
+        {
+          "id": "ramBIOS",
+          "type": "ram",
+          "role": "sparse",
+          "address": 983040,
+          "length": 16384,
+          "allocation": "fixed",
+          "biosTest": true
+        },
+        {
+          "id": "romBIOS",
+          "type": "rom",
+          "role": "bios",
+          "address": 1015808,
+          "length": 32768,
+          "aliases": [],
+          "firmware": "fw-romBIOS"
+        },
+        {
+          "id": "videoCGA",
+          "type": "video",
+          "model": "cga",
+          "memoryBytes": 16384,
+          "screenWidth": 1280,
+          "screenHeight": 800,
+          "font": {
+            "kind": "asset",
+            "firmware": "fw-videoCGA",
+            "layout": "ibm-cga-mda-8k"
+          }
+        },
+        {
+          "id": "fdcNEC",
+          "type": "fdc",
+          "model": "pcx86-fdc",
+          "slots": [
+            {
+              "id": "A",
+              "capacityKiB": 360,
+              "empty": "no-medium"
+            },
+            {
+              "id": "B",
+              "capacityKiB": 360,
+              "empty": "no-medium"
+            }
+          ]
+        },
+        {
+          "id": "cpu8088",
+          "type": "cpu",
+          "model": 8088,
+          "hz": 4772727
+        },
+        {
+          "id": "keyboard",
+          "type": "keyboard",
+          "model": "us83"
+        },
+        {
+          "id": "chipset",
+          "type": "chipset",
+          "model": "z150",
+          "sw1": "01001001",
+          "monitor": "color",
+          "speaker": true
+        }
+      ],
+      "firmware": [
+        {
+          "assetId": "fw-5ebba4f7f65e53004319b318a2519efed0029dc9aabbeb2b410373e68c0eb045",
+          "originalSha256": "2f7652ea332de36b0126856964bc852b84424607b9c7bdaa9aa020ab6f955b92",
+          "format": "pcjs-json5",
+          "use": {
+            "id": "fw-romBIOS",
+            "consumer": "romBIOS",
+            "role": "bios",
+            "required": true,
+            "encoding": "raw",
+            "decoded": {
+              "bytes": 32768,
+              "sha256": "d19a1f5bab267429c816e4a78d8b20d8908dfe91d57ece71ca8228b07c45f165"
+            }
+          },
+          "sourcePath": "machines/pcx86/zenith/z150/rom/BIOS-Z150-1988.json5"
+        },
+        {
+          "assetId": "fw-8b225bf455f2ab8303c6e449c8177da300cb0cb9066c516f4e2900d24ef554b8",
+          "originalSha256": "e6213e6282f1c9f20b8ebfb2f27471dd97e9810668715ed5f9c7e275c41752a8",
+          "format": "pcjs-json5",
+          "use": {
+            "id": "fw-videoCGA",
+            "consumer": "videoCGA",
+            "role": "video-font",
+            "required": true,
+            "encoding": "raw",
+            "decoded": {
+              "bytes": 8192,
+              "sha256": "37527f661580e5a09710051cec67422abfadf31c61b841537a91e7f27be19304"
+            }
+          },
+          "sourcePath": "machines/pcx86/ibm/video/cga/IBM-CGA.json5"
+        }
+      ]
+    }
+  ]
+}

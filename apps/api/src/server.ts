@@ -46,6 +46,7 @@ async function main(): Promise<void> {
     browserEmulationEnabled: config.browserEmulationEnabled,
     browserLibraryMediaRoot: config.browserMediaPath,
     firmwareLibraryEnabled: config.firmwareLibraryEnabled,
+    hardwareConfigurationEnabled: config.hardwareConfigurationEnabled,
     firmwareStagingPath: config.firmwareStagingPath,
     browserSoftwareRoot: config.browserSoftwareLibraryPath,
     browserServerPersistenceEnabled: config.browserServerPersistenceEnabled,

@@ -1108,6 +1108,13 @@ cmd_update() {
       target_descriptor=$(git_repo show "$TARGET:deploy/release-qualification.json")
     fi
     managed_init "$current" "$requested_operation" "$target_descriptor"
+    if [[ -n $RESUME_EVENTS ]]; then
+      local previous_firmware
+      previous_firmware=$(event_value "$RESUME_EVENTS" firmwareImportPlanned)
+      [[ $previous_firmware == "$firmware_digest" ]] ||
+        fail firmware_bundle_changed "A resumed update must use the same reviewed firmware bundle"
+    fi
+    [[ -z $firmware_digest ]] || emit firmwareImportPlanned "$firmware_digest"
   else
     guard_pending_deployment
     [[ -z $package && -z $firmware_bundle && -z $resume && -z $restore_image && $allow_infrastructure == 0 && $persistent_change == 0 ]] ||
@@ -1184,6 +1191,11 @@ cmd_update() {
     compose_for "$TARGET" run --rm --no-deps -T api node dist/firmware/bundle-cli.js verify --expect "$firmware_digest" \
       <"$DEPLOYMENT_TMP/firmware.json" ||
       fail firmware_bundle_invalid "The target API rejected the private firmware bundle before maintenance"
+  fi
+  if [[ -f $source/apps/api/migrations/0035_firmware_library.sql ]]; then
+    compose_for "$TARGET" run --rm --no-deps -T --entrypoint node api -e \
+      "require('fs').readdirSync(process.env.FIRMWARE_STAGING_PATH)" ||
+      fail firmware_staging_unavailable "Firmware staging is not readable; run emucatctl install and verify inbox permissions"
   fi
   emit prepared true
 

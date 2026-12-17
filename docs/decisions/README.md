@@ -80,5 +80,6 @@ file for a new decision. To change one, add a new record that supersedes it.
 | [0073](0073-pcx86-machine-construction-definitions.md)  | Separate PCx86 construction from hardware catalog identity                     |
 | [0074](0074-approved-operator-deployments.md)           | Approved host CLI refresh, one managed checkpoint and controlled publication   |
 | [0075](0075-filesystem-software-library.md)             | Filesystem-backed private Software Library and separate content backups        |
+| [0076](0076-generated-browser-hardware-and-firmware-library.md) | Emulator-neutral firmware and private generated PCx86 construction |
 
 [tech-licensing]: 0071-separate-technical-development-and-licensing.md

@@ -46,7 +46,7 @@ RUN pnpm --filter @emucat/contracts check \
        test/system-routes.test.ts test/media-decoders.test.ts test/deployment-units.test.ts \
        test/disk-synthetic.test.ts test/disk-malformed.test.ts \
        test/deflate-index.test.ts test/deflate-preparations.test.ts test/disk-head-hint.test.ts \
-       test/deflate-esi.test.ts test/software-filesystem.test.ts \
+       test/deflate-esi.test.ts test/software-filesystem.test.ts test/firmware-decoding.test.ts \
     && touch /verified
 
 FROM build AS prod

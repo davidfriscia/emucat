@@ -7,7 +7,7 @@ import {
   pcx86Sha256,
   verifyPcx86Construction,
 } from '@emucat/contracts';
-import type { Pcx86Component } from '@emucat/contracts';
+import type { Pcx86GeneratedComponent as Pcx86Component, Pcx86Graph } from '@emucat/contracts';
 import { z } from 'zod';
 import { sha256 } from './source.js';
 
@@ -138,7 +138,7 @@ const profileSchema = z.strictObject({
 
 type Profile = z.infer<typeof profileSchema>;
 const authenticated = Symbol('Externally pinned ABI 3 profile');
-type AuthenticatedProfile = Profile & { [authenticated]: true };
+export type AuthenticatedProfile = Profile & { [authenticated]: true };
 
 export function authenticatePcx86CapabilityProfile(
   raw: unknown,
@@ -204,6 +204,19 @@ export async function evaluatePcx86Capability(raw: unknown, profile: Authenticat
   if (!verified.ok)
     return refuse('definition_invalid', 'The construction definition failed verification.');
   const { definition } = verified;
+  const admission = evaluatePcx86Graph(
+    definition,
+    Buffer.byteLength(canonicalPcx86Json(definition)),
+    profile,
+  );
+  return admission.admitted ? { ...admission, definition } : admission;
+}
+
+export function evaluatePcx86Graph(
+  definition: Pcx86Graph,
+  definitionBytes: number,
+  profile: AuthenticatedProfile,
+) {
   const { parameters: p, budgets } = profile;
   const missing = definition.capabilities.filter(
     (capability) => !profile.capabilities.includes(capability),
@@ -309,7 +322,7 @@ export async function evaluatePcx86Capability(raw: unknown, profile: Authenticat
   )
     return combination('The displays do not have independent native port ownership.');
   if (
-    Buffer.byteLength(canonicalPcx86Json(definition)) > budgets.definitionBytes ||
+    definitionBytes > budgets.definitionBytes ||
     parts.length > budgets.components ||
     definition.firmware.length > budgets.declaredFirmwareUses ||
     definition.firmware.length > budgets.effectiveFirmwareUses
@@ -399,5 +412,5 @@ export async function evaluatePcx86Capability(raw: unknown, profile: Authenticat
       .filter(([, capability]) => definition.capabilities.includes(capability))
       .map(([operation]) => operation),
   ];
-  return { admitted: true as const, definition, operations, ram, firmwareBytes };
+  return { admitted: true as const, operations, ram, firmwareBytes };
 }

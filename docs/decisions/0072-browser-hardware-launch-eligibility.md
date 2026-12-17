@@ -2,6 +2,8 @@
 
 **Status:** Accepted in the project owner's B4 brief. This decision is not evidence of implementation or qualification.
 
+[0076](0076-generated-browser-hardware-and-firmware-library.md) partially supersedes the exact-review requirement for future generated configurations only. Historical tuple launch is unchanged.
+
 ## Decision
 
 An explicit hardware tuple can be **Validated**, **Experimental**, **Inventoried** or

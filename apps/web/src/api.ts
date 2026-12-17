@@ -55,6 +55,16 @@ import {
   type firmwareMetadataUpdate,
   type firmwareScanRequest,
   type firmwareUploadSchema,
+  hardwareCatalogResponse,
+  hardwareFirmwareApproval,
+  hardwareFirmwareChoices,
+  hardwarePresetDetail,
+  hardwarePresetList,
+  hardwarePreview,
+  hardwareSystemPresets,
+  type hardwareIntent,
+  type hardwarePresetInput,
+  type hardwarePresetRevisionInput,
   browserOpticalUploadSchema,
   browserOpticalUploadIdSchema,
   BROWSER_OPTICAL_UPLOAD_CHUNK_BYTES,
@@ -832,6 +842,86 @@ export function scanLibraryFirmware(
     body,
     signal,
   });
+}
+
+const hardwareConfigurationPath = '/admin/hardware-configuration';
+
+export function hardwareComponentCatalog(signal?: AbortSignal) {
+  return requestJson(`${hardwareConfigurationPath}/catalog`, hardwareCatalogResponse, { signal });
+}
+
+export function hardwareSystemPresetList(signal?: AbortSignal) {
+  return requestJson(`${hardwareConfigurationPath}/system-presets`, hardwareSystemPresets, {
+    signal,
+  });
+}
+
+export function previewHardwareConfiguration(
+  body: import('zod').input<typeof hardwareIntent>,
+  signal?: AbortSignal,
+) {
+  return requestJson(`${hardwareConfigurationPath}/preview`, hardwarePreview, {
+    method: 'POST',
+    body,
+    signal,
+  });
+}
+
+export function hardwareFirmwareChoicesForRoute(
+  recipeId: string,
+  revision: number,
+  route: string,
+  signal?: AbortSignal,
+) {
+  return requestJson(
+    `${hardwareConfigurationPath}/firmware-associations${queryString({ recipeId, revision, route })}`,
+    hardwareFirmwareChoices,
+    { signal },
+  );
+}
+
+export function associateHardwareFirmware(
+  body: import('zod').input<typeof hardwareFirmwareApproval>,
+) {
+  return requestJson(
+    `${hardwareConfigurationPath}/firmware-associations`,
+    hardwareFirmwareApproval,
+    { method: 'POST', body },
+  );
+}
+
+export function listHardwareUserPresets(after?: string, signal?: AbortSignal) {
+  return requestJson(
+    `${hardwareConfigurationPath}/user-presets${queryString({ after })}`,
+    hardwarePresetList,
+    { signal },
+  );
+}
+
+export function getHardwareUserPreset(id: string, revision?: number, signal?: AbortSignal) {
+  return requestJson(
+    `${hardwareConfigurationPath}/user-presets/${encodeURIComponent(id)}${queryString({ revision })}`,
+    hardwarePresetDetail,
+    { signal },
+  );
+}
+
+export function saveHardwareUserPreset(body: import('zod').input<typeof hardwarePresetInput>) {
+  return requestJson(`${hardwareConfigurationPath}/user-presets`, hardwarePresetDetail, {
+    method: 'POST',
+    body,
+  });
+}
+
+export function reviseHardwareUserPreset(
+  id: string,
+  body: import('zod').input<typeof hardwarePresetRevisionInput>,
+) {
+  return requestJson(
+    `${hardwareConfigurationPath}/user-presets/${encodeURIComponent(id)}/revisions`,
+    hardwarePresetDetail,
+    { method: 'POST', body },
+  );
 }
 
 export async function uploadBrowserOpticalImage(

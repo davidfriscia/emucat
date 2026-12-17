@@ -2,7 +2,7 @@ import {
   firmwareDetail,
   firmwareInspection,
   firmwareRecord,
-  firmwareSource,
+  firmwareSourceRecord,
   firmwareStoredFormat,
   type FirmwareMetadata,
   type FirmwareSource,
@@ -165,7 +165,7 @@ export async function ingestFirmware(
           id,
           representation?.sha256 ?? null,
           representation?.format ?? null,
-          JSON.stringify(source),
+          JSON.stringify({ ...source, recordedMetadata: metadata }),
         ],
       );
     }
@@ -255,11 +255,11 @@ export async function getFirmware(db: Database, id: string) {
       original: { sha256: repr.original_sha256, bytes: repr.original_bytes },
       sources: sources
         .filter((s) => s.original_sha256 === repr.original_sha256 && s.format === repr.format)
-        .map((s) => firmwareSource.parse(json(s.provenance))),
+        .map((s) => firmwareSourceRecord.parse(json(s.provenance))),
     })),
     unresolvedSources: sources
       .filter((s) => s.original_sha256 === null)
-      .map((s) => firmwareSource.parse(json(s.provenance))),
+      .map((s) => firmwareSourceRecord.parse(json(s.provenance))),
     legacyAssetIds: legacy.map((r) => r.id),
   });
 }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -53,6 +53,32 @@ test('rejects changed package bytes or a different pinned runtime', () => {
     () => verifyPackage(bytes, descriptor, { ...pin, archiveSha256: digest('0') }),
     /runtime pin/,
   );
+});
+
+test('stages the exact approved firmware bytes and refuses changed or reused staging', (t) => {
+  const directory = mkdtempSync(join(tmpdir(), 'emucat-firmware-bundle-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const descriptor = join(directory, 'approval.json');
+  const output = join(directory, 'private.json');
+  const content = Buffer.from('synthetic firmware bundle fixture');
+  const expected = createHash('sha256').update(content).digest('hex');
+  writeFileSync(
+    descriptor,
+    JSON.stringify({ target: 'MARS', bytes: content.length, sha256: expected }),
+  );
+  const helper = fileURLToPath(new URL('../bin/deployment.mjs', import.meta.url));
+  const stage = (input) =>
+    spawnSync(process.execPath, [helper, 'firmware-bundle', descriptor, '-', output], {
+      input,
+      encoding: 'utf8',
+    });
+  assert.equal(stage(Buffer.from(content).fill(0)).status, 1);
+  assert.equal(existsSync(output), false);
+  const result = stage(content);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout.trim(), expected);
+  assert.deepEqual(readFileSync(output), content);
+  assert.equal(stage(content).status, 1);
 });
 
 test('rejects a matching tuple with an unexpected attachment or retired revision', () => {

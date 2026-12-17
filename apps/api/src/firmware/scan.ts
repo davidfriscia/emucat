@@ -65,7 +65,11 @@ export async function scanFirmware(staging: string, managed: string) {
     }
     let bytes: Buffer;
     try {
+      if (relative(await realpath(root), root))
+        throw new Error('Firmware staging directory changed');
       bytes = await readFirmwareFile(join(root, entry.name));
+      if (relative(await realpath(root), root))
+        throw new Error('Firmware staging directory changed');
     } catch (error) {
       if (!(error instanceof Error)) throw error;
       rows.push({

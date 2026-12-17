@@ -2,6 +2,8 @@
 
 **Status:** Accepted for B4-R1-B1. Runtime and persistence integration require separate authorization.
 
+[0076](0076-generated-browser-hardware-and-firmware-library.md) adds a generated v2 path with explicit board recipe provenance. The v1 schema, digests and imported-source path remain unchanged.
+
 ## Decision
 
 Use a PCx86 2.30-specific, versioned, content-addressed Machine Construction Definition. Compile exact PCjs

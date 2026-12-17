@@ -59,6 +59,7 @@ import { registerBrowserCatalogRoutes } from './browser-catalog.js';
 import { registerBrowserHardwareLibraryRoutes } from './browser-hardware-library.js';
 import { registerBrowserSoftwareLibraryRoutes } from './browser-software-library.js';
 import { registerFirmwareLibrary } from './firmware-library.js';
+import { registerHardwareConfiguration } from './hardware-configuration.js';
 import type { ConstructionRuntime } from '../browser-workbench/construction-runtime.js';
 
 /** Everything the routes used by the web application need. */
@@ -69,6 +70,7 @@ export interface BrowserDependencies {
   browserConstructionRuntime?: ConstructionRuntime | undefined;
   browserLibraryMediaRoot?: string | undefined;
   firmwareLibraryEnabled?: boolean;
+  hardwareConfigurationEnabled?: boolean;
   firmwareStagingPath?: string | undefined;
   browserSoftwareRoot?: string | undefined;
   browserServerPersistenceEnabled?: boolean;
@@ -155,6 +157,8 @@ export async function registerBrowserRoutes(
     const mediaRoot =
       dependencies.browserLibraryMediaRoot ?? dependencies.browserWorkbench?.mediaRoot;
     if (mediaRoot) {
+      if (dependencies.hardwareConfigurationEnabled)
+        registerHardwareConfiguration(api, dependencies, mediaRoot);
       registerBrowserHardwareLibraryRoutes(api, {
         pool: dependencies.pool,
         session: dependencies.session,

@@ -52,7 +52,6 @@ const diskSlot = z.strictObject({
   selection: z.literal('vm-specific'),
   constraint: z.strictObject({ type: uint.max(47), chs: pcx86GeometrySchema }).nullable(),
 });
-const component = { id, sourcePath: pcx86XmlPath };
 const romUse = z.strictObject({
   video: id,
   offsets: z.array(uint.max(0x7ffff)).max(4),
@@ -61,117 +60,122 @@ const romRole = z.enum(['bios', 'basic', 'disk-option', 'video-option', 'expansi
 const firmwareRole = z.enum([...romRole.options, 'video-font']);
 export const pcx86KeyboardModels = ['us62', 'us83', 'us84', 'us101', 'iso102'] as const;
 
-const componentSchema = z.discriminatedUnion('type', [
-  z.strictObject({
-    ...component,
-    type: z.literal('cpu'),
-    model: z.union([
-      z.literal(8088),
-      z.literal(8086),
-      z.literal(80188),
-      z.literal(80286),
-      z.literal(80386),
-    ]),
-    hz: uint.min(1).max(100_000_000),
-  }),
-  z.strictObject({
-    ...component,
-    type: z.literal('bus'),
-    addressBits: z.union([z.literal(20), z.literal(24), z.literal(32)]),
-  }),
-  z.strictObject({
-    ...component,
-    type: z.literal('chipset'),
-    model: chassis,
-    sw1: switches.optional(),
-    sw2: switches.optional(),
-    monitor,
-    speaker: z.boolean(),
-  }),
-  z.strictObject({
-    ...component,
-    type: z.literal('ram'),
-    role: ramRole,
-    address: uint,
-    length: size,
-    allocation: z.enum(['fixed', 'chipset-switches']),
-    biosTest: z.boolean(),
-  }),
-  z.strictObject({
-    ...component,
-    type: z.literal('rom'),
-    role: romRole,
-    address: uint,
-    length: size.max(512 * 1024),
-    aliases: z.array(uint).max(8),
-    firmware: id,
-    notify: romUse.optional(),
-  }),
-  z.strictObject({
-    ...component,
-    type: z.literal('video'),
-    model: videoModel,
-    memoryBytes: size.max(256 * 1024),
-    screenWidth: size.max(4096),
-    screenHeight: size.max(4096),
-    switches: z
-      .string()
-      .regex(/^[01]{4}$/)
-      .optional(),
-    irq: uint.max(15).nullable().optional(),
-    font: z.discriminatedUnion('kind', [
-      z.strictObject({
-        kind: z.literal('asset'),
-        firmware: id,
-        layout: z.enum(['ibm-cga-mda-8k', 'cga-2k']),
-      }),
-      z.strictObject({ kind: z.literal('option-rom'), rom: id }),
-    ]),
-  }),
-  z.strictObject({
-    ...component,
-    type: z.literal('keyboard'),
-    model: z.enum(pcx86KeyboardModels),
-  }),
-  z.strictObject({
-    ...component,
-    type: z.literal('fdc'),
-    model: z.literal('pcx86-fdc'),
-    slots: z.array(floppySlot).min(1).max(4),
-  }),
-  z.strictObject({
-    ...component,
-    type: z.literal('hdc'),
-    model: z.enum(['XT', 'AT']),
-    interface: z.enum(['xt-dma', 'at-pio']),
-    table: diskTable,
-    slots: z.array(diskSlot).min(1).max(2),
-  }),
-  z.strictObject({
-    ...component,
-    type: z.literal('soundblaster'),
-    model: z.literal('sb2'),
-    port: z.literal(0x220),
-    irq: z.literal(7),
-    dma: z.literal(1),
-  }),
-  z.strictObject({
-    ...component,
-    type: z.literal('atapi'),
-    interface: z.literal('secondary-pio'),
-    drive: z.strictObject({
-      index: z.literal(0),
-      model: z.literal('pcx86-cdrom'),
-      empty: z.literal('no-medium'),
+function componentSchemaFor<T extends z.ZodRawShape>(provenance: T) {
+  const component = { ...provenance, id };
+  return z.discriminatedUnion('type', [
+    z.strictObject({
+      ...component,
+      type: z.literal('cpu'),
+      model: z.union([
+        z.literal(8088),
+        z.literal(8086),
+        z.literal(80188),
+        z.literal(80286),
+        z.literal(80386),
+      ]),
+      hz: uint.min(1).max(100_000_000),
     }),
-  }),
-  z.strictObject({
-    ...component,
-    type: z.enum(['serial', 'parallel']),
-    adapter: uint.min(1).max(3),
-  }),
-  z.strictObject({ ...component, type: z.literal('mouse'), serial: id }),
-]);
+    z.strictObject({
+      ...component,
+      type: z.literal('bus'),
+      addressBits: z.union([z.literal(20), z.literal(24), z.literal(32)]),
+    }),
+    z.strictObject({
+      ...component,
+      type: z.literal('chipset'),
+      model: chassis,
+      sw1: switches.optional(),
+      sw2: switches.optional(),
+      monitor,
+      speaker: z.boolean(),
+    }),
+    z.strictObject({
+      ...component,
+      type: z.literal('ram'),
+      role: ramRole,
+      address: uint,
+      length: size,
+      allocation: z.enum(['fixed', 'chipset-switches']),
+      biosTest: z.boolean(),
+    }),
+    z.strictObject({
+      ...component,
+      type: z.literal('rom'),
+      role: romRole,
+      address: uint,
+      length: size.max(512 * 1024),
+      aliases: z.array(uint).max(8),
+      firmware: id,
+      notify: romUse.optional(),
+    }),
+    z.strictObject({
+      ...component,
+      type: z.literal('video'),
+      model: videoModel,
+      memoryBytes: size.max(256 * 1024),
+      screenWidth: size.max(4096),
+      screenHeight: size.max(4096),
+      switches: z
+        .string()
+        .regex(/^[01]{4}$/)
+        .optional(),
+      irq: uint.max(15).nullable().optional(),
+      font: z.discriminatedUnion('kind', [
+        z.strictObject({
+          kind: z.literal('asset'),
+          firmware: id,
+          layout: z.enum(['ibm-cga-mda-8k', 'cga-2k']),
+        }),
+        z.strictObject({ kind: z.literal('option-rom'), rom: id }),
+      ]),
+    }),
+    z.strictObject({
+      ...component,
+      type: z.literal('keyboard'),
+      model: z.enum(pcx86KeyboardModels),
+    }),
+    z.strictObject({
+      ...component,
+      type: z.literal('fdc'),
+      model: z.literal('pcx86-fdc'),
+      slots: z.array(floppySlot).min(1).max(4),
+    }),
+    z.strictObject({
+      ...component,
+      type: z.literal('hdc'),
+      model: z.enum(['XT', 'AT']),
+      interface: z.enum(['xt-dma', 'at-pio']),
+      table: diskTable,
+      slots: z.array(diskSlot).min(1).max(2),
+    }),
+    z.strictObject({
+      ...component,
+      type: z.literal('soundblaster'),
+      model: z.literal('sb2'),
+      port: z.literal(0x220),
+      irq: z.literal(7),
+      dma: z.literal(1),
+    }),
+    z.strictObject({
+      ...component,
+      type: z.literal('atapi'),
+      interface: z.literal('secondary-pio'),
+      drive: z.strictObject({
+        index: z.literal(0),
+        model: z.literal('pcx86-cdrom'),
+        empty: z.literal('no-medium'),
+      }),
+    }),
+    z.strictObject({
+      ...component,
+      type: z.enum(['serial', 'parallel']),
+      adapter: uint.min(1).max(3),
+    }),
+    z.strictObject({ ...component, type: z.literal('mouse'), serial: id }),
+  ]);
+}
+const componentSchema = componentSchemaFor({ sourcePath: pcx86XmlPath });
+export const pcx86GeneratedComponentSchema = componentSchemaFor({});
 
 const firmwareSchema = z.strictObject({
   id,
@@ -297,9 +301,19 @@ export const pcx86ConstructionSchema = definitionBody.extend({ digest: pcx86Sha2
 export type Pcx86ConstructionBody = z.infer<typeof definitionBody>;
 export type Pcx86ConstructionDefinition = z.infer<typeof pcx86ConstructionSchema>;
 export type Pcx86Component = z.infer<typeof componentSchema>;
+export type Pcx86GeneratedComponent = z.infer<typeof pcx86GeneratedComponentSchema>;
 export type Pcx86FirmwareBinding = z.infer<typeof firmwareSchema>;
 export type Pcx86Capability = z.infer<typeof pcx86CapabilitySchema>;
 export type Pcx86ExcludedDirective = z.infer<typeof pcx86ExcludedDirectiveSchema>;
+export const pcx86NormalizedFirmwareUse = firmwareSchema
+  .pick({ id: true, consumer: true, role: true, required: true })
+  .extend({ encoding: z.literal('raw'), decoded: firmwareSchema.shape.decoded.unwrap() });
+
+export interface Pcx86Graph {
+  components: Pcx86GeneratedComponent[];
+  firmware: (Pcx86FirmwareBinding | z.infer<typeof pcx86NormalizedFirmwareUse>)[];
+  capabilities: Pcx86Capability[];
+}
 
 export interface Pcx86ConstructionDiagnostic {
   category: 'structure' | 'semantics' | 'integrity';
@@ -347,7 +361,7 @@ export function canonicalPcx86Construction(definition: Pcx86ConstructionDefiniti
 }
 
 export function pcx86RequiredCapabilities(
-  components: readonly Pcx86Component[],
+  components: readonly Pcx86GeneratedComponent[],
 ): Pcx86Capability[] {
   const caps = new Set<Pcx86Capability>(['pcx86.v2']);
   if (components.filter((part) => part.type === 'video').length > 1) caps.add('video.multi');
@@ -433,7 +447,7 @@ export function pcx86Dip(switches: string): number {
 }
 
 export function pcx86SwitchMemory(
-  chipset: Extract<Pcx86Component, { type: 'chipset' }>,
+  chipset: Extract<Pcx86GeneratedComponent, { type: 'chipset' }>,
 ): number | undefined {
   if (!chipset.sw1 || !['5150', '5160'].includes(chipset.model)) return undefined;
   const expansion = (chipset.sw2 ? pcx86Dip(chipset.sw2) : 0) & 31;
@@ -442,7 +456,9 @@ export function pcx86SwitchMemory(
     return (increment * (1 + ((pcx86Dip(chipset.sw1) >> 2) & 3)) + 32 * expansion) * 1024;
 }
 
-export function pcx86FloppySwitches(chipset: Extract<Pcx86Component, { type: 'chipset' }>) {
+export function pcx86FloppySwitches(
+  chipset: Extract<Pcx86GeneratedComponent, { type: 'chipset' }>,
+) {
   return chipset.model === 'att6300' ? chipset.sw2 : chipset.sw1;
 }
 

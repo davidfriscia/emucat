@@ -103,6 +103,10 @@ for the combined artifact and verified private imports.
 [B5g.0](browser-emulation/b5g/README.md) assesses private firmware ingest, reusable hardware
 presets, generated ABI 3 constructions and revisioned VM bindings. It includes a reproducible
 firmware census and a Motif UX handover; it changes no launch, persistence or deployment policy.
+[B5g.1/B5g.2](browser-emulation/b5g/b5g2-completion-report.md) add the private emulator-neutral firmware
+library (`apps/api/src/firmware`) and versioned PCx86 preview/presets (`apps/api/src/hardware-configuration`).
+Generated v2 construction does not launch on the current v1 wire; follow [ADR 0076](decisions/0076-generated-browser-hardware-and-firmware-library.md)
+and the [MARS rollout](browser-emulation/b5g/mars-rollout.md). No existing VM is rebound.
 The intended B5c.2 rollout from B5c.1 uses the [B5c.3 bootstrap and owner runbook](browser-emulation/b5c/b5c3-mars-runbook.md).
 [ADR 0074](decisions/0074-approved-operator-deployments.md) describes `emucatctl`'s exact-commit
 CLI refresh, quiescent backup, audited qualification and recovery. The policy and disposable

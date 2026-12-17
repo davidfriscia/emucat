@@ -23,8 +23,8 @@ export async function restoreBrowserFixture(
   mediaRoot: string,
   legacy = false,
 ) {
-  if (!/^emucat-b5b-[a-z0-9-]+-disposable$/.test(container))
-    throw new Error('Supply a dedicated emucat-b5b-…-disposable MariaDB container.');
+  if (!/^emucat-(?:b5b|b5g)-[a-z0-9-]+-disposable$/.test(container))
+    throw new Error('Supply a dedicated emucat-b5b or emucat-b5g disposable MariaDB container.');
   const source = context.database.options.database;
   const password = process.env.MARIADB_ROOT_PASSWORD;
   if (!source?.startsWith('emucat_test_') || !password)

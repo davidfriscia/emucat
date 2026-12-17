@@ -1,0 +1,15 @@
+# D12 — Firmware Library & Machine Configurator Design
+
+For **EmuCat — Workbench UI/UX Design**. Use the [assessment handover](ux-design-handover.md), [configuration architecture](hardware-configuration-architecture.md), [Firmware Library design](firmware-library-design.md), [component matrix](hardware-component-matrix.csv), [hardware reconfiguration assessment](machine-reconfiguration-assessment.md), [qualification assessment](qualification-model-assessment.md), and the [implemented API handover](frontend-integration-handover.md).
+
+Use the current VM Creator and Software Library as the visual reference. These features belong to the **general EmuCat frontend**, not the Workbench. Do not automatically extend Classic Motif to new administrative screens; preserve the approved Workbench as-is. Develop layout proposals, high-fidelity mockups, refinement, a data-driven interactive prototype, a consolidated specification and a final design package for Copilot. Do not write production frontend code.
+
+The [existing Creator reference capture](../b5f/b5f3-r1/test-report.md#creator-screenshots) was made with synthetic catalog data, not a live deployment.
+
+- Design a private, emulator-neutral Firmware Manager: category navigation, search; vendor, hardware family, compatibility and availability filters; list, inspector and progressive technical detail. Show revisions, size, checksums and provenance; distinguish originals, equivalent representations, missing references and archival files. Include inspection/upload, editable metadata, explicit association and batch inbox reconciliation. Avoid an unnecessarily long wizard or showing every technical field by default.
+- Design one Machine Configurator with **Use system preset**, **Customize system preset** and **Create from scratch**. The first can complete without visiting every category. Consider System, CPU & Memory, Firmware, Display, Input, Storage, Expansion and Review. A desktop hardware configurator such as 86Box is a workflow reference, not a visual template.
+- Show supported choices or explain why a choice is blocked. Never silently replace a selection; keep the effective summary visible with human-readable labels and explicit Sound Blaster/CD-ROM names. Distinguish Historical, Extended, Experimental and Custom presets. A custom save must not alter the original preset.
+- Distinguish Validated, Experimental / Untested, Tested locally, Inventory only, Unsupported, missing firmware, blockers and warnings. Future technically admissible Experimental configurations need no exact administrative approval. The B5g.2 preview cannot create or launch a generated VM.
+- For B5g.4 design Edit Hardware, diff/impact review, Hardware Revision History and Restore Previous Hardware. Explain persistence, HDD incompatibility, NVRAM reset and possible guest driver changes. Restoring hardware does not restore disk contents.
+
+Include eight prototype scenarios: quick historical IBM PC AT; DeskPro 386 plus Sound Blaster; from scratch with explicit firmware; importing a VGA BIOS; SB2 vs parallel-port conflict; saving a user preset; editing a VM keyboard; refusal to reuse an incompatible HDD.
