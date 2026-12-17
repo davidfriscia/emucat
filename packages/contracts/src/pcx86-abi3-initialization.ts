@@ -89,6 +89,22 @@ export function validatePcx86Abi3Initialization(
     'chipset configuration',
   );
   check(native.keyboard, { id: keyboard.id, model: keyboard.model }, 'keyboard identity');
+  const sound = components.find((part) => part.type === 'soundblaster');
+  if (sound)
+    check(
+      native.soundblaster,
+      { id: sound.id, model: sound.model, port: sound.port, irq: sound.irq, dma: sound.dma },
+      'Sound Blaster resources',
+    );
+  else if (native.soundblaster !== undefined) fail('Sound Blaster resources');
+  const optical = components.find((part) => part.type === 'atapi');
+  if (optical)
+    check(
+      native.optical,
+      { id: optical.id, interface: optical.interface, drive: optical.drive },
+      'secondary ATAPI controller',
+    );
+  else if (native.optical !== undefined) fail('secondary ATAPI controller');
 
   if (!Array.isArray(native.memory)) return fail('memory regions');
   check(
@@ -207,12 +223,21 @@ export function validatePcx86Abi3Initialization(
 
   const supported: Pcx86Abi3Command[] = [...operations];
   if (components.some((part) => part.type === 'mouse')) supported.push('mouse');
+  if (sound) supported.push('audio');
+  if (optical) supported.push('mountOptical');
   check(
     reply.operations,
     supported.map((command) => ({
       command,
       states: pcx86Abi3CommandStates(command).filter((state) => state !== 'transport-ready'),
-      conditional: command === 'mouse' ? 'peripheral.mouse' : null,
+      conditional:
+        command === 'mouse'
+          ? 'peripheral.mouse'
+          : command === 'audio'
+            ? 'audio.soundblaster.sb2'
+            : command === 'mountOptical'
+              ? 'optical.atapi.secondary-pio'
+              : null,
     })),
     'supported operations',
   );

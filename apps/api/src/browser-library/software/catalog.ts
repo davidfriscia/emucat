@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { BrowserSoftwareRecord, BrowserSoftwareScanReport } from '@emucat/contracts';
 import type { Pool, PoolConnection } from 'mysql2/promise';
 import { withTransaction } from '../../db/pool.js';
-import { type SoftwareDetection } from './detection.js';
+import { storedDetectionDiagnostic, type SoftwareDetection } from './detection.js';
 import {
   SOFTWARE_MAX_SCAN_ENTRIES,
   type SoftwareFile,
@@ -108,7 +108,7 @@ export async function registerImage(
   );
   await insertLocation(db, id, candidate.relative, {
     fingerprint,
-    diagnostic: detection.diagnostic,
+    diagnostic: storedDetectionDiagnostic(detection.diagnostic),
   });
   await insertSetItem(
     db,
@@ -126,7 +126,7 @@ export async function markSeen(
   id: string,
   fingerprint: SoftwareFile['fingerprint'],
   availability: 'available' | 'modified',
-  diagnostic?: 'iso9660',
+  diagnostic?: 'conventional',
 ) {
   await db.execute(
     `UPDATE browser_software_locations
@@ -342,14 +342,14 @@ export async function scanCatalog(
         else counts.unchanged++;
         const verifiedOptical =
           !modified &&
-          current.diagnostic === 'unsupported' &&
+          (current.diagnostic === 'unsupported' || current.diagnostic === 'iso9660') &&
           identity.detection.diagnostic === 'iso9660';
         await markSeen(
           pool,
           current.id,
           file.fingerprint,
           modified ? 'modified' : 'available',
-          verifiedOptical ? 'iso9660' : undefined,
+          verifiedOptical ? 'conventional' : undefined,
         );
       }
     } catch (error) {

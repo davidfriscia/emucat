@@ -44,6 +44,7 @@ export class Abi3Transport {
     container: HTMLElement,
     runtime: Abi3RuntimeIdentity,
     private readonly onFault: (error: Error) => void,
+    private readonly options: { audio?: boolean; onClose?: () => void } = {},
   ) {
     const url = new URL(browserRuntimeUrlSchema.parse(runtime.url));
     if (
@@ -99,6 +100,7 @@ export class Abi3Transport {
         this.fail(new Error('The ABI 3 runtime port closed unexpectedly'));
     });
     this.frame.setAttribute('sandbox', 'allow-scripts allow-same-origin');
+    if (options.audio) this.frame.allow = 'autoplay';
     this.frame.referrerPolicy = 'origin';
     this.frame.title = 'PCx86 guest display';
     this.frame.tabIndex = -1;
@@ -138,6 +140,7 @@ export class Abi3Transport {
     this.channel.port1.close();
     this.channel.port2.close();
     this.frame.remove();
+    this.options.onClose?.();
     window.removeEventListener('pagehide', this.cancel);
     reject?.(error);
     return true;
@@ -171,7 +174,10 @@ export class Abi3Transport {
     command: Pcx86Abi3Command,
     payload: unknown,
     validate: (result: unknown) => T | Promise<T>,
+    reader?: MessagePort,
   ): Promise<T> {
+    if ((command === 'mountOptical' && payload !== null) !== Boolean(reader))
+      return Promise.reject(new Error('Invalid ABI 3 optical reader transfer'));
     const input = command === 'scan' || command === 'mouse';
     if (this.queued >= (input ? 8 : 16))
       return Promise.reject(
@@ -220,7 +226,7 @@ export class Abi3Transport {
             );
           };
           try {
-            this.channel.port1.postMessage(data, transfers);
+            this.channel.port1.postMessage(data, reader ? [...transfers, reader] : transfers);
             this.nextId = id;
           } catch (error) {
             this.fail(this.transportError(error));

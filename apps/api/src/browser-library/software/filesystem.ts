@@ -14,7 +14,7 @@ import {
   type FileHandle,
 } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { BROWSER_SOFTWARE_MAX_CONTENT_BYTES } from '@emucat/contracts';
+import { BROWSER_SOFTWARE_MAX_CONTENT_BYTES, validBrowserOpticalRead } from '@emucat/contracts';
 import { SOFTWARE_PROBE_BYTES, detectSoftware } from './detection.js';
 
 export const SOFTWARE_ROOT_MARKER = '.emucat-software-library';
@@ -366,7 +366,26 @@ export class SoftwareFilesystem {
     });
   }
 
-  async place(relative: string, bytes: Buffer): Promise<SoftwareFingerprint> {
+  async readOptical(entry: SoftwareFile, offset: number, length: number): Promise<Buffer> {
+    if (!validBrowserOpticalRead(entry.fingerprint.size, offset, length))
+      throw new SoftwareFilesystemError('invalid_optical_read', 'Invalid optical read range');
+    return this.verifiedFile(entry, async (file) => {
+      const bytes = Buffer.alloc(length);
+      let total = 0;
+      while (total < length) {
+        const { bytesRead } = await file.read(bytes, total, length - total, offset + total);
+        if (!bytesRead)
+          throw new SoftwareFilesystemError('unstable_file', 'Optical media was truncated');
+        total += bytesRead;
+      }
+      return bytes;
+    });
+  }
+
+  private async placeFile<T>(
+    relative: string,
+    write: (file: FileHandle) => Promise<T>,
+  ): Promise<{ fingerprint: SoftwareFingerprint; result: T }> {
     const parts = softwarePathParts(relative);
     if (parts.length !== 5 || temporary(parts[4]!))
       throw new SoftwareFilesystemError('invalid_path', 'Expected a non-temporary media path');
@@ -375,9 +394,10 @@ export class SoftwareFilesystem {
         const staging = join(path, `.emucat-${randomUUID()}.partial`);
         const destination = join(path, parts[4]!);
         const file = await open(staging, 'wx', 0o640);
+        let result: T;
         try {
           try {
-            await file.writeFile(bytes);
+            result = await write(file);
             await file.sync();
           } finally {
             await file.close();
@@ -388,9 +408,43 @@ export class SoftwareFilesystem {
         } finally {
           await unlink(staging);
         }
-        return fingerprint(await lstat(destination));
+        return { fingerprint: fingerprint(await lstat(destination)), result };
       }),
     );
+  }
+
+  async place(relative: string, bytes: Buffer): Promise<SoftwareFingerprint> {
+    return (await this.placeFile(relative, (file) => file.writeFile(bytes))).fingerprint;
+  }
+
+  async placeOptical(relative: string, source: AsyncIterable<Buffer>, size: number) {
+    if (!validBrowserOpticalRead(size, 0, 2048))
+      throw new SoftwareFilesystemError('invalid_optical_upload', 'Invalid optical image size');
+    const { fingerprint: identity, result } = await this.placeFile(relative, async (file) => {
+      const digest = createHash('sha256');
+      const probe = Buffer.alloc(Math.min(size, SOFTWARE_PROBE_BYTES));
+      let total = 0;
+      for await (const chunk of source) {
+        if (total + chunk.byteLength > size)
+          throw new SoftwareFilesystemError(
+            'invalid_optical_upload',
+            'The optical upload exceeds its declared size',
+          );
+        if (total < probe.length)
+          chunk.copy(probe, total, 0, Math.min(chunk.length, probe.length - total));
+        await file.writeFile(chunk);
+        digest.update(chunk);
+        total += chunk.byteLength;
+      }
+      const detection = detectSoftware(relative, probe, size);
+      if (total !== size || detection.diagnostic !== 'iso9660')
+        throw new SoftwareFilesystemError(
+          'invalid_optical_upload',
+          'Expected a complete ISO 9660 data image',
+        );
+      return { sha256: digest.digest('hex'), detection };
+    });
+    return { relative, fingerprint: identity, ...result };
   }
 
   async pathPresent(relative: string): Promise<boolean> {

@@ -134,6 +134,8 @@ export async function installAndBootReferenceDos(
     bootFloppyOnly?: boolean;
     crossVm?: boolean;
     reuseFloppy?: { original: string; updated?: string };
+    device?:
+      { kind: 'optical' } | { kind: 'audio'; waitForSignal(mode: 'opl' | 'pcm'): Promise<void> };
   } = {},
 ) {
   const display = page.getByRole('application', { name: 'Guest display' });
@@ -149,6 +151,7 @@ export async function installAndBootReferenceDos(
   }
   page.on('framenavigated', navigated);
   let columns = 80;
+  let opticalSetup = false;
   const control = (name: string) =>
     page
       .getByRole('region', { name: 'Machine Control' })
@@ -160,7 +163,10 @@ export async function installAndBootReferenceDos(
     vi.waitFor(async () => expect(await state.textContent()).toBe('Stopped'), {
       timeout: 30_000,
     });
-  const press = (key: string) => page.keyboard.press(key, { delay: 75 });
+  const press = async (key: string) => {
+    await page.keyboard.press(key, { delay: 75 });
+    if (options.device) await page.waitForTimeout(65);
+  };
   async function reloadDiscardingVolatileState() {
     const confirmReload = (dialog: import('playwright-core').Dialog) =>
       dialog.type() === 'beforeunload' ? dialog.accept() : dialog.dismiss();
@@ -240,10 +246,14 @@ export async function installAndBootReferenceDos(
     await display.focus();
     await keys(value);
     const echo = value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    await waitForScreen(`command echo: ${value}`, new RegExp(`(?:^|\\n)[AC]>${echo}\\s*$`, 'i'));
+    await waitForScreen(`command echo: ${value}`, new RegExp(`(?:^|\\n)[A-D]>${echo}\\s*$`, 'i'));
     await press('Enter');
   }
   async function boot(drive: string) {
+    if (drive === 'C' && opticalSetup) {
+      await waitForScreen('DOS prompt after MSCDEX', /(?:^|\n)C>\s*$/i);
+      return;
+    }
     if (options.resumeSetup) {
       const startup = await waitForScreen(
         `${drive} date or firmware setup prompt`,
@@ -563,6 +573,43 @@ export async function installAndBootReferenceDos(
     await waitForScreen('installed DOS version', /DOS Version\s+3[.,]30/i);
     await command('dir C:\\');
     await waitForScreen('system directory', /COMMAND\s+COM[\s\S]*FDISK\s+COM[\s\S]*C>\s*$/i);
+    if (options.device?.kind === 'audio') {
+      for (const [mode, utility] of [
+        ['opl', 'emusnd'],
+        ['pcm', 'emupcm'],
+      ] as const) {
+        await command(`b:\\${utility}.com`);
+        await options.device.waitForSignal(mode);
+        await display.focus();
+        await page.waitForTimeout(125);
+        await press('Enter');
+        await waitForScreen(`DOS prompt after ${mode.toUpperCase()} utility`, /(?:^|\n)C>\s*$/i);
+      }
+    } else if (options.device?.kind === 'optical') {
+      const copied = /1\s+File\(s\)\s+copied\s*\n\s*C>\s*$/im;
+      await command('copy b:\\vide-cdd.sys c:\\vide-cdd.sys');
+      await waitForScreen('CD-ROM driver copy', copied);
+      await command('copy b:\\mscdex.exe c:\\mscdex.exe');
+      await waitForScreen('MSCDEX copy', copied);
+      await command('copy b:\\config.sys c:\\config.sys');
+      await waitForScreen('CD-ROM device configuration', copied);
+      await command('copy b:\\autoexec.bat c:\\autoexec.bat');
+      await waitForScreen('MSCDEX boot configuration', copied);
+      await taskbar('Machine Control').click();
+      await control('Reset').click();
+      opticalSetup = true;
+      await boot('C');
+      await command('d:');
+      await waitForScreen('DOS optical drive letter', /(?:^|\n)D>\s*$/i);
+      await command('dir');
+      await waitForScreen('CD-ROM directory', /B5F5\s+TXT[\s\S]*ZLAST\s+TXT/i);
+      await command('type zlast.txt');
+      await waitForScreen('far CD-ROM data marker', /EMUCAT-B5F5-FAR-MARKER/i);
+      await command('copy b5f5.txt c:\\cdmark.txt');
+      await waitForScreen('CD-ROM to HDD copy', /1\s+File\(s\)\s+copied/i);
+      await command('c:');
+      await waitForScreen('HDD prompt after optical copy', /(?:^|\n)C>\s*$/i);
+    }
     await command(`echo ${marker}>b2.txt`);
     await waitForScreen(
       'marker written',
@@ -679,6 +726,10 @@ export async function installAndBootReferenceDos(
           : 'guest marker after a second cold boot',
       new RegExp(`^\\s*${marker}\\s*$`, 'im'),
     );
+    if (opticalSetup) {
+      await command('type cdmark.txt');
+      await waitForScreen('CD-ROM marker on the cold-booted HDD', /EMUCAT-B5F5-OPTICAL-MARKER/i);
+    }
     if (options.personalMedia) await checkPersonalMedia();
   } finally {
     page.off('framenavigated', navigated);

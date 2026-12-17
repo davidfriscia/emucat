@@ -36,6 +36,8 @@ it('delivers the matching break even if an operation or modifier changes after t
   const guest: ReturnType<typeof useWorkbenchSession> = {
     state: 'Running' as const,
     nvram: null,
+    audio: null,
+    optical: null,
     status: null,
     inputEpoch: 0,
     inputRecovering: false,

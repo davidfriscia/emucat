@@ -396,6 +396,8 @@ export function Workbench({
   const [full, setFull] = useState(false);
   const previewDownload = useRef<HTMLAnchorElement>(null);
   const [drive, setDrive] = useState<DriveIndex>(0);
+  const [opticalTarget, setOpticalTarget] = useState(false);
+  const [enableAudio, setEnableAudio] = useState(false);
   const [clone, setClone] = useState<CollectionMember | null>(null);
   const draggedMedia = useRef<CollectionMember | null>(null);
   const [fullscreenError, setFullscreenError] = useState('');
@@ -415,6 +417,21 @@ export function Workbench({
       ? keyboardDimensions(keyboardModel, keyboardSize)
       : { width: Math.min(540, Math.max(120, area.width - 4)), height: 114 };
   const hasGuest = guest.state === 'Running' || guest.state === 'Paused';
+  const playback = guest.status?.audio?.state ?? guest.audio?.playback;
+  const audioGesture = Boolean(
+    hasGuest &&
+    enableAudio &&
+    playback === 'blocked' &&
+    guest.audio &&
+    !guest.audio.preference.muted &&
+    guest.audio.preference.volume > 0,
+  );
+  useEffect(() => {
+    const iframe = guestFrame.current?.querySelector('iframe');
+    if (!iframe) return;
+    iframe.tabIndex = audioGesture ? 0 : -1;
+    if (audioGesture) iframe.focus();
+  }, [audioGesture]);
   const exchangeAllowed =
     !guest.pending && (hasGuest || guest.state === 'Ready' || guest.state === 'Stopped');
   const raised = stack.findLast((tool) => visibility[tool] === 'open');
@@ -809,6 +826,59 @@ export function Workbench({
           width + 4,
           <>
             <div className="wb-command">
+              {guest.audio && (
+                <Menu label="Audio" placement="down">
+                  <button
+                    type="button"
+                    role="menuitemcheckbox"
+                    aria-checked={guest.audio.preference.muted}
+                    disabled={guest.pending}
+                    onClick={() =>
+                      guest.audio?.change({
+                        ...guest.audio.preference,
+                        muted: !guest.audio.preference.muted,
+                      })
+                    }
+                  >
+                    Mute
+                  </button>
+                  <Menu label={`Volume… (${guest.audio.preference.volume}%)`} placement="side">
+                    {[0, 25, 50, 75, 100].map((volume) => (
+                      <button
+                        key={volume}
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={guest.audio?.preference.volume === volume}
+                        disabled={guest.pending}
+                        onClick={() => guest.audio?.change({ ...guest.audio.preference, volume })}
+                      >
+                        {volume}%
+                      </button>
+                    ))}
+                  </Menu>
+                  {hasGuest &&
+                    playback === 'blocked' &&
+                    !guest.audio.preference.muted &&
+                    guest.audio.preference.volume > 0 && (
+                      <button
+                        type="button"
+                        disabled={guest.pending}
+                        onClick={() => {
+                          clearInput();
+                          setEnableAudio(true);
+                          guest.audio?.change(guest.audio.preference);
+                        }}
+                      >
+                        Enable Audio
+                      </button>
+                    )}
+                  {hasGuest && playback === 'unavailable' && (
+                    <button type="button" disabled>
+                      Browser audio unavailable
+                    </button>
+                  )}
+                </Menu>
+              )}
               {displays.length > 1 && (
                 <label>
                   Display{' '}
@@ -856,6 +926,7 @@ export function Workbench({
             <div className="wb-display" ref={display} style={{ aspectRatio: ratio }}>
               <div
                 className="wb-screen"
+                data-audio-gesture={audioGesture}
                 style={
                   full
                     ? {
@@ -870,7 +941,7 @@ export function Workbench({
                   role="application"
                   aria-label="Guest display"
                   className="wb-guest-focus"
-                  tabIndex={0}
+                  tabIndex={audioGesture ? -1 : 0}
                   onPointerDown={(event) => {
                     event.currentTarget.focus();
                     focus('display');
@@ -911,7 +982,9 @@ export function Workbench({
             </div>
             <footer className="wb-status">
               {fullscreenError ||
-                `${displayModel?.model.toUpperCase() ?? 'CGA'}${mode == null ? '' : ` mode ${mode}`}${construction && guest.status?.width ? ` · ${rawWidth} × ${rawHeight}` : ''} · ${physical ? `${guest.status?.mouseActive ? 'Keyboard and mouse' : 'Keyboard'} captured; Shift+Esc releases` : 'Focus the display to send keyboard input'}`}
+                (audioGesture
+                  ? 'Select Enable guest audio in the display'
+                  : `${displayModel?.model.toUpperCase() ?? 'CGA'}${mode == null ? '' : ` mode ${mode}`}${construction && guest.status?.width ? ` · ${rawWidth} × ${rawHeight}` : ''} · ${physical ? `${guest.status?.mouseActive ? 'Keyboard and mouse' : 'Keyboard'} captured; Shift+Esc releases` : 'Focus the display to send keyboard input'}`)}
             </footer>
           </>,
         )}
@@ -1080,6 +1153,7 @@ export function Workbench({
                       <button
                         onClick={() => {
                           setDrive(bay);
+                          setOpticalTarget(false);
                           open('media');
                         }}
                       >
@@ -1093,6 +1167,37 @@ export function Workbench({
                 </div>
               );
             })}
+            {guest.optical && (
+              <div className="wb-drive wb-drive-optical">
+                <strong title="Secondary ATAPI">
+                  <WorkbenchIcon icon="optical" /> CD-ROM
+                </strong>
+                <span className="wb-readout" aria-label="CD-ROM media">
+                  {guest.optical.member
+                    ? `${guest.optical.member.disk.label} · write protected`
+                    : 'Empty'}
+                  {guest.status?.optical?.reading && ' · active'}
+                </span>
+                <button
+                  disabled={
+                    !exchangeAllowed || !guest.optical.member || guest.status?.optical?.reading
+                  }
+                  onClick={() => guest.optical?.change(null)}
+                >
+                  Eject CD-ROM
+                </button>
+                <div className="wb-actions wb-drive-navigation">
+                  <button
+                    onClick={() => {
+                      setOpticalTarget(true);
+                      open('media');
+                    }}
+                  >
+                    Browse CDs
+                  </button>
+                </div>
+              </div>
+            )}
             {(!construction || disk) && (
               <div className="wb-drive">
                 <strong>
@@ -1156,18 +1261,24 @@ export function Workbench({
             readPage={library.readPage}
             readSet={library.readSet}
             initial={library.reference?.id ?? ''}
-            drive={drive}
-            drives={bays}
+            drive={guest.optical && opticalTarget ? 'optical' : drive}
+            drives={guest.optical ? [...bays, 'optical'] : bays}
             supportedCapacities={(bay) =>
               browserFloppyCapacities.filter((capacity) =>
                 compatibleFloppy(launch, bay, capacity, personalFormats[capacity]),
               )
             }
-            onDrive={setDrive}
+            onDrive={(target) => {
+              setOpticalTarget(target === 'optical');
+              if (target !== 'optical') setDrive(target);
+            }}
             onDrag={(member) => {
               draggedMedia.current = member;
             }}
-            insert={(member) => changeDisk(drive, member)}
+            insert={(member) => {
+              if (guest.optical && opticalTarget) guest.optical.change(member);
+              else changeDisk(drive, member);
+            }}
             {...(repository
               ? {
                   clone: (member: CollectionMember) => {
@@ -1176,13 +1287,21 @@ export function Workbench({
                   },
                 }
               : {})}
-            compatible={compatible}
+            compatible={(target, member) =>
+              target === 'optical'
+                ? member.disk.opticalMountable === true
+                : compatible(target, member)
+            }
             insertionBlock={(member) =>
               !exchangeAllowed
                 ? 'Media exchange is unavailable while the machine is busy'
-                : guest.drives[drive].mounted?.id === member.id
-                  ? `Already inserted in Drive ${driveLabels[drive]}`
-                  : null
+                : guest.optical && opticalTarget
+                  ? guest.optical.member?.id === member.id
+                    ? 'Already inserted in CD-ROM'
+                    : null
+                  : guest.drives[drive].mounted?.id === member.id
+                    ? `Already inserted in Drive ${driveLabels[drive]}`
+                    : null
             }
             message={guest.message}
           />,

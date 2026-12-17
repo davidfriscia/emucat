@@ -1,14 +1,15 @@
 # B5f.5a — Sound Blaster assessment and construction checkpoint
 
-**Status: not launchable.** This checkpoint adds offline projection, not runtime
-admission, a Creator entry, or a Workbench control.
+**Status: local ABI 3 candidate; not enabled by the production pin.** The
+construction, native playback bridge and Workbench controls are independent of
+the catalog's runtime-specific qualification.
 
 ## Exact source and scope
 
 The [Windows 95 Installation Machine](https://www.pcjs.org/software/pcx86/sys/windows/win95/install/)
 links `machines/pcx86/compaq/deskpro386/vga/4096kb/soundblaster/machine.xml`.
-The XML at B5f.4 source `66bf9c592e9384d2c14482b197c2a63bd6c1d482` projects to
-`289bf94c46b01d69137faab1b6ea4051c6d370dec7b4d731854e242a4ba3b64f`:
+The unchanged XML at the candidate source `39729bd4e0ee2070147e4c0e76feb2de1f5f862c`
+projects to `927f1c4115c9b0fd713e26ece82c64d79f8db4c807673bdbca3259b638d6b275`:
 
 | Component | Effective source |
 | --- | --- |
@@ -43,5 +44,23 @@ Older definitions and their digests are unchanged (ADRs 0070–0073).
   test/pcx86-construction.test.ts test/pcx86-capability-profile.test.ts --maxWorkers=1` passed
   (23 tests); the compiler CLI independently projected the exact tagged XML.
 
-No runtime, firmware, install media, profile, review, persistence envelope, or VM binding was
-published or changed. Windows 95 driver playback and HDD install/cold-boot acceptance are pending.
+## Candidate implementation
+
+The fork constructs the card from the validated resource tuple and reports the
+effective resources over ABI 3. Sound Blaster audio uses a separate session-owned
+Web Audio context and output gain; native PC Speaker audio keeps its existing
+path. The Display's Motif Audio menu controls a browser-local mute/volume
+preference. The candidate delegates only autoplay permission to Sound Blaster
+frames and can ask for a direct, user-initiated activation inside the frame.
+Pause, reset, Stop and disposal flush scheduled sources. No input permissions or
+runtime-origin network permissions were relaxed. Existing artifacts do not
+advertise or receive the new command.
+
+The combined artifact passed browser measurements of actual OPL output, its
+mute path and pause behavior in the isolated runtime, independently of the
+earlier uncompiled PCM probe. Real PC-DOS 3.30 ran separate directly generated
+PCM and OPL utilities and produced measurable signals in the Workbench. The
+exact Type-5 HDD passed installation, explicit Server save and cold marker
+readback. Windows 95 driver playback
+and the larger Type-4 HDD's persistence were not established. No production pin,
+review, media envelope or VM binding has been changed.

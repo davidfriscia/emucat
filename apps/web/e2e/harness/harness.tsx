@@ -105,7 +105,48 @@ async function measure(url: string, entryIndex: number) {
 Object.assign(window, { LocalMediaRepository });
 
 const root = createRoot(document.getElementById('root') as HTMLElement);
-if (params.has('keyboardFixture')) {
+if (params.has('deviceFixture')) {
+  const launch = keyboardFixture('us84', false);
+  launch.definition.components.push(
+    {
+      id: 'isa-audio',
+      type: 'soundblaster',
+      model: 'sb2',
+      port: 0x220,
+      irq: 7,
+      dma: 1,
+      sourcePath: launch.definition.source.root,
+    },
+    {
+      id: 'cdrom',
+      type: 'atapi',
+      interface: 'secondary-pio',
+      drive: { index: 0, model: 'pcx86-cdrom', empty: 'no-medium' },
+      sourcePath: launch.definition.source.root,
+    },
+  );
+  const library = mediaBrowserFixture(SHA, SHA);
+  for (const { disk } of library) {
+    if (disk.format === 'iso') {
+      disk.availability = 'Available';
+      disk.opticalMountable = true;
+    }
+  }
+  root.render(
+    <Workbench
+      vm={launch.vm}
+      launch={launch}
+      library={{
+        members: library,
+        reference: null,
+        readDisk: () => Promise.reject(new Error('Visual fixture')),
+      }}
+      exit={() => {
+        throw new Error('The device visual fixture must stay open.');
+      }}
+    />,
+  );
+} else if (params.has('keyboardFixture')) {
   const launch = keyboardFixture(params.get('keyboardFixture'), params.get('vm') === 'b');
   root.render(
     <StrictMode>

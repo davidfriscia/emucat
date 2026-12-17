@@ -359,6 +359,12 @@
 .wb-guest iframe {
   pointer-events: none;
 }
+.wb-screen[data-audio-gesture='true'] .wb-guest iframe {
+  pointer-events: auto;
+}
+.wb-screen[data-audio-gesture='true'] .wb-guest-focus {
+  pointer-events: none;
+}
 .wb-guest-focus {
   display: grid;
   place-content: center;
@@ -387,6 +393,15 @@
 }
 .wb-drive button {
   color: #222;
+}
+.wb-drive-optical {
+  grid-template-columns: 78px 1fr auto;
+}
+.wb-drive-optical > strong {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
 }
 .wb-drive-navigation {
   grid-column: 2 / -1;
@@ -562,6 +577,9 @@
 }
 .wb-media-list .wb-media-capacity {
   width: 10ch;
+}
+.wb-media-optical-size {
+  white-space: nowrap;
 }
 .wb-media-list tbody tr {
   cursor: default;

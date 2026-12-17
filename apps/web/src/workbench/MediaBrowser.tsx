@@ -13,6 +13,9 @@ type Node = {
   children: Node[];
 };
 type View = 'collections' | 'images';
+export type MediaTarget = DriveIndex | 'optical';
+const targetLabel = (target: MediaTarget) =>
+  target === 'optical' ? 'CD-ROM' : `Drive ${driveLabels[target]}`;
 const levels = ['title', 'release', 'distribution', 'set'] as const;
 const preference = 'emucat.workbench.mediaView';
 const natural = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
@@ -117,7 +120,8 @@ export function MediaBrowser({
   supportedCapacities,
   insert,
   insertionBlock,
-  compatible = (_drive, { disk }) => disk.capacity !== null,
+  compatible = (target, { disk }) =>
+    target === 'optical' ? disk.opticalMountable === true : disk.capacity !== null,
   clone,
   onDrag,
   message,
@@ -127,13 +131,13 @@ export function MediaBrowser({
   readPage?: WorkbenchLibrary['readPage'];
   readSet?: WorkbenchLibrary['readSet'];
   initial: string;
-  drive: DriveIndex;
-  onDrive: (drive: DriveIndex) => void;
-  drives?: readonly DriveIndex[];
+  drive: MediaTarget;
+  onDrive: (drive: MediaTarget) => void;
+  drives?: readonly MediaTarget[];
   supportedCapacities?: (bay: DriveIndex) => readonly number[];
   insert: (disk: CollectionMember) => void;
   insertionBlock: (disk: CollectionMember) => string | null;
-  compatible?: (drive: DriveIndex, disk: CollectionMember) => boolean;
+  compatible?: (drive: MediaTarget, disk: CollectionMember) => boolean;
   clone?: (disk: CollectionMember) => void;
   onDrag?: (disk: CollectionMember | null) => void;
   message: string;
@@ -144,18 +148,24 @@ export function MediaBrowser({
   const [selectedId, select] = useState(initial);
   const [setId, setSetId] = useState<string | null>(null);
   const [query, search] = useState('');
-  const [offset, setOffset] = useState(0);
-  const [compatibleOnly, setCompatibleOnly] = useState(false);
+  const [pagination, setPagination] = useState<{ target: MediaTarget; offset: number }>();
+  const offset = pagination?.target === drive ? pagination.offset : 0;
+  const setOffset = (next: number) => setPagination({ target: drive, offset: next });
+  const [filter, setFilter] = useState<{ target: MediaTarget; enabled: boolean }>();
+  const compatibleOnly = filter?.target === drive ? filter.enabled : drive === 'optical';
   const [sort, setSort] = useState('label');
   const [split, setSplit] = useState(30);
   const normalized = query.trim().toLowerCase();
-  const serverPage = Boolean(readPage && (offset || normalized));
+  const opticalFilter = drive === 'optical' && compatibleOnly;
+  const serverPage = Boolean(readPage && (offset || normalized || opticalFilter));
   const load = useCallback(
     (signal: AbortSignal) =>
       readPage && serverPage
-        ? readPage(normalized, offset, signal)
+        ? opticalFilter
+          ? readPage(normalized, offset, signal, 'iso')
+          : readPage(normalized, offset, signal)
         : Promise.resolve({ members, nextOffset }),
-    [members, nextOffset, normalized, offset, readPage, serverPage],
+    [members, nextOffset, normalized, offset, opticalFilter, readPage, serverPage],
   );
   const { state, reload } = useAsync(load);
   const page = serverPage
@@ -170,15 +180,20 @@ export function MediaBrowser({
         value?.toLowerCase().includes(normalized),
       ),
   );
-  const hierarchy = matches.flatMap(({ collection }) => (collection ? [collection] : []));
-  const bySelection = matches.find(({ id }) => id === selectedId)?.collection;
+  const treeMembers = opticalFilter ? matches.filter(({ disk }) => disk.opticalMountable) : matches;
+  const hierarchy = treeMembers.flatMap(({ collection }) => (collection ? [collection] : []));
+  const bySelection = treeMembers.find(({ id }) => id === selectedId)?.collection;
   const group = hierarchy.find((entry) => entry.setId === setId) ?? bySelection ?? hierarchy[0];
   const activeSet = group?.setId ?? null;
   const loadSet = view === 'collections' && !normalized ? activeSet : null;
   const setRequest = useMediaSet(readSet, loadSet);
   const completeSet = setRequest.state.status === 'success' ? setRequest.state.data : null;
-  const accepts = (bay: DriveIndex, entry: CollectionMember) =>
-    entry.disk.capacity !== null && drives.includes(bay) && compatible(bay, entry);
+  const accepts = (bay: MediaTarget, entry: CollectionMember) =>
+    (bay === 'optical' ? entry.disk.opticalMountable : entry.disk.capacity !== null) &&
+    drives.includes(bay) &&
+    compatible(bay, entry);
+  const available = ({ capacity, opticalMountable }: CollectionMember['disk']) =>
+    capacity !== null || opticalMountable === true;
   // The B2 reference has a binding-owned synthetic set, not a catalog set; use its page row.
   const setMembers = completeSet?.length
     ? completeSet
@@ -197,13 +212,13 @@ export function MediaBrowser({
   const canTarget = drives.includes(drive);
   const reason = !selected
     ? 'Select a media item'
-    : selected.disk.capacity === null
+    : !available(selected.disk)
       ? selected.disk.availability
       : !canTarget
-        ? 'No floppy drive available'
+        ? 'No compatible drive available'
         : !accepts(drive, selected)
-          ? `Incompatible with Drive ${driveLabels[drive]}`
-          : `Compatible with Drive ${driveLabels[drive]}`;
+          ? `Incompatible with ${targetLabel(drive)}`
+          : `Compatible with ${targetLabel(drive)}`;
   const block = !selected || !accepts(drive, selected) ? reason : insertionBlock(selected);
   const columns: CSSProperties & { '--wb-media-split': string } = {
     '--wb-media-split': `${split}%`,
@@ -293,7 +308,10 @@ export function MediaBrowser({
             <input
               type="checkbox"
               checked={compatibleOnly}
-              onChange={(event) => setCompatibleOnly(event.target.checked)}
+              onChange={(event) => {
+                setOffset(0);
+                setFilter({ target: drive, enabled: event.target.checked });
+              }}
             />{' '}
             Compatible only
           </label>
@@ -424,7 +442,7 @@ export function MediaBrowser({
                       </th>
                       {drives.map((index) => (
                         <th scope="col" key={index} className="wb-media-bay">
-                          Drive {driveLabels[index]}
+                          {targetLabel(index)}
                         </th>
                       ))}
                     </tr>
@@ -462,13 +480,16 @@ export function MediaBrowser({
                             </span>
                           </td>
                           <td>{disk.format.toUpperCase()}</td>
-                          <td>{capacity(disk.size)}</td>
+                          <td
+                            className={disk.format === 'iso' ? 'wb-media-optical-size' : undefined}
+                          >
+                            {capacity(disk.size)}
+                          </td>
                           {drives.map((bay) => {
-                            const available = disk.capacity !== null;
                             const admitted = accepts(bay, entry);
-                            const text = available
-                              ? `${admitted ? 'Compatible' : 'Incompatible'} with Drive ${driveLabels[bay]}`
-                              : `${disk.availability} · Drive ${driveLabels[bay]}`;
+                            const text = available(disk)
+                              ? `${admitted ? 'Compatible' : 'Incompatible'} with ${targetLabel(bay)}`
+                              : `${disk.availability} · ${targetLabel(bay)}`;
                             return (
                               <td key={bay} title={text}>
                                 <span role="img" aria-label={text}>
@@ -525,7 +546,7 @@ export function MediaBrowser({
                       </>
                     )}
                     <Property label="Capacity" value={capacity(selected.disk.size)} />
-                    {canTarget && supportedCapacities && (
+                    {canTarget && supportedCapacities && drive !== 'optical' && (
                       <Property
                         label={`Drive ${driveLabels[drive]} media`}
                         value={`${supportedCapacities(drive).join(', ')} KiB`}
@@ -559,10 +580,10 @@ export function MediaBrowser({
               if (next !== undefined) onDrive(next);
             }}
           >
-            {!drives.length && <option value="">No floppy drives</option>}
+            {!drives.length && <option value="">No drives</option>}
             {drives.map((index) => (
               <option key={index} value={index}>
-                Drive {driveLabels[index]}
+                {targetLabel(index)}
               </option>
             ))}
           </select>

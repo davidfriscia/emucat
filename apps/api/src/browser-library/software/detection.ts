@@ -16,6 +16,13 @@ export interface SoftwareDetection {
     | 'unrecognized';
 }
 
+// Keep persisted diagnostics readable by the pre-optical application on rollback.
+export function storedDetectionDiagnostic(
+  diagnostic: SoftwareDetection['diagnostic'],
+): Exclude<SoftwareDetection['diagnostic'], 'iso9660'> {
+  return diagnostic === 'iso9660' ? 'conventional' : diagnostic;
+}
+
 const opticalSectorBytes = 2048;
 const firstVolumeDescriptor = 16;
 const maxVolumeDescriptors = 64;

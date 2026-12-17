@@ -1,7 +1,8 @@
 # B5f.5b — Optical assessment and catalog checkpoint
 
-**Status: cataloged, not mountable.** This checkpoint adds offline ATAPI projection
-and content-based data ISO identification, not an optical launch capability.
+**Status: local ABI 3 candidate; not enabled by the production pin.** Content
+detection, upload and catalog browsing are available independently of whether
+a particular VM has a qualified optical runtime.
 
 ## Exact source and scope
 
@@ -10,8 +11,8 @@ links `machines/pcx86/ibm/5170/vga/2048kb/cdrom/machine.xml`. The
 `2048kb` directory name is historical: the XML declares 640 KiB conventional and
 3,456 KiB extended at `0x100000`. Its 8 MHz 80286 uses a 24-bit bus, IBM AT BIOS Rev 3
 (1985-11-15), IBM VGA option ROM dated 1986-10-27, US84, two serial adapters and COM1 mouse.
-The source at `66bf9c592e9384d2c14482b197c2a63bd6c1d482` projects to
-`002d527fb9f97bb16ad32b48719c45e6187f84bff98c6cf49d985819653a42e6`.
+The unchanged XML at the candidate source `39729bd4e0ee2070147e4c0e76feb2de1f5f862c`
+projects to `770e7a9f328a44e8d9a6aed5222f766b061aaba5d1cfa80fb5a355f0d8cc8d3a`.
 
 | Controller | Exact structure |
 | --- | --- |
@@ -63,23 +64,34 @@ An extension or magic string alone does not qualify a data ISO. Explicit Verify
 rescans can add the new diagnostic to a previously recognized, unchanged ISO
 without changing its identity or descriptive metadata. No schema or reset.
 
-The existing bounded frontend upload can store a small ISO in the same hierarchy.
-Representative-size files still enter via the filesystem scan, not through the
-4 MiB-per-file/8 MiB-per-batch frontend. The existing Motif Media Browser shows
-the CD icon, format, size and mount refusal; the compatibility filter, Insert and
-Create Writable Copy do not treat the ISO as floppy media.
+Small media still use the existing bounded batch upload. The set's CD-ROM ISO
+form uploads in sequential 8 MiB-or-smaller requests, validates the completed
+ISO and publishes it at the same filesystem location the census would discover.
+The existing floppy, HDD and reverse-proxy envelopes are unchanged. Provenance,
+set revision and asset digest are retained; canceled staging is never published.
 
-No private range route, runtime bridge, optical Drive Bay, or restore association
-is active. The new data type cannot enter Local, Server or Both. Guest driver
-recognition, directory and file reads in the Workbench, copy to HDD, server save,
-cold-boot recovery, and original-ISO integrity across those actions remain
-unqualified. No guest or firmware bytes are published.
+The candidate Media Browser and Drive Bay distinguish CD-ROM from floppy
+geometries. In compatible configurations they support explicit insert,
+replacement and eject, a filter, and native controller activity. The owner-only
+range route checks the exact qualified VM, normal session authorization,
+cataloged media identity, requested digest, on-disk fingerprint, and an aligned,
+bounded range. The isolated runtime requests blocks over its mount-specific
+port and does not receive a URL, cookie, host path, or write primitive.
 
-For integration, keep range requests on the authenticated application origin.
-Bind each open reader to the exact VM, immutable image identity and current mount
-generation. The runtime should receive only bounded byte ranges over a port, not
-a URL, cookie, or filesystem path. Verify the cataloged file's identity on open
-and read, reject stale replies after reset/eject/replacement, and retire requests
-on session loss. Keep sector, packet, concurrency, and cache bounds independent
-of the floppy and HDD transfer envelopes. Preserve only a media reference if
-later restoring an insertion, never a disc working copy.
+The combined archive exercised native guest sector reads through the private
+port across a 650 MiB address space, then ejected the ISO and excluded it from
+capture. The API independently returned the exact authorized bytes as HTTP 206
+and rejected invalid ranges, changed identities, anonymous sessions and
+runtime-origin callers. No guest or firmware bytes are published.
+
+On the exact IBM AT binding, PC-DOS 3.30 loaded the reference driver and
+MSCDEX. It listed D, read markers from separated extents of the 650 MiB ISO,
+copied the near marker to C, saved the HDD to the Server, and reread the
+copied marker after cold boot. The SHA-256 of the Software Library original
+was unchanged.
+
+The selection is a read-only reference, retained through Stop/Start within
+the Workbench session. It is not yet a persistent association across browser
+reload. Local, Server and Both still capture HDD/floppy state only. Full guest
+acceptance on the new artifact is accounted for separately from packet,
+catalog and endpoint tests.

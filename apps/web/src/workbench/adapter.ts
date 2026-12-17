@@ -15,6 +15,8 @@ export const geometryBytes = (shape: readonly number[]) =>
   shape.reduce((bytes, part) => bytes * part, 1);
 
 export interface WorkbenchStatus {
+  audio?: { state: AudioPlayback };
+  optical?: { id: string | null; reading: boolean };
   state: string;
   running: boolean;
   busy: boolean;
@@ -108,6 +110,15 @@ export type ConstructionMachineInput = {
 };
 export type MachineInput = LegacyMachineInput | ConstructionMachineInput;
 
+export type AudioPreference = { muted: boolean; volume: number };
+export type AudioPlayback = 'running' | 'blocked' | 'unavailable';
+export type OpticalMedium = {
+  id: string;
+  size: number;
+  read(offset: number, length: number, signal: AbortSignal): Promise<ArrayBuffer>;
+  onError(error: unknown): void;
+};
+
 export interface WorkbenchAdapter {
   start(): Promise<WorkbenchStatus>;
   pause(): Promise<WorkbenchStatus>;
@@ -132,6 +143,8 @@ export interface WorkbenchAdapter {
   >;
   selectDisplay?(id: string): Promise<WorkbenchStatus>;
   mouse?(dx: number, dy: number, buttons: number): Promise<void>;
+  setAudio?(settings: AudioPreference): Promise<AudioPlayback>;
+  mountOptical?(medium: OpticalMedium | null): Promise<WorkbenchStatus>;
   dispose(): void;
   disposeGracefully?(): Promise<void>;
 }

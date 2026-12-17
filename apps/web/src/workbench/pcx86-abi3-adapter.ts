@@ -7,6 +7,7 @@ import {
   validatePcx86Abi3Initialization,
   verifyPcx86Construction,
   verifyBrowserNvram,
+  validBrowserOpticalRead,
   PCX86_NVRAM_CODEC,
   type ConstructionBrowserLaunch,
 } from '@emucat/contracts';
@@ -17,6 +18,7 @@ import {
   type ConstructionMachineInput,
   type DriveIndex,
   type Floppy,
+  type OpticalMedium,
   type WorkbenchAdapter,
   type WorkbenchStatus,
 } from './adapter';
@@ -47,6 +49,8 @@ const activeStatus = z.object({
   displays: z.array(displaySchema),
   activeDisplay: z.string().nullable(),
   mouseActive: z.boolean(),
+  optical: z.strictObject({ id: z.string().nullable(), reading: z.boolean() }).optional(),
+  audio: z.strictObject({ state: z.enum(['running', 'blocked', 'unavailable']) }).optional(),
   floppies: z.array(
     z.object({
       slot: z.string(),
@@ -68,12 +72,72 @@ type State = z.infer<typeof activeStatus>['state'];
 type Launch = ConstructionBrowserLaunch;
 type Slots = Launch['media']['floppy']['slots'];
 const unexpected = (area: string) => new Error(`The ABI 3 runtime reported unexpected ${area}`);
+const opticalRead = z.strictObject({
+  id: z.number().int().positive(),
+  offset: z.number().int().nonnegative(),
+  length: z.number().int().positive(),
+});
+
+function serveOptical(medium: OpticalMedium) {
+  const { port1, port2 } = new MessageChannel();
+  const scope = new AbortController();
+  let active: AbortController | undefined;
+  let previous = 0;
+  const close = () => {
+    scope.abort();
+    port1.close();
+    port2.close();
+  };
+  port1.onmessage = (event: MessageEvent<unknown>) => {
+    const request = opticalRead.safeParse(event.data);
+    for (const extra of event.ports) extra.close();
+    if (
+      !request.success ||
+      event.ports.length ||
+      request.data.id !== previous + 1 ||
+      !validBrowserOpticalRead(medium.size, request.data.offset, request.data.length)
+    ) {
+      medium.onError(new Error('The optical reader sent an invalid block request.'));
+      close();
+      return;
+    }
+    const { id, offset, length } = request.data;
+    previous = id;
+    active?.abort();
+    const current = new AbortController();
+    active = current;
+    const signal = AbortSignal.any([scope.signal, current.signal, AbortSignal.timeout(7000)]);
+    void medium
+      .read(offset, length, signal)
+      .then((bytes) => {
+        if (bytes.byteLength !== length) throw unexpected('optical block length');
+        if (!scope.signal.aborted && active === current) port1.postMessage({ id, bytes }, [bytes]);
+      })
+      .catch((error: unknown) => {
+        if (!scope.signal.aborted && active === current) {
+          medium.onError(error);
+          port1.postMessage({ id, bytes: null });
+        }
+      })
+      .finally(() => {
+        if (active === current) active = undefined;
+      });
+  };
+  port1.onmessageerror = () => {
+    medium.onError(new Error('The optical reader sent an unreadable block request.'));
+    close();
+  };
+  return { port: port2, close };
+}
 
 export class PCx86Abi3Adapter implements WorkbenchAdapter {
   private readonly transport: Abi3Transport;
   private readonly displays;
   private readonly keyboard;
   private readonly hasMouse;
+  private readonly hasSound;
+  private readonly hasOptical;
+  private optical: { id: string; close(): void } | null = null;
   private bays: (Floppy | null)[] = [];
   private display: string | null = null;
   private current: WorkbenchStatus | undefined;
@@ -87,10 +151,23 @@ export class PCx86Abi3Adapter implements WorkbenchAdapter {
     this.displays = definition.components.filter((part) => part.type === 'video');
     this.keyboard = definition.components.find((part) => part.type === 'keyboard')?.model;
     this.hasMouse = definition.components.some((part) => part.type === 'mouse');
+    this.hasSound = definition.components.some((part) => part.type === 'soundblaster');
+    this.hasOptical = definition.components.some((part) => part.type === 'atapi');
     this.transport = new Abi3Transport(
       container,
       { ...runtime, profileSha256: runtime.profile.sha256 },
       onFault,
+      { audio: this.hasSound, onClose: () => this.optical?.close() },
+    );
+  }
+
+  setAudio(settings: { muted: boolean; volume: number }) {
+    if (!this.hasSound) throw new WorkbenchRefusal('No Sound Blaster output is bound');
+    return this.transport.request(
+      'audio',
+      settings,
+      (raw) =>
+        z.strictObject({ state: z.enum(['running', 'blocked', 'unavailable']) }).parse(raw).state,
     );
   }
 
@@ -114,7 +191,12 @@ export class PCx86Abi3Adapter implements WorkbenchAdapter {
     };
   }
 
-  private verifyStatus(raw: unknown, bays = this.bays, expected?: State): WorkbenchStatus {
+  private verifyStatus(
+    raw: unknown,
+    bays = this.bays,
+    expected?: State,
+    optical = this.optical?.id ?? null,
+  ): WorkbenchStatus {
     const state = activeStatus.parse(raw);
     if ((expected && state.state !== expected) || (state.running && state.state !== 'running'))
       throw unexpected('machine state');
@@ -133,6 +215,12 @@ export class PCx86Abi3Adapter implements WorkbenchAdapter {
       throw unexpected('display topology');
     if ((state.mouseActive && !this.hasMouse) || (this.keyboard === 'us83' && state.leds !== null))
       throw unexpected('input devices');
+    if (this.hasSound !== (state.audio !== undefined)) throw unexpected('audio status');
+    if (
+      this.hasOptical !== (state.optical !== undefined) ||
+      (state.optical && (state.optical.id !== optical || (state.optical.reading && !optical)))
+    )
+      throw unexpected('optical drive status');
     const slots = this.launch.media.floppy.slots;
     if (
       state.floppies.length !== slots.length ||
@@ -161,6 +249,8 @@ export class PCx86Abi3Adapter implements WorkbenchAdapter {
       leds: state.leds,
       activeDisplay: state.activeDisplay,
       mouseActive: state.mouseActive,
+      ...(state.optical && { optical: state.optical }),
+      ...(state.audio && { audio: state.audio }),
       drives: state.floppies.map(
         ({ selected, changed, uncertain }) => selected && { id: selected.id, changed, uncertain },
       ),
@@ -170,6 +260,31 @@ export class PCx86Abi3Adapter implements WorkbenchAdapter {
         uncertain,
       })),
     };
+  }
+
+  async mountOptical(medium: OpticalMedium | null) {
+    if (!this.hasOptical) throw new WorkbenchRefusal('No optical drive is bound');
+    if (medium && !validBrowserOpticalRead(medium.size, 0, 2048))
+      throw new WorkbenchRefusal('Invalid optical image size');
+    const source = medium && serveOptical(medium);
+    try {
+      return await this.transport.request(
+        'mountOptical',
+        medium && { id: medium.id, size: medium.size },
+        (raw) => {
+          const status = this.verifyStatus(raw, this.bays, undefined, medium?.id ?? null);
+          this.optical?.close();
+          this.optical = source && medium ? { id: medium.id, close: source.close } : null;
+          return (this.current = status);
+        },
+        source?.port,
+      );
+    } catch (error) {
+      source?.close();
+      if (error instanceof Abi3RuntimeRefusal && !error.refusal.terminal)
+        throw new WorkbenchRefusal(error.message, { cause: error });
+      throw error;
+    }
   }
 
   private async command(

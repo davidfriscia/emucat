@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
-import { MediaBrowser } from '../src/workbench/MediaBrowser';
+import { MediaBrowser, type MediaTarget } from '../src/workbench/MediaBrowser';
 import { mediaBrowserIcon } from '../src/workbench/WorkbenchIcon';
 import {
   adjacentDisk,
@@ -190,7 +190,7 @@ it('uses exact compatibility per bay, keeps clone semantics, and explains disabl
   const unavailable = member(2, null);
   const clone = vi.fn();
   const compatible = vi.fn(
-    (bay: number, entry: CollectionMember) => bay === 2 && entry.id === first.id,
+    (bay: MediaTarget, entry: CollectionMember) => bay === 2 && entry.id === first.id,
   );
   const view = render(
     <MediaBrowser

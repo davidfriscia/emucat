@@ -97,9 +97,11 @@ available even when automatic scans are disabled.
 ImageDisk and TeleDisk headers are recognized, but not mounted. ISO 9660 data volumes
 are identified without an extension hint using a bounded descriptor, extent and sector-size
 check. Use an explicit Verify scan to reclassify already-cataloged, unchanged ISO entries.
-They remain read-only catalog items, not mountable until an independently qualified
-optical runtime path exists. Frontend batch limits are unchanged; use filesystem ingest
-for larger images.
+They remain read-only, and are mountable only on an independently qualified
+optical runtime path. Frontend batch limits are unchanged. The separate CD-ROM
+form within an existing set accepts data ISOs up to 1 GiB in 8 MiB-or-smaller
+chunks; publication follows verification of the full staged image. Filesystem
+ingest and manual or scheduled scans remain available.
 For RAW floppy candidates, a coherent BPB can identify the geometry without verifying a FAT
 filesystem. A credible inconsistent/truncated BPB suppresses size fallback. Without a credible
 BPB, conventional 160/180/320/360/720/1200/1440/1680/2880 KiB RAW lengths supply a conventional

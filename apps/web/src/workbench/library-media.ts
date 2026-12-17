@@ -13,6 +13,7 @@ export interface LibraryDisk {
   chs?: FloppyGeometry;
   capacity: BrowserFloppyCapacity | null;
   availability: string;
+  opticalMountable?: boolean;
 }
 
 export interface CollectionMember {
@@ -37,7 +38,18 @@ export interface WorkbenchLibrary {
   nextOffset?: number | null;
   reference: CollectionMember | null;
   readDisk: (disk: LibraryDisk, signal: AbortSignal) => Promise<ArrayBuffer>;
-  readPage?: (query: string, offset: number, signal: AbortSignal) => Promise<LibraryPage>;
+  readOptical?: (
+    disc: LibraryDisk,
+    offset: number,
+    length: number,
+    signal: AbortSignal,
+  ) => Promise<ArrayBuffer>;
+  readPage?: (
+    query: string,
+    offset: number,
+    signal: AbortSignal,
+    format?: 'iso',
+  ) => Promise<LibraryPage>;
   readSet?: (setId: string, signal: AbortSignal) => Promise<readonly CollectionMember[]>;
 }
 

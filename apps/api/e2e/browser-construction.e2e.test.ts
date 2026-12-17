@@ -1,7 +1,8 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { createReadStream } from 'node:fs';
+import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import type { AddressInfo } from 'node:net';
@@ -20,11 +21,14 @@ import {
   browserSoftwareRecordSchema,
   browserSoftwareOverviewSchema,
   canonicalPcx86Json,
+  canonicalPcx86Construction,
   constructionBrowserLaunchSchema,
   constructionQualificationReportSchema,
   constructionQualificationBatchSchema,
   personalServerListSchema,
   pcx86FontRoutes,
+  pcx86ConstructionSchema,
+  pcx86RequiredCapabilities,
   PCX86_NVRAM_CODEC,
   verifyPcx86Construction,
   type ConstructionQualificationBatch,
@@ -49,6 +53,7 @@ import {
   type BrowserTestContext,
 } from '../test/browser-app.js';
 import { populateAndUpgradeB3, startB3App } from '../test/browser-b4-fixture.js';
+import { iso9660Fixture } from '../test/iso9660-fixture.js';
 import {
   decodeTextScreen,
   installAndBootReferenceDos,
@@ -75,6 +80,156 @@ const inventory = process.env.EMUCAT_CONSTRUCTION_TEST_PACKAGE;
 const realDos = process.env.EMUCAT_B5_REAL_DOS_WORKBENCH === '1';
 const personalE2e = process.env.EMUCAT_B5A_PERSONAL_E2E === '1';
 const serverPersistenceE2e = process.env.EMUCAT_B5B_SERVER_E2E === '1';
+
+it.skipIf(process.env.EMUCAT_B5F5_RANGE_E2E !== '1')(
+  'serves verified optical ranges only for the owner and the exact qualified ATAPI VM',
+  async () => {
+    const pinPath = process.env.EMUCAT_ABI3_PRODUCTION_PIN;
+    if (!pinPath || !productionArchive) throw new Error('Supply the exact combined runtime');
+    const pin = JSON.parse(await readFile(pinPath, 'utf8'));
+    const runtimeUrl = `https://runtime.example.test/${pin.archiveSha256}/runtime.html`;
+    const runtime = await verifyConstructionRuntime(
+      await readFile(productionArchive),
+      pin,
+      runtimeUrl,
+      'https://app.example.test',
+      'production',
+    );
+    const context = await startBrowserApp();
+    try {
+      const mediaRoot = join(context.storageRoot, 'browser-media');
+      const softwareRoot = join(mediaRoot, 'software-library');
+      await mkdir(softwareRoot, { recursive: true });
+      await writeFile(
+        join(softwareRoot, '.emucat-software-library'),
+        'emucat-software-library-v1\n',
+      );
+      const routeApp = await context.buildAnother({
+        browserEmulationEnabled: true,
+        browserConstructionRuntime: runtime,
+        browserWorkbench: { mediaRoot, runtimeUrl },
+      });
+      const admin = new TestClient(routeApp);
+      expect((await admin.setup()).statusCode).toBe(201);
+      const body = pcx86ConstructionSchema.parse(
+        JSON.parse(
+          await readFile(
+            new URL(
+              '../../../packages/contracts/fixtures/pcx86-construction/ibm-at-5170.json',
+              import.meta.url,
+            ),
+            'utf8',
+          ),
+        ),
+      );
+      body.components.push({
+        id: 'cdrom',
+        type: 'atapi',
+        sourcePath: body.source.root,
+        interface: 'secondary-pio',
+        drive: { index: 0, model: 'pcx86-cdrom', empty: 'no-medium' },
+      });
+      body.capabilities = pcx86RequiredCapabilities(body.components);
+      const digest = sha256(canonicalPcx86Construction(body));
+      const hardware = await attach(context, mediaRoot, { ...body, digest }, 'Optical API fixture');
+      expect(
+        (
+          await admin.request({
+            method: 'POST',
+            url: `/admin/browser-library/hardware/profiles/${hardware.profileId}/revisions/1/tuples/${hardware.tupleId}/construction-qualification`,
+            payload: {
+              definitionDigest: digest,
+              archiveSha256: pin.archiveSha256,
+              profileSha256: pin.profile.sha256,
+              qualification: 'experimental',
+              evidenceKind: 'automated',
+              evidence: 'Test-only synthetic firmware; not production qualification.',
+            },
+          })
+        ).statusCode,
+      ).toBe(204);
+      const created = await admin.request({
+        method: 'POST',
+        url: '/browser/vms',
+        payload: {
+          emulatorType: 'pcjs',
+          vmName: 'Optical range VM',
+          displayName: null,
+          description: null,
+          hardware,
+          constructionDigest: digest,
+          diskTemplateId: null,
+        },
+      });
+      expect(created.statusCode, created.body).toBe(201);
+      const image = iso9660Fixture();
+      const sha = sha256(image);
+      const uploaded = await admin.request({
+        method: 'POST',
+        url: '/browser/software/import',
+        payload: {
+          mode: 'commit',
+          images: [
+            {
+              name: 'Data CD',
+              label: null,
+              status: 'published',
+              sha256: sha,
+              base64: image.toString('base64'),
+              metadata: {
+                originalFilename: 'Data CD.iso',
+                format: 'iso',
+                mediaKind: 'optical',
+                geometry: null,
+              },
+            },
+          ],
+        },
+      });
+      expect(uploaded.statusCode, uploaded.body).toBe(201);
+      const id = uploaded.json<{ items: { imageId: string }[] }>().items[0]!.imageId;
+      const base = '/browser/vms/pcjs/Optical%20range%20VM/library';
+      expect((await admin.get(base)).json().items[0].image).toMatchObject({
+        id,
+        opticalMountable: true,
+        capacity: null,
+        availability: 'available',
+      });
+      const block = async (range: string, match = `"${sha}"`) =>
+        admin.request({
+          method: 'GET',
+          url: `${base}/${id}/optical`,
+          headers: { range, 'if-match': match },
+        });
+      const first = 17 * 2048;
+      const end = first + 2048;
+      const response = await block(`bytes=${first}-${end - 1}`);
+      expect(response.statusCode, response.body).toBe(206);
+      expect(response.headers).toMatchObject({
+        'content-range': `bytes ${first}-${end - 1}/${image.length}`,
+        'cache-control': 'no-store',
+      });
+      expect(response.rawPayload).toEqual(image.subarray(first, end));
+      expect((await block('bytes=1-2048')).statusCode).toBe(416);
+      expect((await block(`bytes=${first}-${end - 1}`, `"${'f'.repeat(64)}"`)).statusCode).toBe(
+        412,
+      );
+      expect((await new TestClient(routeApp).get(`${base}/${id}/optical`)).statusCode).toBe(401);
+      expect(
+        (
+          await admin.request({
+            method: 'GET',
+            url: `${base}/${id}/optical`,
+            headers: { origin: runtime.identity.origin, 'sec-fetch-site': 'cross-site' },
+          })
+        ).statusCode,
+      ).toBe(403);
+    } finally {
+      await context.close();
+    }
+  },
+  60_000,
+);
 const nvramFixture = process.env.EMUCAT_B5C1_IBM_DIAGNOSTICS_RAW;
 const hybridHdd = process.env.EMUCAT_B5B_HYBRID_HDD_E2E === '1';
 const keyboardEvidence = process.env.EMUCAT_B5F4_KEYBOARD_E2E === '1';
@@ -92,6 +247,8 @@ const deskproDisk = {
   chs: [940, 6, 17, 512],
 } as const;
 const deskproVga4 = 'machines/pcx86/compaq/deskpro386/vga/4096kb';
+const deviceFloppyName = 'Device diagnostics';
+const opticalName = 'B5F5 data CD.iso';
 const dosScenarios = {
   at: {
     root: 'machines/pcx86/ibm/5170/cga/640kb/rev3/machine.xml',
@@ -185,6 +342,22 @@ const dosScenarios = {
     ...deskproDisk,
     root: `${deskproVga4}/keyboard-iso102/machine.xml`,
     name: 'COMPAQ DeskPro 386 ISO 102',
+    extension: true,
+  },
+  'b5f5-soundblaster': {
+    ...deskproDisk,
+    root: `${deskproVga4}/soundblaster/machine.xml`,
+    name: 'COMPAQ DeskPro 386 Sound Blaster',
+    extension: true,
+  },
+  'b5f5-atapi': {
+    root: 'machines/pcx86/ibm/5170/vga/2048kb/cdrom/machine.xml',
+    name: 'IBM AT VGA ATAPI',
+    dos: 'at',
+    templateId: 'at-type-2',
+    table: 'AT',
+    type: 2,
+    chs: [615, 4, 17, 512],
     extension: true,
   },
 } as const;
@@ -1012,6 +1185,7 @@ async function seedSoftware(
   floppyName = 'B5 reference DOS floppy',
   extra: readonly { name: string; bytes: Buffer; capacity: BrowserFloppyCapacity }[] = [],
   softwareRoot?: string,
+  opticalIso?: string,
 ) {
   async function record(
     kind: SaveBrowserSoftwareRecord['kind'],
@@ -1094,6 +1268,11 @@ async function seedSoftware(
       floppyName,
     );
     await writeFile(destination, dos);
+    if (opticalIso)
+      await copyFile(
+        opticalIso,
+        join(softwareRoot, title.name, release.name, distribution.name, set.name, opticalName),
+      );
     vi.setSystemTime(Date.now() + 65_000);
     try {
       const started = await admin.request({
@@ -1110,7 +1289,7 @@ async function seedSoftware(
           );
           expect(current.scans.find((entry) => entry.id === id)).toMatchObject({
             status: 'completed',
-            counts: { newItems: 1 },
+            counts: { newItems: opticalIso ? 2 : 1 },
           });
         },
         { timeout: 10_000 },
@@ -1517,11 +1696,11 @@ it.skipIf(!realDos && (!archive || !inventory))(
           const hardware = process.env.EMUCAT_CONSTRUCTION_EXTENSION_HARDWARE;
           if (!hardware) throw new Error('Supply the verified extension hardware package');
           const priorHardware = process.env.EMUCAT_CONSTRUCTION_PRIOR_HARDWARE;
-          if (priorHardware)
+          for (const prior of priorHardware?.split(';') ?? [])
             await importHardwareLibrary(
               context.pool,
               mediaRoot,
-              verifyHardwarePackage(await readFile(priorHardware)),
+              verifyHardwarePackage(await readFile(prior)),
             );
           await importHardwareLibrary(
             context.pool,
@@ -1772,12 +1951,31 @@ it.skipIf(!realDos && (!archive || !inventory))(
         )
           throw new Error('Expected the exact private IBM Diagnostics image');
         const extras = compaqMedia && isDeskpro ? await readCompaqMedia(compaqMedia) : [];
+        const deviceScenario =
+          dosMachine === 'b5f5-atapi'
+            ? 'optical'
+            : dosMachine === 'b5f5-soundblaster'
+              ? 'audio'
+              : null;
+        const deviceFloppy = process.env.EMUCAT_B5F5_GUEST_FLOPPY;
+        const opticalIso =
+          deviceScenario === 'optical' ? process.env.EMUCAT_B5F5_GUEST_ISO : undefined;
+        if ((deviceScenario && !deviceFloppy) || (deviceScenario === 'optical' && !opticalIso))
+          throw new Error(
+            'Supply the private device floppy and optical marker fixture for this scenario',
+          );
         await seedSoftware(
           admin,
           floppy,
           floppyName,
-          extras,
+          deviceScenario && deviceFloppy
+            ? [
+                ...extras,
+                { name: deviceFloppyName, bytes: await readFile(deviceFloppy), capacity: 360 },
+              ]
+            : extras,
           baseline ? undefined : join(mediaRoot, 'software-library'),
+          opticalIso,
         );
         if (baseline && builtCandidate) {
           expect(await baseline.migrate(context.database.options)).toMatchObject({ applied: [] });
@@ -1791,6 +1989,52 @@ it.skipIf(!realDos && (!archive || !inventory))(
         }
         browser = await launchChromium(tls);
         const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+        if (deviceScenario === 'audio') {
+          await page.addInitScript((origin) => {
+            const Audio = Reflect.get(globalThis, 'AudioContext');
+            if (Reflect.get(globalThis, 'location')?.origin !== origin || !Audio) return;
+            const create = Audio.prototype.createGain;
+            const peaks: (() => number)[] = [];
+            Reflect.set(globalThis, 'b5f5ReadAudioPeak', () =>
+              Math.max(0, ...peaks.map((read) => read())),
+            );
+            Audio.prototype.createGain = function (this: {
+              destination: unknown;
+              createAnalyser(): {
+                fftSize: number;
+                connect(target: unknown): void;
+                getFloatTimeDomainData(samples: Float32Array): void;
+              };
+            }) {
+              const gain = create.call(this);
+              const original = gain.connect.bind(gain);
+              Reflect.set(gain, 'connect', (target: unknown) => {
+                if (target !== this.destination) return original(target);
+                const analyser = this.createAnalyser();
+                analyser.fftSize = 1024;
+                analyser.connect(target);
+                peaks.push(() => {
+                  const samples = new Float32Array(analyser.fftSize);
+                  analyser.getFloatTimeDomainData(samples);
+                  return samples.reduce((peak, sample) => Math.max(peak, Math.abs(sample)), 0);
+                });
+                return original(analyser);
+              });
+              return gain;
+            };
+          }, runtime.origin);
+        }
+        const opticalReads: number[] = [];
+        if (opticalIso)
+          page.on('response', (response) => {
+            if (
+              response.status() === 206 &&
+              new URL(response.url()).pathname.endsWith('/optical')
+            ) {
+              const match = /^bytes (\d+)-/.exec(response.headers()['content-range'] ?? '');
+              if (match) opticalReads.push(Number(match[1]));
+            }
+          });
         const keyboardObserver = keyboardEvidence ? await observeRuntime(page) : undefined;
         const login = await page.request.post(`${appOrigin}/api/v1/auth/login`, {
           data: { username: 'admin', password: ADMIN_PASSWORD },
@@ -1810,11 +2054,24 @@ it.skipIf(!realDos && (!archive || !inventory))(
           await mediaBrowser
             .getByRole('combobox', { name: 'View', exact: true })
             .selectOption('images');
-          await mediaBrowser.getByRole(baseline ? 'button' : 'row', { name, exact: true }).click();
           const drive = mediaBrowser.getByRole('combobox', { name: /^Target drive/ });
           await drive.selectOption(index, { timeout: 5_000 });
+          await mediaBrowser.getByRole(baseline ? 'button' : 'row', { name, exact: true }).click();
           await mediaBrowser.getByRole('button', { name: 'Insert', exact: true }).click();
           await page.getByText(`${name} · write protected`).waitFor();
+        }
+        if (deviceScenario) {
+          await insert(deviceFloppyName, '1');
+          if (deviceScenario === 'optical') await insert(opticalName, 'optical');
+          await activate(deviceScenario === 'optical' ? 'Media Bay' : 'Display');
+          if (deviceScenario === 'audio')
+            await page
+              .getByRole('region', { name: 'Display', exact: true })
+              .locator('summary', { hasText: /^Audio$/ })
+              .press('Enter');
+          const output = process.env.EMUCAT_B5_DOS_EVIDENCE;
+          if (output)
+            await page.screenshot({ path: join(output, `${deviceScenario}-workbench.png`) });
         }
         if (isDeskpro && dosMachine !== 'deskpro') {
           expect(browserNvramTarget(launch)).toBeNull();
@@ -1919,7 +2176,71 @@ it.skipIf(!realDos && (!archive || !inventory))(
           personalMedia: personalE2e && dosMachine === 'at',
           crossVm,
           metrics,
+          ...(deviceScenario === 'optical' && { device: { kind: 'optical' as const } }),
+          ...(deviceScenario === 'audio' && {
+            device: {
+              kind: 'audio' as const,
+              waitForSignal: async (mode) => {
+                await activate('Display');
+                const display = page.getByRole('region', { name: 'Display', exact: true });
+                await display.locator('summary', { hasText: /^Audio$/ }).press('Enter');
+                const requestGesture = display.getByRole('button', {
+                  name: 'Enable Audio',
+                  exact: true,
+                });
+                const frame = page
+                  .frames()
+                  .find((frame) => frame.url().startsWith(`${runtime?.origin}/`));
+                if (!frame) throw new Error('The isolated audio frame is missing');
+                if (await requestGesture.isVisible()) {
+                  await requestGesture.click();
+                  const enable = frame.getByRole('button', {
+                    name: 'Enable guest audio',
+                    exact: true,
+                  });
+                  if (await enable.isVisible()) await enable.click();
+                }
+                await frame.waitForFunction(
+                  () => Number(Reflect.get(globalThis, 'b5f5ReadAudioPeak')?.()) > 0.02,
+                  undefined,
+                  { timeout: 12_000 },
+                );
+                const peak = await frame.evaluate(() =>
+                  Number(Reflect.get(globalThis, 'b5f5ReadAudioPeak')?.()),
+                );
+                expect(peak).toBeGreaterThan(0.02);
+                metrics[`${mode}Peak`] = peak;
+              },
+            },
+          }),
         });
+        if (opticalIso) {
+          expect(Math.max(...opticalReads)).toBeGreaterThan(500 * 1024 ** 2);
+          async function hashFile(path: string) {
+            const hash = createHash('sha256');
+            for await (const chunk of createReadStream(path)) hash.update(chunk);
+            return hash.digest('hex');
+          }
+          expect(
+            await hashFile(
+              join(
+                mediaRoot,
+                'software-library',
+                'Synthetic title',
+                'Synthetic release',
+                'Synthetic edition',
+                'Synthetic media set',
+                opticalName,
+              ),
+            ),
+          ).toBe(await hashFile(opticalIso));
+        }
+        if (deviceScenario && process.env.EMUCAT_B5_DOS_EVIDENCE) {
+          await activate('Display');
+          await page.screenshot({
+            path: join(process.env.EMUCAT_B5_DOS_EVIDENCE, `${deviceScenario}-cold-boot.png`),
+          });
+        }
         if (keyboardObserver) {
           const model = definition.components.find((part) => part.type === 'keyboard')?.model;
           if (model !== 'us83' && model !== 'us84' && model !== 'us101' && model !== 'iso102')

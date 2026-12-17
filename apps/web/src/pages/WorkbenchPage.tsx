@@ -12,6 +12,7 @@ import {
   browserSoftwareWorkbenchList,
   fetchBrowserLaunch,
   fetchWorkbenchLibraryDisk,
+  fetchWorkbenchOpticalBlock,
 } from '../api';
 import { useAuth } from '../auth';
 import { ErrorState, LoadingState } from '../components/States';
@@ -52,6 +53,7 @@ function libraryMember({
         : null,
       ...(chs?.success ? { chs: chs.data } : {}),
       capacity: image.availability === 'available' ? image.capacity : null,
+      opticalMountable: image.opticalMountable,
       availability: {
         available: 'Available',
         missing: 'The repository file is missing or unavailable',
@@ -125,10 +127,12 @@ function OwnedWorkbench({ vm, accountId }: { vm: BrowserVmIdentity; accountId: s
         nextOffset: initial.nextOffset,
         reference,
         readDisk: (disk, readSignal) => fetchWorkbenchLibraryDisk(vm, disk.id, disk, readSignal),
-        readPage: async (q, offset, pageSignal) => {
+        readOptical: (disc, offset, length, signal) =>
+          fetchWorkbenchOpticalBlock(vm, disc, offset, length, signal),
+        readPage: async (q, offset, pageSignal, format) => {
           const page = await browserSoftwareWorkbenchList(
             vm,
-            { ...(q ? { q } : {}), offset, limit: 50 },
+            { ...(q ? { q } : {}), ...(format && { format }), offset, limit: 50 },
             pageSignal,
           );
           return { members: page.items.map(libraryMember), nextOffset: page.nextOffset };

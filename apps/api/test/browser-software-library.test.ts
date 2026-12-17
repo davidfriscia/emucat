@@ -11,6 +11,7 @@ import {
   browserSoftwareRecordSchema,
   browserSoftwareWorkbenchPageSchema,
   browserLaunchSchema,
+  BROWSER_OPTICAL_UPLOAD_CHUNK_BYTES,
   type BrowserSoftwareGeometry,
   type BrowserSoftwareImport,
   type SaveBrowserSoftwareRecord,
@@ -23,7 +24,11 @@ import {
   SoftwareFilesystem,
 } from '../src/browser-library/software/filesystem.js';
 import { SoftwareScans } from '../src/browser-library/software/scans.js';
-import { getMountAsset, listMounts } from '../src/browser-library/software/store.js';
+import {
+  getMountAsset,
+  getOpticalAsset,
+  listMounts,
+} from '../src/browser-library/software/store.js';
 import { bindReference } from '../src/browser-workbench/reference-store.js';
 import {
   ADMIN_PASSWORD,
@@ -625,11 +630,23 @@ it('registers data ISO bytes in the existing hierarchy without enabling floppy m
     location: { availability: 'available', diagnostic: 'iso9660' },
     asset: { size: iso.length, sha256: digest(iso) },
   });
+  const [storedDiagnostic] = await context.pool.execute(
+    'SELECT diagnostic FROM browser_software_locations WHERE record_id = ?',
+    [registered.id],
+  );
+  expect(storedDiagnostic).toEqual([{ diagnostic: 'conventional' }]);
   expect((await catalogImages('Optical invalid.iso'))[0]?.location?.diagnostic).toBe(
     'unrecognized',
   );
   expect((await owner.get(`${vm}/${registered.id}`)).statusCode).toBe(422);
   expect((await anonymous.get(`${vm}/${registered.id}`)).statusCode).toBe(401);
+  expect((await owner.get(`${vm}/${registered.id}/optical`)).statusCode).toBe(404);
+  expect((await anonymous.get(`${vm}/${registered.id}/optical`)).statusCode).toBe(401);
+  const asset = await getOpticalAsset(context.pool, registered.id);
+  expect(asset.sha256).toBe(digest(iso));
+  await expect(
+    new SoftwareFilesystem(softwareRoot).readOptical(asset, 17 * 2048, 2048),
+  ).resolves.toEqual(iso.subarray(17 * 2048, 18 * 2048));
 
   await context.pool.execute(
     "UPDATE browser_software_locations SET diagnostic = 'unsupported' WHERE record_id = ?",
@@ -677,6 +694,42 @@ it('registers data ISO bytes in the existing hierarchy without enabling floppy m
     metadata: { mediaKind: 'optical', geometry: null, provenance: 'Synthetic fixture' },
     location: { diagnostic: 'iso9660' },
   });
+
+  const size = BROWSER_OPTICAL_UPLOAD_CHUNK_BYTES + 2048;
+  const large = Buffer.alloc(size);
+  iso.copy(large);
+  large.writeUInt32LE(size / 2048, 17 * 2048 + 80);
+  large.writeUInt32BE(size / 2048, 17 * 2048 + 84);
+  const start = await admin.request({
+    method: 'POST',
+    url: `${adminUrl}/sets/${setRecord.id}/optical-uploads`,
+    payload: {
+      filename: 'Chunked data disc.iso',
+      size,
+      revision: result.revision,
+      provenance: 'Chunked fixture',
+    },
+  });
+  expect(start.statusCode, start.body).toBe(201);
+  const { id } = start.json<{ id: string }>();
+  const uploadPath = `${adminUrl}/optical-uploads/${id}`;
+  const chunk = (offset: number, payload: Buffer) =>
+    admin.request({
+      method: 'PUT',
+      url: `${uploadPath}?offset=${offset}`,
+      headers: { 'content-type': 'application/octet-stream' },
+      payload,
+    });
+  const split = BROWSER_OPTICAL_UPLOAD_CHUNK_BYTES;
+  expect((await chunk(split, large.subarray(split))).statusCode).toBe(409);
+  expect((await chunk(0, large.subarray(0, split))).statusCode).toBe(204);
+  expect(await catalogImages('Chunked data disc')).toEqual([]);
+  expect((await chunk(split, large.subarray(split))).statusCode).toBe(201);
+  expect((await catalogImages('Chunked data disc'))[0]).toMatchObject({
+    metadata: { mediaKind: 'optical', provenance: 'Chunked fixture' },
+    asset: { size, sha256: digest(large) },
+  });
+  expect(digest(await readFile(join(directory, 'Chunked data disc.iso')))).toBe(digest(large));
 });
 
 it('incrementally inventories a filesystem tree, retains IDs, detects edits and preserves a renamed subtree', async () => {

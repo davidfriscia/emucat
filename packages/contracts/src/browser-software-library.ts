@@ -273,6 +273,7 @@ export const browserSoftwareMountImageSchema = summary.extend({
     'ambiguous',
   ]),
   compatibleDrives: z.literal([0, 1, 2, 3]).array().max(4),
+  opticalMountable: z.literal(true).optional(),
 });
 export const browserSoftwareMountItemSchema = z.strictObject({
   title: summary,

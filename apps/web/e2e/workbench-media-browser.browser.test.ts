@@ -566,6 +566,7 @@ it('shows distinct floppy and CD-ROM artwork at both sizes without changing driv
         width: 16,
         height: 16,
       });
+
       expect(
         await tool.locator(`.wb-media-properties svg[data-icon="${icon}"]`).boundingBox(),
       ).toMatchObject({ width: 64, height: 64 });
@@ -589,6 +590,49 @@ it('shows distinct floppy and CD-ROM artwork at both sizes without changing driv
     await tool.locator('summary', { hasText: 'Filters' }).click();
     await tool.getByRole('checkbox', { name: 'Compatible only' }).check();
     expect(await tool.getByRole('row', { name: 'Example data CD' }).count()).toBe(0);
+  } finally {
+    await page.close();
+  }
+});
+
+it('offers a distinct read-only CD-ROM bay and Motif audio controls on capable hardware', async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  try {
+    await page.goto(`${server.url}/?deviceFixture=1`);
+    const bay = page.getByRole('region', { name: 'Media Bay', exact: true });
+    await bay.getByRole('button', { name: 'Browse CDs' }).click();
+    const media = page.getByRole('region', { name: 'Media Browser', exact: true });
+    expect(await media.getByLabel('Target drive').inputValue()).toBe('optical');
+    expect(await media.getByRole('row', { name: 'Example data CD' }).isVisible()).toBe(true);
+    expect(await media.getByRole('row', { name: 'Diagnostics Disk 1' }).count()).toBe(0);
+    await media.getByRole('button', { name: 'Insert', exact: true }).click();
+    expect(await bay.getByLabel('CD-ROM media').textContent()).toContain(
+      'Example data CD · write protected',
+    );
+    expect(await bay.getByLabel('CD-ROM media').textContent()).not.toContain('active');
+    await page
+      .locator('.wb-taskbar')
+      .getByRole('button', { name: 'Media Bay', exact: true })
+      .click();
+    await shot(page, 'b5f5-optical-bay.png');
+    await bay.getByRole('button', { name: 'Eject CD-ROM' }).click();
+    expect(await bay.getByLabel('CD-ROM media').textContent()).toBe('Empty');
+
+    await page.locator('.wb-taskbar').getByRole('button', { name: 'Display', exact: true }).click();
+    const display = page.getByRole('region', { name: 'Display', exact: true });
+    const menu = display.locator('summary', { hasText: /^Audio$/ });
+    await menu.press('Enter');
+    await shot(page, 'b5f5-audio-menu.png');
+    await display.getByRole('menuitemcheckbox', { name: 'Mute' }).click();
+    await menu.press('Enter');
+    expect(
+      await display.getByRole('menuitemcheckbox', { name: 'Mute' }).getAttribute('aria-checked'),
+    ).toBe('true');
+    await page.reload();
+    await menu.press('Enter');
+    expect(
+      await display.getByRole('menuitemcheckbox', { name: 'Mute' }).getAttribute('aria-checked'),
+    ).toBe('true');
   } finally {
     await page.close();
   }

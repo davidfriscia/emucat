@@ -136,6 +136,24 @@ it('rejects path injection and links, stages without overwrites and refuses a st
   await expect(fs.inspect(observed, Infinity)).rejects.toMatchObject({ code: 'unstable_file' });
 });
 
+it('reads only bounded optical sectors against the cataloged fingerprint', async () => {
+  const relative = 'Collection/Release/Distribution/Set/Disc.iso';
+  const iso = iso9660Fixture();
+  const entry = { relative, fingerprint: await fs.place(relative, iso) };
+  await expect(fs.readOptical(entry, 17 * 2048, 4096)).resolves.toEqual(
+    iso.subarray(17 * 2048, 19 * 2048),
+  );
+  await expect(fs.readOptical(entry, 1, 2048)).rejects.toMatchObject({
+    code: 'invalid_optical_read',
+  });
+  await expect(fs.readOptical(entry, iso.length, 2048)).rejects.toMatchObject({
+    code: 'invalid_optical_read',
+  });
+  await writeFile(join(root, ...relative.split('/')), Buffer.alloc(iso.length, 0x5a));
+  await expect(fs.readOptical(entry, 0, 2048)).rejects.toMatchObject({
+    code: 'unstable_file',
+  });
+});
 it('uses a persistent civil day key, skipping repeated DST times and handling missing hours', () => {
   const settings = { enabled: true, localTime: '02:30', timeZone: 'Europe/Rome' };
   expect(nextSoftwareScan(settings, new Date('2026-03-29T00:00:00Z'), null)).toBe(

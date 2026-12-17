@@ -46,6 +46,10 @@ import {
   browserSoftwareScanReportSchema,
   browserSoftwareScanSettingsSchema,
   browserSoftwareWorkbenchPageSchema,
+  browserOpticalUploadSchema,
+  browserOpticalUploadIdSchema,
+  BROWSER_OPTICAL_UPLOAD_CHUNK_BYTES,
+  validBrowserOpticalRead,
   type BrowserSoftwareImport,
   type BrowserSoftwareKind,
   type BrowserSoftwareQuery,
@@ -619,8 +623,16 @@ async function fetchVerifiedBrowserBytes(
       'Browser media length or revision could not be verified',
     );
   }
-  const reader = response.body.getReader();
-  const bytes = new Uint8Array(expected.size);
+  const bytes = await readExactBrowserBytes(response.body, expected.size);
+  if ((await browserDigest(bytes)) !== expected.sha256) {
+    throw new ApiRequestError(502, 'browser_asset_invalid', 'Browser media could not be verified');
+  }
+  return bytes;
+}
+
+async function readExactBrowserBytes(body: ReadableStream<Uint8Array>, size: number) {
+  const reader = body.getReader();
+  const bytes = new Uint8Array(size);
   let length = 0;
   try {
     for (;;) {
@@ -640,9 +652,12 @@ async function fetchVerifiedBrowserBytes(
     await reader.cancel();
     reader.releaseLock();
   }
-  if (length !== expected.size || (await browserDigest(bytes.buffer)) !== expected.sha256) {
-    throw new ApiRequestError(502, 'browser_asset_invalid', 'Browser media could not be verified');
-  }
+  if (length !== size)
+    throw new ApiRequestError(
+      502,
+      'browser_asset_invalid',
+      'Browser media ended before its expected length',
+    );
   return bytes.buffer;
 }
 
@@ -711,6 +726,37 @@ export function fetchWorkbenchLibraryDisk(
   );
 }
 
+export async function fetchWorkbenchOpticalBlock(
+  vm: BrowserVmIdentity,
+  image: { id: string; size: number; sha256: string },
+  offset: number,
+  length: number,
+  signal: AbortSignal,
+) {
+  if (!validBrowserOpticalRead(image.size, offset, length))
+    throw new Error('Invalid optical block range');
+  const last = offset + length - 1;
+  const etag = `"${image.sha256}"`;
+  const response = await send(
+    `${relative(browserVmApiPath(vm))}/library/${encodeURIComponent(image.id)}/optical`,
+    { signal, headers: { range: `bytes=${offset}-${last}`, 'if-match': etag } },
+  );
+  if (
+    response.status !== 206 ||
+    !response.body ||
+    response.headers.get('content-range') !== `bytes ${offset}-${last}/${image.size}` ||
+    response.headers.get('etag') !== etag ||
+    response.headers.get('content-length') !== String(length)
+  ) {
+    await response.body?.cancel();
+    throw new ApiRequestError(
+      502,
+      'browser_asset_invalid',
+      'The optical block identity did not match',
+    );
+  }
+  return readExactBrowserBytes(response.body, length);
+}
 export function browserSoftwareAdminList(filters: BrowserSoftwareQuery, signal?: AbortSignal) {
   return requestJson(
     `/browser/software${queryString({ ...filters })}`,
@@ -719,6 +765,57 @@ export function browserSoftwareAdminList(filters: BrowserSoftwareQuery, signal?:
   );
 }
 
+export async function uploadBrowserOpticalImage(
+  set: { id: string; revision: number },
+  file: File,
+  provenance: string,
+  signal: AbortSignal,
+  progress: (bytes: number) => void,
+) {
+  const { id } = await requestJson(
+    `/browser/software/sets/${encodeURIComponent(set.id)}/optical-uploads`,
+    browserOpticalUploadIdSchema,
+    {
+      method: 'POST',
+      signal,
+      body: browserOpticalUploadSchema.parse({
+        filename: file.name,
+        size: file.size,
+        revision: set.revision,
+        ...(provenance.trim() && { provenance: provenance.trim() }),
+      }),
+    },
+  );
+  const url = `/browser/software/optical-uploads/${encodeURIComponent(id)}`;
+  let committed = false;
+  try {
+    for (let offset = 0; offset < file.size;) {
+      const end = Math.min(file.size, offset + BROWSER_OPTICAL_UPLOAD_CHUNK_BYTES);
+      const response = await send(`${url}?offset=${offset}`, {
+        method: 'PUT',
+        bytes: file.slice(offset, end),
+        signal,
+      });
+      if (response.status !== (end === file.size ? 201 : 204))
+        throw new ApiRequestError(
+          502,
+          'optical_upload_invalid',
+          'Unexpected optical upload response',
+        );
+      offset = end;
+      committed = offset === file.size;
+      progress(offset);
+    }
+  } finally {
+    if (!committed) {
+      try {
+        await send(url, { method: 'DELETE', signal: AbortSignal.timeout(3000) });
+      } catch {
+        // The server expires abandoned staging files; preserve the primary upload error.
+      }
+    }
+  }
+}
 export function saveBrowserSoftwareRecord(body: SaveBrowserSoftwareRecord) {
   return requestJson('/browser/software/records', browserSoftwareRecordSchema, {
     method: 'POST',

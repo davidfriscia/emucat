@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import {
   browserFloppyCapacity,
+  BROWSER_OPTICAL_MAX_BYTES,
   BROWSER_SOFTWARE_MAX_SET_ITEMS,
   PCJS_REFERENCE_BYTES,
   browserSoftwareRecordSchema,
@@ -74,6 +75,14 @@ function decode<T>(data: T | string): T {
 
 function asRecord(row: RecordRow, items: BrowserSoftwareSetItem[] = []): BrowserSoftwareRecord {
   const { id, kind, name, status, revision } = row;
+  const metadata = decode<object>(row.metadata);
+  const diagnostic =
+    row.diagnostic === 'conventional' &&
+    kind === 'image' &&
+    'format' in metadata &&
+    metadata.format === 'iso'
+      ? 'iso9660'
+      : row.diagnostic;
   return browserSoftwareRecordSchema.parse({
     id,
     kind,
@@ -81,7 +90,7 @@ function asRecord(row: RecordRow, items: BrowserSoftwareSetItem[] = []): Browser
     status,
     revision,
     parentId: row.parent_id,
-    metadata: decode(row.metadata),
+    metadata,
     ...(kind === 'set' ? { items } : {}),
     ...(kind === 'image'
       ? {
@@ -91,7 +100,7 @@ function asRecord(row: RecordRow, items: BrowserSoftwareSetItem[] = []): Browser
                 location: {
                   relativePath: row.relativePath,
                   availability: row.availability,
-                  diagnostic: row.diagnostic,
+                  diagnostic,
                   firstSeen: row.firstSeen.toISOString(),
                   lastSeen: row.lastSeen.toISOString(),
                   modifiedMs: decodeFingerprint(row.fingerprint)?.modifiedMs,
@@ -498,6 +507,7 @@ async function mountImage(
   fs: SoftwareFilesystem,
   row: MountImageRow,
   drives: DriveGeometries,
+  optical: boolean,
 ): Promise<BrowserSoftwareMountImage> {
   const { format, geometry, originalFilename } = decode<Image['metadata']>(row.metadata);
   const { sha256 } = row;
@@ -505,6 +515,7 @@ async function mountImage(
   const compatibility = floppyCompatibility(row, drives);
   const { compatibleDrives } = compatibility;
   const capacity = compatibleDrives.length ? compatibility.capacity : null;
+  const opticalMountable = optical && isOpticalData(row);
   const availability =
     row.availability === 'modified'
       ? 'modified'
@@ -514,7 +525,7 @@ async function mountImage(
           ? 'unrecognized'
           : row.diagnostic === 'ambiguous' || row.diagnostic === 'inconsistent'
             ? 'ambiguous'
-            : !capacity
+            : !capacity && !opticalMountable
               ? 'incompatible'
               : await fs.fileFingerprint(row.relativePath).then(
                   (fingerprint) => {
@@ -545,6 +556,7 @@ async function mountImage(
     capacity,
     availability,
     compatibleDrives,
+    ...(opticalMountable && availability === 'available' && { opticalMountable: true as const }),
     sha256,
     size,
   };
@@ -554,6 +566,7 @@ async function mountItem(
   fs: SoftwareFilesystem,
   row: MountRow,
   drives: DriveGeometries,
+  optical: boolean,
 ): Promise<BrowserSoftwareMountItem> {
   return {
     title: { id: row.titleId, name: row.titleName },
@@ -561,7 +574,7 @@ async function mountItem(
     distribution: { id: row.distributionId, name: row.distributionName, language: row.language },
     set: { id: row.setId, name: row.setName },
     item: { id: row.itemId, ordinal: row.ordinal, label: row.label },
-    image: await mountImage(fs, row, drives),
+    image: await mountImage(fs, row, drives, optical),
   };
 }
 
@@ -594,6 +607,7 @@ export async function listMounts(
   query: Query,
   reference: BrowserSoftwareMountItem | null,
   drives: DriveGeometries,
+  optical = false,
 ): Promise<BrowserSoftwareWorkbenchPage> {
   const { limit, offset } = pageOptions(query);
   const filters: string[] = [];
@@ -628,7 +642,9 @@ export async function listMounts(
     [...params, limit + 1, offset],
   );
   const fs = typeof root === 'string' ? new SoftwareFilesystem(root) : root;
-  const items = await Promise.all(rows.slice(0, limit).map((row) => mountItem(fs, row, drives)));
+  const items = await Promise.all(
+    rows.slice(0, limit).map((row) => mountItem(fs, row, drives, optical)),
+  );
   return {
     items,
     nextOffset: nextOffset(offset, limit, rows.length),
@@ -673,4 +689,28 @@ export async function getMountAsset(
     );
   }
   return { sha256: row.sha256, size: Number(row.size), relativePath: row.relativePath };
+}
+
+function isOpticalData(row: MountImageRow) {
+  const { mediaKind, format } = decode<Image['metadata']>(row.metadata);
+  return (
+    mediaKind === 'optical' &&
+    format === 'iso' &&
+    (row.diagnostic === 'conventional' || row.diagnostic === 'iso9660') &&
+    Number(row.size) <= BROWSER_OPTICAL_MAX_BYTES
+  );
+}
+
+export async function getOpticalAsset(pool: Pool, imageId: string) {
+  const [[row]] = await pool.execute<MountRow[]>(`${mountSelect} WHERE image.id = ? LIMIT 1`, [
+    imageId,
+  ]);
+  if (!row) throw notFound();
+  const size = Number(row.size);
+  if (!isOpticalData(row))
+    throw new ApiError(422, 'software_incompatible', 'A supported ISO 9660 image is required.');
+  const fingerprint = decodeFingerprint(row.fingerprint);
+  if (row.availability !== 'available' || !fingerprint || fingerprint.size !== size)
+    throw new ApiError(409, 'software_media_unavailable', 'Reconcile the software image first.');
+  return { sha256: row.sha256, relative: row.relativePath, fingerprint };
 }

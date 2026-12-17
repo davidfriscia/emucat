@@ -163,7 +163,7 @@ export async function reconcileHistoricalInventory(
     if (
       current.sourceRevision !== provenance.commit ||
       current.evidenceSha256 !== sha256(JSON.stringify(evidence)) ||
-      stored.some((row) => row.tupleId !== tupleId)
+      stored.some((row) => row.sourceRevision === provenance.commit && row.tupleId !== tupleId)
     )
       return {
         association: 'conflicting-evidence',

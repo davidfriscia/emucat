@@ -2,6 +2,8 @@ import {
   BROWSER_SOFTWARE_MAX_BATCH_BYTES,
   BROWSER_SOFTWARE_MAX_BATCH_FILES,
   BROWSER_SOFTWARE_MAX_IMAGE_BYTES,
+  BROWSER_OPTICAL_MAX_BYTES,
+  validBrowserOpticalRead,
   browserSoftwareGeometrySchema,
   browserSoftwareImportSchema,
   saveBrowserSoftwareRecordSchema,
@@ -12,9 +14,9 @@ import {
   type BrowserSoftwareRecord,
   type SaveBrowserSoftwareRecord,
 } from '@emucat/contracts';
-import { useId, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { ZodError } from 'zod';
-import { ApiRequestError } from '../api';
+import { ApiRequestError, uploadBrowserOpticalImage } from '../api';
 import { FormError } from '../components/States';
 
 interface Field {
@@ -314,6 +316,90 @@ const conflictMessages = {
   invalid_format: 'The file does not match its declared format or media kind.',
 };
 
+function OpticalImportForm({
+  set,
+  onDone,
+  onCancel,
+}: {
+  set: Extract<BrowserSoftwareRecord, { kind: 'set' }>;
+  onDone: () => void;
+  onCancel: () => void;
+}) {
+  const [file, setFile] = useState<File | null>(null);
+  const [sent, setSent] = useState<number | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  const running = useRef<AbortController | null>(null);
+  useEffect(() => () => running.current?.abort(), []);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!file || running.current) return;
+    if (!validBrowserOpticalRead(file.size, 0, 2048)) {
+      setError(new Error('Choose a data image with 2,048-byte sectors within the ISO size limit.'));
+      return;
+    }
+    const form = new FormData(event.currentTarget);
+    const controller = new AbortController();
+    running.current = controller;
+    setError(null);
+    setSent(0);
+    try {
+      await uploadBrowserOpticalImage(
+        set,
+        file,
+        String(form.get('provenance') ?? ''),
+        controller.signal,
+        setSent,
+      );
+      if (!controller.signal.aborted) onDone();
+    } catch (failure) {
+      if (!controller.signal.aborted) setError(failure);
+    } finally {
+      running.current = null;
+      if (!controller.signal.aborted) setSent(null);
+    }
+  }
+
+  return (
+    <form className="card card-body mb-3" onSubmit={(event) => void submit(event)}>
+      <h2 className="h5">Upload CD-ROM ISO to {set.name}</h2>
+      <p>
+        Data images up to {BROWSER_OPTICAL_MAX_BYTES / 1024 ** 3} GiB. Content is verified before
+        publication.
+      </p>
+      <SoftwareFormError error={error} />
+      <fieldset disabled={sent !== null}>
+        <label className="form-label d-block">
+          CD-ROM image
+          <input
+            className="form-control"
+            type="file"
+            required
+            onChange={(event) => setFile(event.target.files?.[0] ?? null)}
+          />
+        </label>
+        <label className="form-label d-block">
+          Provenance (optional)
+          <input className="form-control" name="provenance" maxLength={2000} />
+        </label>
+        <button type="submit" className="btn btn-primary" disabled={!file}>
+          Upload ISO
+        </button>
+      </fieldset>
+      {sent !== null && file && (
+        <progress aria-label="ISO upload progress" value={sent} max={file.size} />
+      )}
+      <button
+        type="button"
+        className="btn btn-outline-secondary align-self-start mt-2"
+        onClick={onCancel}
+      >
+        Cancel
+      </button>
+    </form>
+  );
+}
+
 export function SoftwareImportForm({
   set,
   onImport,
@@ -331,6 +417,7 @@ export function SoftwareImportForm({
   const [prepared, prepare] = useState<BrowserSoftwareImport | null>(null);
   const [report, setReport] = useState<BrowserSoftwareImportResult | null>(null);
   const [newCollection, setNewCollection] = useState(false);
+  const [useOptical, setUseOptical] = useState(false);
   const invalidate = () => {
     prepare(null);
     setReport(null);
@@ -408,6 +495,8 @@ export function SoftwareImportForm({
     }
   };
 
+  if (set && useOptical) return <OpticalImportForm set={set} onDone={onDone} onCancel={onCancel} />;
+
   return (
     <form
       className="card card-body mb-3"
@@ -415,6 +504,16 @@ export function SoftwareImportForm({
       onSubmit={(event) => void preview(event)}
     >
       <h2 className="h5">Upload images{set ? ` to ${set.name}` : ''}</h2>
+      {set && (
+        <button
+          type="button"
+          className="btn btn-outline-secondary align-self-start mb-2"
+          disabled={busy}
+          onClick={() => setUseOptical(true)}
+        >
+          Upload CD-ROM ISO instead
+        </button>
+      )}
       <p>
         Format and geometry are detected automatically. New releases are published privately; upload
         filenames become repository filenames.

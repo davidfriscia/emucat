@@ -64,9 +64,12 @@ export async function attachReviewedDefinition(
     `SELECT rt.profile_id AS profileId, rt.revision, rt.tuple_id AS tupleId
      FROM browser_hardware_revision_tuples rt
      JOIN browser_hardware_tuples t ON t.id = rt.tuple_id
+     JOIN browser_hardware_profiles p ON p.id = rt.profile_id
+     JOIN browser_hardware_imports i ON i.package_sha256 = p.package_sha256
      WHERE BINARY JSON_VALUE(t.evidence, '$.source') = BINARY ?
+       AND BINARY COALESCE(JSON_VALUE(t.evidence, '$.sourceCommit'), i.source_commit) = BINARY ?
      LIMIT 513 FOR UPDATE`,
-    [definition.source.root],
+    [definition.source.root, definition.source.revision],
   );
   const membershipKey = (row: typeof attach) => `${row.profileId}:${row.revision}:${row.tupleId}`;
   const reviewed = new Set(review.inventory.map(({ membership }) => membershipKey(membership)));

@@ -105,7 +105,11 @@ const profileSchema = z.strictObject({
   }),
   budgets: budgetsSchema,
   operations: names,
-  conditionalOperations: z.strictObject({ mouse: z.literal('peripheral.mouse') }),
+  conditionalOperations: z.strictObject({
+    mouse: z.literal('peripheral.mouse'),
+    audio: z.literal('audio.soundblaster.sb2').optional(),
+    mountOptical: z.literal('optical.atapi.secondary-pio').optional(),
+  }),
   media: z.strictObject({
     explicitEmptySlots: z.literal(true),
     floppyReadOnly: z.literal(true),
@@ -209,6 +213,16 @@ export async function evaluatePcx86Capability(raw: unknown, profile: Authenticat
       'missing_capability',
       `The runtime lacks required capabilities: ${missing.join(', ')}.`,
     );
+  if (
+    definition.capabilities.includes('audio.soundblaster.sb2') &&
+    profile.conditionalOperations.audio !== 'audio.soundblaster.sb2'
+  )
+    return refuse('missing_capability', 'The runtime does not expose Sound Blaster audio control.');
+  if (
+    definition.capabilities.includes('optical.atapi.secondary-pio') &&
+    profile.conditionalOperations.mountOptical !== 'optical.atapi.secondary-pio'
+  )
+    return refuse('missing_capability', 'The runtime does not expose ATAPI media mounting.');
   const parts = definition.components;
   const find = <T extends Pcx86Component['type']>(type: T) =>
     parts.find((part): part is Extract<Pcx86Component, { type: T }> => part.type === type);

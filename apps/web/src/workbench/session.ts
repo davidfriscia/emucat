@@ -18,6 +18,8 @@ import {
 } from '../api';
 import {
   geometryBytes,
+  type AudioPlayback,
+  type AudioPreference,
   type DriveIndex,
   type Floppy,
   type MachineInput,
@@ -55,6 +57,25 @@ import {
   type NvramSelection,
   type NvramSources,
 } from './nvram';
+
+const audioPreferenceKey = 'emucat.workbench.audio';
+function preferredAudio(): AudioPreference {
+  try {
+    const saved: AudioPreference | null = JSON.parse(
+      localStorage.getItem(audioPreferenceKey) ?? 'null',
+    );
+    if (
+      typeof saved?.muted === 'boolean' &&
+      Number.isInteger(saved.volume) &&
+      saved.volume >= 0 &&
+      saved.volume <= 100
+    )
+      return { muted: saved.muted, volume: saved.volume };
+  } catch {
+    // Audio preferences are optional browser-local state.
+  }
+  return { muted: false, volume: 100 };
+}
 
 type State =
   'Ready' | 'Starting' | 'Running' | 'Paused' | 'Stopping' | 'Stopped' | 'Faulted' | 'Closed';
@@ -144,6 +165,13 @@ export function useWorkbenchSession(
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState('');
   const [fault, setFault] = useState('');
+  const hasSound =
+    'kind' in launch && launch.definition.components.some(({ type }) => type === 'soundblaster');
+  const [audioPreference, setAudioPreference] = useState(preferredAudio);
+  const [audioPlayback, setAudioPlayback] = useState<AudioPlayback | null>(null);
+  const hasOptical =
+    'kind' in launch && launch.definition.components.some(({ type }) => type === 'atapi');
+  const [opticalMember, setOpticalMember] = useState<CollectionMember | null>(null);
   const [preview, setPreview] = useState<Blob | null>(null);
   const [storageRows, setStorageRows] = useState<StorageRow[]>([]);
   const [storageSource, setStorageSource] = useState<DiskSource | null>(null);
@@ -756,6 +784,9 @@ export function useWorkbenchSession(
           await legacy.initialize({ ...image, bays: [floppies[0] ?? null, floppies[1] ?? null] });
           current = legacy;
         }
+        if (hasSound) await applyAudio(current, audioPreference, signal);
+        if (opticalMember && current.mountOptical)
+          await current.mountOptical(opticalMedium(opticalMember, signal));
         const next = await current.start();
         if (!next.running || next.aborted) throw new Error('The emulator did not start');
         if (!signal.aborted) {
@@ -770,10 +801,67 @@ export function useWorkbenchSession(
     }, state);
   }
 
+  function opticalMedium(member: CollectionMember | null, lifecycle: AbortSignal) {
+    if (!member) return null;
+    const read = library.readOptical;
+    if (!read || !member.disk.opticalMountable)
+      throw new WorkbenchRefusal('Select an available CD-ROM data image.');
+    const { disk } = member;
+    return {
+      id: disk.id,
+      size: disk.size,
+      read: (offset: number, length: number, signal: AbortSignal) =>
+        read(disk, offset, length, AbortSignal.any([signal, lifecycle])),
+      onError: (error: unknown) => {
+        if (!lifecycle.aborted)
+          setMessage(error instanceof Error ? `CD-ROM: ${error.message}` : 'CD-ROM read failed.');
+      },
+    };
+  }
+
+  function changeOptical(member: CollectionMember | null) {
+    if (!hasOptical || (member && !member.disk.opticalMountable)) return;
+    asynchronous(async (signal) => {
+      const current = adapter.current;
+      if (current?.mountOptical) {
+        const next = await current.mountOptical(opticalMedium(member, signal));
+        if (signal.aborted) return;
+        setStatus(next);
+      }
+      setOpticalMember(member);
+    }, state);
+  }
+
+  async function applyAudio(
+    current: WorkbenchAdapter,
+    preference: AudioPreference,
+    signal: AbortSignal,
+  ) {
+    if (!current.setAudio) throw new Error('No verified Sound Blaster audio control is available.');
+    const result = await current.setAudio(preference);
+    if (adapter.current === current && !signal.aborted) setAudioPlayback(result);
+  }
+
+  function changeAudio(preference: AudioPreference) {
+    if (!hasSound || operation.current) return;
+    setAudioPreference(preference);
+    try {
+      localStorage.setItem(audioPreferenceKey, JSON.stringify(preference));
+    } catch {
+      setMessage('Audio settings apply to this session but could not be saved.');
+    }
+    const current = adapter.current;
+    if (current && (state === 'Running' || state === 'Paused'))
+      asynchronous((signal) => applyAudio(current, preference, signal), state);
+  }
+
   function run(command: 'pause' | 'resume' | 'reset') {
     if (state !== 'Running' && state !== 'Paused') return;
     asynchronous(async (signal) => {
-      const next = await adapter.current?.[command]();
+      const current = adapter.current;
+      if (current && hasSound && command === 'resume')
+        await applyAudio(current, audioPreference, signal);
+      const next = await current?.[command]();
       if (
         !next ||
         next.aborted ||
@@ -1396,6 +1484,10 @@ export function useWorkbenchSession(
     cancelSave: () => saveCancellation.current?.abort(),
     message,
     fault,
+    audio: hasSound
+      ? { preference: audioPreference, playback: audioPlayback, change: changeAudio }
+      : null,
+    optical: hasOptical ? { member: opticalMember, change: changeOptical } : null,
     preview,
     storageRows,
     storageSource,

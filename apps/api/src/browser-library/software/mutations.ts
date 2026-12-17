@@ -3,6 +3,7 @@ import type { BrowserSoftwareKind, SaveBrowserSoftwareRecord } from '@emucat/con
 import type { FastifyBaseLogger } from 'fastify';
 import type { Pool, RowDataPacket } from 'mysql2/promise';
 import { withTransaction } from '../../db/pool.js';
+import { storedDetectionDiagnostic } from './detection.js';
 import { ApiError } from '../../errors.js';
 import { validGeometry } from './assets.js';
 import { imageMetadata, markSeen } from './catalog.js';
@@ -358,7 +359,7 @@ export async function reconcileMedia(
       [sha256, JSON.stringify(metadata), id],
     );
     await db.execute('UPDATE browser_software_locations SET diagnostic = ? WHERE record_id = ?', [
-      detection.diagnostic,
+      storedDetectionDiagnostic(detection.diagnostic),
       id,
     ]);
     await markSeen(db, id, fingerprint, 'available');

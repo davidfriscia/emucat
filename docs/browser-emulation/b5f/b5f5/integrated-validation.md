@@ -1,9 +1,9 @@
-# B5f.5 — Integrated checkpoint validation
+# B5f.5 — Integrated candidate validation
 
-This is a non-activating application increment. Two different construction
-components were projected and manually probed against the native source, but
-neither was enabled in an EmuCat runtime. It is not a completion or release
-qualification for B5f.5.
+The first checkpoints projected both construction components without changing
+the runtime. The combined candidate now exercises both devices through the
+isolated ABI 3 runtime and EmuCat. It stays separate from the installed pin
+until the exact retained-scope campaign and managed cutover are verified.
 
 ## Baseline and capability matrix
 
@@ -15,14 +15,18 @@ The published `pcx86-emucat-abi3-b5f4` tag resolved instead to
 not an ancestor of the fork's unrelated `origin/develop` tip. The local
 archive matched the tracked SHA-256
 `dccc9c4951f77e75f5b9985a1cf634d6a008216431f3b243a01e1e73e51a7ab4`.
-No PCjs branch, tag, artifact, or shared pin was changed.
+The local fork was fast-forwarded to that tag and the candidate was built
+from its descendant `39729bd4e0ee2070147e4c0e76feb2de1f5f862c`.
+Two independent Windows builds produced the same 704,000-byte archive,
+SHA-256 `178bcba9caaf38221edd1fda8dad76c5a87e1765229d37a4a3d9e13edf76f97f`,
+with capability profile `02a9dc1b9193bc3f2d806870393c3d457f4eedf5f56683630ca42409a071b4c5`.
 
 | Capability | Offline construction | Native PCjs evidence | EmuCat ABI 3 / Workbench |
 | --- | --- | --- | --- |
-| `audio.soundblaster.sb2` | Closed SB2 resource tuple, IRQ collision check | Measured PCM DMA and OPL output in a browser source probe | Existing profile refuses it. No device activation, audio preferences, or new qualification. |
-| `optical.atapi.secondary-pio` | Independent secondary controller and empty CD-ROM drive | Original PC-DOS 3.30 listed the CD directory; source probe measured bounded partial reads, replacement and eject | Existing profile refuses it. No Drive Bay selection, media bridge, or new qualification. |
-| ISO 9660 data | Not part of hardware identity | Short packet/range probes, separate from ISO filesystem validation | Content census, small upload, and read-only Motif Media Browser metadata. Not mountable or eligible for writable copies. |
-| Existing devices | Existing definition bytes and digests unchanged | Existing artifact unchanged | No ABI 2, ABI 3 wire, migration, Windows Agent, archive, guest persistence, or existing binding changes. |
+| `audio.soundblaster.sb2` | Closed SB2 resource tuple, IRQ collision check | Measured DMA PCM and OPL output in the source probe; compiled OPL signal and lifecycle | Real PC-DOS measured independent digital and OPL output; Motif controls are app preferences. Windows 95 remains unverified. |
+| `optical.atapi.secondary-pio` | Independent secondary controller and empty CD-ROM drive | Original PC-DOS 3.30 listed the CD directory; compiled runtime read through a dedicated private port and ejected without exporting the disc | Drive Bay and Media Browser use separate optical state. The disposable DOS guest used VIDE-CDD and MSCDEX, read near/far markers, and copied a marker to its Server-saved HDD. |
+| ISO 9660 data | Not part of hardware identity | Not mounted as writable or exported | Bounded content census, chunked upload and authenticated sector ranges. No optical working copy or external runtime-origin media. |
+| Existing devices | Existing definitions and binding digests unchanged | Existing ABI 2 and B5f.4 artifacts unchanged | ABI 3 commands are conditional and additive. No database migration, Windows Agent, archive, or HDD/floppy persistence envelope changes. |
 
 ## Validation
 
@@ -47,17 +51,31 @@ image in 2.507 s on this workstation. The sampled Node RSS increase was about
 not an installed disc or a guest-performance benchmark. The native range
 probe is detailed in the [optical report](optical-report.md).
 
+The guest test used a real ISO 9660 image with independently generated markers at
+LBAs 31 and 332,832. A separate private API upload of that **681,949,184-byte**
+image used 82 bounded chunks in 6.932 seconds with about 65.7 MiB sampled RSS
+growth. Its installed SHA-256 matched
+`afbcec661fe7407c3bfecdfa804185ac318e1d570df134b4fa6fbfcbb909ce45`.
+These are local measurements, not public edge throughput guarantees.
+
+The exact candidate passed the fork's construction, protocol, NVRAM and
+isolated-browser suites, excluding only unconfigured optional fixtures. The API
+end-to-end test against a verified candidate accepted aligned HTTP 206 reads
+for an exact approved binding and rejected bad ranges, stale identities and
+cross-origin or anonymous requests. A separate test verified both real DOS
+guests, and the retained firmware observers produced eight passing L2 and eight
+passing BIOS bootstrap records on the candidate.
+
 The session's `workbench\optical-data-cd.png` is a live Chromium capture of
 the Workbench Inspector with synthetic catalog data; SHA-256
 `cb29cca40fcaf09f62faaa2fa49fda320ad16bd056dea1a4a611d83cfa455847`.
 `b5f5-device-probe.cjs` holds the local playback and packet probe. The public
 PCjs DOS/Windows screenshots are separate from EmuCat and not tracked.
 
-The new-device Workbench path, Windows 95 PCM/OPL drivers, authenticated CD
-block delivery, large browser upload, and new-device cold-boot saves were
-not validated. No new firmware packages or reviews were generated; no
-historical qualification was promoted. The MARS cutover against a populated
-catalog was not rehearsed for these devices. See the [release gate](mars-handoff.md).
+The Windows 95 installation/driver path and larger COMPAQ Type-4 HDD were
+not validated. No historical qualification was copied to the new artifact.
+The private catalog packages were generated at the new runtime source and
+rehearsed against the existing B3/B5f imports. See the [release gate](mars-handoff.md).
 
 For the combined runtime, keep Sound Blaster gain separate from the guest
 DSP/mixer and preserve the PC Speaker path. Test explicit activation in the
