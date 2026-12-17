@@ -73,7 +73,11 @@ The B5f.5a offline extension admits one `soundblaster` component (`sb2`, port `0
 DMA 1), separate from the chipset's PC speaker. Parallel adapters 1 and 2 conflict with its
 IRQ. It adds `audio.soundblaster.sb2` to the exact required capability set, not to an existing
 runtime profile. Older verifiers still reject new components rather than silently dropping them.
-Other overlays, optical, FPU and test-controller topology are not supported.
+The B5f.5b offline extension admits a secondary PIO `atapi` controller with one
+empty type-0 CD-ROM drive at position 0. It is not a hard disk, does not take a CHS
+constraint, and may coexist with a primary AT PIO HDD controller and the FDC.
+`optical.atapi.secondary-pio` is required independently of the HDD and FDC capabilities.
+Other optical interfaces, overlays, FPU and test-controller topology are not supported.
 
 Firmware entries are **uses**, not library assets. The parent source repository/revision plus exact relative
 path, role and original format identify the source. A source may supply expected `originalSha256` and

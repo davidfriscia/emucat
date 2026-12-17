@@ -552,7 +552,7 @@ it('preserves Workbench chrome interactions and exact display geometry', async (
   }
 });
 
-it('shows distinct PC floppy artwork at both sizes without changing drive eligibility', async () => {
+it('shows distinct floppy and CD-ROM artwork at both sizes without changing drive eligibility', async () => {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   try {
     await page.goto(`${server.url}/?mediaBrowser=1`);
@@ -577,6 +577,18 @@ it('shows distinct PC floppy artwork at both sizes without changing drive eligib
     await tool.getByRole('button', { name: 'Companion Disks', exact: true }).click();
     await check('Companion Disk 2', 'floppy-35', 'floppy-720-kib.png');
     expect(await insert.isDisabled()).toBe(true);
+
+    await tool.getByRole('button', { name: 'Optical example', exact: true }).click();
+    await check('Example data CD', 'optical', 'optical-data-cd.png');
+    expect(await tool.getByText('ISO (CD-ROM)', { exact: true }).isVisible()).toBe(true);
+    expect(await tool.locator('.wb-media-properties').getByText('650 MiB').isVisible()).toBe(true);
+    expect(await insert.isDisabled()).toBe(true);
+    expect(await tool.getByRole('button', { name: 'Create Writable Copy' }).isDisabled()).toBe(
+      true,
+    );
+    await tool.locator('summary', { hasText: 'Filters' }).click();
+    await tool.getByRole('checkbox', { name: 'Compatible only' }).check();
+    expect(await tool.getByRole('row', { name: 'Example data CD' }).count()).toBe(0);
   } finally {
     await page.close();
   }

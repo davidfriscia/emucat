@@ -559,6 +559,7 @@ export function BrowserSoftwareLibraryPage() {
                             {
                               conventional: 'Conventional RAW geometry',
                               bpb: 'Geometry detected from BPB',
+                              iso9660: 'ISO 9660 data volume detected',
                               ambiguous: 'Ambiguous geometry',
                               inconsistent: 'Inconsistent image',
                               unsupported: 'Recognized, unsupported format',

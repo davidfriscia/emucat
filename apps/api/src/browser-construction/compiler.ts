@@ -529,16 +529,11 @@ export function compilePcx86Definition(
     });
     if (rom) components.push(rom);
   }
-  function hdc(
+  function projectStorageController(
     part: XmlNode,
     chipset: ReturnType<typeof projectChipset> | undefined,
   ): Pcx86Component {
     const identity = base(part);
-    const model = known(part, part.attrs.type ?? 'XT', ['XT', 'AT'] as const);
-    if (!part.attrs.type) remember(identity, 'model');
-    if (!chipset)
-      return fail(part, 'missing_parameter', 'Hard disk table requires a resolved chipset.');
-    const table = model === 'XT' ? 'XT' : chipset.model === 'deskpro386' ? 'COMPAQ' : 'AT';
     const raw = part.attrs.drives ?? '[]';
     // Reviewed flat data only: two small objects; no comments, nested values or expressions.
     if (!/^\[\s*(?:\{[^{}[\]]{0,512}\}(?:\s*,\s*\{[^{}[\]]{0,512}\})?)?\s*\]$/.test(raw))
@@ -562,6 +557,21 @@ export function compilePcx86Definition(
       );
     if (drives.data.some((drive) => drive.path !== undefined)) ignore(part, 'demo-mount');
     if (part.attrs.discs) ignore(part, 'external-library');
+    if (part.attrs.type === 'ATAPI' || part.attrs.type === 'ATAPI2') {
+      if (drives.data.length !== 1 || drives.data[0]?.type !== 0)
+        fail(part, 'unsupported_optical_drive', 'Expected one type-0 ATAPI CD-ROM drive.');
+      return {
+        ...identity,
+        type: 'atapi',
+        interface: 'secondary-pio',
+        drive: { index: 0, model: 'pcx86-cdrom', empty: 'no-medium' },
+      };
+    }
+    const model = known(part, part.attrs.type ?? 'XT', ['XT', 'AT'] as const);
+    if (!part.attrs.type) remember(identity, 'model');
+    if (!chipset)
+      return fail(part, 'missing_parameter', 'Hard disk table requires a resolved chipset.');
+    const table = model === 'XT' ? 'XT' : chipset.model === 'deskpro386' ? 'COMPAQ' : 'AT';
     remember(identity, 'table', 'engine-derived');
     return {
       ...identity,
@@ -744,13 +754,7 @@ export function compilePcx86Definition(
           break;
         }
         case 'hdc':
-          if (part.attrs.type === 'ATAPI')
-            fail(
-              part,
-              'unsupported_component',
-              'Optical ATAPI is not in the reviewed hard-disk model.',
-            );
-          components.push(hdc(part, chipset));
+          components.push(projectStorageController(part, chipset));
           break;
         case 'soundblaster':
           components.push({

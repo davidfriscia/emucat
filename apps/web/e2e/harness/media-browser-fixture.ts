@@ -72,5 +72,30 @@ export function mediaBrowserFixture(sha256: string, largeDigest: string): Collec
       companion,
       true,
     ),
+    {
+      id: 'optical-fixture',
+      disk: {
+        id: 'optical-fixture',
+        label: 'Example data CD',
+        filename: 'example-data.iso',
+        format: 'iso',
+        capacity: null,
+        geometry: null,
+        size: 650 * 1024 ** 2,
+        sha256: 'b'.repeat(64),
+        availability: 'The runtime or selected machine does not support CD-ROM mounting',
+      },
+      collection: {
+        titleId: 'optical',
+        title: 'Optical example',
+        releaseId: 'optical-release',
+        release: '1.0',
+        distributionId: 'optical-distribution',
+        distribution: 'CD-ROM edition',
+        setId: 'optical-set',
+        set: 'Installation',
+        ordinal: 1,
+      },
+    },
   ];
 }

@@ -197,6 +197,7 @@ export function validatePcx86Construction(value: unknown): Result {
     ['video', 1, 2],
     ['hdc', 0, 1],
     ['soundblaster', 0, 1],
+    ['atapi', 0, 1],
     ['serial', 0, 2],
     ['parallel', 0, 3],
     ['mouse', 0, 1],
@@ -467,6 +468,9 @@ export function validatePcx86Construction(value: unknown): Result {
       'The Sound Blaster and parallel adapter both use IRQ 7.',
       soundblaster,
     );
+  const [atapi] = selected('atapi');
+  if (atapi && (bus?.addressBits === 20 || hdc?.model === 'XT'))
+    error('optical_controller', 'Secondary ATAPI requires an AT-class interface.', atapi);
   for (const kind of ['serial', 'parallel'] as const) {
     const ports = selected(kind);
     if (

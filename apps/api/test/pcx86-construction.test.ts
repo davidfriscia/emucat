@@ -36,6 +36,13 @@ const machine = (overrides = '') => `<machine id="test" type="pcx86">
   ${overrides}
 </machine>`;
 
+const atMachine = (parts: string) =>
+  machine(parts)
+    .replace('<computer id="computer"/>', '<computer id="computer" buswidth="24"/>')
+    .replace('model="8088"', 'model="80286"')
+    .replace('addr="0xfe000" size=', 'addr="0xfe000" alias="0xffe000" size=')
+    .replace('model="5150" sw1="01001001" sw2="10011000"', 'model="5170" monitor="color"');
+
 function compile(
   xml = machine(),
   refs: Record<string, string> = { [fragment]: video },
@@ -132,12 +139,6 @@ it('prepares an extension package only from the same exact pinned revision', asy
 
 it('projects the reviewed Sound Blaster tuple without claiming runtime admission', async () => {
   const sound = '<soundblaster id="sb" model="sb2" port="0x220" irq="7" dma="1"/>';
-  const atMachine = (parts: string) =>
-    machine(parts)
-      .replace('<computer id="computer"/>', '<computer id="computer" buswidth="24"/>')
-      .replace('model="8088"', 'model="80286"')
-      .replace('addr="0xfe000" size=', 'addr="0xfe000" alias="0xffe000" size=')
-      .replace('model="5150" sw1="01001001" sw2="10011000"', 'model="5170" monitor="color"');
   const { report } = compile(atMachine(sound));
   expect(report).toMatchObject({
     status: 'fully-projected',
@@ -161,6 +162,47 @@ it('projects the reviewed Sound Blaster tuple without claiming runtime admission
   ).toContainEqual(expect.objectContaining({ code: 'audio_resources', component: 'sb' }));
   expect(compile(atMachine(sound.replace('dma="1"', 'dma="3"'))).report.issues).toContainEqual(
     expect.objectContaining({ code: 'unsupported_parameter' }),
+  );
+});
+
+it('projects an empty secondary ATAPI drive alongside the primary HDD and FDC', async () => {
+  const primary = `<hdc id="ata" type="AT" drives='[{type:2}]'/>`;
+  const optical = `<hdc id="optical" type="ATAPI" drives='[{name:"CD",type:0,path:"https://example.invalid/disc"}]' discs="/site/discs.json"/>`;
+  const { report } = compile(atMachine(primary + optical));
+  expect(report).toMatchObject({
+    status: 'fully-projected',
+    runtimeCapabilities: 'not-evaluated',
+    executionQualification: 'not-run',
+  });
+  expect(report.definition?.components).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ type: 'fdc' }),
+      expect.objectContaining({
+        type: 'hdc',
+        interface: 'at-pio',
+        slots: [
+          expect.objectContaining({ constraint: { type: 2, chs: [615, 4, 17, 512] } }),
+          expect.objectContaining({ constraint: null }),
+        ],
+      }),
+      {
+        id: 'optical',
+        sourcePath: root,
+        type: 'atapi',
+        interface: 'secondary-pio',
+        drive: { index: 0, model: 'pcx86-cdrom', empty: 'no-medium' },
+      },
+    ]),
+  );
+  expect(report.definition?.capabilities).toContain('optical.atapi.secondary-pio');
+  expect(JSON.stringify(report.definition)).not.toMatch(/example\.invalid|site\/discs/);
+  expect(await verifyPcx86Construction(report.definition)).toMatchObject({ ok: true });
+
+  expect(compile(machine(optical)).report.issues).toContainEqual(
+    expect.objectContaining({ code: 'optical_controller', component: 'optical' }),
+  );
+  expect(compile(atMachine(optical.replace('type:0', 'type:2'))).report.issues).toContainEqual(
+    expect.objectContaining({ code: 'unsupported_optical_drive', component: 'optical' }),
   );
 });
 

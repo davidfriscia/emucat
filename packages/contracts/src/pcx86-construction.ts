@@ -157,6 +157,16 @@ const componentSchema = z.discriminatedUnion('type', [
   }),
   z.strictObject({
     ...component,
+    type: z.literal('atapi'),
+    interface: z.literal('secondary-pio'),
+    drive: z.strictObject({
+      index: z.literal(0),
+      model: z.literal('pcx86-cdrom'),
+      empty: z.literal('no-medium'),
+    }),
+  }),
+  z.strictObject({
+    ...component,
     type: z.enum(['serial', 'parallel']),
     adapter: uint.min(1).max(3),
   }),
@@ -221,6 +231,7 @@ export const pcx86CapabilitySchema = z.enum([
   'disk-table.AT',
   'disk-table.COMPAQ',
   'audio.soundblaster.sb2',
+  'optical.atapi.secondary-pio',
   'peripheral.serial',
   'peripheral.parallel',
   'peripheral.mouse',
@@ -377,6 +388,9 @@ export function pcx86RequiredCapabilities(
         break;
       case 'soundblaster':
         caps.add('audio.soundblaster.sb2');
+        break;
+      case 'atapi':
+        caps.add('optical.atapi.secondary-pio');
         break;
       default:
         caps.add(`peripheral.${part.type}`);

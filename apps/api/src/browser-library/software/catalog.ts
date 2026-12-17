@@ -126,10 +126,13 @@ export async function markSeen(
   id: string,
   fingerprint: SoftwareFile['fingerprint'],
   availability: 'available' | 'modified',
+  diagnostic?: 'iso9660',
 ) {
   await db.execute(
-    'UPDATE browser_software_locations SET availability = ?, fingerprint = ?, last_seen = CURRENT_TIMESTAMP(3) WHERE record_id = ?',
-    [availability, JSON.stringify(fingerprint), id],
+    `UPDATE browser_software_locations
+     SET availability = ?, fingerprint = ?, diagnostic = COALESCE(?, diagnostic),
+       last_seen = CURRENT_TIMESTAMP(3) WHERE record_id = ?`,
+    [availability, JSON.stringify(fingerprint), diagnostic ?? null, id],
   );
 }
 
@@ -337,7 +340,17 @@ export async function scanCatalog(
         if (modified) counts.modified++;
         else if (current.availability !== 'available') counts.restored++;
         else counts.unchanged++;
-        await markSeen(pool, current.id, file.fingerprint, modified ? 'modified' : 'available');
+        const verifiedOptical =
+          !modified &&
+          current.diagnostic === 'unsupported' &&
+          identity.detection.diagnostic === 'iso9660';
+        await markSeen(
+          pool,
+          current.id,
+          file.fingerprint,
+          modified ? 'modified' : 'available',
+          verifiedOptical ? 'iso9660' : undefined,
+        );
       }
     } catch (error) {
       complete = false;

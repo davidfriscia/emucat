@@ -32,6 +32,7 @@ import {
   type BrowserTestContext,
 } from './browser-app.js';
 import { BROWSER_FIXTURE_NAME, seedBrowserVm } from './browser-vm-fixture.js';
+import { iso9660Fixture } from './iso9660-fixture.js';
 
 const vm = `/browser/vms/pcjs/${encodeURIComponent(BROWSER_FIXTURE_NAME)}/library`;
 const adminUrl = '/browser/software';
@@ -606,6 +607,77 @@ const catalogImages = async (q: string) =>
   browserSoftwareAdminPageSchema
     .parse((await admin.get(`${adminUrl}?kind=image&q=${encodeURIComponent(q)}`)).json())
     .items.flatMap((row) => (row.kind === 'image' ? [row] : []));
+
+it('registers data ISO bytes in the existing hierarchy without enabling floppy mounts', async () => {
+  const directory = join(softwareRoot, 'Optical fixtures', '1.0', 'CD-ROM', 'Optical installation');
+  await mkdir(directory, { recursive: true });
+  const iso = iso9660Fixture();
+  const filename = 'Optical install.dat';
+  const file = join(directory, filename);
+  await writeFile(file, iso);
+  await writeFile(join(directory, 'Optical invalid.iso'), Buffer.alloc(iso.length));
+  expect((await scan()).status).toBe('completed');
+  const [registered] = await catalogImages(filename);
+  if (!registered) throw new Error('Expected the scanned optical image');
+  expect(registered).toMatchObject({
+    status: 'published',
+    metadata: { mediaKind: 'optical', format: 'iso', geometry: null },
+    location: { availability: 'available', diagnostic: 'iso9660' },
+    asset: { size: iso.length, sha256: digest(iso) },
+  });
+  expect((await catalogImages('Optical invalid.iso'))[0]?.location?.diagnostic).toBe(
+    'unrecognized',
+  );
+  expect((await owner.get(`${vm}/${registered.id}`)).statusCode).toBe(422);
+  expect((await anonymous.get(`${vm}/${registered.id}`)).statusCode).toBe(401);
+
+  await context.pool.execute(
+    "UPDATE browser_software_locations SET diagnostic = 'unsupported' WHERE record_id = ?",
+    [registered.id],
+  );
+  expect((await scan({ verify: true })).status).toBe('completed');
+  expect((await catalogImages(filename))[0]).toMatchObject({
+    id: registered.id,
+    location: { diagnostic: 'iso9660' },
+    asset: registered.asset,
+  });
+  await unlink(file);
+  expect((await scan()).status).toBe('completed');
+  expect((await catalogImages(filename))[0]).toMatchObject({
+    id: registered.id,
+    location: { availability: 'orphaned' },
+  });
+
+  const [setRecord] = browserSoftwareAdminPageSchema.parse(
+    (await admin.get(`${adminUrl}?kind=set&q=Optical%20installation`)).json(),
+  ).items;
+  if (!setRecord || setRecord.kind !== 'set') throw new Error('Expected the scanned media set');
+  const upload = image('Optical upload', iso, floppy360);
+  const result = await batch(
+    {
+      mode: 'commit',
+      setId: setRecord.id,
+      revision: setRecord.revision,
+      images: [
+        {
+          ...upload,
+          metadata: {
+            ...upload.metadata,
+            originalFilename: 'Optical upload.iso',
+            provenance: 'Synthetic fixture',
+          },
+        },
+      ],
+    },
+    201,
+  );
+  expect(result.committed).toBe(true);
+  expect(await readFile(join(directory, 'Optical upload.iso'))).toEqual(iso);
+  expect((await catalogImages('Optical upload'))[0]).toMatchObject({
+    metadata: { mediaKind: 'optical', geometry: null, provenance: 'Synthetic fixture' },
+    location: { diagnostic: 'iso9660' },
+  });
+});
 
 it('incrementally inventories a filesystem tree, retains IDs, detects edits and preserves a renamed subtree', async () => {
   const paths = ['Scanned collection', '3.3', 'OEM', 'Setup'] as const;

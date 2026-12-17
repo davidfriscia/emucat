@@ -23,6 +23,7 @@ export const browserSoftwareAvailabilitySchema = z.enum(['available', 'orphaned'
 export const browserSoftwareDiagnosticSchema = z.enum([
   'conventional',
   'bpb',
+  'iso9660',
   'ambiguous',
   'inconsistent',
   'unsupported',

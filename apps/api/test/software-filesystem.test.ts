@@ -9,6 +9,7 @@ import {
   softwarePathParts,
 } from '../src/browser-library/software/filesystem.js';
 import { nextSoftwareScan, scheduledDay } from '../src/browser-library/software/scans.js';
+import { iso9660Fixture } from './iso9660-fixture.js';
 
 let root: string;
 let fs: SoftwareFilesystem;
@@ -76,12 +77,36 @@ it('distinguishes coherent BPB, truncated BPB, proprietary header, optical and u
   expect(detectSoftware('disk.iso', iso, 650 * 1024 ** 2)).toMatchObject({
     format: 'iso',
     mediaKind: 'optical',
+    diagnostic: 'inconsistent',
   });
   expect(detectSoftware('readme.dat', Buffer.alloc(512), 512)).toMatchObject({
     diagnostic: 'unrecognized',
   });
 });
 
+it('validates a data ISO without a filename hint and rejects malformed volume geometry', () => {
+  const iso = iso9660Fixture();
+  expect(detectSoftware('Install.dat', iso, iso.length)).toEqual({
+    mediaKind: 'optical',
+    format: 'iso',
+    geometry: null,
+    diagnostic: 'iso9660',
+  });
+  expect(detectSoftware('Install.iso', Buffer.alloc(iso.length), iso.length)).toMatchObject({
+    diagnostic: 'unrecognized',
+  });
+  expect(detectSoftware('Install.iso', iso, iso.length - 2048)).toMatchObject({
+    diagnostic: 'inconsistent',
+  });
+  const missingTerminator = Buffer.from(iso.subarray(0, 18 * 2048));
+  expect(detectSoftware('Install.iso', missingTerminator, iso.length)).toMatchObject({
+    diagnostic: 'unsupported',
+  });
+  iso.writeUInt32BE(42, 17 * 2048 + 84);
+  expect(detectSoftware('Install.iso', iso, iso.length)).toMatchObject({
+    diagnostic: 'inconsistent',
+  });
+});
 it('rejects path injection and links, stages without overwrites and refuses a stale file sample', async () => {
   expect((await fs.inventory()).files).toEqual([]);
   for (const path of ['../outside', '/outside', 'C:\\outside', 'x/../outside', 'a/CON', 'a/b:c'])

@@ -647,6 +647,87 @@
               },
               "type": {
                 "type": "string",
+                "const": "soundblaster"
+              },
+              "model": {
+                "type": "string",
+                "const": "sb2"
+              },
+              "port": {
+                "type": "number",
+                "const": 544
+              },
+              "irq": {
+                "type": "number",
+                "const": 7
+              },
+              "dma": {
+                "type": "number",
+                "const": 1
+              }
+            },
+            "required": ["id", "sourcePath", "type", "model", "port", "irq", "dma"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "maxLength": 48,
+                "pattern": "^[A-Za-z][A-Za-z0-9_-]*$"
+              },
+              "sourcePath": {
+                "type": "string",
+                "maxLength": 256,
+                "pattern": "^machines\\/pcx86(?:\\/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*\\/[A-Za-z0-9_-][A-Za-z0-9_.-]*\\.xml$"
+              },
+              "type": {
+                "type": "string",
+                "const": "atapi"
+              },
+              "interface": {
+                "type": "string",
+                "const": "secondary-pio"
+              },
+              "drive": {
+                "type": "object",
+                "properties": {
+                  "index": {
+                    "type": "number",
+                    "const": 0
+                  },
+                  "model": {
+                    "type": "string",
+                    "const": "pcx86-cdrom"
+                  },
+                  "empty": {
+                    "type": "string",
+                    "const": "no-medium"
+                  }
+                },
+                "required": ["index", "model", "empty"],
+                "additionalProperties": false
+              }
+            },
+            "required": ["id", "sourcePath", "type", "interface", "drive"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "maxLength": 48,
+                "pattern": "^[A-Za-z][A-Za-z0-9_-]*$"
+              },
+              "sourcePath": {
+                "type": "string",
+                "maxLength": 256,
+                "pattern": "^machines\\/pcx86(?:\\/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*\\/[A-Za-z0-9_-][A-Za-z0-9_.-]*\\.xml$"
+              },
+              "type": {
+                "type": "string",
                 "enum": ["serial", "parallel"]
               },
               "adapter": {
@@ -797,6 +878,8 @@
           "disk-table.XT",
           "disk-table.AT",
           "disk-table.COMPAQ",
+          "audio.soundblaster.sb2",
+          "optical.atapi.secondary-pio",
           "peripheral.serial",
           "peripheral.parallel",
           "peripheral.mouse"

@@ -94,6 +94,11 @@ physical cursor failures remain open.
 with five bound hardware geometries and adds ISO102 display-only legends per VM. The keyboard entry
 points are `apps/web/src/workbench/Keyboard.tsx` and `keyboard-layout.ts`; the pinned runtimes and
 qualification ledger are unchanged.
+The [B5f.5 checkpoint](browser-emulation/b5f/b5f5/integrated-validation.md) adds offline
+Sound Blaster and ATAPI projection and bounded ISO 9660 census in
+`apps/api/src/browser-library/software/detection.ts`. Neither device is launchable on the
+pinned ABI 3 runtime. The [MARS release gate](browser-emulation/b5f/b5f5/mars-handoff.md)
+records the remaining combined-runtime, private-import and qualification work.
 The intended B5c.2 rollout from B5c.1 uses the [B5c.3 bootstrap and owner runbook](browser-emulation/b5c/b5c3-mars-runbook.md).
 [ADR 0074](decisions/0074-approved-operator-deployments.md) describes `emucatctl`'s exact-commit
 CLI refresh, quiescent backup, audited qualification and recovery. The policy and disposable

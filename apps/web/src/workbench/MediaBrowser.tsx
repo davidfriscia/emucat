@@ -516,8 +516,14 @@ export function MediaBrowser({
                           value={selected.collection![level]}
                         />
                       ))}
-                    <Property label="Format" value={selected.disk.format.toUpperCase()} />
-                    <Property label="Geometry" value={selected.disk.geometry ?? 'Unknown'} />
+                    {selected.disk.format === 'iso' ? (
+                      <Property label="Format" value="ISO (CD-ROM)" />
+                    ) : (
+                      <>
+                        <Property label="Format" value={selected.disk.format.toUpperCase()} />
+                        <Property label="Geometry" value={selected.disk.geometry ?? 'Unknown'} />
+                      </>
+                    )}
                     <Property label="Capacity" value={capacity(selected.disk.size)} />
                     {canTarget && supportedCapacities && (
                       <Property

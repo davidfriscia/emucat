@@ -56,7 +56,10 @@ function libraryMember({
         available: 'Available',
         missing: 'The repository file is missing or unavailable',
         modified: 'The file changed; scan and reconcile it before mounting',
-        incompatible: 'The runtime or selected machine does not support this geometry',
+        incompatible:
+          image.format === 'iso'
+            ? 'The runtime or selected machine does not support CD-ROM mounting'
+            : 'The runtime or selected machine does not support this geometry',
         unrecognized: 'The file format was not recognized',
         ambiguous: 'The file geometry could not be determined reliably',
       }[image.availability],

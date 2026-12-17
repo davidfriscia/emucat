@@ -10,6 +10,7 @@ import { expect, it } from 'vitest';
 import manifest from '../../../deploy/test/fixtures/pcx86-abi3/manifest.example.json' with { type: 'json' };
 import pin from '../../../deploy/test/fixtures/pcx86-abi3/preview-pin.example.json' with { type: 'json' };
 import fixture from '../../../packages/contracts/fixtures/pcx86-construction/ibm-pc-5150.json' with { type: 'json' };
+import atFixture from '../../../packages/contracts/fixtures/pcx86-construction/ibm-at-5170.json' with { type: 'json' };
 import {
   authenticatePcx86CapabilityProfile,
   constructionFloppyGeometries,
@@ -93,6 +94,32 @@ it('rejects a replaced pin and a changed profile body claiming the pinned finger
       pin.profile.sha256,
     ),
   ).toThrow(/externally verified pin/);
+});
+
+it('does not admit an ATAPI drive on the previous ABI 3 profile', async () => {
+  const profile = authenticatePcx86CapabilityProfile(
+    manifest.constructionProfile,
+    pin.profile.sha256,
+  );
+  const definition = pcx86ConstructionSchema.parse(atFixture);
+  definition.components.push({
+    id: 'optical',
+    sourcePath: definition.source.root,
+    type: 'atapi',
+    interface: 'secondary-pio',
+    drive: { index: 0, model: 'pcx86-cdrom', empty: 'no-medium' },
+  });
+  definition.capabilities = pcx86RequiredCapabilities(definition.components);
+  definition.digest = createHash('sha256')
+    .update(canonicalPcx86Construction(definition))
+    .digest('hex');
+  await expect(evaluatePcx86Capability(definition, profile)).resolves.toMatchObject({
+    admitted: false,
+    reason: {
+      code: 'missing_capability',
+      message: expect.stringContaining('optical.atapi.secondary-pio'),
+    },
+  });
 });
 
 it('admits a verified definition without conferring qualification; rejects changed digest and unsupported clock', async () => {
