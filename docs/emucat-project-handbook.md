@@ -1118,6 +1118,31 @@ prune` on the workstation ([testing](testing.md#troubleshooting)).
 deterministically (e.g. `holdReads`); rewrite tests when behavior changes by decision, never loosen them; browser tests
 find elements by role and name; await effects; clean up in `finally`/`afterAll`.
 
+### Deployment verification before publication
+
+Before publishing a `develop` commit intended for deployment, run the type checks for every affected
+package and run **both** Docker `verify` targets on the exact commit to be published. This is a gate for
+the developer, not another step for the deployment operator. Local unit tests, Docker `runtime` builds,
+and Compose smoke tests do not replace either target.
+
+Use the [same source export and build invocation as `emucatctl update`](../deploy/bin/emucatctl):
+export the committed tree with a temporary Git index (`read-tree` and `checkout-index --all`) into a
+fresh Linux directory under `umask 027`. Use that directory as the build context with the candidate's
+Dockerfiles. The `verify` invocations do not pass the runtime image's commit/time build arguments.
+With BuildKit, force the verification stage to run for each build:
+
+```bash
+for component in api web; do
+  docker build --progress=plain --no-cache-filter verify \
+    --file "$source/deploy/docker/$component.Dockerfile" --target verify "$source" || exit 1
+done
+```
+
+Inspect the plain log to confirm the verification `RUN` executed successfully, not as `CACHED`.
+Earlier layers may use the cache. Record the verified commit, affected-package type checks and both
+Docker results in the completion report. Fix any failure before publication and repeat the gate
+on the corrected commit.
+
 ## 19. Local development
 
 Required tools (Windows 11 x64): Node.js 22 (`.node-version`), pnpm via Corepack, Rust stable with the MSVC target

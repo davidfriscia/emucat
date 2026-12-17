@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import wire from '../../../deploy/test/fixtures/pcx86-abi3/fixtures.json' with { type: 'json' };
 import effective from '../../../deploy/test/fixtures/pcx86-abi3/effective.example.json' with { type: 'json' };
 import definition from '../fixtures/pcx86-construction/ibm-pc-5150.json' with { type: 'json' };
+import protocol from '../src/pcx86-abi3-protocol.schema.json' with { type: 'json' };
 import {
   pcx86Abi3Connection,
   preparePcx86Abi3Request,
@@ -13,17 +14,21 @@ import {
 const { session, release, profileSha256 } = wire.pairing;
 const identity = { session, release, profileSha256 };
 const reply = (result: unknown) => ({ id: 1, session, ok: true, result });
+type PostInitializeCommand = Exclude<Pcx86Abi3Command, 'initialize'>;
+const postInitializePayloads: Record<PostInitializeCommand, unknown> = wire.postInitializePayloads;
+
+function isPostInitializeCommand(command: string): command is PostInitializeCommand {
+  return command !== 'initialize' && Object.hasOwn(protocol['x-pcjs-commands'], command);
+}
 
 describe('pinned ABI 3 wire validation', () => {
   it('accepts the exact connection, published request fixtures, and matching replies', () => {
     expect(pcx86Abi3Connection(identity)).toEqual(wire.pairing);
     expect(() => validatePcx86Abi3Ready(wire.ready, identity)).not.toThrow();
-    for (const command of Object.keys(wire.postInitializePayloads) as Pcx86Abi3Command[]) {
-      if (command !== 'initialize')
-        expect(
-          preparePcx86Abi3Request(command, 1, session, wire.postInitializePayloads[command])
-            .transfers,
-        ).toEqual([]);
+    for (const [command, payload] of Object.entries(postInitializePayloads)) {
+      if (!isPostInitializeCommand(command))
+        throw new Error(`Unknown post-initialize fixture command: ${command}`);
+      expect(preparePcx86Abi3Request(command, 1, session, payload).transfers).toEqual([]);
     }
     expect(validatePcx86Abi3Reply('status', 1, session, wire.transportStatusReply)).toEqual({
       ok: true,
@@ -71,6 +76,12 @@ describe('pinned ABI 3 wire validation', () => {
       preparePcx86Abi3Request('mouse', 1, session, { dx: -0, dy: 0, buttons: 0 }),
     ).toThrow(/mouse request/);
     expect(() => preparePcx86Abi3Request('scan', 1, session, Array(2))).toThrow(/scan request/);
+    expect(() =>
+      preparePcx86Abi3Request('audio', 1, session, { muted: false, volume: 101 }),
+    ).toThrow(/audio request/);
+    expect(() =>
+      preparePcx86Abi3Request('mountOptical', 1, session, { id: 'fixture-cd', size: 0 }),
+    ).toThrow(/mountOptical request/);
   });
 
   it('accepts fixed buffers and PNG Blobs but refuses aliased, resizable, and impostor data', () => {

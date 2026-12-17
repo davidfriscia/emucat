@@ -30,7 +30,8 @@
   "postInitializePayloads": {
     "status":null,"start":null,"pause":null,"stop":null,"resume":null,"reset":null,"scan":[42],"releaseAll":null,
     "mouse":{"dx":5,"dy":-3,"buttons":1},"display":{"display":"videoCGA"},"screenshot":{"display":null},
-    "exchange":{"controller":"fdcNEC","slot":"A","medium":null},"capture":null,"dispose":null
+    "exchange":{"controller":"fdcNEC","slot":"A","medium":null},"capture":null,"dispose":null,
+    "audio":{"muted":false,"volume":75},"mountOptical":{"id":"fixture-cd","size":65536}
   },
   "busyCaptureReply": {
     "id":6,"session":"00112233445566778899aabbccddeeff","ok":false,

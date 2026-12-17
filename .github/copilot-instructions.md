@@ -56,6 +56,15 @@ Follow the existing patterns: Zod schemas in `packages/contracts`, routes and `A
 - Run targeted tests, not the full suite, unless asked. Commands and prerequisites are in the handbook's
   [testing strategy](../docs/emucat-project-handbook.md#18-testing-strategy) and [testing.md](../docs/testing.md).
 
+## Before publishing a deployment candidate
+
+Before pushing any commit to `develop` for deployment, run the type checks for every affected package
+and execute both of the deployment's Docker `verify` targets on the exact candidate commit. Force the
+verification stages to execute rather than accepting cached results. Follow the
+[pre-publication gate in the handbook](../docs/emucat-project-handbook.md#deployment-verification-before-publication)
+and record the commands and results in the completion report. This release gate is mandatory even for a
+test-only correction; a runtime image build or a Compose smoke test does not substitute for it.
+
 ## When you implement something
 
 End with an evidence-based summary:
