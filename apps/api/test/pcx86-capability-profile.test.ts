@@ -4,6 +4,7 @@ import {
   canonicalPcx86Construction,
   canonicalPcx86Json,
   pcx86ConstructionSchema,
+  pcx86RequiredCapabilities,
 } from '@emucat/contracts';
 import { expect, it } from 'vitest';
 import manifest from '../../../deploy/test/fixtures/pcx86-abi3/manifest.example.json' with { type: 'json' };
@@ -50,6 +51,34 @@ it('projects the exact authenticated drive/media table without broadening the ol
   expect(constructionFloppyGeometries(profile, 1440)).toEqual(Object.values(browserFloppyShapes));
 });
 
+it('does not admit a structurally valid Sound Blaster on the previous ABI 3 profile', async () => {
+  const profile = authenticatePcx86CapabilityProfile(
+    manifest.constructionProfile,
+    pin.profile.sha256,
+  );
+  const definition = pcx86ConstructionSchema.parse(fixture);
+  definition.components = definition.components.filter((part) => part.type !== 'parallel');
+  definition.components.push({
+    id: 'isa-audio',
+    sourcePath: definition.source.root,
+    type: 'soundblaster',
+    model: 'sb2',
+    port: 0x220,
+    irq: 7,
+    dma: 1,
+  });
+  definition.capabilities = pcx86RequiredCapabilities(definition.components);
+  definition.digest = createHash('sha256')
+    .update(canonicalPcx86Construction(definition))
+    .digest('hex');
+  await expect(evaluatePcx86Capability(definition, profile)).resolves.toMatchObject({
+    admitted: false,
+    reason: {
+      code: 'missing_capability',
+      message: expect.stringContaining('audio.soundblaster.sb2'),
+    },
+  });
+});
 it('rejects a replaced pin and a changed profile body claiming the pinned fingerprint', () => {
   const raw = manifest.constructionProfile;
   expect(() => authenticatePcx86CapabilityProfile(raw, 'f'.repeat(64))).toThrow(

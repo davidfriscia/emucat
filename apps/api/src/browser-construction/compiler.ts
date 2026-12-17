@@ -68,6 +68,7 @@ const hardwareAttributes: Record<string, readonly string[]> = {
   keyboard: ['id', 'model'],
   fdc: ['id', 'autoMount', 'automount', 'diskettes', 'server', 'sortBy'],
   hdc: ['id', 'type', 'drives', 'discs'],
+  soundblaster: ['id', 'model', 'port', 'irq', 'dma'],
   serial: ['id', 'adapter', 'binding', 'tabsize', 'charbol'],
   parallel: ['id', 'adapter', 'binding'],
   mouse: ['id', 'serial'],
@@ -750,6 +751,16 @@ export function compilePcx86Definition(
               'Optical ATAPI is not in the reviewed hard-disk model.',
             );
           components.push(hdc(part, chipset));
+          break;
+        case 'soundblaster':
+          components.push({
+            ...identity,
+            type: 'soundblaster',
+            model: known(part, required(part, 'model'), ['sb2'] as const),
+            port: known(part, number(part, required(part, 'port')), [0x220] as const),
+            irq: known(part, number(part, required(part, 'irq')), [7] as const),
+            dma: known(part, number(part, required(part, 'dma')), [1] as const),
+          });
           break;
         case 'serial':
         case 'parallel':

@@ -69,7 +69,11 @@ MDA under native control, not through arbitrary duplicate memory declarations. `
 32-bit DeskPro chipset, `ramCPQ` role and reviewed `FA0000/60000` region. Reserve an engine block at
 `80C00000` for its registers. After reset the engine can intentionally replace `E0000..FFFFF` BIOS blocks
 with `FE0000..FFFFFF` high RAM; this is native switchable shadowing, not an initial conflicting map.
-Other overlays, optical, FPU, Sound Blaster and test-controller topology are not supported by version 1.
+The B5f.5a offline extension admits one `soundblaster` component (`sb2`, port `0x220`, IRQ 7,
+DMA 1), separate from the chipset's PC speaker. Parallel adapters 1 and 2 conflict with its
+IRQ. It adds `audio.soundblaster.sb2` to the exact required capability set, not to an existing
+runtime profile. Older verifiers still reject new components rather than silently dropping them.
+Other overlays, optical, FPU and test-controller topology are not supported.
 
 Firmware entries are **uses**, not library assets. The parent source repository/revision plus exact relative
 path, role and original format identify the source. A source may supply expected `originalSha256` and

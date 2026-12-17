@@ -149,6 +149,14 @@ const componentSchema = z.discriminatedUnion('type', [
   }),
   z.strictObject({
     ...component,
+    type: z.literal('soundblaster'),
+    model: z.literal('sb2'),
+    port: z.literal(0x220),
+    irq: z.literal(7),
+    dma: z.literal(1),
+  }),
+  z.strictObject({
+    ...component,
     type: z.enum(['serial', 'parallel']),
     adapter: uint.min(1).max(3),
   }),
@@ -212,6 +220,7 @@ export const pcx86CapabilitySchema = z.enum([
   'disk-table.XT',
   'disk-table.AT',
   'disk-table.COMPAQ',
+  'audio.soundblaster.sb2',
   'peripheral.serial',
   'peripheral.parallel',
   'peripheral.mouse',
@@ -365,6 +374,9 @@ export function pcx86RequiredCapabilities(
       case 'hdc':
         caps.add(`hdc.${part.interface}`);
         caps.add(`disk-table.${part.table}`);
+        break;
+      case 'soundblaster':
+        caps.add('audio.soundblaster.sb2');
         break;
       default:
         caps.add(`peripheral.${part.type}`);

@@ -130,6 +130,40 @@ it('prepares an extension package only from the same exact pinned revision', asy
   });
 });
 
+it('projects the reviewed Sound Blaster tuple without claiming runtime admission', async () => {
+  const sound = '<soundblaster id="sb" model="sb2" port="0x220" irq="7" dma="1"/>';
+  const atMachine = (parts: string) =>
+    machine(parts)
+      .replace('<computer id="computer"/>', '<computer id="computer" buswidth="24"/>')
+      .replace('model="8088"', 'model="80286"')
+      .replace('addr="0xfe000" size=', 'addr="0xfe000" alias="0xffe000" size=')
+      .replace('model="5150" sw1="01001001" sw2="10011000"', 'model="5170" monitor="color"');
+  const { report } = compile(atMachine(sound));
+  expect(report).toMatchObject({
+    status: 'fully-projected',
+    runtimeCapabilities: 'not-evaluated',
+    executionQualification: 'not-run',
+  });
+  expect(report.definition?.components).toContainEqual({
+    id: 'sb',
+    sourcePath: root,
+    type: 'soundblaster',
+    model: 'sb2',
+    port: 0x220,
+    irq: 7,
+    dma: 1,
+  });
+  expect(report.definition?.capabilities).toContain('audio.soundblaster.sb2');
+  expect(await verifyPcx86Construction(report.definition)).toMatchObject({ ok: true });
+
+  expect(
+    compile(atMachine(`${sound}<parallel id="lpt" adapter="2"/>`)).report.issues,
+  ).toContainEqual(expect.objectContaining({ code: 'audio_resources', component: 'sb' }));
+  expect(compile(atMachine(sound.replace('dma="1"', 'dma="3"'))).report.issues).toContainEqual(
+    expect.objectContaining({ code: 'unsupported_parameter' }),
+  );
+});
+
 it('resolves bounded nested refs but stops cycles and missing references', () => {
   const extra = 'machines/pcx86/example/extra.xml';
   const xml = machine().replace(' screenWidth="1280"', '');
