@@ -518,6 +518,12 @@ the existing exclusive lock. Read the plan and confirm once. `--yes` is an expli
 approval; `check-update` remains available for discovery if the SHA has not yet been selected. On a
 release with an unapplied private qualification descriptor, add `--qualification-package ABSOLUTE_PATH
 --admin USER` and enter the application password once. Package bytes are read as the invoking user.
+If the approved release descriptor includes catalog imports, pass its single private
+deployment bundle in that same argument. The CLI verifies the bundle and its three
+components before maintenance, checks retained catalog scopes, then imports hardware
+and attaches constructions after the matched checkpoint and migrations. It verifies
+the complete catalog before publishing qualifications. Resume with the identical
+bundle; the individual imports are idempotent.
 `--password-stdin` is for explicit `--yes` automation; send just the password line from a protected
 source, never put it in shell history, the environment, a file or an argument.
 
@@ -525,8 +531,9 @@ source, never put it in shell history, the environment, a file or an argument.
 2. **fetching_source**: refuse if the branch moved away from `--expect`; compare release, schema and pins.
 3. **building/testing**: verify pinned runtimes, build both exact images and run the configured verify stages.
 4. **backing_up_database**: quiesce the public API and verify the matched checkpoint (section 12).
-5. **applying_migrations**: run the existing migration command. If needed, publish and verify the
-   exact package with a temporary loopback-only API before starting regular ingress.
+5. **applying_migrations**: run the existing migration command. If declared, perform verified
+   private catalog imports. If needed, publish and verify qualification with a temporary
+   loopback-only API before starting regular ingress.
 6. **starting_services**: `docker compose up --wait` using the new release.
 7. **health_checking**: process revision, database and public/internal ingress, valid runtime routing,
    application/runtime security headers and final effective browser flags.

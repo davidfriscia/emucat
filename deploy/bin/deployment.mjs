@@ -1,13 +1,23 @@
 import { createHash } from 'node:crypto';
-import { closeSync, constants, createReadStream, fstatSync, openSync, readSync } from 'node:fs';
+import {
+  closeSync,
+  constants,
+  createReadStream,
+  fstatSync,
+  openSync,
+  readSync,
+  writeFileSync,
+} from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { pathToFileURL } from 'node:url';
 
 const MiB = 1024 * 1024;
+const catalogBundleLimit = 12 * MiB;
 const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const digest = (value) => /^[a-f0-9]{64}$/.test(value);
+const object = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const scope = ({ profileId, revision, tupleId }) => `${profileId}/${revision}/${tupleId}`;
 const validScope = (value) =>
   /^profile-[a-f0-9]{20}\/[1-9][0-9]*\/config-[a-f0-9]{20}$/.test(value);
@@ -38,15 +48,15 @@ function readBounded(path, limit = MiB) {
   }
 }
 
-function readInput() {
-  const buffer = Buffer.alloc(MiB + 1);
+function readInput(limit = MiB) {
+  const buffer = Buffer.alloc(limit + 1);
   let length = 0;
   while (length < buffer.length) {
     const count = readSync(0, buffer, length, buffer.length - length);
     if (!count) break;
     length += count;
   }
-  requireCheck(length <= MiB, 'Qualification package exceeds 1 MiB');
+  requireCheck(length <= limit, 'Private release package exceeds the input limit');
   return buffer.subarray(0, length);
 }
 
@@ -61,9 +71,10 @@ export function releaseDescriptor(value) {
     experimental,
     validated,
     additions,
+    catalogImports,
   } = value;
   requireCheck(
-    Object.keys(value).length === 7 &&
+    Object.keys(value).length === (catalogImports === undefined ? 7 : 8) &&
       version === 1 &&
       /^[A-Za-z0-9./-]{1,40}$/.test(release) &&
       digest(packageSha256) &&
@@ -74,10 +85,55 @@ export function releaseDescriptor(value) {
       Array.isArray(additions) &&
       additions.length <= validated &&
       additions.every(validScope) &&
-      new Set(additions).size === additions.length,
+      new Set(additions).size === additions.length &&
+      (catalogImports === undefined ||
+        (object(catalogImports) &&
+          Object.keys(catalogImports).length === 4 &&
+          digest(catalogImports.bundleSha256) &&
+          digest(catalogImports.hardwareSha256) &&
+          digest(catalogImports.constructionFileSha256) &&
+          digest(catalogImports.constructionSha256) &&
+          additions.length > 0)),
     'Invalid release qualification descriptor',
   );
   return value;
+}
+
+export function verifyCatalogBundle(bytes, release, pin) {
+  const imports = release.catalogImports;
+  requireCheck(
+    imports && bytes.length <= catalogBundleLimit && sha(bytes) === imports.bundleSha256,
+    'Private catalog bundle checksum mismatch',
+  );
+  const data = JSON.parse(bytes);
+  requireCheck(
+    object(data) && Object.keys(data).length === 4 && data.version === 1,
+    'Invalid private catalog bundle',
+  );
+  const decode = (value, limit, checksum) => {
+    requireCheck(
+      typeof value === 'string' && value.length <= Math.ceil(limit / 3) * 4,
+      'Invalid private catalog input size',
+    );
+    const bytes = Buffer.from(value, 'base64');
+    requireCheck(
+      bytes.length > 0 &&
+        bytes.length <= limit &&
+        bytes.toString('base64') === value &&
+        sha(bytes) === checksum,
+      'Private catalog input checksum mismatch',
+    );
+    return bytes;
+  };
+  const qualification = decode(data.qualification, MiB, release.packageSha256);
+  const hardware = decode(data.hardware, 6 * MiB, imports.hardwareSha256);
+  const construction = decode(data.construction, MiB, imports.constructionFileSha256);
+  verifyPackage(qualification, release, pin);
+  requireCheck(
+    JSON.parse(construction).packageSha256 === imports.constructionSha256,
+    'Unexpected construction receipt',
+  );
+  return { qualification, hardware, construction };
 }
 
 export function verifyPackage(bytes, release, pin) {
@@ -107,7 +163,7 @@ export function verifyPackage(bytes, release, pin) {
   return p;
 }
 
-export function verifyCatalog(snapshot, evidence, release) {
+export function verifyCatalog(snapshot, evidence, release, beforeImports = false) {
   requireCheck(
     snapshot.format === 'emucat.pcx86.catalog-snapshot' && snapshot.version === 1,
     'Invalid construction catalog census',
@@ -117,6 +173,13 @@ export function verifyCatalog(snapshot, evidence, release) {
   for (const entry of evidence.entries) {
     const id = scope(entry);
     const item = members.get(id);
+    if (
+      beforeImports &&
+      release.catalogImports &&
+      additions.has(id) &&
+      (!item || (item.state === 'draft' && item.attachedDigest === null))
+    )
+      continue;
     requireCheck(
       item?.attachedDigest === entry.definitionDigest &&
         (item.state === 'published' || (item.state === 'draft' && additions.has(id))),
@@ -376,8 +439,23 @@ async function main([command, ...args]) {
       process.stdout.write(bytes);
       break;
     }
+    case 'catalog-bundle': {
+      const release = releaseDescriptor(json(args[0]));
+      const bytes =
+        args[1] === '-' ? readInput(catalogBundleLimit) : readBounded(args[1], catalogBundleLimit);
+      const files = verifyCatalogBundle(bytes, release, json(args[2]));
+      for (const [name, content] of Object.entries(files))
+        writeFileSync(join(args[3], `${name}.json`), content, { mode: 0o600, flag: 'wx' });
+      break;
+    }
+    case 'catalog-imports': {
+      const { catalogImports } = releaseDescriptor(json(args[0]));
+      if (catalogImports)
+        console.log([catalogImports.hardwareSha256, catalogImports.constructionSha256].join('\n'));
+      break;
+    }
     case 'input':
-      process.stdout.write(readBounded(args[0]));
+      process.stdout.write(readBounded(args[0], catalogBundleLimit));
       break;
     case 'catalog': {
       const d = releaseDescriptor(json(args[0]));
@@ -385,6 +463,7 @@ async function main([command, ...args]) {
         json(args[3], 16 * MiB),
         verifyPackage(readBounded(args[1]), d, json(args[2])),
         d,
+        args[4] === 'before-imports',
       );
       break;
     }

@@ -305,10 +305,28 @@ managed_plan() {
     fail restore_required "Production schema/storage migrations require --restore-image with a matching disposable MariaDB image"
   fi
 
+  CATALOG_STAGED=''
   if [[ $QUALIFICATION_REQUIRED -eq 1 ]]; then
     PACKAGE_STAGED=$DEPLOYMENT_TMP/package.json
     pin=$source/deploy/browser-construction-runtime-pin.json
-    if [[ $package == /dev/fd/8 ]]; then
+    local import_digests
+    import_digests=$(deployment_helper catalog-imports "$DESCRIPTOR") ||
+      fail qualification_descriptor_invalid "Invalid catalog import descriptor"
+    if [[ -n $import_digests ]]; then
+      mapfile -t CATALOG_IMPORT_DIGESTS < <(printf '%s\n' "$import_digests")
+      CATALOG_STAGED=$DEPLOYMENT_TMP/catalog-input
+      mkdir -m 700 -- "$CATALOG_STAGED"
+      if [[ $package == /dev/fd/8 ]]; then
+        deployment_helper catalog-bundle "$DESCRIPTOR" - "$pin" "$CATALOG_STAGED" <&8 ||
+          fail qualification_package_invalid "Private catalog bundle does not match the approved release"
+        exec 8<&-
+      else
+        deployment_helper catalog-bundle "$DESCRIPTOR" "$package" "$pin" "$CATALOG_STAGED" ||
+          fail qualification_package_invalid "Private catalog bundle does not match the approved release"
+      fi
+      PACKAGE_STAGED=$CATALOG_STAGED/qualification.json
+      emit catalogImports planned "Exact hardware and construction imports before qualification"
+    elif [[ $package == /dev/fd/8 ]]; then
       deployment_helper package "$DESCRIPTOR" - "$pin" <&8 >"$PACKAGE_STAGED" ||
         fail qualification_package_invalid "Qualification package does not match the approved descriptor and runtime"
       exec 8<&-
@@ -323,7 +341,7 @@ managed_plan() {
       compose_for "$old" exec -T api node dist/browser-construction/inventory-export-cli.js \
         </dev/null >"$catalog" ||
         fail qualification_catalog_mismatch "Cannot export the installed construction catalog"
-      deployment_helper catalog "$DESCRIPTOR" "$PACKAGE_STAGED" "$pin" "$catalog" ||
+      deployment_helper catalog "$DESCRIPTOR" "$PACKAGE_STAGED" "$pin" "$catalog" "${CATALOG_STAGED:+before-imports}" ||
         fail qualification_catalog_mismatch "The installed catalog differs from the approved qualification package"
       deployment_check PASS "Qualification package identity and installed catalog"
     fi
@@ -517,6 +535,25 @@ managed_qualification() {
       deployment_check SKIP "Qualification publication: no release descriptor"
     fi
     return
+  fi
+  if [[ -n $CATALOG_STAGED ]]; then
+    compose_for "$TARGET" run --rm --no-deps -T --entrypoint node api \
+      dist/browser-library/hardware/cli.js import --expect "${CATALOG_IMPORT_DIGESTS[0]}" \
+      <"$CATALOG_STAGED/hardware.json" >/dev/null ||
+      fail catalog_import_failed "Hardware import was refused; resume with the same private bundle"
+    compose_for "$TARGET" run --rm --no-deps -T --entrypoint node api \
+      dist/browser-construction/import-cli.js --expect "${CATALOG_IMPORT_DIGESTS[1]}" \
+      <"$CATALOG_STAGED/construction.json" >/dev/null ||
+      fail catalog_import_failed "Construction import was refused; resume with the same private bundle"
+    local catalog=$DEPLOYMENT_TMP/catalog-after-import.json
+    compose_for "$TARGET" run --rm --no-deps -T --entrypoint node api \
+      dist/browser-construction/inventory-export-cli.js </dev/null >"$catalog" ||
+      fail qualification_catalog_mismatch "Cannot export the catalog after managed import"
+    deployment_helper catalog "$DESCRIPTOR" "$PACKAGE_STAGED" \
+      "$RELEASES/$TARGET/browser-construction-runtime-pin.json" "$catalog" ||
+      fail qualification_catalog_mismatch "The imported catalog does not match all approved scopes"
+    emit catalogImports verified "Hardware and construction scope verified before publication"
+    deployment_check PASS "Exact hardware and construction imports"
   fi
   if ! output=$(
     { printf '%s\n' "$ADMIN_PASSWORD"; cat -- "$PACKAGE_STAGED"; } |

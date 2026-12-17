@@ -6,7 +6,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
-import { releaseDescriptor, verifyCatalog, verifyPackage } from '../bin/deployment.mjs';
+import {
+  releaseDescriptor,
+  verifyCatalog,
+  verifyCatalogBundle,
+  verifyPackage,
+} from '../bin/deployment.mjs';
 
 const digest = (char) => char.repeat(64);
 const review = {
@@ -62,6 +67,65 @@ test('rejects a matching tuple with an unexpected attachment or retired revision
   snapshot.memberships[0].attachedDigest = review.definitionDigest;
   snapshot.memberships[0].state = 'retired';
   assert.throws(() => verifyCatalog(snapshot, evidence, descriptor), /membership does not match/);
+});
+
+test('binds managed catalog inputs to a single exact private bundle', () => {
+  const hash = (data) => createHash('sha256').update(data).digest('hex');
+  const hardware = Buffer.from('catalog fixture');
+  const construction = Buffer.from(JSON.stringify({ packageSha256: digest('1') }));
+  const packed = Buffer.from(
+    JSON.stringify({
+      version: 1,
+      hardware: hardware.toString('base64'),
+      construction: construction.toString('base64'),
+      qualification: bytes.toString('base64'),
+    }),
+  );
+  const release = releaseDescriptor({
+    ...descriptor,
+    catalogImports: {
+      bundleSha256: hash(packed),
+      hardwareSha256: hash(hardware),
+      constructionFileSha256: hash(construction),
+      constructionSha256: digest('1'),
+    },
+  });
+  assert.deepEqual(verifyCatalogBundle(packed, release, pin), {
+    hardware,
+    construction,
+    qualification: bytes,
+  });
+  assert.throws(() => verifyCatalogBundle(packed, descriptor, pin), /checksum mismatch/);
+  assert.throws(
+    () =>
+      verifyCatalogBundle(
+        packed,
+        {
+          ...release,
+          catalogImports: { ...release.catalogImports, hardwareSha256: digest('2') },
+        },
+        pin,
+      ),
+    /input checksum mismatch/,
+  );
+
+  const empty = { format: 'emucat.pcx86.catalog-snapshot', version: 1, memberships: [] };
+  verifyCatalog(empty, evidence, release, true);
+  assert.throws(() => verifyCatalog(empty, evidence, release), /membership does not match/);
+  assert.throws(
+    () => verifyCatalog(empty, evidence, descriptor, true),
+    /membership does not match/,
+  );
+  assert.throws(
+    () =>
+      verifyCatalog(
+        { ...empty, memberships: [{ ...review, state: 'draft', attachedDigest: digest('0') }] },
+        evidence,
+        release,
+        true,
+      ),
+    /membership does not match/,
+  );
 });
 
 test('does not follow a private package symlink', { skip: process.platform === 'win32' }, (t) => {
