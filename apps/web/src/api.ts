@@ -46,6 +46,15 @@ import {
   browserSoftwareScanReportSchema,
   browserSoftwareScanSettingsSchema,
   browserSoftwareWorkbenchPageSchema,
+  firmwareDetail,
+  firmwareInspection,
+  firmwareListResult,
+  firmwareScanResult,
+  type firmwareCommitSchema,
+  type firmwareListQuery,
+  type firmwareMetadataUpdate,
+  type firmwareScanRequest,
+  type firmwareUploadSchema,
   browserOpticalUploadSchema,
   browserOpticalUploadIdSchema,
   BROWSER_OPTICAL_UPLOAD_CHUNK_BYTES,
@@ -763,6 +772,66 @@ export function browserSoftwareAdminList(filters: BrowserSoftwareQuery, signal?:
     browserSoftwareAdminPageSchema,
     { signal },
   );
+}
+
+const firmwareLibraryPath = '/admin/firmware-library';
+
+export function listLibraryFirmware(
+  filters: import('zod').input<typeof firmwareListQuery>,
+  signal?: AbortSignal,
+) {
+  return requestJson(`${firmwareLibraryPath}${queryString({ ...filters })}`, firmwareListResult, {
+    signal,
+  });
+}
+
+export function getLibraryFirmware(id: string, signal?: AbortSignal) {
+  return requestJson(`${firmwareLibraryPath}/${encodeURIComponent(id)}`, firmwareDetail, {
+    signal,
+  });
+}
+
+export function inspectLibraryFirmware(
+  body: import('zod').input<typeof firmwareUploadSchema>,
+  signal?: AbortSignal,
+) {
+  return requestJson(`${firmwareLibraryPath}/inspect`, firmwareInspection, {
+    method: 'POST',
+    body,
+    signal,
+  });
+}
+
+export function importLibraryFirmware(
+  body: import('zod').input<typeof firmwareCommitSchema>,
+  signal?: AbortSignal,
+) {
+  return requestJson(`${firmwareLibraryPath}/import`, firmwareDetail, {
+    method: 'POST',
+    body,
+    signal,
+  });
+}
+
+export function editLibraryFirmware(
+  id: string,
+  body: import('zod').input<typeof firmwareMetadataUpdate>,
+) {
+  return requestJson(`${firmwareLibraryPath}/${encodeURIComponent(id)}`, firmwareDetail, {
+    method: 'PATCH',
+    body,
+  });
+}
+
+export function scanLibraryFirmware(
+  body: import('zod').input<typeof firmwareScanRequest>,
+  signal?: AbortSignal,
+) {
+  return requestJson(`${firmwareLibraryPath}/scan`, firmwareScanResult, {
+    method: 'POST',
+    body,
+    signal,
+  });
 }
 
 export async function uploadBrowserOpticalImage(

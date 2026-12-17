@@ -58,6 +58,7 @@ import { registerPublicCatalogRoutes } from './public-catalog.js';
 import { registerBrowserCatalogRoutes } from './browser-catalog.js';
 import { registerBrowserHardwareLibraryRoutes } from './browser-hardware-library.js';
 import { registerBrowserSoftwareLibraryRoutes } from './browser-software-library.js';
+import { registerFirmwareLibrary } from './firmware-library.js';
 import type { ConstructionRuntime } from '../browser-workbench/construction-runtime.js';
 
 /** Everything the routes used by the web application need. */
@@ -67,6 +68,8 @@ export interface BrowserDependencies {
   browserWorkbench?: { runtimeUrl: string; mediaRoot: string; protocol?: 1 | 2 } | undefined;
   browserConstructionRuntime?: ConstructionRuntime | undefined;
   browserLibraryMediaRoot?: string | undefined;
+  firmwareLibraryEnabled?: boolean;
+  firmwareStagingPath?: string | undefined;
   browserSoftwareRoot?: string | undefined;
   browserServerPersistenceEnabled?: boolean;
   storage: MediaStorage;
@@ -138,6 +141,14 @@ export async function registerBrowserRoutes(
   });
   registerAuthRoutes(api, dependencies);
   registerPublicCatalogRoutes(api, dependencies);
+  if (dependencies.firmwareLibraryEnabled && dependencies.browserLibraryMediaRoot) {
+    registerFirmwareLibrary(
+      api,
+      dependencies,
+      dependencies.browserLibraryMediaRoot,
+      dependencies.firmwareStagingPath,
+    );
+  }
   const uploadGate = new UploadGate(dependencies.media.maxConcurrentUploads);
   if (dependencies.browserEmulationEnabled) {
     registerBrowserCatalogRoutes(api, dependencies, uploadGate);

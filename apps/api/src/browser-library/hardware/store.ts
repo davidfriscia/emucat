@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import { link, lstat, mkdir, open, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   PCJS_REFERENCE_BYTES,
@@ -7,7 +6,7 @@ import {
   type BrowserHardwareConfiguration,
 } from '@emucat/contracts';
 import type { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
-import { decodeRom, readBoundedFile, sha256 } from '../../browser-workbench/reference-package.js';
+import { decodeRom, sha256 } from '../../browser-workbench/reference-package.js';
 import { readReferenceAsset } from '../../browser-workbench/reference-store.js';
 import { withTransaction } from '../../db/pool.js';
 import { ApiError } from '../../errors.js';
@@ -19,48 +18,18 @@ import {
   XT_5160_TUPLE,
   catalogFirmwareId,
   catalogTupleId,
-  digestSchema,
   firmwareId,
-  MAX_ORIGINAL_BYTES,
   SOURCE_COMMIT,
   SOURCE_REPOSITORY,
   type Tuple,
   type VerifiedHardwarePackage,
 } from './package.js';
-
-async function directory(path: string, create = false): Promise<string> {
-  if (create)
-    await mkdir(path, { mode: 0o700 }).catch((error: NodeJS.ErrnoException) => {
-      if (error.code !== 'EEXIST') throw error;
-    });
-  if (!(await lstat(path)).isDirectory())
-    throw new Error('Invalid browser hardware media directory');
-  return path;
-}
-
-async function originalsDirectory(root: string, create = false): Promise<string> {
-  await directory(root);
-  const firmware = await directory(join(root, 'firmware'), create);
-  return directory(join(firmware, 'originals'), create);
-}
-
-async function syncDirectory(path: string): Promise<void> {
-  if (process.platform === 'win32') return;
-  const handle = await open(path, 'r');
-  try {
-    await handle.sync();
-  } finally {
-    await handle.close();
-  }
-}
-
-async function verifyOriginal(directoryPath: string, digest: string, size: number) {
-  const path = join(directoryPath, digestSchema.parse(digest));
-  const bytes = await readBoundedFile(path, Math.min(size, MAX_ORIGINAL_BYTES));
-  if (bytes.length !== size || sha256(bytes) !== digest)
-    throw new Error(`Firmware original failed integrity: ${digest}`);
-  return bytes;
-}
+import {
+  installOriginal,
+  originalsDirectory,
+  syncDirectory,
+  verifyOriginal,
+} from '../../firmware/originals.js';
 
 export async function readDecodedFirmware(
   mediaRoot: string,
@@ -77,35 +46,6 @@ export async function readDecodedFirmware(
   if (bytes.length !== decoded.size || sha256(bytes) !== decoded.sha256)
     throw new Error('Decoded firmware failed integrity');
   return bytes;
-}
-
-async function installOriginal(
-  directoryPath: string,
-  digest: string,
-  bytes: Buffer,
-): Promise<void> {
-  try {
-    await verifyOriginal(directoryPath, digest, bytes.length);
-    return;
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-  }
-  const temporary = join(directoryPath, `.staging-${randomUUID()}`);
-  const handle = await open(temporary, 'wx', 0o600);
-  try {
-    try {
-      await handle.writeFile(bytes);
-      await handle.sync();
-    } finally {
-      await handle.close();
-    }
-    await link(temporary, join(directoryPath, digest)).catch((error: NodeJS.ErrnoException) => {
-      if (error.code !== 'EEXIST') throw error;
-    });
-    await verifyOriginal(directoryPath, digest, bytes.length);
-  } finally {
-    await rm(temporary, { force: true });
-  }
 }
 
 const exactLaunchConfig = {

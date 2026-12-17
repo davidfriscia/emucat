@@ -51,6 +51,7 @@ services:
       NOTES_PATH: /data/notes
       BROWSER_MEDIA_PATH: /data/browser-media
       BROWSER_SOFTWARE_LIBRARY_PATH: /data/software-library
+      FIRMWARE_STAGING_PATH: /data/firmware-inbox
       LOG_PRETTY: 'false'
       EMUCAT_ENVIRONMENT: ${EMUCAT_ENVIRONMENT:?set EMUCAT_ENVIRONMENT}
       # Only the web container can connect, so it is the only proxy believed.
@@ -89,6 +90,12 @@ services:
       - type: bind
         source: ${EMUCAT_SOFTWARE_LIBRARY_DIR:?set EMUCAT_SOFTWARE_LIBRARY_DIR using emucatctl}
         target: /data/software-library
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${EMUCAT_FIRMWARE_STAGING_DIR:?run emucatctl install to provision firmware staging}
+        target: /data/firmware-inbox
+        read_only: true
         bind:
           create_host_path: false
       # A directory holding only the socket, so that a restarted service's new socket is seen.

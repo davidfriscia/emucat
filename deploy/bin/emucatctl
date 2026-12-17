@@ -173,7 +173,7 @@ load_config() {
 
   # Everything Compose substitutes into compose.yaml. The file and directory paths are derived.
   export EMUCAT_PROJECT EMUCAT_ENVIRONMENT EMUCAT_APP_ENV_FILE EMUCAT_DEPLOYER_TOKEN_FILE EMUCAT_MEDIA_DIR EMUCAT_NOTES_DIR \
-    EMUCAT_BROWSER_MEDIA_DIR EMUCAT_SOFTWARE_LIBRARY_DIR \
+    EMUCAT_BROWSER_MEDIA_DIR EMUCAT_SOFTWARE_LIBRARY_DIR EMUCAT_FIRMWARE_STAGING_DIR \
     EMUCAT_SOCKET_DIR EMUCAT_SOCKET_GID EMUCAT_APP_UID EMUCAT_APP_GID EMUCAT_BIND_ADDRESS EMUCAT_HTTP_PORT \
     EMUCAT_TRUSTED_PROXIES EMUCAT_DB_HOST_GATEWAY EMUCAT_EDGE_SUBNET EMUCAT_INTERNAL_SUBNET EMUCAT_DATABASE_SUBNET \
     EMUCAT_API_MEMORY_LIMIT EMUCAT_TRANSFERS_DIR EMUCAT_REPOSITORY_SSH_DIR EMUCAT_REPOSITORY_SSH_KEY \
@@ -213,6 +213,9 @@ layout_paths() {
   readonly EMUCAT_MEDIA_DIR=$DATA_DIR/media
   readonly EMUCAT_NOTES_DIR=$DATA_DIR/notes
   readonly EMUCAT_BROWSER_MEDIA_DIR=$DATA_DIR/browser-media
+  : "${EMUCAT_FIRMWARE_STAGING_DIR:=$EMUCAT_ROOT/firmware-inbox}"
+  require_absolute EMUCAT_FIRMWARE_STAGING_DIR
+  readonly EMUCAT_FIRMWARE_STAGING_DIR
   : "${EMUCAT_SOFTWARE_LIBRARY_DIR:=$EMUCAT_ROOT/software-library}"
   require_absolute EMUCAT_SOFTWARE_LIBRARY_DIR
   readonly EMUCAT_SOFTWARE_LIBRARY_DIR
@@ -900,6 +903,7 @@ Usage: emucatctl <command> [options]
   check-update [--json]   Fetch the configured branch and report whether an update is available.
   update [--yes] [--expect COMMIT]
          [--qualification-package FILE --admin USER] [--password-stdin]
+         [--firmware-bundle FILE]
          [--restore-image mariadb:VERSION] [--allow-infrastructure] [--persistent-storage-change]
          [--resume OPERATION]
                           Deploy the approved tip; sudo refreshes the installed CLI from that commit.
@@ -988,12 +992,13 @@ cmd_update() {
   local expect='' yes=0 requested_by="cli:${SUDO_USER:-${USER:-unknown}}" source current started
   local package='' admin='' password_stdin=0 restore_image='' allow_infrastructure=0 persistent_change=0
   local resume='' requested_operation='' target_descriptor='' observed=''
+  local firmware_bundle='' firmware_digest='' firmware_descriptor=''
   local MANAGED=0 MAINTENANCE=0 QUALIFICATION_REQUIRED=0 SCHEMA_BEFORE='' SCHEMA_EXPECTED=''
   local RESUME_EVENTS='' DESCRIPTOR='' PACKAGE_STAGED='' DEPLOYMENT_TMP='' ADMIN_PASSWORD=''
   local -a QUALIFICATION=()
   while (($#)); do
     case $1 in
-      --expect|--operation|--requested-by|--qualification-package|--admin|--restore-image|--resume)
+      --expect|--operation|--requested-by|--qualification-package|--firmware-bundle|--admin|--restore-image|--resume)
         if [[ $1 == --expect ]]; then
           [[ ${2:-} =~ $COMMIT_RE ]] || abort "--expect must be a full lowercase commit ID"
         else
@@ -1004,6 +1009,7 @@ cmd_update() {
           --operation) OPERATION_ID=$2; requested_operation=$2 ;;
           --requested-by) requested_by=$2 ;;
           --qualification-package) package=$2 ;;
+          --firmware-bundle) firmware_bundle=$2 ;;
           --admin) admin=$2 ;;
           --restore-image) restore_image=$2 ;;
           --resume) resume=$2 ;;
@@ -1022,6 +1028,7 @@ cmd_update() {
     abort "--restore-image requires an exact mariadb:MAJOR.MINOR.PATCH image tag"
   [[ $password_stdin == 0 || $yes == 1 ]] || abort "--password-stdin requires --yes"
   [[ -z $package || $package == /* ]] || abort "--qualification-package requires an absolute path"
+  [[ -z $firmware_bundle || $firmware_bundle == /* ]] || abort "--firmware-bundle requires an absolute path"
   requested_by=${requested_by//[^A-Za-z0-9._:-]/_}
   requested_by=${requested_by:0:64}
   start_operation "$requested_by"
@@ -1079,6 +1086,21 @@ cmd_update() {
     [[ -n ${DEPLOYMENT_FUNCTIONS_LOADED:-} ]] ||
       fail tooling_update_required "Run the approved tooling bootstrap before updating to this release"
     DEPLOYMENT_TMP=$(mktemp -d "$STATE/.deployment.XXXXXXXX")
+    if [[ -n $firmware_bundle ]]; then
+      [[ $EMUCAT_ENVIRONMENT == test ]] ||
+        fail firmware_bundle_environment "The private firmware bundle is restricted to MARS"
+      firmware_descriptor=$DEPLOYMENT_TMP/firmware-approval.json
+      git_repo show "$TARGET:deploy/firmware-library-bundle.json" >"$firmware_descriptor" ||
+        fail firmware_bundle_approval "The target does not approve a firmware bundle"
+      if [[ $firmware_bundle == /dev/fd/7 ]]; then
+        firmware_digest=$(deployment_helper firmware-bundle "$firmware_descriptor" - "$DEPLOYMENT_TMP/firmware.json" <&7) ||
+          fail firmware_bundle_invalid "The private firmware bundle failed verification"
+        exec 7<&-
+      else
+        firmware_digest=$(deployment_helper firmware-bundle "$firmware_descriptor" "$firmware_bundle" "$DEPLOYMENT_TMP/firmware.json") ||
+          fail firmware_bundle_invalid "The private firmware bundle failed verification"
+      fi
+    fi
     local PUBLIC_ORIGIN='' BROWSER_RUNTIME_ORIGIN='' BROWSER_CONSTRUCTION_RUNTIME_ORIGIN=''
     local BROWSER_EMULATION_ENABLED='' BROWSER_SERVER_PERSISTENCE_ENABLED=''
     read_env_file "$EMUCAT_APP_ENV_FILE" '^(PUBLIC_ORIGIN|BROWSER_RUNTIME_ORIGIN|BROWSER_CONSTRUCTION_RUNTIME_ORIGIN|BROWSER_EMULATION_ENABLED|BROWSER_SERVER_PERSISTENCE_ENABLED)$'
@@ -1088,12 +1110,12 @@ cmd_update() {
     managed_init "$current" "$requested_operation" "$target_descriptor"
   else
     guard_pending_deployment
-    [[ -z $package && -z $resume && -z $restore_image && $allow_infrastructure == 0 && $persistent_change == 0 ]] ||
+    [[ -z $package && -z $firmware_bundle && -z $resume && -z $restore_image && $allow_infrastructure == 0 && $persistent_change == 0 ]] ||
       fail tooling_update_required "The target does not support managed updates"
     [[ $yes -eq 1 || -n $requested_operation ]] ||
       confirm "Deploy $TARGET to $EMUCAT_ENVIRONMENT? The application may be briefly unavailable."
   fi
-  if [[ $TARGET == "$current" && -z $RESUME_EVENTS && $QUALIFICATION_REQUIRED == 0 &&
+  if [[ $TARGET == "$current" && -z $RESUME_EVENTS && -z $firmware_bundle && $QUALIFICATION_REQUIRED == 0 &&
     $(running_revision api "$current") == "$current" ]] && ingress_ready; then
     if verify_cached_runtime "$current" && runtime_ready "$current"; then
       if [[ $MANAGED == 1 ]]; then
@@ -1157,6 +1179,11 @@ cmd_update() {
   if [[ -f $source/apps/api/migrations/0034_browser_software_filesystem.sql ]]; then
     verify_software_library_mount "$TARGET" ||
       fail software_repository_invalid "The Software Library bind mount is unavailable to the API user"
+  fi
+  if [[ -n $firmware_digest ]]; then
+    compose_for "$TARGET" run --rm --no-deps -T api node dist/firmware/bundle-cli.js verify --expect "$firmware_digest" \
+      <"$DEPLOYMENT_TMP/firmware.json" ||
+      fail firmware_bundle_invalid "The target API rejected the private firmware bundle before maintenance"
   fi
   emit prepared true
 
@@ -1222,6 +1249,12 @@ cmd_update() {
     MIGRATIONS_APPLIED=1
   fi
   if [[ $MANAGED == 1 ]]; then
+    if [[ -n $firmware_digest ]]; then
+      compose_for "$TARGET" run --rm --no-deps -T api node dist/firmware/bundle-cli.js import --expect "$firmware_digest" \
+        <"$DEPLOYMENT_TMP/firmware.json" ||
+        fail firmware_import_failed "Private firmware import failed; resume with the same bundle"
+      emit firmwareImport "$firmware_digest" "Firmware library reconciliation completed"
+    fi
     managed_qualification
   fi
 
@@ -1803,6 +1836,19 @@ create_layout() {
   elif [[ $(stat -c %u:%g -- "$EMUCAT_BROWSER_MEDIA_DIR") != "$EMUCAT_APP_UID:$EMUCAT_APP_GID" ]]; then
     abort "$EMUCAT_BROWSER_MEDIA_DIR must be owned by $media_owner"
   fi
+  [[ $EMUCAT_FIRMWARE_STAGING_DIR == "$EMUCAT_ROOT/"* &&
+     $(realpath -m -- "$EMUCAT_FIRMWARE_STAGING_DIR") == "$EMUCAT_FIRMWARE_STAGING_DIR" &&
+     $EMUCAT_SOFTWARE_LIBRARY_DIR/ != "$EMUCAT_FIRMWARE_STAGING_DIR/"* ]] ||
+    abort "Firmware staging must be a separate canonical directory below EMUCAT_ROOT"
+  case "$EMUCAT_FIRMWARE_STAGING_DIR/" in
+    "$DATA_DIR/"*|"$CONFIG_DIR/"*|"$STATE/"*|"$TOOLING/"*|"$RELEASES/"*|"$REPO/"*|"$BACKUP_DIR/"*|"$EMUCAT_SOFTWARE_LIBRARY_DIR/"*)
+      abort "Firmware staging must not overlap managed application data" ;;
+  esac
+  if [[ ! -e $EMUCAT_FIRMWARE_STAGING_DIR ]]; then
+    install -d -o "$EMUCAT_APP_USER" -g "$EMUCAT_APP_GROUP" -m 0750 -- "$EMUCAT_FIRMWARE_STAGING_DIR"
+  fi
+  [[ -d $EMUCAT_FIRMWARE_STAGING_DIR && ! -L $EMUCAT_FIRMWARE_STAGING_DIR ]] ||
+    abort "Firmware staging must be a directory, not a link"
   # The server's repository key lives here, readable by the application account only. 0711: others may reach a
   # file by its name, as emucatctl does to see whether a key exists, and list nothing. The key is never created
   # or changed here: an administrator puts it in place (docs/deployment.md).

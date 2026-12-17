@@ -4,14 +4,25 @@ deployment_helper() { node "$TOOLING_DIR/bin/deployment.mjs" "$@"; }
 
 forward_update() {
   local -a args=()
-  local input='' arg helper
+  local input='' firmware_input='' arg helper
   while (($#)); do
     arg=$1; shift
     if [[ $arg == --qualification-package && $# -gt 0 && $1 == /* ]]; then
       input=$1; shift
       args+=(--qualification-package /dev/fd/8)
+    elif [[ $arg == --firmware-bundle && $# -gt 0 && $1 == /* ]]; then
+      firmware_input=$1; shift
+      args+=(--firmware-bundle /dev/fd/7)
     else
       args+=("$arg")
+    fi
+    if [[ -n $firmware_input ]]; then
+      helper=$(dirname -- "$(readlink -f -- "$TOOLING/bin/emucatctl")")/deployment.mjs
+      if [[ -n ${SUDO_USER:-} ]]; then
+        exec 7< <(runuser -u "$SUDO_USER" -- node "$helper" input "$firmware_input")
+      else
+        exec 7< <(deployment_helper input "$firmware_input")
+      fi
     fi
   done
   if [[ -n $input ]]; then
@@ -368,6 +379,9 @@ managed_plan() {
   say "Backup:             $([[ -n $old ]] && echo required || echo 'not applicable to an empty installation')"
   say "Disposable restore: ${restore_image:-not required by policy}"
   say "Infrastructure:     $infrastructure"
+  if [[ -n ${firmware_digest:-} ]]; then
+    say "Firmware Library:   Reconcile the reviewed private bundle after migrations"
+  fi
   if [[ $software_library == yes ]]; then
     say "Software Library:   $EMUCAT_SOFTWARE_LIBRARY_DIR -> /data/software-library (private bind mount)"
     say "Library reset:      $([[ $software_reset == yes ]] && echo 'one time: legacy catalog only; legacy bytes retained' || echo 'not required')"

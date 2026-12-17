@@ -46,3 +46,4 @@ export * from './browser-qualification.js';
 export * from './browser-hardware-library.js';
 export * from './browser-software-library.js';
 export * from './browser-optical.js';
+export * from './firmware-library.js';

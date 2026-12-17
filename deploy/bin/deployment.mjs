@@ -457,6 +457,27 @@ async function main([command, ...args]) {
     case 'input':
       process.stdout.write(readBounded(args[0], catalogBundleLimit));
       break;
+    case 'firmware-bundle': {
+      const approval = json(args[0]);
+      const limit = 24 * MiB;
+      requireCheck(
+        approval.target === 'MARS' &&
+          digest(approval.sha256) &&
+          Number.isSafeInteger(approval.bytes) &&
+          approval.bytes > 0 &&
+          approval.bytes <= limit,
+        'Invalid firmware library approval',
+      );
+      const bytes = args[1] === '-' ? readInput(limit) : readBounded(args[1], limit);
+      requireCheck(
+        bytes.length === approval.bytes &&
+          createHash('sha256').update(bytes).digest('hex') === approval.sha256,
+        'Private firmware bundle does not match the reviewed bytes',
+      );
+      writeFileSync(args[2], bytes, { mode: 0o600, flag: 'wx' });
+      console.log(approval.sha256);
+      break;
+    }
     case 'catalog': {
       const d = releaseDescriptor(json(args[0]));
       verifyCatalog(
