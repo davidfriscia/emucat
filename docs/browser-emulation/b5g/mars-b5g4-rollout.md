@@ -8,6 +8,14 @@ approved application SHA and private bundle identified in the delivery; do not
 deploy an unqualified local candidate or reuse the B5g.3 private bundle as the
 new qualification package.
 
+The exact B5g.4 private package is **19,186,999 bytes**, SHA-256
+`6ead81f095ed9eb6885d46c37012ab3656bf697e25c06798fd034c99df857cbe`.
+Use the approved application SHA from the delivery and the package at:
+
+```text
+C:\Users\david\.copilot\session-state\bff92dd3-863b-4f3d-a06f-1b3c14e471e6\files\b5g4-private-deployment.json
+```
+
 On Windows, with `$Approved` set to the delivered commit, `$Bundle` set to the
 delivered absolute private bundle path, and `$Mars` set to the trusted SSH
 destination:

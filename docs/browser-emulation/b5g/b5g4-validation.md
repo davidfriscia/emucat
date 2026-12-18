@@ -46,3 +46,19 @@ bundle recorded in the verified handoff.
   unchanged Server master, stale lease and revision, detach and CMOS restore.
   The contracts suite passed 478 tests; eight ABI 3 schema/fixture files
   matched the exact fork source. The targeted frontend suite passed 18 tests.
+
+## Exact qualification and operator input
+
+The independent MariaDB 11.8.6/Chromium campaign ran **44/44** held scopes
+against the corrected artifact: eight L2 firmware observations, eight L2
+bootstrap observations and 28 L3 real guest outcomes. New review SHA-256:
+`663e7d56b4b43f8fa7b1f91ad32ab868ccef0d086cd0c1bb05d408a33337a7ab`.
+The installed revision scope matches the prior release, with 16 Experimental
+and 28 Validated and no added memberships. Generated combinations are not
+reclassified as reviewed references.
+
+The single **19,186,999-byte** private package combines that review with the
+unchanged 118-entry firmware input. Its SHA-256 is
+`6ead81f095ed9eb6885d46c37012ab3656bf697e25c06798fd034c99df857cbe`.
+It lives outside Git. Only the exact release descriptor and public runtime
+pin ship with the application.

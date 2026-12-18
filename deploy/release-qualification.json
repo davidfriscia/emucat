@@ -1,13 +1,13 @@
 {
   "version": 1,
-  "release": "B5g.3",
-  "packageSha256": "d16e7e82846f5363d6b675a81b30b0357de37392336b05233708b5a1c41798fa",
+  "release": "B5g.4",
+  "packageSha256": "663e7d56b4b43f8fa7b1f91ad32ab868ccef0d086cd0c1bb05d408a33337a7ab",
   "revisionImpactSha256": "edbd550661a3bf66d50e16b4b67e58e44c5e805c8350f18e63cf2ff6f4eeb1e3",
   "experimental": 16,
   "validated": 28,
   "additions": [],
   "integrationBundle": {
-    "sha256": "72a7ba73231e993a9d1792a9ca4be644878516e4070a63188d991eef003e1730",
+    "sha256": "6ead81f095ed9eb6885d46c37012ab3656bf697e25c06798fd034c99df857cbe",
     "firmwareSha256": "ef62268cf288891cfce1e050f99eb78d55fe989348327a18c695cf93b67521c9"
   }
 }
