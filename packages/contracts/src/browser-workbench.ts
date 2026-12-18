@@ -224,6 +224,7 @@ const constructionBrowserLaunchBody = z.strictObject({
     archiveSha256: sha256HexSchema,
     manifestSha256: sha256HexSchema,
     nvramCodec: z.literal(PCX86_NVRAM_CODEC).optional(),
+    generatedNvram: z.literal(true).optional(),
     profile: z.strictObject({
       id: z.literal('pcx86-2.30-construction-abi3'),
       version: z.literal(1),

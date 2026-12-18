@@ -79,10 +79,11 @@ export async function verifyConstructionRuntime(
     mode === 'production' ? verifyBundle(archive, pin) : verifyPreviewBundle(archive, pin);
   const manifestBytes = entries.get('manifest.json');
   if (!manifestBytes) throw new Error('The verified construction manifest is missing');
-  const { constructionProfile, nvramCodec } = z
+  const { constructionProfile, nvramCodec, generatedNvram } = z
     .object({
       constructionProfile: z.unknown(),
       nvramCodec: z.literal(PCX86_NVRAM_CODEC).optional(),
+      generatedNvram: z.literal(true).optional(),
     })
     .parse(JSON.parse(manifestBytes.toString('utf8')));
   return {
@@ -102,6 +103,7 @@ export async function verifyConstructionRuntime(
       manifestSha256: pin.manifestSha256,
       profile: pin.profile,
       ...(nvramCodec ? { nvramCodec } : {}),
+      ...(generatedNvram ? { generatedNvram } : {}),
     },
     profile: authenticatePcx86CapabilityProfile(constructionProfile, pin.profile.sha256),
   };

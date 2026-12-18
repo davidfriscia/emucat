@@ -307,6 +307,8 @@ describe('migration runner', () => {
           '0035_firmware_library',
           '0036_hardware_configuration',
           '0037_generated_browser_machines',
+          '0038_firmware_vendor_reconciliation',
+          '0039_nvram_definition_identity',
         ]);
         expect(await vmSnapshot()).toEqual(before);
         const [identity] = await db.query(
@@ -374,6 +376,8 @@ describe('migration runner', () => {
           '0035_firmware_library',
           '0036_hardware_configuration',
           '0037_generated_browser_machines',
+          '0038_firmware_vendor_reconciliation',
+          '0039_nvram_definition_identity',
         ]);
         expect(await snapshot()).toEqual(before);
         await db.execute('DELETE FROM browser_reference_bindings WHERE vm_name = ?', [
@@ -460,6 +464,8 @@ describe('migration runner', () => {
           '0035_firmware_library',
           '0036_hardware_configuration',
           '0037_generated_browser_machines',
+          '0038_firmware_vendor_reconciliation',
+          '0039_nvram_definition_identity',
         ]);
         expect(await snapshot()).toEqual(before);
         for (const table of [

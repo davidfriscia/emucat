@@ -13,7 +13,11 @@ export const browserNvramSchema = z.strictObject({
   value: z.union([z.literal(1), z.literal(2)]),
   sha256: digest,
 });
-export const browserNvramTargetSchema = z.strictObject({ ...identity, vmId: z.uuid() });
+export const browserNvramTargetSchema = z.strictObject({
+  ...identity,
+  vmId: z.uuid(),
+  definitionVersion: z.literal(2).optional(),
+});
 export const browserNvramRevisionSchema = z.strictObject({
   target: browserNvramTargetSchema,
   revision: z.uuid(),
@@ -52,16 +56,28 @@ const cga = '37527f661580e5a09710051cec67422abfadf31c61b841537a91e7f27be19304';
 function policy(definition: string) {
   return Object.hasOwn(reviewed, definition) ? reviewed[definition as keyof typeof reviewed] : null;
 }
+const codecBoards = Object.values(reviewed);
 
 export function browserNvramTarget(launch: {
-  runtime: { nvramCodec?: typeof PCX86_NVRAM_CODEC | undefined };
+  runtime: {
+    nvramCodec?: typeof PCX86_NVRAM_CODEC | undefined;
+    generatedNvram?: true | undefined;
+  };
   storageIdentity?: { vmId: string } | undefined;
   definition: { version: 1 | 2; digest: string; components: Pcx86Graph['components'] };
   firmware: readonly { role: string; decoded: { sha256: string } }[];
 }): BrowserNvramTarget | null {
   const { runtime, storageIdentity, definition, firmware } = launch;
-  const board = definition.version === 1 ? policy(definition.digest) : null;
   const chipset = definition.components.find((part) => part.type === 'chipset');
+  const bios = firmware.find((row) => row.role === 'bios')?.decoded.sha256;
+  const board =
+    definition.version === 1
+      ? policy(definition.digest)
+      : runtime.generatedNvram
+        ? codecBoards.find(
+            ({ bios: hash, chipset: model }) => hash === bios && model === chipset?.model,
+          )
+        : null;
   if (
     !board ||
     runtime.nvramCodec !== PCX86_NVRAM_CODEC ||
@@ -77,6 +93,7 @@ export function browserNvramTarget(launch: {
     vmId: storageIdentity.vmId,
     definitionDigest: definition.digest,
     biosSha256: board.bios,
+    ...(definition.version === 2 ? { definitionVersion: 2 } : {}),
   };
 }
 
@@ -85,12 +102,16 @@ export function sameNvramTarget(a: BrowserNvramTarget, b: BrowserNvramTarget) {
     a.vmId === b.vmId &&
     a.codec === b.codec &&
     a.definitionDigest === b.definitionDigest &&
+    a.definitionVersion === b.definitionVersion &&
     a.biosSha256 === b.biosSha256
   );
 }
 
 export function nvramDigestInput(target: BrowserNvramTarget, record: BrowserNvram) {
-  const board = policy(target.definitionDigest);
+  const board =
+    target.definitionVersion === 2
+      ? codecBoards.find(({ bios }) => bios === target.biosSha256)
+      : policy(target.definitionDigest);
   if (
     !board ||
     target.codec !== record.codec ||

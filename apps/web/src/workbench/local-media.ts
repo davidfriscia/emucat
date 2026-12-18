@@ -34,7 +34,14 @@ const recordSchema = z.strictObject({
   previous: revisionSchema.nullable(),
   pending: revisionSchema.nullable(),
 });
-const ledgerSchema = z.record(z.string().regex(/^(?:hd|fd|nv)-[0-9a-f-]{36}$/), recordSchema);
+const ledgerSchema = z.record(
+  z.string().regex(/^(?:(?:hd|fd|nv)-[0-9a-f-]{36}|nv2-[0-9a-f-]{36}-[a-f0-9]{64})$/),
+  recordSchema,
+);
+const nvramKey = (target: BrowserNvramTarget) =>
+  target.definitionVersion === 2
+    ? `nv2-${uuid.parse(target.vmId)}-${target.definitionDigest}`
+    : `nv-${uuid.parse(target.vmId)}`;
 const manifestSchema = revisionSchema.omit({ manifestDigest: true }).extend({
   version: z.literal(1),
   media: persistentMediaSchema,
@@ -262,7 +269,7 @@ export class LocalMediaRepository {
 
   discoverNvram(target: BrowserNvramTarget, signal?: AbortSignal) {
     return this.locked(async (root, ledger) => {
-      const key = `nv-${uuid.parse(target.vmId)}`;
+      const key = nvramKey(target);
       const account = await this.namespaceRoot(root);
       const dir = account && (await openDirectory(account, key));
       const before = ledger[key];
@@ -283,7 +290,7 @@ export class LocalMediaRepository {
 
   recoverNvram(target: BrowserNvramTarget, expected: string, signal?: AbortSignal) {
     return this.locked(async (root, ledger) => {
-      const key = `nv-${uuid.parse(target.vmId)}`;
+      const key = nvramKey(target);
       const before = ledger[key];
       if (before?.pending?.revision !== expected)
         throw new LocalMediaError('conflict', 'The incomplete Local NVRAM revision changed.');
@@ -328,7 +335,7 @@ export class LocalMediaRepository {
     const { target } = save;
     await verifyBrowserNvram(target, save.record);
     return this.locked(async (root, ledger) => {
-      const key = `nv-${uuid.parse(target.vmId)}`;
+      const key = nvramKey(target);
       const before = ledger[key] ?? empty();
       const account = await this.namespaceRoot(root);
       const existing = account && (await openDirectory(account, key));

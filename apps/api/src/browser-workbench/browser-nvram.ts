@@ -34,8 +34,8 @@ export class BrowserNvramStore {
     const [[row]] = await db.execute<Master[]>(
       `SELECT n.revision, n.target, n.record FROM browser_nvram n
        JOIN browser_vms v ON v.storage_id = n.vm_id
-       WHERE n.vm_id = ? AND v.owner_user_id = ?`,
-      [target.vmId, owner],
+       WHERE n.vm_id = ? AND n.definition_digest = UNHEX(?) AND n.codec = ? AND v.owner_user_id = ?`,
+      [target.vmId, target.definitionDigest, target.codec, owner],
     );
     if (!row) return null;
     try {
@@ -72,10 +72,12 @@ export class BrowserNvramStore {
         [target.vmId, owner],
       );
       if (!vm) throw notFound();
+      const key = [target.vmId, target.definitionDigest, target.codec];
       const fingerprint = hash(canonicalPcx86Json(save));
       const [[previous]] = await db.execute<Receipt[]>(
-        'SELECT fingerprint, receipt FROM browser_nvram_receipts WHERE vm_id = ? AND attempt = ?',
-        [target.vmId, save.attempt],
+        `SELECT fingerprint, receipt FROM browser_nvram_receipts
+         WHERE vm_id = ? AND definition_digest = UNHEX(?) AND codec = ? AND attempt = ?`,
+        [...key, save.attempt],
       );
       if (previous) {
         if (previous.fingerprint !== fingerprint) throw conflict();
@@ -103,26 +105,30 @@ export class BrowserNvramStore {
         attempt: save.attempt,
       };
       await db.execute(
-        `INSERT INTO browser_nvram (vm_id, revision, target, record) VALUES (?, ?, ?, ?)
+        `INSERT INTO browser_nvram (vm_id, definition_digest, codec, revision, target, record)
+         VALUES (?, UNHEX(?), ?, ?, ?, ?)
          ON DUPLICATE KEY UPDATE revision = VALUES(revision), target = VALUES(target), record = VALUES(record)`,
         [
-          target.vmId,
+          ...key,
           receipt.revision,
           JSON.stringify(target),
           save.record && JSON.stringify(save.record),
         ],
       );
       await db.execute(
-        'INSERT INTO browser_nvram_receipts (vm_id, attempt, fingerprint, receipt) VALUES (?, ?, ?, ?)',
-        [target.vmId, save.attempt, fingerprint, JSON.stringify(receipt)],
+        `INSERT INTO browser_nvram_receipts (vm_id, definition_digest, codec, attempt, fingerprint, receipt)
+         VALUES (?, UNHEX(?), ?, ?, ?, ?)`,
+        [...key, save.attempt, fingerprint, JSON.stringify(receipt)],
       );
       await db.execute(
-        `DELETE FROM browser_nvram_receipts WHERE vm_id = ? AND id < (
+        `DELETE FROM browser_nvram_receipts
+         WHERE vm_id = ? AND definition_digest = UNHEX(?) AND codec = ? AND id < (
            SELECT cutoff.id FROM (
-             SELECT id FROM browser_nvram_receipts WHERE vm_id = ? ORDER BY id DESC LIMIT 1 OFFSET 7
+             SELECT id FROM browser_nvram_receipts
+             WHERE vm_id = ? AND definition_digest = UNHEX(?) AND codec = ? ORDER BY id DESC LIMIT 1 OFFSET 7
            ) cutoff
          )`,
-        [target.vmId, target.vmId],
+        [...key, ...key],
       );
       await db.commit();
       return receipt;

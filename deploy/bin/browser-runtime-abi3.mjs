@@ -111,6 +111,8 @@ export function abi3ManifestIdentity(manifest, pin, preview) {
     manifest.release !== pin.release ||
     manifest.sourceCommit !== pin.sourceCommit ||
     !isDeepStrictEqual(manifest.constructionVersions, pin.constructionVersions) ||
+    (manifest.generatedNvram === true &&
+      (!manifest.nvramCodec || !pin.constructionVersions.includes(2))) ||
     manifest.buildMode !== (preview ? 'integration-preview' : 'production') ||
     manifest.toolchain.platform !== (preview ? 'linux-x64' : 'win32-x64')
   )

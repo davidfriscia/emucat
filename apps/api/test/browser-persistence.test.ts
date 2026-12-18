@@ -160,9 +160,37 @@ it('keeps only the current battery record, arbitrates saves and prevents reset r
     attempt: randomUUID(),
     expected: reset.revision,
   });
+  const generated: BrowserNvramTarget = {
+    ...target,
+    definitionVersion: 2,
+    definitionDigest: 'a'.repeat(64),
+  };
+  const secondDefinition: BrowserNvramTarget = {
+    ...generated,
+    definitionDigest: 'b'.repeat(64),
+  };
+  const generatedRecord = { ...record, definitionDigest: generated.definitionDigest };
+  generatedRecord.sha256 = sha256(nvramDigestInput(generated, generatedRecord));
+  const saved = await store.save(vm.owner, generated, {
+    target: generated,
+    attempt: winner.attempt,
+    expected: null,
+    record: generatedRecord,
+  });
+  expect((await store.current(vm.owner, target))?.revision).toBe(restored.revision);
+  expect(await store.current(vm.owner, secondDefinition)).toBeNull();
+  await expect(
+    store.save(vm.owner, secondDefinition, {
+      target: secondDefinition,
+      attempt: randomUUID(),
+      expected: null,
+      record: generatedRecord,
+    }),
+  ).rejects.toMatchObject({ statusCode: 422 });
+  expect((await store.current(vm.owner, generated))?.revision).toBe(saved.revision);
   await context.pool.execute(
-    'UPDATE browser_nvram SET record = JSON_SET(record, "$.sha256", ?) WHERE vm_id = ?',
-    ['0'.repeat(64), vm.id],
+    'UPDATE browser_nvram SET record = JSON_SET(record, "$.sha256", ?) WHERE vm_id = ? AND definition_digest = UNHEX(?)',
+    ['0'.repeat(64), vm.id, target.definitionDigest],
   );
   await expect(store.current(vm.owner, target)).rejects.toMatchObject({ statusCode: 503 });
   await expect(
