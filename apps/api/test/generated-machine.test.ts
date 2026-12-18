@@ -1,9 +1,11 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
+import type { RowDataPacket } from 'mysql2/promise';
 import { expect, it } from 'vitest';
 import {
   generatedBrowserLaunchSchema,
+  firmwareMetadata,
   browserNvramTarget,
   canonicalPcx86Json,
   hardwarePreview,
@@ -18,13 +20,15 @@ import {
 } from '@emucat/contracts';
 import { verifyConstructionRuntime } from '../src/browser-workbench/construction-runtime.js';
 import { verifyFirmwareBundle } from '../src/firmware/bundle.js';
-import { ingestFirmware } from '../src/firmware/library.js';
+import { ingestFirmware, prepareFirmware } from '../src/firmware/library.js';
 import { sha256 } from '../src/firmware/originals.js';
 import { startBrowserApp, TestClient } from './browser-app.js';
+import { restoreBrowserFixture } from '../e2e/browser-persistence-restore.js';
 
 const archive = process.env.EMUCAT_B5G3_RUNTIME_ARCHIVE;
 const pinPath = process.env.EMUCAT_B5G3_RUNTIME_PIN;
 const bundle = process.env.EMUCAT_FIRMWARE_TEST_BUNDLE;
+const restoreContainer = process.env.EMUCAT_FIRMWARE_TEST_RESTORE_CONTAINER;
 const hardware = '/admin/hardware-configuration';
 
 it.skipIf(!archive || !pinPath || !bundle)(
@@ -254,10 +258,58 @@ it.skipIf(!archive || !pinPath || !bundle)(
         revision: 4,
       });
       expect((await owner.get(mediaPath)).statusCode).toBe(404);
+      if (nvramTarget) {
+        const bios = launch.firmware.find(({ role }) => role === 'bios')!;
+        const biosPath = `${vm}/construction-assets/firmware/${bios.use}`;
+        const biosAsset = await owner.get(biosPath);
+        expect(biosAsset.statusCode).toBe(200);
+        const bytes = Buffer.from(biosAsset.rawPayload);
+        bytes.writeUInt8(bytes.readUInt8(0) ^ 1, 0);
+        const alternative = prepareFirmware({
+          original: bytes,
+          format: 'rom',
+          source: {
+            kind: 'upload',
+            label: 'Different BIOS.rom',
+            repository: null,
+            revision: null,
+            runtimeEvidence: 'unverified',
+          },
+          metadata: firmwareMetadata.parse({ name: 'Different BIOS', kind: 'system-bios' }),
+        });
+        await ingestFirmware(context.pool, root, [alternative]);
+        const route = result.firmwareRoutes!.find(({ use }) => use === bios.use)!;
+        const choice = {
+          assetId: alternative.id,
+          originalSha256: alternative.representation!.sha256,
+          format: 'rom' as const,
+        };
+        const approved = await owner.request({
+          method: 'POST',
+          url: `${hardware}/firmware-associations`,
+          payload: { recipe: initial.intent.recipe, route: route.route, ...choice },
+        });
+        expect(approved.statusCode, approved.body).toBe(200);
+        const intentWithBios = {
+          ...incompatible,
+          firmware: [
+            ...(incompatible.firmware ?? []).filter(({ use }) => use !== bios.use),
+            { use: bios.use, ...choice },
+          ],
+        };
+        const biosPreview = await preview(intentWithBios);
+        expect(
+          (await commit(4, intentWithBios, biosPreview.creationToken!, 'detach')).json(),
+        ).toEqual({ revision: 5 });
+        expect((await owner.get(nvramPath)).statusCode).toBe(404);
+      }
       const initialPreview = await preview(initial.intent);
+      const lastRevision = nvramTarget ? 6 : 5;
       expect(
-        (await commit(4, initial.intent, initialPreview.creationToken!, 'keep', 1)).json(),
-      ).toEqual({ revision: 5 });
+        (
+          await commit(lastRevision - 1, initial.intent, initialPreview.creationToken!, 'keep', 1)
+        ).json(),
+      ).toEqual({ revision: lastRevision });
       expect((await owner.get(mediaPath)).json().value).toMatchObject({
         sha256: disk.sha256,
         revision: disk.revision,
@@ -267,8 +319,29 @@ it.skipIf(!archive || !pinPath || !bundle)(
       const history = vmHardwareHistory.parse(
         (await owner.get(`${hardware}/vms/pcjs/Generated%20AT/revisions`)).json(),
       );
-      expect(history.items.map(({ revision }) => revision)).toEqual([5, 4, 3, 2, 1]);
+      expect(history.items.map(({ revision }) => revision)).toEqual(
+        Array.from({ length: lastRevision }, (_, index) => lastRevision - index),
+      );
       expect(history.items[0]?.restoredFrom).toBe(1);
+      if (restoreContainer) {
+        const checkpoint = join(context.storageRoot, 'reconfiguration-checkpoint');
+        await mkdir(checkpoint);
+        const restored = await restoreBrowserFixture(restoreContainer, context, checkpoint, root);
+        try {
+          const [[head]] = await restored.pool.execute<RowDataPacket[]>(
+            `SELECT revision, definition_digest, restored_from FROM browser_generated_hardware_revisions
+             WHERE vm_id = ? ORDER BY revision DESC LIMIT 1`,
+            [previousDisk.vmId],
+          );
+          expect(head).toMatchObject({
+            revision: lastRevision,
+            definition_digest: launch.definition.digest,
+            restored_from: 1,
+          });
+        } finally {
+          await restored.close();
+        }
+      }
       await writeFile(
         join(root, 'firmware', 'originals', launch.firmware[0]!.originalSha256),
         'changed',

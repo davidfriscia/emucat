@@ -25,3 +25,24 @@ records as guest qualification.
 Baseline and upgrade checks are separate from live owner acceptance. Only run
 the [MARS rollout](mars-b5g4-rollout.md) with the exact delivery SHA and private
 bundle recorded in the verified handoff.
+
+## Application and guest observations
+
+- The Windows private fixture suite passed 41 Node/Chromium cases on the
+  corrected archive. The 5150 cases booted from the floppy, wrote the next
+  sector and exported the exact original capacity. IBM and COMPAQ diagnostics
+  cold-booted both construction versions with recorded selective CMOS.
+- The generated-machine Chromium lane installed and cold-booted DOS after
+  Local, Server and Both. The same guest and disk then cold-booted with the
+  existing marker after changing its keyboard, conventional RAM and Sound
+  Blaster through the D12 editor. The lane also read optical markers and
+  exercised the matched SQL and media restore.
+- The separate visual lane passed at 390, 1024 and 1440 px, including the
+  1024 px dark Firmware Library, keyboard category navigation, reload of an
+  active tab and refusal of a second tab's hardware lease.
+- The 71 focused MariaDB 11.8.6 application tests covered upgrade and legacy
+  continuity, B3 firmware reconciliation, persistence and exact revisions. A
+  separate final-runtime regression covered the Sound Blaster addition,
+  unchanged Server master, stale lease and revision, detach and CMOS restore.
+  The contracts suite passed 478 tests; eight ABI 3 schema/fixture files
+  matched the exact fork source. The targeted frontend suite passed 18 tests.
