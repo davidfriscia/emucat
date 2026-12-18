@@ -1,0 +1,191 @@
+.firmware-library {
+  container-type: inline-size;
+  min-width: 0;
+}
+
+.firmware-library .firmware-filters,
+:is(.firmware-library, .firmware-dialog-overlay) .firmware-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  align-items: end;
+  gap: 0.75rem;
+}
+
+.firmware-library .firmware-filters label,
+:is(.firmware-library, .firmware-dialog-overlay) .firmware-fields label {
+  font-size: 0.875rem;
+  min-width: 0;
+}
+
+.firmware-library .firmware-filters .btn {
+  justify-self: start;
+}
+
+.firmware-library .firmware-kind[aria-pressed='true'] {
+  color: var(--bs-primary-text-emphasis);
+  background-color: var(--bs-primary-bg-subtle);
+  border-color: var(--bs-primary);
+}
+
+.firmware-library .firmware-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(18rem, 21rem);
+  align-items: start;
+  gap: 1rem;
+}
+
+.firmware-library .firmware-results,
+.firmware-library .firmware-inspector {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.firmware-library .firmware-table {
+  font-size: 0.875rem;
+}
+
+.firmware-library .firmware-table > :not(caption) > * > * {
+  padding: 0.625rem 0.5rem;
+}
+
+.firmware-library .firmware-table tr {
+  cursor: pointer;
+}
+
+.firmware-library .firmware-table .firmware-selected {
+  --bs-table-bg: var(--bs-primary-bg-subtle);
+  --bs-table-hover-bg: var(--bs-primary-bg-subtle);
+}
+
+.firmware-library .firmware-table .status-chip .icon-tooltip {
+  max-width: min(16rem, 30cqw);
+}
+
+.firmware-library .firmware-row-button {
+  border: 0;
+  padding: 0;
+  color: inherit;
+  font-weight: 600;
+  line-height: inherit;
+  text-align: start;
+  background: transparent;
+  overflow-wrap: anywhere;
+}
+
+.firmware-library .firmware-row-button:hover {
+  text-decoration: underline;
+}
+
+.firmware-library .firmware-mobile-label {
+  display: none;
+}
+
+.firmware-library .firmware-inspector .nav-link {
+  padding: 0.35rem 0.45rem;
+  font-size: 0.8rem;
+}
+
+:is(.firmware-library, .firmware-dialog-overlay) .firmware-facts {
+  margin-bottom: 0.75rem;
+  font-size: 0.875rem;
+}
+
+:is(.firmware-library, .firmware-dialog-overlay) .firmware-facts > div {
+  display: grid;
+  grid-template-columns: minmax(5rem, 2fr) minmax(0, 3fr);
+  gap: 0.5rem;
+  padding-block: 0.2rem;
+}
+
+:is(.firmware-library, .firmware-dialog-overlay) .firmware-facts dt {
+  color: var(--bs-secondary-color);
+  font-weight: 500;
+}
+
+:is(.firmware-library, .firmware-dialog-overlay) .firmware-facts dd {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+:is(.firmware-library, .firmware-dialog-overlay) .firmware-subsection,
+:is(.firmware-library, .firmware-dialog-overlay) .firmware-sources li + li {
+  border-top: 1px solid var(--bs-border-color);
+  margin-top: 0.75rem;
+  padding-top: 0.75rem;
+}
+
+:is(.firmware-library, .firmware-dialog-overlay) .firmware-digest {
+  margin-top: 0.375rem;
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+
+:is(.firmware-library, .firmware-dialog-overlay) summary {
+  cursor: pointer;
+}
+
+:is(.firmware-library, .firmware-dialog-overlay)
+  :is(button, summary, [role='tabpanel']):focus-visible {
+  outline: 2px solid var(--bs-primary);
+  outline-offset: 2px;
+}
+
+.firmware-dialog-overlay .firmware-dialog {
+  width: min(45rem, calc(100% - 1.5rem));
+  max-height: calc(100dvh - 2rem);
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+
+.firmware-dialog-overlay .firmware-fields {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+}
+
+.firmware-dialog-overlay .firmware-field-wide {
+  grid-column: 1 / -1;
+}
+
+@container (max-width: 53rem) {
+  .firmware-library .firmware-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@container (max-width: 34rem) {
+  .firmware-library .firmware-table thead {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+
+  .firmware-library .firmware-table :is(tbody, tr, td) {
+    display: block;
+  }
+
+  .firmware-library .firmware-table td {
+    border: 0;
+    padding: 0.25rem 0.75rem;
+  }
+
+  .firmware-library .firmware-table td:first-child {
+    padding-top: 0.75rem;
+  }
+
+  .firmware-library .firmware-table td:last-child {
+    padding-bottom: 0.75rem;
+    border-bottom: 1px solid var(--bs-border-color);
+  }
+
+  .firmware-library .firmware-mobile-label {
+    display: inline-block;
+    min-width: 7rem;
+    margin-inline-end: 0.5rem;
+    color: var(--bs-secondary-color);
+  }
+
+  .firmware-library .firmware-table .status-chip .icon-tooltip {
+    max-width: min(16rem, 45cqw);
+  }
+}

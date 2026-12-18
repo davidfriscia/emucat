@@ -25,6 +25,8 @@ export type AuthState =
 interface AuthContextValue {
   state: AuthState;
   browserEmulationEnabled: boolean;
+  firmwareLibraryEnabled: boolean;
+  hardwareConfigurationEnabled: boolean;
   /** Adopts the session returned by signing in or by setup. */
   signedIn: (session: AuthenticatedSession) => void;
   signOut: () => Promise<void>;
@@ -36,6 +38,8 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<AuthState>({ status: 'loading' });
   const [browserEmulationEnabled, setBrowserEmulationEnabled] = useState(false);
+  const [firmwareLibraryEnabled, setFirmwareLibraryEnabled] = useState(false);
+  const [hardwareConfigurationEnabled, setHardwareConfigurationEnabled] = useState(false);
   const [attempt, setAttempt] = useState(0);
 
   const applyAnonymous = useCallback(() => {
@@ -56,9 +60,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const controller = new AbortController();
     fetchSessionState(controller.signal).then(
-      ({ session, browserEmulationEnabled }) => {
+      ({
+        session,
+        browserEmulationEnabled,
+        firmwareLibraryEnabled,
+        hardwareConfigurationEnabled,
+      }) => {
         if (controller.signal.aborted) return;
         setBrowserEmulationEnabled(browserEmulationEnabled === true);
+        setFirmwareLibraryEnabled(firmwareLibraryEnabled === true);
+        setHardwareConfigurationEnabled(hardwareConfigurationEnabled === true);
         if (session) signedIn(session);
         else applyAnonymous();
       },
@@ -73,6 +84,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     () => ({
       state,
       browserEmulationEnabled,
+      firmwareLibraryEnabled,
+      hardwareConfigurationEnabled,
       signedIn,
       signOut: async () => {
         // Whatever the server says, this browser should end up signed out.
@@ -84,7 +97,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setAttempt((current) => current + 1);
       },
     }),
-    [state, browserEmulationEnabled, signedIn, applyAnonymous],
+    [
+      state,
+      browserEmulationEnabled,
+      firmwareLibraryEnabled,
+      hardwareConfigurationEnabled,
+      signedIn,
+      applyAnonymous,
+    ],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

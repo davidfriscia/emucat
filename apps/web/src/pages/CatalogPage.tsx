@@ -70,6 +70,7 @@ function OwnedCatalog({
   page: number;
   onPage: (page: number) => void;
 }) {
+  const { state: auth, hardwareConfigurationEnabled } = useAuth();
   const load = useCallback(
     (signal: AbortSignal) => fetchBrowserCatalog({ q, page }, signal),
     [q, page],
@@ -87,7 +88,16 @@ function OwnedCatalog({
       <h2 id="browser-catalog-heading" className="h4">
         My browser virtual machines
       </h2>
-      <Link to="/browser-vms/new" className="btn btn-outline-primary mb-3">
+      <Link
+        to={
+          hardwareConfigurationEnabled &&
+          auth.status === 'authenticated' &&
+          auth.session.user.role === 'admin'
+            ? '/browser-vms/configure'
+            : '/browser-vms/new'
+        }
+        className="btn btn-outline-primary mb-3"
+      >
         Create browser VM
       </Link>
       {state.status === 'loading' ? (

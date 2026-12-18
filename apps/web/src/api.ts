@@ -60,7 +60,10 @@ import {
   hardwareFirmwareChoices,
   hardwarePresetDetail,
   hardwarePresetList,
+  hardwarePresetRevisions,
   hardwarePreview,
+  generatedVmCreated,
+  type CreateGeneratedBrowserVm,
   hardwareSystemPresets,
   type hardwareIntent,
   type hardwarePresetInput,
@@ -854,6 +857,21 @@ export function hardwareSystemPresetList(signal?: AbortSignal) {
   return requestJson(`${hardwareConfigurationPath}/system-presets`, hardwareSystemPresets, {
     signal,
   });
+}
+
+export function createGeneratedBrowserVm(body: CreateGeneratedBrowserVm) {
+  return requestJson(`${hardwareConfigurationPath}/create`, generatedVmCreated, {
+    method: 'POST',
+    body,
+  });
+}
+
+export function listHardwareUserPresetRevisions(id: string, before?: number, signal?: AbortSignal) {
+  return requestJson(
+    `${hardwareConfigurationPath}/user-presets/${encodeURIComponent(id)}/revisions${queryString({ before })}`,
+    hardwarePresetRevisions,
+    { signal },
+  );
 }
 
 export function previewHardwareConfiguration(

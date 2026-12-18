@@ -1,0 +1,7 @@
+# B5g.3b — D12 frontend
+
+The new Firmware Library uses D12 F-A (library and persistent inspector) in the general EmuCat frontend. It uses the actual bounded firmware APIs for cursor paging and filtering, original and normalized evidence, staged file inspection and commit, metadata CAS, inbox scan/reconciliation and explicitly scoped route association. No manual digest, address, server path or executable source is an input. PCx86 firmware mapping is an opt-in consumer of the emulator-neutral library.
+
+The Machine Configurator uses D12 C-A (hardware categories and persistent machine summary). One editor handles system presets, customization, from-scratch selection, and saved custom preset revisions. It uses the complete returned catalog, separates measured effective hardware from intent, preserves conflicting selections until the owner resolves them, and keeps a stale/in-flight preview from authorizing writes. Existing qualified Creator selections retain their own route. Hardware summary text explicitly calls out Sound Blaster 2.0 and ATAPI CD-ROM when installed. Guest execution uses the existing Workbench, not a new theme or control surface.
+
+Both screens are protected by existing owner administration and feature visibility. The application does not include prototype fixtures, simulated milestones or B5g.4 editing/restore. See [D12 traceability](d12-traceability.md) for the scope of the actual checks rather than the prototype checklist.

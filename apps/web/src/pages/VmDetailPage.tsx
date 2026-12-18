@@ -468,19 +468,40 @@ function BrowserVmContent({ vm, reload }: { vm: BrowserVmDetail; reload: () => v
           </div>
         </div>
       </section>
-      {vm.hardware && (
+      {(vm.hardware || vm.generatedHardware) && (
         <section className="card card-body mb-3">
           <h2 className="h5">Hardware and storage</h2>
-          <p>
-            {vm.hardware.configuration.family} · {vm.hardware.configuration.title} · revision{' '}
-            {vm.hardware.configuration.revision}
-          </p>
-          <BrowserHardwareSummary configuration={vm.hardware.configuration} />
-          <p>
-            {vm.hardware.disk
-              ? `${vm.hardware.disk.controller} type ${vm.hardware.disk.driveType} · ${vm.hardware.disk.chs.join(' × ')} · ${vm.hardware.disk.logicalBytes.toLocaleString()} bytes`
-              : 'No hard disk installed'}
-          </p>
+          {vm.hardware && (
+            <>
+              <p>
+                {vm.hardware.configuration.familyTitle ?? vm.hardware.configuration.family} ·{' '}
+                {vm.hardware.configuration.title} · revision {vm.hardware.configuration.revision}
+              </p>
+              <BrowserHardwareSummary configuration={vm.hardware.configuration} />
+              <p>
+                {vm.hardware.disk
+                  ? `${vm.hardware.disk.controller} type ${vm.hardware.disk.driveType} · ${vm.hardware.disk.chs.join(' × ')} · ${vm.hardware.disk.logicalBytes.toLocaleString()} bytes`
+                  : 'No hard disk installed'}
+              </p>
+            </>
+          )}
+          {vm.generatedHardware && (
+            <>
+              <p>{vm.generatedHardware.title} · Experimental / Untested</p>
+              <p>
+                {vm.generatedHardware.hasBlankDisk
+                  ? 'Hard disk installed'
+                  : 'No hard disk installed'}
+              </p>
+              {vm.generatedHardware.unavailableReason && (
+                <p role="status">{vm.generatedHardware.unavailableReason}</p>
+              )}
+              <details>
+                <summary>Hardware diagnostics</summary>
+                <code className="text-break">{vm.generatedHardware.digest}</code>
+              </details>
+            </>
+          )}
           <p>Hardware is fixed. Create another VM to try a different configuration.</p>
           {edit ? (
             <form onSubmit={(event) => void save(event)}>
