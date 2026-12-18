@@ -18,3 +18,9 @@ wrong firmware and cross-definition refusal. MariaDB 11.8.6 tests cover two
 independent hardware identities on one VM, stale save refusal and migration
 ordering. These tests are separate from physical guest cold-boot evidence and
 the release qualification for the integrated ABI 3 artifact.
+
+Chromium on the exact final archive ran IBM Diagnostics 2.00 and COMPAQ
+SETUP 5.05 with both v1 and v2 definitions. It captured a non-default setting,
+disposed the frame, and verified the same setting after a cold boot. The
+COMPAQ test also exercised its other supported width. Wrong hashes and binding
+identities were refused. No diagnostic media or firmware is in the artifact.

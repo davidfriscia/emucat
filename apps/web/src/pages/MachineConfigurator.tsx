@@ -916,6 +916,7 @@ function MachineConfigurator({ edit, reloadEdit }: { edit?: Edit; reloadEdit?: (
   const [confirmation, setConfirmation] = useState<{ message: string; action: () => void }>();
   const dialogOpener = useRef<HTMLElement | null>(null);
   const sectionHeading = useRef<HTMLHeadingElement>(null);
+  const memoryFieldId = useId();
   const moveFocus = useRef(false);
   const {
     preview,
@@ -1679,10 +1680,13 @@ function MachineConfigurator({ edit, reloadEdit }: { edit?: Edit; reloadEdit?: (
       enabled: boolean,
     ) => {
       const bank = memory(key === 'conventionalKiB' ? 'conventional' : 'extended');
+      const id = `${memoryFieldId}-${key}`;
       return (
-        <label className="mc-field">
-          <span>{label}</span>
+        <div className="mc-field">
+          <label htmlFor={id}>{label}</label>
           <input
+            id={id}
+            aria-describedby={`${id}-hint`}
             className="form-control form-control-sm"
             type="number"
             min={min}
@@ -1695,12 +1699,12 @@ function MachineConfigurator({ edit, reloadEdit }: { edit?: Edit; reloadEdit?: (
               changeIntent(key, event.target.value === '' ? undefined : Number(event.target.value))
             }
           />
-          <small className="text-body-secondary">
+          <small id={`${id}-hint`} className="text-body-secondary">
             {enabled
               ? 'Blank uses the recipe value. Sizes must be a multiple of 4 KiB.'
               : 'Fixed by the board recipe.'}
           </small>
-        </label>
+        </div>
       );
     };
     editor = (

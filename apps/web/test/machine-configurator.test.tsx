@@ -169,6 +169,14 @@ beforeEach(() => {
   vi.mocked(api.hardwareFirmwareChoicesForRoute).mockResolvedValue({
     builtIn: [],
     approved: [selection],
+    labels: [
+      {
+        assetId: selection.assetId,
+        name: 'Owner EGA BIOS',
+        vendor: 'Fixture Vendor',
+        version: '2.10',
+      },
+    ],
   });
   vi.mocked(api.previewHardwareConfiguration).mockImplementation(async (intent) => preview(intent));
   vi.mocked(api.createGeneratedBrowserVm).mockResolvedValue({
@@ -322,7 +330,7 @@ describe('machine configurator', () => {
       within(screen.getByLabelText('Physical keyboard'))
         .getAllByRole('option')
         .map(({ textContent }) => textContent),
-    ).toEqual(['Recipe default', 'US83']);
+    ).toEqual(['Recipe default', 'IBM PC/XT · 83-key']);
     fireEvent.click(
       within(screen.getByRole('navigation', { name: 'Hardware categories' })).getByRole('button', {
         name: 'Storage',
@@ -396,7 +404,10 @@ describe('machine configurator', () => {
     choose('Video adapter', 'ega');
     await screen.findByText(/Select an exact representation for Video BIOS/);
     expect(button('Save as custom preset').disabled).toBe(true);
-    await screen.findByRole('option', { name: /Administrator-associated/ });
+    const choice = await screen.findByRole('option', {
+      name: /Owner EGA BIOS · Fixture Vendor · 2\.10 · rom · Administrator-associated/,
+    });
+    expect(choice.textContent).not.toContain('SHA-256');
     expect(api.hardwareFirmwareChoicesForRoute).toHaveBeenCalledWith(
       recipe.recipe.id,
       recipe.recipe.revision,

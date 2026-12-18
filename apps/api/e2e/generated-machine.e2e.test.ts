@@ -452,11 +452,16 @@ it.skipIf(!archivePath || !pinPath || !bundlePath || !frontend)(
         page.on('dialog', (dialog) => void dialog.accept());
         await page.getByRole('button', { name: 'Close Session', exact: true }).last().click();
         await page.getByRole('link', { name: 'Edit hardware', exact: true }).click();
+        const reloadLease = page.getByRole('button', { name: 'Check again', exact: true });
+        if (await reloadLease.isVisible()) await reloadLease.click();
         const categories = page.getByRole('navigation', { name: 'Hardware categories' });
         await categories.getByRole('button', { name: 'Input', exact: true }).click();
         await page.getByLabel('Physical keyboard', { exact: true }).selectOption('us84');
         await categories.getByRole('button', { name: 'CPU & Memory', exact: true }).click();
         await page.getByLabel('Conventional memory (KiB)', { exact: true }).fill('512');
+        await categories.getByRole('button', { name: 'Expansion', exact: true }).click();
+        await page.getByLabel('Parallel adapters', { exact: true }).selectOption('none');
+        await page.getByLabel('Sound Blaster 2.0', { exact: true }).selectOption('true');
         await categories.getByRole('button', { name: 'Review', exact: true }).click();
         await page.getByRole('button', { name: 'Apply hardware revision', exact: true }).click();
         await page.getByText('Revision 2', { exact: false }).first().waitFor();
@@ -474,7 +479,7 @@ it.skipIf(!archivePath || !pinPath || !bundlePath || !frontend)(
         });
         await page.getByRole('button', { name: 'Close Session', exact: true }).last().click();
         console.log(
-          'D12 keyboard/RAM reconfiguration retained the installed DOS disk and its guest marker',
+          'D12 keyboard/RAM/Sound Blaster reconfiguration retained the installed DOS disk and its guest marker',
         );
       }
       if (opticalIso && deviceFloppy) {

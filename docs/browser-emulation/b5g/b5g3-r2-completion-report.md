@@ -25,3 +25,11 @@ The ABI 3 profile distinguishes a 40-track single-head 5.25-inch drive
 This does not add any media choices to 5.25-inch HD or 3.5-inch drives, or
 change the ABI 2 profile. Actual guest and artifact qualification are separate
 from the profile and wire-format tests.
+
+On the final compiled ABI 3 artifact, Chromium booted a synthetic program
+from each of the six supported drive/media pairings. The guest read the boot
+sector, then wrote to the next sector. Capture returned the original geometry
+and exact 160, 180, 320 or 360 KiB length, with the boot sector intact and the
+guest's marker present. The same run exercised the previously admitted
+720 KiB media on the existing HD drive configurations. The exhaustive ABI 3
+checks refused incompatible heads, CHS and byte lengths.

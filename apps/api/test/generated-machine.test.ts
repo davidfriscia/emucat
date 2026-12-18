@@ -236,19 +236,28 @@ it.skipIf(!archive || !pinPath || !bundle)(
       expect(persistentHardDiskBinding(after)).toEqual(previousDisk);
       expect((await owner.get(mediaPath)).json().value.sha256).toBe(disk.sha256);
       if (nvramTarget) expect((await owner.get(nvramPath)).json()).toEqual({ current: null });
-      const incompatible = { ...changed, hardDisk: { driveType: 1 } };
+      const withSound = { ...changed, soundBlaster: true, parallel: [] };
+      const soundPreview = await preview(withSound);
+      expect((await commit(2, withSound, soundPreview.creationToken!)).json()).toEqual({
+        revision: 3,
+      });
+      const expanded = generatedBrowserLaunchSchema.parse((await owner.get(`${vm}/launch`)).json());
+      expect(expanded.definition.components.some(({ type }) => type === 'soundblaster')).toBe(true);
+      expect(persistentHardDiskBinding(expanded)).toEqual(previousDisk);
+      expect((await owner.get(mediaPath)).json().value.revision).toBe(disk.revision);
+      const incompatible = { ...withSound, hardDisk: { driveType: 1 } };
       const invalid = await preview(incompatible);
-      expect((await commit(2, incompatible, invalid.creationToken!)).json().error.code).toBe(
+      expect((await commit(3, incompatible, invalid.creationToken!)).json().error.code).toBe(
         'hardware_disk_incompatible',
       );
-      expect((await commit(2, incompatible, invalid.creationToken!, 'detach')).json()).toEqual({
-        revision: 3,
+      expect((await commit(3, incompatible, invalid.creationToken!, 'detach')).json()).toEqual({
+        revision: 4,
       });
       expect((await owner.get(mediaPath)).statusCode).toBe(404);
       const initialPreview = await preview(initial.intent);
       expect(
-        (await commit(3, initial.intent, initialPreview.creationToken!, 'keep', 1)).json(),
-      ).toEqual({ revision: 4 });
+        (await commit(4, initial.intent, initialPreview.creationToken!, 'keep', 1)).json(),
+      ).toEqual({ revision: 5 });
       expect((await owner.get(mediaPath)).json().value).toMatchObject({
         sha256: disk.sha256,
         revision: disk.revision,
@@ -258,7 +267,7 @@ it.skipIf(!archive || !pinPath || !bundle)(
       const history = vmHardwareHistory.parse(
         (await owner.get(`${hardware}/vms/pcjs/Generated%20AT/revisions`)).json(),
       );
-      expect(history.items.map(({ revision }) => revision)).toEqual([4, 3, 2, 1]);
+      expect(history.items.map(({ revision }) => revision)).toEqual([5, 4, 3, 2, 1]);
       expect(history.items[0]?.restoredFrom).toBe(1);
       await writeFile(
         join(root, 'firmware', 'originals', launch.firmware[0]!.originalSha256),
