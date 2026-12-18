@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { Pcx86ConstructionDefinition } from './pcx86-construction.js';
+import type { Pcx86Graph } from './pcx86-construction.js';
 
 export const PCX86_NVRAM_CODEC = 'pcx86-at-cmos-v1';
 const digest = z.string().regex(/^[0-9a-f]{64}$/);
@@ -56,11 +56,11 @@ function policy(definition: string) {
 export function browserNvramTarget(launch: {
   runtime: { nvramCodec?: typeof PCX86_NVRAM_CODEC | undefined };
   storageIdentity?: { vmId: string } | undefined;
-  definition: Pcx86ConstructionDefinition;
+  definition: { version: 1 | 2; digest: string; components: Pcx86Graph['components'] };
   firmware: readonly { role: string; decoded: { sha256: string } }[];
 }): BrowserNvramTarget | null {
   const { runtime, storageIdentity, definition, firmware } = launch;
-  const board = policy(definition.digest);
+  const board = definition.version === 1 ? policy(definition.digest) : null;
   const chipset = definition.components.find((part) => part.type === 'chipset');
   if (
     !board ||

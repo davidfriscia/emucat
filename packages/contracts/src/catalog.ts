@@ -232,6 +232,14 @@ export const browserVmDetailSchema = publicVmDetailSchema.extend({
   ...browserCatalogFields,
   actions: z.strictObject({ execution: z.enum(['unavailable', 'workbench']) }),
   hardware: browserVmHardwareSchema.optional(),
+  generatedHardware: z
+    .strictObject({
+      title: z.string(),
+      digest: z.string().regex(/^[a-f0-9]{64}$/),
+      hasBlankDisk: z.boolean(),
+      unavailableReason: z.string().nullable(),
+    })
+    .optional(),
 });
 export type BrowserVmDetail = z.infer<typeof browserVmDetailSchema>;
 

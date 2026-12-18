@@ -42,6 +42,7 @@ const envSchema = z.object({
   BROWSER_MEDIA_PATH: z.string().min(1).default('var/browser-media'),
   FIRMWARE_LIBRARY_ENABLED: emptyAsUndefined(booleanFlag.default(false)),
   HARDWARE_CONFIGURATION_ENABLED: emptyAsUndefined(booleanFlag.default(false)),
+  GENERATED_BROWSER_EXECUTION_ENABLED: emptyAsUndefined(booleanFlag.default(false)),
   FIRMWARE_STAGING_PATH: emptyAsUndefined(z.string().min(1).optional()),
   BROWSER_SOFTWARE_LIBRARY_PATH: z.string().min(1).default('var/software-library'),
   DB_HOST: z.string().min(1).default('127.0.0.1'),
@@ -209,6 +210,7 @@ export interface Config {
   browserMediaPath: string;
   firmwareLibraryEnabled: boolean;
   hardwareConfigurationEnabled: boolean;
+  generatedBrowserExecutionEnabled: boolean;
   firmwareStagingPath: string | undefined;
   browserSoftwareLibraryPath: string;
   browserServerPersistenceEnabled: boolean;
@@ -324,6 +326,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     browserMediaPath: absolute(values.BROWSER_MEDIA_PATH),
     firmwareLibraryEnabled: values.FIRMWARE_LIBRARY_ENABLED,
     hardwareConfigurationEnabled: values.HARDWARE_CONFIGURATION_ENABLED,
+    generatedBrowserExecutionEnabled: values.GENERATED_BROWSER_EXECUTION_ENABLED,
     firmwareStagingPath: values.FIRMWARE_STAGING_PATH
       ? absolute(values.FIRMWARE_STAGING_PATH)
       : undefined,

@@ -43,6 +43,11 @@ import { storeUpload, type UploadGate } from '../media/uploads.js';
 import { PersistentMediaStore } from '../browser-workbench/persistent-media.js';
 import { BrowserNvramStore } from '../browser-workbench/browser-nvram.js';
 import { registerBrowserPersistenceRoutes } from './browser-persistence.js';
+import {
+  blankGeneratedDisk,
+  findGeneratedBinding,
+  resolveGeneratedLaunch,
+} from '../browser-workbench/generated-machine.js';
 import type { BrowserDependencies } from './browser.js';
 
 const assetParams = browserVmIdentitySchema.extend({ asset: browserAssetSchema });
@@ -79,6 +84,15 @@ export function registerBrowserWorkbenchRoutes(
       : {};
   const protocol = legacy?.protocol ?? 1;
   const privateRead = requireSameOrigin(publicOrigin, true);
+  const generatedOptions = (request: FastifyRequest) => ({
+    root: mediaRoot,
+    runtime,
+    enabled: dependencies.generatedBrowserExecutionEnabled,
+    onFirmwareError: (err: unknown, assetId: string) =>
+      request.log.error({ err, assetId }, 'Generated firmware is unavailable'),
+  });
+  const findGenerated = (request: FastifyRequest, vm: BrowserVmIdentity) =>
+    findGeneratedBinding(pool, sessionOf(request).user.id, vm);
   const uploadPolicy = {
     ...media,
     maxUploadBytes: Math.min(media.maxUploadBytes, BROWSER_SCREENSHOT_MAX_BYTES),
@@ -217,6 +231,17 @@ export function registerBrowserWorkbenchRoutes(
     if (!row || (owned && owned.storageId !== row.vmId))
       throw new ApiError(404, 'vm_not_found', 'Virtual machine not found');
     const storageIdentity = { deploymentId: row.deploymentId, vmId: row.vmId };
+    const generated = !owned && (await findGenerated(request, vm));
+    if (generated) {
+      await privateRead(request);
+      const machine = await resolveGeneratedLaunch(
+        pool,
+        generatedOptions(request),
+        generated,
+        verifyFirmware,
+      );
+      return machine.launch(storageIdentity, Boolean(serverPersistence.serverPersistence));
+    }
     if (owned?.constructionDigest) {
       await privateRead(request);
       const { construction, configuration, disk } = await constructionMachine(
@@ -436,6 +461,21 @@ export function registerBrowserWorkbenchRoutes(
               sessionOf(request).user.id,
               request.params,
             );
+            const generated = !owned && (await findGenerated(request, request.params));
+            if (generated) {
+              const { diskBytes } = await resolveGeneratedLaunch(
+                pool,
+                generatedOptions(request),
+                generated,
+                false,
+              );
+              if (!diskBytes)
+                throw new ApiError(404, 'browser_asset_not_found', 'Machine asset not found');
+              return reply
+                .type('application/octet-stream')
+                .header('content-length', diskBytes)
+                .send(Readable.from(blankGeneratedDisk(diskBytes)));
+            }
             if (!owned?.constructionDigest)
               throw new ApiError(404, 'vm_not_found', 'Virtual machine not found');
             const { disk } = await constructionMachine(request, owned, false);
@@ -456,6 +496,20 @@ export function registerBrowserWorkbenchRoutes(
               sessionOf(request).user.id,
               request.params,
             );
+            const generated = !owned && (await findGenerated(request, request.params));
+            if (generated) {
+              const machine = await resolveGeneratedLaunch(
+                pool,
+                generatedOptions(request),
+                generated,
+                false,
+              );
+              const bytes = await machine.getFirmware(request.params.asset);
+              return reply
+                .type('application/octet-stream')
+                .header('content-length', bytes.length)
+                .send(bytes);
+            }
             if (!owned?.constructionDigest)
               throw new ApiError(404, 'vm_not_found', 'Virtual machine not found');
             const { construction } = await constructionMachine(request, owned, false);
@@ -527,7 +581,11 @@ export function registerBrowserWorkbenchRoutes(
         { schema: { params: browserVmIdentitySchema, querystring: captureQuery } },
         async (request, reply): Promise<MediaUploadResponse> => {
           const owned = await findOwnedVmBinding(pool, sessionOf(request).user.id, request.params);
-          if (owned?.constructionDigest) await constructionMachine(request, owned, false);
+          const generated = !owned && (await findGenerated(request, request.params));
+          if (generated) {
+            await privateRead(request);
+            await resolveGeneratedLaunch(pool, generatedOptions(request), generated, false);
+          } else if (owned?.constructionDigest) await constructionMachine(request, owned, false);
           else if (!legacy) throw new ApiError(404, 'vm_not_found', 'Virtual machine not found');
           else if (protocol === 2) await dynamicMachine(request, request.params);
           else await requireLegacyLaunch(request, request.params);

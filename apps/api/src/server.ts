@@ -47,6 +47,7 @@ async function main(): Promise<void> {
     browserLibraryMediaRoot: config.browserMediaPath,
     firmwareLibraryEnabled: config.firmwareLibraryEnabled,
     hardwareConfigurationEnabled: config.hardwareConfigurationEnabled,
+    generatedBrowserExecutionEnabled: config.generatedBrowserExecutionEnabled,
     firmwareStagingPath: config.firmwareStagingPath,
     browserSoftwareRoot: config.browserSoftwareLibraryPath,
     browserServerPersistenceEnabled: config.browserServerPersistenceEnabled,

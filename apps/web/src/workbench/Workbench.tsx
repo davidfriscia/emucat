@@ -284,7 +284,8 @@ export function Workbench({
   const allowLeave = useRef(false);
   const dynamic = 'machine' in launch ? launch : null;
   const construction = 'kind' in launch ? launch : null;
-  const parts = construction?.definition.components;
+  const parts: readonly import('@emucat/contracts').Pcx86GeneratedComponent[] | undefined =
+    construction?.definition.components;
   const displays = parts?.filter((part) => part.type === 'video') ?? [];
   const keyboardBinding = workbenchKeyboard(launch);
   const keyboard = keyboardBinding.configured;

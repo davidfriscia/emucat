@@ -3,6 +3,8 @@ import { sha256HexSchema } from './version.js';
 import { browserVmIdentitySchema, type BrowserVmIdentity } from './catalog.js';
 import { API_PREFIX } from './api.js';
 import { PCX86_NVRAM_CODEC } from './browser-nvram.js';
+import { firmwareAssetId } from './firmware-library.js';
+import { generatedConstruction, hardwareRecipeReference } from './hardware-configuration.js';
 import {
   browserCreatorDiskSchema,
   hardwareSelectionSchema,
@@ -18,6 +20,7 @@ import {
   pcx86GeometrySchema,
   pcx86Revision,
   pcx86SourcePath,
+  type Pcx86GeneratedComponent,
 } from './pcx86-construction.js';
 
 export const PCJS_REFERENCE_PROFILE = 'ibm-at-5170-rev3-cga';
@@ -143,6 +146,9 @@ export const constructionFirmwareUseSchema = z.strictObject({
   originalBytes: positiveBytes(524_288),
   decoded: z.strictObject({ ...abi3AssetFingerprint, bytes: positiveBytes(524_288) }),
 });
+export const generatedFirmwareUseSchema = constructionFirmwareUseSchema
+  .omit({ sourcePath: true, sourceRevision: true, format: true })
+  .extend({ assetId: firmwareAssetId, encoding: z.literal('raw') });
 const constructionFloppySelectionSchema = z.strictObject({
   id: abi3MediaId,
   chs: abi3Geometry,
@@ -196,163 +202,205 @@ const constructionMediaSchema = z.strictObject({
 const chsBytes = (chs: readonly number[]) => chs.reduce((size, part) => size * part, 1);
 const same = (a: unknown, b: unknown) => canonicalPcx86Json(a) === canonicalPcx86Json(b);
 
-export const constructionBrowserLaunchSchema = z
-  .strictObject({
-    kind: z.literal('pcx86-construction'),
-    storageIdentity: browserStorageIdentity.optional(),
-    serverPersistence: z.literal(true).optional(),
-    vm: browserVmIdentitySchema,
-    binding: hardwareSelectionSchema.extend({ definitionDigest: sha256HexSchema }),
-    title: z.string().min(1).max(255),
-    qualification: z.enum(['experimental', 'validated']),
-    engineVersion: z.literal('2.30'),
-    runtime: z.strictObject({
-      url: browserRuntimeUrlSchema,
-      origin: z.string().url(),
-      protocol: z.literal(3),
-      adapter: z.literal(3),
-      release: z.string().regex(/^pcx86-emucat-abi3-[a-z0-9][a-z0-9.-]{0,48}$/),
-      sourceRepository: z.literal('davidfriscia/pcjs'),
-      sourceRevision: pcx86Revision,
-      engineBaseline: z.literal(PCX86_ENGINE_REVISION),
-      archiveBytes: positiveBytes(16 * 1024 * 1024),
-      archiveSha256: sha256HexSchema,
-      manifestSha256: sha256HexSchema,
-      nvramCodec: z.literal(PCX86_NVRAM_CODEC).optional(),
-      profile: z.strictObject({
-        id: z.literal('pcx86-2.30-construction-abi3'),
-        version: z.literal(1),
-        sha256: sha256HexSchema,
-      }),
+const constructionBrowserLaunchBody = z.strictObject({
+  kind: z.literal('pcx86-construction'),
+  storageIdentity: browserStorageIdentity.optional(),
+  serverPersistence: z.literal(true).optional(),
+  vm: browserVmIdentitySchema,
+  binding: hardwareSelectionSchema.extend({ definitionDigest: sha256HexSchema }),
+  title: z.string().min(1).max(255),
+  qualification: z.enum(['experimental', 'validated']),
+  engineVersion: z.literal('2.30'),
+  runtime: z.strictObject({
+    url: browserRuntimeUrlSchema,
+    origin: z.string().url(),
+    protocol: z.literal(3),
+    adapter: z.literal(3),
+    release: z.string().regex(/^pcx86-emucat-abi3-[a-z0-9][a-z0-9.-]{0,48}$/),
+    sourceRepository: z.literal('davidfriscia/pcjs'),
+    sourceRevision: pcx86Revision,
+    engineBaseline: z.literal(PCX86_ENGINE_REVISION),
+    archiveBytes: positiveBytes(16 * 1024 * 1024),
+    archiveSha256: sha256HexSchema,
+    manifestSha256: sha256HexSchema,
+    nvramCodec: z.literal(PCX86_NVRAM_CODEC).optional(),
+    profile: z.strictObject({
+      id: z.literal('pcx86-2.30-construction-abi3'),
+      version: z.literal(1),
+      sha256: sha256HexSchema,
     }),
-    definition: pcx86ConstructionSchema,
-    firmware: z.array(constructionFirmwareUseSchema).min(1).max(14),
-    media: constructionMediaSchema,
-    budgets: runtimeBudgets,
-  })
-  .superRefine(({ binding, budgets, definition, firmware, media, runtime }, context) => {
-    const refuse = (path: string, message: string) =>
-      context.addIssue({ code: 'custom', path: [path], message });
-    if (
-      !URL.canParse(runtime.url) ||
-      runtime.origin !== new URL(runtime.url).origin ||
-      runtime.url !== `${runtime.origin}/${runtime.archiveSha256}/runtime.html`
-    )
-      refuse('runtime', 'Runtime URL does not match its pinned origin and archive digest.');
-    if (binding.definitionDigest !== definition.digest)
-      refuse('binding', 'The construction binding must name the exact definition.');
+  }),
+  definition: pcx86ConstructionSchema,
+  firmware: z.array(constructionFirmwareUseSchema).min(1).max(14),
+  media: constructionMediaSchema,
+  budgets: runtimeBudgets,
+});
+export const constructionVersionsSchema = z.union([
+  z.tuple([z.literal(1)]),
+  z.tuple([z.literal(1), z.literal(2)]),
+]);
+const generatedBrowserLaunchBody = constructionBrowserLaunchBody.extend({
+  binding: z.strictObject({ recipe: hardwareRecipeReference, definitionDigest: sha256HexSchema }),
+  runtime: constructionBrowserLaunchBody.shape.runtime.extend({
+    constructionVersions: z.tuple([z.literal(1), z.literal(2)]),
+  }),
+  definition: generatedConstruction,
+  firmware: generatedFirmwareUseSchema.array().min(1).max(14),
+  qualification: z.literal('experimental'),
+});
 
-    const parts = definition.components;
-    if (
-      firmware.length !== definition.firmware.length ||
-      new Set(firmware.map(({ use }) => use)).size !== firmware.length
-    )
-      refuse('firmware', 'Every required firmware use must be authorized exactly once.');
-    for (const descriptor of firmware) {
-      const use = definition.firmware.find(({ id }) => id === descriptor.use);
-      const consumer = parts.find(({ id }) => id === descriptor.consumer);
-      const bytes =
-        consumer?.type === 'rom'
-          ? consumer.length
-          : consumer?.type === 'video' && consumer.font.kind === 'asset'
-            ? pcx86FontRoutes[consumer.font.layout].bytes
-            : undefined;
-      if (
-        !use ||
-        descriptor.sourceRevision !== definition.source.revision ||
-        descriptor.consumer !== use.consumer ||
-        descriptor.role !== use.role ||
-        descriptor.format !== use.format ||
-        descriptor.sourcePath !== use.sourcePath ||
-        !descriptor.sourcePath.startsWith('machines/pcx86/') ||
-        descriptor.decoded.bytes !== bytes ||
-        (use.originalSha256 !== undefined && descriptor.originalSha256 !== use.originalSha256) ||
-        (use.decoded !== undefined && !same(descriptor.decoded, use.decoded))
-      )
-        refuse(
-          'firmware',
-          'A firmware authorization does not match its exact consumer and source.',
-        );
-    }
-    const ramBytes = parts.reduce(
-      (total, part) => total + (part.type === 'ram' ? part.length : 0),
-      0,
-    );
-    const firmwareBytes = firmware.reduce((total, part) => total + part.decoded.bytes, 0);
-    if (ramBytes > budgets.ramBytes || firmwareBytes > budgets.firmwareBytes)
-      refuse('budgets', 'Construction memory or firmware exceeds the runtime budget.');
+function refineConstruction(
+  {
+    binding,
+    budgets,
+    definition,
+    firmware,
+    media,
+    runtime,
+  }: z.infer<typeof constructionBrowserLaunchBody> | z.infer<typeof generatedBrowserLaunchBody>,
+  context: z.RefinementCtx,
+) {
+  const refuse = (path: string, message: string) =>
+    context.addIssue({ code: 'custom', path: [path], message });
+  if (
+    !URL.canParse(runtime.url) ||
+    runtime.origin !== new URL(runtime.url).origin ||
+    runtime.url !== `${runtime.origin}/${runtime.archiveSha256}/runtime.html`
+  )
+    refuse('runtime', 'Runtime URL does not match its pinned origin and archive digest.');
+  if (binding.definitionDigest !== definition.digest)
+    refuse('binding', 'The construction binding must name the exact definition.');
+  if (
+    definition.version === 2 &&
+    (!('recipe' in binding) || !same(binding.recipe, definition.generation.recipe))
+  )
+    refuse('binding', 'The generated binding must name the exact board recipe.');
 
-    const floppy = parts.find((part) => part.type === 'fdc');
+  const parts: readonly Pcx86GeneratedComponent[] = definition.components;
+  if (
+    firmware.length !== definition.firmware.length ||
+    new Set(firmware.map(({ use }) => use)).size !== firmware.length
+  )
+    refuse('firmware', 'Every required firmware use must be authorized exactly once.');
+  for (const descriptor of firmware) {
+    const use = definition.firmware.find(({ id }) => id === descriptor.use);
+    const consumer = parts.find(({ id }) => id === descriptor.consumer);
+    const bytes =
+      consumer?.type === 'rom'
+        ? consumer.length
+        : consumer?.type === 'video' && consumer.font.kind === 'asset'
+          ? pcx86FontRoutes[consumer.font.layout].bytes
+          : undefined;
+    const sourceMatches =
+      definition.version === 1
+        ? 'sourcePath' in descriptor &&
+          use &&
+          'sourcePath' in use &&
+          descriptor.sourceRevision === definition.source.revision &&
+          descriptor.format === use.format &&
+          descriptor.sourcePath === use.sourcePath &&
+          descriptor.sourcePath.startsWith('machines/pcx86/') &&
+          (use.originalSha256 === undefined || descriptor.originalSha256 === use.originalSha256)
+        : 'encoding' in descriptor &&
+          use &&
+          'encoding' in use &&
+          descriptor.encoding === use.encoding;
     if (
-      !floppy ||
-      floppy.id !== media.floppy.controller ||
+      !use ||
+      !sourceMatches ||
+      descriptor.consumer !== use.consumer ||
+      descriptor.role !== use.role ||
+      descriptor.decoded.bytes !== bytes ||
+      (use.decoded !== undefined && !same(descriptor.decoded, use.decoded))
+    )
+      refuse('firmware', 'A firmware authorization does not match its exact consumer and source.');
+  }
+  const ramBytes = parts.reduce(
+    (total, part) => total + (part.type === 'ram' ? part.length : 0),
+    0,
+  );
+  const firmwareBytes = firmware.reduce((total, part) => total + part.decoded.bytes, 0);
+  if (ramBytes > budgets.ramBytes || firmwareBytes > budgets.firmwareBytes)
+    refuse('budgets', 'Construction memory or firmware exceeds the runtime budget.');
+
+  const floppy = parts.find((part) => part.type === 'fdc');
+  if (
+    !floppy ||
+    floppy.id !== media.floppy.controller ||
+    !same(
+      media.floppy.slots.map(({ id, capacityKiB }) => ({ id, capacityKiB, empty: 'no-medium' })),
+      floppy.slots,
+    )
+  )
+    refuse('media', 'Floppy authorizations do not match the physical slots.');
+  const selectedFloppies = new Set<string>();
+  let floppyBytes = 0;
+  for (const slot of media.floppy.slots) {
+    if (!slot.selected) continue;
+    const { id, chs } = slot.selected;
+    if (
+      selectedFloppies.has(id) ||
+      !slot.supportedGeometries.some((geometry) => same(geometry, chs))
+    )
+      refuse('media', 'A floppy selection is duplicated or has an unsupported exact geometry.');
+    selectedFloppies.add(id);
+    floppyBytes += chsBytes(chs);
+  }
+  const hardDisk = parts.find((part) => part.type === 'hdc');
+  let hardDiskBytes = 0;
+  if (hardDisk && media.hardDisk) {
+    const authorized = media.hardDisk;
+    if (
+      authorized.controller !== hardDisk.id ||
+      authorized.table !== hardDisk.table ||
+      authorized.model !== hardDisk.model ||
+      authorized.interface !== hardDisk.interface ||
       !same(
-        media.floppy.slots.map(({ id, capacityKiB }) => ({ id, capacityKiB, empty: 'no-medium' })),
-        floppy.slots,
+        authorized.slots.map(({ index, constraint }) => ({ index, constraint })),
+        hardDisk.slots.map(({ index, constraint }) => ({ index, constraint })),
       )
     )
-      refuse('media', 'Floppy authorizations do not match the physical slots.');
-    const selectedFloppies = new Set<string>();
-    let floppyBytes = 0;
-    for (const slot of media.floppy.slots) {
-      if (!slot.selected) continue;
-      const { id, chs } = slot.selected;
-      if (
-        selectedFloppies.has(id) ||
-        !slot.supportedGeometries.some((geometry) => same(geometry, chs))
-      )
-        refuse('media', 'A floppy selection is duplicated or has an unsupported exact geometry.');
-      selectedFloppies.add(id);
-      floppyBytes += chsBytes(chs);
-    }
-    const hardDisk = parts.find((part) => part.type === 'hdc');
-    let hardDiskBytes = 0;
-    if (hardDisk && media.hardDisk) {
-      const authorized = media.hardDisk;
-      if (
-        authorized.controller !== hardDisk.id ||
-        authorized.table !== hardDisk.table ||
-        authorized.model !== hardDisk.model ||
-        authorized.interface !== hardDisk.interface ||
-        !same(
-          authorized.slots.map(({ index, constraint }) => ({ index, constraint })),
-          hardDisk.slots.map(({ index, constraint }) => ({ index, constraint })),
+      refuse('media', 'Hard disk authorizations do not match the physical controller and slots.');
+    for (const slot of authorized.slots) {
+      if (slot.index !== 0 && (slot.selectable || slot.selected !== null))
+        refuse('media', 'The secondary hard disk position cannot be selected.');
+      if (slot.selected) {
+        const expected = pcx86DiskGeometry(authorized.table, slot.selected.driveType);
+        if (
+          !slot.selectable ||
+          !slot.constraint ||
+          !expected ||
+          !same(slot.selected.chs, expected) ||
+          slot.selected.driveType !== slot.constraint.type ||
+          !same(slot.selected.chs, slot.constraint.chs)
         )
-      )
-        refuse('media', 'Hard disk authorizations do not match the physical controller and slots.');
-      for (const slot of authorized.slots) {
-        if (slot.index !== 0 && (slot.selectable || slot.selected !== null))
-          refuse('media', 'The secondary hard disk position cannot be selected.');
-        if (slot.selected) {
-          const expected = pcx86DiskGeometry(authorized.table, slot.selected.driveType);
-          if (
-            !slot.selectable ||
-            !slot.constraint ||
-            !expected ||
-            !same(slot.selected.chs, expected) ||
-            slot.selected.driveType !== slot.constraint.type ||
-            !same(slot.selected.chs, slot.constraint.chs)
-          )
-            refuse('media', 'A hard disk selection does not match its table, type or exact CHS.');
-          hardDiskBytes += chsBytes(slot.selected.chs);
-        }
+          refuse('media', 'A hard disk selection does not match its table, type or exact CHS.');
+        hardDiskBytes += chsBytes(slot.selected.chs);
       }
-    } else if (hardDisk || media.hardDisk)
-      refuse('media', 'Hard disk controller presence does not match the definition.');
-    const selectedBytes = floppyBytes + hardDiskBytes;
-    if (
-      floppyBytes > budgets.floppyBytes ||
-      hardDiskBytes > budgets.hardDiskBytes ||
-      selectedBytes > budgets.selectedMediaBytes ||
-      selectedBytes + firmwareBytes > budgets.transferBytes
-    )
-      refuse('budgets', 'Selected media exceed the runtime transfer budget.');
-  });
+    }
+  } else if (hardDisk || media.hardDisk)
+    refuse('media', 'Hard disk controller presence does not match the definition.');
+  const selectedBytes = floppyBytes + hardDiskBytes;
+  if (
+    floppyBytes > budgets.floppyBytes ||
+    hardDiskBytes > budgets.hardDiskBytes ||
+    selectedBytes > budgets.selectedMediaBytes ||
+    selectedBytes + firmwareBytes > budgets.transferBytes
+  )
+    refuse('budgets', 'Selected media exceed the runtime transfer budget.');
+}
+export const constructionBrowserLaunchSchema =
+  constructionBrowserLaunchBody.superRefine(refineConstruction);
+export const generatedBrowserLaunchSchema =
+  generatedBrowserLaunchBody.superRefine(refineConstruction);
 export type ConstructionBrowserLaunch = z.infer<typeof constructionBrowserLaunchSchema>;
+export type GeneratedBrowserLaunch = z.infer<typeof generatedBrowserLaunchSchema>;
+export type AnyConstructionBrowserLaunch = ConstructionBrowserLaunch | GeneratedBrowserLaunch;
 export const browserWorkbenchLaunchSchema = z.union([
   browserLaunchSchema,
   dynamicBrowserLaunchSchema,
   constructionBrowserLaunchSchema,
+  generatedBrowserLaunchSchema,
 ]);
 export type BrowserWorkbenchLaunch = z.infer<typeof browserWorkbenchLaunchSchema>;
 

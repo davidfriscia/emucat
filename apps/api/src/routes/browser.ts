@@ -71,6 +71,7 @@ export interface BrowserDependencies {
   browserLibraryMediaRoot?: string | undefined;
   firmwareLibraryEnabled?: boolean;
   hardwareConfigurationEnabled?: boolean;
+  generatedBrowserExecutionEnabled?: boolean;
   firmwareStagingPath?: string | undefined;
   browserSoftwareRoot?: string | undefined;
   browserServerPersistenceEnabled?: boolean;

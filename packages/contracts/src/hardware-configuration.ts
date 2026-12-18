@@ -12,6 +12,8 @@ import {
   pcx86Sha256,
 } from './pcx86-construction.js';
 import { validatePcx86Graph } from './pcx86-construction-validation.js';
+import { vmNameSchema } from './vm-name.js';
+import { browserVmIdentitySchema, vmDescriptionSchema, vmDisplayNameSchema } from './catalog.js';
 
 export const hardwareRecipeId = z.string().regex(/^[a-z][a-z0-9-]{0,47}$/);
 export const hardwareSlotId = z.string().regex(/^[A-Za-z][A-Za-z0-9_-]{0,47}$/);
@@ -40,7 +42,15 @@ const cpuModel = z.union([
 const floppyDrive = z.union([z.literal(360), z.literal(1200), z.literal(1440)]);
 const port = z.union([z.literal(1), z.literal(2)]);
 const parallel = z.union([z.literal(1), z.literal(2), z.literal(3)]);
-const recipe = z.strictObject({ id: hardwareRecipeId, revision: hardwareRevision });
+export const hardwareRecipeReference = z.strictObject({
+  id: hardwareRecipeId,
+  revision: hardwareRevision,
+});
+const recipe = hardwareRecipeReference;
+export const generatedPresetOrigin = z.discriminatedUnion('kind', [
+  recipe.extend({ kind: z.literal('system') }),
+  recipe.extend({ kind: z.literal('custom'), id: z.uuid() }),
+]);
 
 export const hardwareIntent = z.strictObject({
   recipe,
@@ -114,7 +124,7 @@ const runtimeResult = z.strictObject({
   archiveSha256: pcx86Sha256,
   profileSha256: pcx86Sha256,
   graphAdmitted: z.boolean(),
-  executionEnabled: z.literal(false),
+  executionEnabled: z.boolean(),
 });
 export const hardwarePreview = z.strictObject({
   status: hardwareQualification,
@@ -122,6 +132,26 @@ export const hardwarePreview = z.strictObject({
   issues: hardwarePreviewIssue.array(),
   definition: generatedConstruction.nullable(),
   firmware: firmwareChoice.array(),
+  creationToken: pcx86Sha256.nullable().optional(),
+  blankDisk: z
+    .strictObject({
+      driveType: z.number().int().nonnegative(),
+      chs: z.tuple([z.number(), z.number(), z.number(), z.number()]),
+      bytes: z.number().int().positive(),
+    })
+    .nullable()
+    .optional(),
+  firmwareRoutes: z
+    .array(
+      z.strictObject({
+        use: hardwareSlotId,
+        route: pcx86Sha256,
+        bytes: z.number().int().positive(),
+        role: pcx86NormalizedFirmwareUse.shape.role,
+        component: pcx86GeneratedComponentSchema,
+      }),
+    )
+    .optional(),
   effective: z.strictObject({
     name: z.string(),
     displays: hardwareDisplay.array(),
@@ -130,6 +160,17 @@ export const hardwarePreview = z.strictObject({
     ramKiB: z.number().int().nonnegative(),
   }),
 });
+export const createGeneratedBrowserVmSchema = z.strictObject({
+  vmName: vmNameSchema,
+  displayName: vmDisplayNameSchema.nullable(),
+  description: vmDescriptionSchema.nullable(),
+  intent: hardwareIntent,
+  expectedPreviewToken: pcx86Sha256,
+  preset: generatedPresetOrigin.optional(),
+  blankDisk: z.boolean(),
+});
+export type CreateGeneratedBrowserVm = z.infer<typeof createGeneratedBrowserVmSchema>;
+export const generatedVmCreated = z.strictObject({ vm: browserVmIdentitySchema });
 export const firmwareRouteKey = pcx86Sha256;
 export const hardwareFirmwareApproval = firmwareSelection.extend({
   recipe,
@@ -200,6 +241,10 @@ export const hardwareUserPreset = hardwarePresetInput.extend({
 export const hardwarePresetList = z.strictObject({
   items: hardwareUserPreset.array(),
   next: z.uuid().nullable(),
+});
+export const hardwarePresetRevisions = z.strictObject({
+  items: hardwareUserPreset.array(),
+  nextBefore: hardwareRevision.nullable(),
 });
 export const hardwarePresetDetail = hardwareUserPreset.extend({
   definition: generatedConstruction,

@@ -29,15 +29,39 @@ for (const [local, names] of Object.entries(files)) {
       ['--no-replace-objects', '-C', pcjs, 'show', `${revision}:tools/emucat-runtime/abi3/${file}`],
       { maxBuffer: 128 * 1024, timeout: 15_000, env: { ...process.env, GIT_NO_LAZY_FETCH: '1' } },
     );
-    assert(
-      readFileSync(
-        new URL(
-          `../${local}/${file === 'protocol.schema.json' ? 'pcx86-abi3-' : ''}${file}`,
-          import.meta.url,
-        ),
-      ).equals(expected),
-      `PCjs contract differs: ${file}`,
+    const actual = readFileSync(
+      new URL(
+        `../${local}/${file === 'protocol.schema.json' ? 'pcx86-abi3-' : ''}${file}`,
+        import.meta.url,
+      ),
     );
+    if (file === 'fixtures.json') {
+      // B5f.5-R1 extends the fork fixtures with the two app-side conditional commands.
+      const fixture = JSON.parse(expected);
+      fixture.postInitializePayloads = {
+        ...fixture.postInitializePayloads,
+        audio: { muted: false, volume: 75 },
+        mountOptical: { id: 'fixture-cd', size: 65536 },
+      };
+      assert.deepEqual(JSON.parse(actual), fixture, `PCjs exhaustive fixture differs: ${file}`);
+    } else assert(actual.equals(expected), `PCjs contract differs: ${file}`);
   }
 }
-console.log(`7 ABI 3 schema and fixture files match PCjs ${revision}.`);
+const generatedSchema = execFileSync(
+  'git',
+  [
+    '--no-replace-objects',
+    '-C',
+    pcjs,
+    'show',
+    `${revision}:tools/emucat-runtime/construction/fixtures/schema-v2.json`,
+  ],
+  { maxBuffer: 128 * 1024, timeout: 15_000, env: { ...process.env, GIT_NO_LAZY_FETCH: '1' } },
+);
+assert(
+  readFileSync(
+    new URL('../packages/contracts/fixtures/pcx86-construction/schema-v2.json', import.meta.url),
+  ).equals(generatedSchema),
+  'PCjs generated construction v2 schema differs',
+);
+console.log(`8 ABI 3 schema and fixture files match PCjs ${revision}.`);

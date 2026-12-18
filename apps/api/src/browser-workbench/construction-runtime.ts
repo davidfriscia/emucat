@@ -1,5 +1,6 @@
 import {
   browserRuntimeUrlSchema,
+  constructionVersionsSchema,
   PCX86_NVRAM_CODEC,
   type ConstructionBrowserLaunch,
 } from '@emucat/contracts';
@@ -23,7 +24,7 @@ const pinSchema = z.strictObject({
   bridgeProtocol: z.literal(3),
   adapterCompatibility: z.literal(3),
   engineBaseline: z.literal('3f4b8fb08c8552256623b9ab93916beda1fa375c'),
-  constructionVersions: z.tuple([z.literal(1)]),
+  constructionVersions: constructionVersionsSchema,
   profile: z.strictObject({
     id: z.literal('pcx86-2.30-construction-abi3'),
     version: z.literal(1),
@@ -39,6 +40,7 @@ export interface ConstructionRuntime {
   readonly [verified]: true;
   readonly identity: ConstructionBrowserLaunch['runtime'];
   readonly profile: VerifiedProfile;
+  readonly constructionVersions: Pin['constructionVersions'];
 }
 
 export async function loadConstructionRuntime(
@@ -85,6 +87,7 @@ export async function verifyConstructionRuntime(
     .parse(JSON.parse(manifestBytes.toString('utf8')));
   return {
     [verified]: true,
+    constructionVersions: pin.constructionVersions,
     identity: {
       url,
       origin,

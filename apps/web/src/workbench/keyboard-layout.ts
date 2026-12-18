@@ -1,4 +1,8 @@
-import type { BrowserVmIdentity, BrowserWorkbenchLaunch } from '@emucat/contracts';
+import type {
+  BrowserVmIdentity,
+  BrowserWorkbenchLaunch,
+  Pcx86GeneratedComponent,
+} from '@emucat/contracts';
 import us83 from './keyboard-data/layouts/US83.json';
 import us84 from './keyboard-data/layouts/US84.json';
 import ansi101 from './keyboard-data/layouts/ANSI101.json';
@@ -73,8 +77,11 @@ export function resolveKeyboard(configured?: string, effective?: string) {
 
 export function workbenchKeyboard(launch: BrowserWorkbenchLaunch) {
   const construction = 'kind' in launch;
+  const parts: readonly Pcx86GeneratedComponent[] = construction
+    ? launch.definition.components
+    : [];
   const configured = construction
-    ? launch.definition.components.find((part) => part.type === 'keyboard')?.model
+    ? parts.find((part) => part.type === 'keyboard')?.model
     : 'machine' in launch
       ? legacyModels[launch.machine]
       : legacyModels[launch.profile];

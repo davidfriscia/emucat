@@ -31,6 +31,10 @@ import { z } from 'zod';
 import type { BrowserDependencies } from './browser.js';
 import { sendMediaFile } from './media-file.js';
 import { registerBrowserWorkbenchRoutes } from './browser-workbench.js';
+import {
+  findGeneratedBinding,
+  resolveGeneratedLaunch,
+} from '../browser-workbench/generated-machine.js';
 
 const mediaParams = z.strictObject({ mediaId: z.uuid(), variant: mediaVariantSchema });
 const configurationQuery = z.strictObject({
@@ -90,6 +94,37 @@ export function registerBrowserCatalogRoutes(
           disk: disk ?? (binding.diskTemplateId ? (machine?.disk ?? null) : null),
         };
         vm.actions.execution = configuration.reasons.length === 0 ? 'workbench' : 'unavailable';
+      } else {
+        const generated = await findGeneratedBinding(
+          pool,
+          sessionOf(request).user.id,
+          request.params,
+        );
+        if (generated) {
+          let reason: string | null = null;
+          try {
+            await resolveGeneratedLaunch(
+              pool,
+              {
+                root: resolution(request).mediaRoot,
+                runtime: browserConstructionRuntime,
+                enabled: dependencies.generatedBrowserExecutionEnabled,
+              },
+              generated,
+              false,
+            );
+          } catch (error) {
+            if (!(error instanceof ApiError)) throw error;
+            reason = error.message;
+          }
+          vm.generatedHardware = {
+            title: generated.title,
+            digest: generated.definition_digest,
+            hasBlankDisk: Boolean(generated.blank_disk),
+            unavailableReason: reason,
+          };
+          vm.actions.execution = reason ? 'unavailable' : 'workbench';
+        }
       }
       return vm;
     },

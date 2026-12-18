@@ -1,5 +1,9 @@
-import type { ConstructionBrowserLaunch } from './browser-workbench.js';
-import { canonicalPcx86Json, pcx86FontRoutes } from './pcx86-construction.js';
+import type { AnyConstructionBrowserLaunch } from './browser-workbench.js';
+import {
+  canonicalPcx86Json,
+  pcx86FontRoutes,
+  type Pcx86GeneratedComponent,
+} from './pcx86-construction.js';
 import {
   isPcx86Abi3Record,
   pcx86Abi3CommandStates,
@@ -21,10 +25,10 @@ const operations = [
   'capture',
   'dispose',
 ] as const satisfies readonly Pcx86Abi3Command[];
-type Media = ConstructionBrowserLaunch['media'];
+type Media = AnyConstructionBrowserLaunch['media'];
 type Slot = Media['floppy']['slots'][number];
 type Authorization = {
-  definition: ConstructionBrowserLaunch['definition'];
+  definition: AnyConstructionBrowserLaunch['definition'];
   media: {
     hardDisk: Media['hardDisk'];
     floppy: {
@@ -62,7 +66,7 @@ export function validatePcx86Abi3Initialization(
   check(reply.state, 'ready', 'initialization state');
   check(reply.definitionDigest, definition.digest, 'definition digest');
   const native = record(reply.effective, 'effective hardware');
-  const { components } = definition;
+  const components: readonly Pcx86GeneratedComponent[] = definition.components;
   const cpu = components.find((part) => part.type === 'cpu');
   const bus = components.find((part) => part.type === 'bus');
   const board = components.find((part) => part.type === 'chipset');

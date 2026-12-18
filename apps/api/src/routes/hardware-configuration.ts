@@ -1,4 +1,5 @@
 import {
+  createGeneratedBrowserVmSchema,
   firmwareRouteKey,
   hardwareFirmwareApproval,
   hardwareIntent,
@@ -6,6 +7,7 @@ import {
   hardwarePresetRevisionInput,
   hardwareRecipeId,
   hardwareRevision,
+  type CreateGeneratedBrowserVm,
 } from '@emucat/contracts';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
@@ -25,15 +27,23 @@ import {
 } from '../hardware-configuration/generator.js';
 import {
   listUserPresets,
+  listUserPresetRevisions,
   readUserPreset,
   writeUserPreset,
 } from '../hardware-configuration/presets.js';
 import { UploadGate } from '../media/uploads.js';
+import {
+  createGeneratedMachine,
+  previewGeneratedMachine,
+} from '../browser-workbench/generated-machine.js';
 import type { BrowserDependencies } from './browser.js';
 
 const idParams = z.strictObject({ id: z.uuid() });
 const userQuery = z.strictObject({ after: z.uuid().optional() });
 const readQuery = z.strictObject({ revision: z.coerce.number().pipe(hardwareRevision).optional() });
+const revisionsQuery = z.strictObject({
+  before: z.coerce.number().pipe(hardwareRevision).optional(),
+});
 const routesQuery = z.strictObject({
   recipeId: hardwareRecipeId,
   revision: z.coerce.number().pipe(hardwareRevision),
@@ -44,7 +54,12 @@ export function registerHardwareConfiguration(
   parent: FastifyInstance,
   dependencies: Pick<
     BrowserDependencies,
-    'pool' | 'cookie' | 'session' | 'publicOrigin' | 'browserConstructionRuntime'
+    | 'pool'
+    | 'cookie'
+    | 'session'
+    | 'publicOrigin'
+    | 'browserConstructionRuntime'
+    | 'generatedBrowserExecutionEnabled'
   >,
   root: string,
 ) {
@@ -97,7 +112,42 @@ export function registerHardwareConfiguration(
       api.post<{ Body: z.infer<typeof hardwareIntent> }>(
         '/preview',
         { schema: { body: hardwareIntent }, bodyLimit: 16_384 },
-        ({ body }) => bounded(() => generate(body)),
+        (request) =>
+          bounded(() =>
+            previewGeneratedMachine(
+              pool,
+              {
+                root,
+                runtime,
+                enabled: dependencies.generatedBrowserExecutionEnabled,
+              },
+              request.body,
+              sessionOf(request).token,
+            ),
+          ),
+      );
+      api.post<{ Body: CreateGeneratedBrowserVm }>(
+        '/create',
+        { schema: { body: createGeneratedBrowserVmSchema }, bodyLimit: 32768 },
+        (request, reply) =>
+          bounded(async () => {
+            const { user, token } = sessionOf(request);
+            const result = await createGeneratedMachine(
+              pool,
+              {
+                root,
+                runtime,
+                enabled: dependencies.generatedBrowserExecutionEnabled,
+                onFirmwareError: (error, assetId) =>
+                  request.log.error({ err: error, assetId }, 'Generated firmware is unavailable'),
+              },
+              user.id,
+              token,
+              request.body,
+            );
+            reply.status(result.created ? 201 : 200);
+            return { vm: result.vm };
+          }),
       );
       api.get<{ Querystring: z.infer<typeof routesQuery> }>(
         '/firmware-associations',
@@ -137,6 +187,17 @@ export function registerHardwareConfiguration(
         '/user-presets',
         { schema: { body: hardwarePresetInput }, bodyLimit: 16_384 },
         (request) => bounded(() => save(sessionOf(request).user.id, request.body)),
+      );
+      api.get<{ Params: z.infer<typeof idParams>; Querystring: z.infer<typeof revisionsQuery> }>(
+        '/user-presets/:id/revisions',
+        { schema: { params: idParams, querystring: revisionsQuery } },
+        (request) =>
+          listUserPresetRevisions(
+            pool,
+            sessionOf(request).user.id,
+            request.params.id,
+            request.query.before,
+          ),
       );
       api.post<{
         Params: z.infer<typeof idParams>;

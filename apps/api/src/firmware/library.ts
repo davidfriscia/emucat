@@ -291,6 +291,23 @@ export async function verifyFirmwareRepresentation(
   originalSha256: string,
   format: FirmwareStoredFormat,
 ): Promise<{ normalized: Digest; original: Digest }> {
+  const { normalized, original } = await readFirmwareRepresentation(
+    pool,
+    root,
+    id,
+    originalSha256,
+    format,
+  );
+  return { normalized, original };
+}
+
+export async function readFirmwareRepresentation(
+  pool: Database,
+  root: string,
+  id: string,
+  originalSha256: string,
+  format: FirmwareStoredFormat,
+): Promise<{ normalized: Digest; original: Digest; decoded: Buffer }> {
   const [[row]] = await pool.execute<(AssetRow & { original_bytes: number; format: string })[]>(
     `SELECT a.*, r.original_bytes, r.format FROM firmware_library_assets a
        JOIN firmware_library_representations r ON a.id = r.asset_id
@@ -314,5 +331,6 @@ export async function verifyFirmwareRepresentation(
   return {
     normalized: { sha256: row.decoded_sha256, bytes: row.decoded_bytes },
     original: { sha256: originalSha256, bytes: row.original_bytes },
+    decoded,
   };
 }

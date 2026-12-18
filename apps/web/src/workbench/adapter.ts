@@ -1,7 +1,7 @@
 import type {
   BrowserNvram,
   BrowserFloppyCapacity,
-  ConstructionBrowserLaunch,
+  AnyConstructionBrowserLaunch,
   Pcx86FirmwareRole,
   Pcx86Machine,
 } from '@emucat/contracts';
@@ -10,7 +10,7 @@ export type DriveIndex = 0 | 1 | 2 | 3;
 export const driveIndices: readonly DriveIndex[] = [0, 1, 2, 3];
 export const driveLabels = ['A', 'B', 'C', 'D'] as const;
 export type FloppyGeometry =
-  ConstructionBrowserLaunch['media']['floppy']['slots'][number]['supportedGeometries'][number];
+  AnyConstructionBrowserLaunch['media']['floppy']['slots'][number]['supportedGeometries'][number];
 export const geometryBytes = (shape: readonly number[]) =>
   shape.reduce((bytes, part) => bytes * part, 1);
 
@@ -102,7 +102,7 @@ export type LegacyMachineInput = (
   bays: [Floppy | null, Floppy | null];
 };
 export type ConstructionMachineInput = {
-  construction: ConstructionBrowserLaunch;
+  construction: AnyConstructionBrowserLaunch;
   firmware: ReadonlyMap<string, ArrayBuffer>;
   disk?: ArrayBuffer;
   nvram?: BrowserNvram;

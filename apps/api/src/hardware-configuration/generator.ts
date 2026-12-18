@@ -420,6 +420,10 @@ export async function previewHardware(
     issues,
     definition,
     firmware: bindings,
+    firmwareRoutes: assets.map(({ asset, origin }) => {
+      const owner = graph.find(({ id }) => id === asset.use.consumer)!;
+      return { use: asset.use.id, ...firmwareRoute(origin, asset, owner) };
+    }),
     effective: {
       name: seed.name.split(' · ')[0]!,
       displays: graph.filter((component) => component.type === 'video').map(({ model }) => model),

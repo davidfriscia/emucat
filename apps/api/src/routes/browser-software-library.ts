@@ -59,6 +59,10 @@ import { ApiError } from '../errors.js';
 import { withTransaction } from '../db/pool.js';
 import { UploadGate } from '../media/uploads.js';
 import type { BrowserDependencies } from './browser.js';
+import {
+  findGeneratedBinding,
+  resolveGeneratedLaunch,
+} from '../browser-workbench/generated-machine.js';
 
 const vmImageParams = browserVmIdentitySchema.extend({ imageId: browserSoftwareIdSchema });
 const recordParams = z.strictObject({
@@ -75,7 +79,12 @@ export function registerBrowserSoftwareLibraryRoutes(
   parent: FastifyInstance,
   dependencies: Pick<
     BrowserDependencies,
-    'pool' | 'session' | 'cookie' | 'publicOrigin' | 'browserConstructionRuntime'
+    | 'pool'
+    | 'session'
+    | 'cookie'
+    | 'publicOrigin'
+    | 'browserConstructionRuntime'
+    | 'generatedBrowserExecutionEnabled'
   >,
   {
     mediaRoot,
@@ -112,6 +121,25 @@ export function registerBrowserSoftwareLibraryRoutes(
   async function requireBinding(request: FastifyRequest<{ Params: BrowserVmIdentity }>) {
     const owner = sessionOf(request).user.id;
     const owned = await findOwnedVmBinding(pool, owner, request.params);
+    const generated = !owned && (await findGeneratedBinding(pool, owner, request.params));
+    if (generated) {
+      await privateRead(request);
+      const { definition, media } = await resolveGeneratedLaunch(
+        pool,
+        {
+          root: mediaRoot,
+          runtime: dependencies.browserConstructionRuntime,
+          enabled: dependencies.generatedBrowserExecutionEnabled,
+        },
+        generated,
+        false,
+      );
+      return {
+        reference: null,
+        drives: media.floppy.slots.map(({ supportedGeometries }) => supportedGeometries),
+        optical: definition.components.some(({ type }) => type === 'atapi'),
+      };
+    }
     if (owned?.constructionDigest) {
       await privateRead(request);
       const { construction, configuration } = await resolveSelection(
@@ -183,7 +211,7 @@ export function registerBrowserSoftwareLibraryRoutes(
                 throw new ApiError(
                   404,
                   'optical_drive_unavailable',
-                  'This VM does not have a qualified optical drive.',
+                  'This VM does not have an available optical drive.',
                 );
               const asset = await getOpticalAsset(pool, request.params.imageId);
               const etag = `"${asset.sha256}"`;

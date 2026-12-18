@@ -93,8 +93,9 @@ export function abi3PinIdentity(pin, preview) {
     pin.release.endsWith('-preview') === preview &&
     pin.engineBaseline === engineBaseline &&
     Array.isArray(pin.constructionVersions) &&
-    pin.constructionVersions.length === 1 &&
     pin.constructionVersions[0] === 1 &&
+    (pin.constructionVersions.length === 1 ||
+      (pin.constructionVersions.length === 2 && pin.constructionVersions[1] === 2)) &&
     object(pin.profile) &&
     Object.keys(pin.profile).length === 3 &&
     pin.profile.id === profileId &&
@@ -109,6 +110,7 @@ export function abi3ManifestIdentity(manifest, pin, preview) {
     !matches(manifest, manifestSchema) ||
     manifest.release !== pin.release ||
     manifest.sourceCommit !== pin.sourceCommit ||
+    !isDeepStrictEqual(manifest.constructionVersions, pin.constructionVersions) ||
     manifest.buildMode !== (preview ? 'integration-preview' : 'production') ||
     manifest.toolchain.platform !== (preview ? 'linux-x64' : 'win32-x64')
   )

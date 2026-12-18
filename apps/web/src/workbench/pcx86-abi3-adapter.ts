@@ -6,10 +6,12 @@ import {
   pcx86GeometrySchema,
   validatePcx86Abi3Initialization,
   verifyPcx86Construction,
+  verifyGeneratedConstruction,
   verifyBrowserNvram,
   validBrowserOpticalRead,
   PCX86_NVRAM_CODEC,
-  type ConstructionBrowserLaunch,
+  type AnyConstructionBrowserLaunch,
+  type Pcx86GeneratedComponent,
 } from '@emucat/contracts';
 import { z } from 'zod';
 import {
@@ -69,7 +71,7 @@ const captureExport = z.object({
   bytes: z.instanceof(ArrayBuffer),
 });
 type State = z.infer<typeof activeStatus>['state'];
-type Launch = ConstructionBrowserLaunch;
+type Launch = AnyConstructionBrowserLaunch;
 type Slots = Launch['media']['floppy']['slots'];
 const unexpected = (area: string) => new Error(`The ABI 3 runtime reported unexpected ${area}`);
 const opticalRead = z.strictObject({
@@ -148,11 +150,12 @@ export class PCx86Abi3Adapter implements WorkbenchAdapter {
     onFault: (error: Error) => void,
   ) {
     const { runtime, definition } = launch;
-    this.displays = definition.components.filter((part) => part.type === 'video');
-    this.keyboard = definition.components.find((part) => part.type === 'keyboard')?.model;
-    this.hasMouse = definition.components.some((part) => part.type === 'mouse');
-    this.hasSound = definition.components.some((part) => part.type === 'soundblaster');
-    this.hasOptical = definition.components.some((part) => part.type === 'atapi');
+    const components: readonly Pcx86GeneratedComponent[] = definition.components;
+    this.displays = components.filter((part) => part.type === 'video');
+    this.keyboard = components.find((part) => part.type === 'keyboard')?.model;
+    this.hasMouse = components.some((part) => part.type === 'mouse');
+    this.hasSound = components.some((part) => part.type === 'soundblaster');
+    this.hasOptical = components.some((part) => part.type === 'atapi');
     this.transport = new Abi3Transport(
       container,
       { ...runtime, profileSha256: runtime.profile.sha256 },
@@ -313,7 +316,14 @@ export class PCx86Abi3Adapter implements WorkbenchAdapter {
       if (!target) throw unexpected('NVRAM capability');
       await verifyBrowserNvram(target, input.nvram);
     }
-    if (input.construction !== this.launch || !(await verifyPcx86Construction(definition)).ok)
+    if (
+      input.construction !== this.launch ||
+      !(
+        await (definition.version === 2
+          ? verifyGeneratedConstruction(definition)
+          : verifyPcx86Construction(definition))
+      ).ok
+    )
       throw unexpected('immutable construction identity');
     if (media.floppy.slots.some(({ selected }) => selected !== null))
       throw unexpected('initial floppy selection; select media in the Workbench');

@@ -3,6 +3,7 @@ import wire from '../../../deploy/test/fixtures/pcx86-abi3/fixtures.json' with {
 import effective from '../../../deploy/test/fixtures/pcx86-abi3/effective.example.json' with { type: 'json' };
 import definition from '../fixtures/pcx86-construction/ibm-pc-5150.json' with { type: 'json' };
 import protocol from '../src/pcx86-abi3-protocol.schema.json' with { type: 'json' };
+import { generatedConstruction } from '../src/hardware-configuration.js';
 import {
   pcx86Abi3Connection,
   preparePcx86Abi3Request,
@@ -22,6 +23,61 @@ function isPostInitializeCommand(command: string): command is PostInitializeComm
 }
 
 describe('pinned ABI 3 wire validation', () => {
+  it('accepts native v2 objects and rejects crossing the v1/v2 firmware boundary', () => {
+    const raw = wire.initializeExample.firmware.map((old) => ({
+      use: old.use,
+      consumer: old.consumer,
+      role: old.role,
+      assetId: `fw-${old.decoded.sha256}`,
+      encoding: 'raw',
+      decoded: old.decoded,
+      originalSha256: old.originalSha256,
+      buffer: new ArrayBuffer(old.decoded.bytes),
+    }));
+    const generated = generatedConstruction.parse({
+      schema: definition.schema,
+      version: 2,
+      engine: definition.engine,
+      generation: { kind: 'board-recipe', recipe: { id: 'ibm-pc-cga', revision: 1 } },
+      components: definition.components.map((source) => {
+        const { sourcePath, ...part } = source;
+        if (!sourcePath) throw new Error('Legacy test fixture lacks provenance');
+        return part;
+      }),
+      firmware: raw.map(({ use, consumer, role, decoded }) => ({
+        id: use,
+        consumer,
+        role,
+        decoded,
+        encoding: 'raw',
+        required: true,
+      })),
+      capabilities: definition.capabilities,
+      digest: definition.digest,
+    });
+    const media = wire.initializeExample.media;
+    expect(
+      preparePcx86Abi3Request('initialize', 1, session, {
+        definition: generated,
+        firmware: raw,
+        media,
+      }).transfers,
+    ).toEqual(raw.map(({ buffer }) => buffer));
+    expect(() =>
+      preparePcx86Abi3Request('initialize', 1, session, { definition, firmware: raw, media }),
+    ).toThrow(/initialize request/);
+    const v1Uses = wire.initializeExample.firmware.map(({ bufferFixture, ...old }) => ({
+      ...old,
+      buffer: new ArrayBuffer(bufferFixture ? old.decoded.bytes : 1),
+    }));
+    expect(() =>
+      preparePcx86Abi3Request('initialize', 1, session, {
+        definition: generated,
+        firmware: v1Uses,
+        media,
+      }),
+    ).toThrow(/initialize request/);
+  });
   it('accepts the exact connection, published request fixtures, and matching replies', () => {
     expect(pcx86Abi3Connection(identity)).toEqual(wire.pairing);
     expect(() => validatePcx86Abi3Ready(wire.ready, identity)).not.toThrow();

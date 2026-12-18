@@ -180,7 +180,13 @@ export async function deleteCreatedBrowserVm(
       'SELECT 1 FROM browser_vm_hardware WHERE emulator_type = ? AND vm_name = ? FOR UPDATE',
       keys,
     );
-    if (!binding.length)
+    const [generated] = binding.length
+      ? [[]]
+      : await db.execute<RowDataPacket[]>(
+          'SELECT 1 FROM browser_generated_vm_bindings WHERE emulator_type = ? AND vm_name = ? FOR UPDATE',
+          keys,
+        );
+    if (!binding.length && !generated.length)
       throw new ApiError(
         409,
         'browser_vm_not_deletable',

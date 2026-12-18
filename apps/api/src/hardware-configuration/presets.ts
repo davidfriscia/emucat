@@ -62,6 +62,23 @@ export async function readUserPreset(
   return hardwarePresetDetail.parse({ ...publicRow(row), definition: json(row.definition) });
 }
 
+export async function listUserPresetRevisions(
+  pool: Database,
+  owner: string,
+  id: PresetId,
+  before?: number,
+) {
+  const [rows] = await pool.execute<PresetRow[]>(
+    `SELECT ${presetColumns} FROM hardware_user_presets p
+       JOIN hardware_user_preset_revisions r ON r.preset_id = p.id
+       WHERE p.owner_id = ? AND p.id = ? AND (? IS NULL OR r.revision < ?)
+       ORDER BY r.revision DESC LIMIT ${page + 1}`,
+    [owner, id, before ?? null, before ?? null],
+  );
+  const items = rows.slice(0, page).map((row) => hardwareUserPreset.parse(publicRow(row)));
+  return { items, nextBefore: rows.length > page ? items.at(-1)!.revision : null };
+}
+
 export async function writeUserPreset(
   pool: Pool,
   owner: string,

@@ -1,0 +1,482 @@
+import { once } from 'node:events';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { get as httpsGet } from 'node:https';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import {
+  browserSoftwareRecordSchema,
+  type BrowserSoftwareImport,
+  firmwareDetail,
+  firmwareInspection,
+  generatedBrowserLaunchSchema,
+  hardwarePreview,
+  type HardwareIntent,
+} from '@emucat/contracts';
+import type { FastifyInstance } from 'fastify';
+import type { Page } from 'playwright-core';
+import { expect, it, vi } from 'vitest';
+import { verifyConstructionRuntime } from '../src/browser-workbench/construction-runtime.js';
+import { verifyFirmwareBundle } from '../src/firmware/bundle.js';
+import { ingestFirmware } from '../src/firmware/library.js';
+import { sha256 } from '../src/firmware/originals.js';
+import { ADMIN_PASSWORD, startBrowserApp, TestClient } from '../test/browser-app.js';
+import { serveFixtureFrontend } from './b5a-release-fixture.js';
+import { displayGlyphs } from './firmware-observation.js';
+import { installAndBootReferenceDos, readLocalDosReference } from './reference-dos.js';
+import { launchChromium, readLocalRuntimeTls, startRuntimeOrigin } from './runtime-origin.js';
+import { restoreBrowserFixture } from './browser-persistence-restore.js';
+
+const archivePath = process.env.EMUCAT_B5G3_RUNTIME_ARCHIVE;
+const pinPath = process.env.EMUCAT_B5G3_RUNTIME_PIN;
+const bundlePath = process.env.EMUCAT_FIRMWARE_TEST_BUNDLE;
+const frontend = process.env.EMUCAT_B5_DOS_WEB_ROOT;
+const backupContainer = process.env.EMUCAT_FIRMWARE_TEST_RESTORE_CONTAINER;
+const deviceFloppy = process.env.EMUCAT_B5F5_GUEST_FLOPPY;
+const opticalIso = process.env.EMUCAT_B5F5_GUEST_ISO;
+const visualOnly = process.env.EMUCAT_B5G3_CHECK === 'visual';
+const guestOnly = process.env.EMUCAT_B5G3_CHECK === 'guest';
+const hardware = '/admin/hardware-configuration';
+const floppyName = 'Generated DOS';
+
+it.skipIf(!archivePath || !pinPath || !bundlePath || !frontend)(
+  visualOnly
+    ? 'renders the real D12 pages with responsive navigation and both application themes'
+    : 'boots owner-generated ABI 3 machines, reads private RAW firmware, and cold-boots a disk saved Local, Server, and Both',
+  async () => {
+    const work = await mkdtemp(join(tmpdir(), 'emucat-b5g3-app-'));
+    let app: FastifyInstance | undefined;
+    const gateway = createServer((request, response) => {
+      if (request.url?.startsWith('/api/')) {
+        if (app) app.routing(request, response);
+        else response.writeHead(503).end();
+      } else {
+        void serveFixtureFrontend(frontend!, request, response).catch((error: unknown) =>
+          response.destroy(error instanceof Error ? error : new Error(String(error))),
+        );
+      }
+    });
+    let runtime: Awaited<ReturnType<typeof startRuntimeOrigin>> | undefined;
+    let browser: Awaited<ReturnType<typeof launchChromium>> | undefined;
+    let context: Awaited<ReturnType<typeof startBrowserApp>> | undefined;
+    try {
+      const listening = once(gateway, 'listening');
+      gateway.listen(0, '127.0.0.1');
+      await listening;
+      const addr = gateway.address();
+      if (!addr || typeof addr === 'string') throw new Error('Expected the disposable app port');
+      const appOrigin = `http://localhost:${addr.port}`;
+      const tls = await readLocalRuntimeTls();
+      const pin = JSON.parse(await readFile(pinPath!, 'utf8'));
+      const archive = await readFile(archivePath!);
+      const verifier = new URL('../../../deploy/bin/browser-runtime.mjs', import.meta.url);
+      const {
+        verifyBundle,
+      }: { verifyBundle: (data: Buffer, pin: unknown) => Map<string, Buffer> } = await import(
+        verifier.href
+      );
+      const originals = verifyBundle(archive, pin);
+      const staticRoot = join(work, 'static');
+      const mediaRoot = join(work, 'media');
+      const softwareRoot = join(mediaRoot, 'software-library');
+      await mkdir(staticRoot);
+      await mkdir(softwareRoot, { recursive: true });
+      await writeFile(
+        join(softwareRoot, '.emucat-software-library'),
+        'emucat-software-library-v1\n',
+      );
+      for (const [name, bytes] of originals)
+        await writeFile(join(staticRoot, name), bytes, { mode: 0o644 });
+      runtime = await startRuntimeOrigin(staticRoot, appOrigin, pin.archiveSha256, 3, tls);
+      const verified = await verifyConstructionRuntime(
+        archive,
+        pin,
+        runtime.url,
+        appOrigin,
+        'production',
+      );
+      context = await startBrowserApp({
+        browserEmulationEnabled: true,
+        firmwareLibraryEnabled: true,
+        hardwareConfigurationEnabled: true,
+        generatedBrowserExecutionEnabled: true,
+        browserConstructionRuntime: verified,
+        browserLibraryMediaRoot: mediaRoot,
+        browserServerPersistenceEnabled: true,
+        publicOrigin: appOrigin,
+      });
+      await ingestFirmware(
+        context.pool,
+        mediaRoot,
+        verifyFirmwareBundle(
+          await readFile(bundlePath!),
+          'ef62268cf288891cfce1e050f99eb78d55fe989348327a18c695cf93b67521c9',
+        ),
+      );
+      app = context.app;
+      const admin = new TestClient(app);
+      expect((await admin.setup()).statusCode).toBe(201);
+      const dos = await readLocalDosReference();
+
+      async function seedGuestMedia() {
+        let parentId = null;
+        let revision = 0;
+        for (const [kind, name] of [
+          ['title', 'B5g Guest'],
+          ['release', 'PC-DOS'],
+          ['distribution', 'Reference'],
+          ['set', 'Install'],
+        ]) {
+          const response = await admin.request({
+            method: 'POST',
+            url: '/browser/software/records',
+            payload: { kind, name, parentId, status: 'published', metadata: {} },
+          });
+          expect(response.statusCode, response.body).toBe(201);
+          const record = browserSoftwareRecordSchema.parse(response.json());
+          parentId = record.id;
+          revision = record.revision;
+        }
+        const floppy = (name: string, bytes: Buffer): BrowserSoftwareImport['images'][number] => ({
+          name,
+          label: null,
+          status: 'published' as const,
+          sha256: sha256(bytes),
+          base64: bytes.toString('base64'),
+          metadata: {
+            originalFilename: `${name}.img`,
+            mediaKind: 'floppy' as const,
+            format: 'raw' as const,
+            geometry: { cylinders: 40, heads: 2, sectorsPerTrack: 9, bytesPerSector: 512 },
+          },
+        });
+        const images: BrowserSoftwareImport['images'] = [floppy(floppyName, dos.assets.install)];
+        if (deviceFloppy && opticalIso) {
+          images.push(floppy('Device diagnostics', await readFile(deviceFloppy)));
+          const iso = await readFile(opticalIso);
+          images.push({
+            name: 'B5F5 data CD.iso',
+            label: null,
+            status: 'published',
+            sha256: sha256(iso),
+            base64: iso.toString('base64'),
+            metadata: {
+              originalFilename: 'B5F5 data CD.iso',
+              mediaKind: 'optical',
+              format: 'iso',
+              geometry: null,
+            },
+          });
+        }
+        const response = await admin.request({
+          method: 'POST',
+          url: '/browser/software/import',
+          payload: { mode: 'commit', setId: parentId, revision, images },
+        });
+        expect(response.statusCode, response.body).toBe(201);
+      }
+      await seedGuestMedia();
+      const route = '/admin/firmware-library';
+      const rawUpload = {
+        filename: 'Independent AT BIOS.rom',
+        format: 'rom',
+        data: dos.assets.bios.toString('base64'),
+      };
+      const inspected = firmwareInspection.parse(
+        (
+          await admin.request({ method: 'POST', url: `${route}/inspect`, payload: rawUpload })
+        ).json(),
+      );
+      const imported = firmwareDetail.parse(
+        (
+          await admin.request({
+            method: 'POST',
+            url: `${route}/import`,
+            payload: {
+              ...rawUpload,
+              expectedOriginalSha256: inspected.original.sha256,
+              expectedDecodedSha256: inspected.normalized.sha256,
+              metadata: { name: 'Independent AT ROM', kind: 'system-bios' },
+            },
+          })
+        ).json(),
+      );
+      const preview = async (intent: HardwareIntent) => {
+        const result = await admin.request({
+          method: 'POST',
+          url: `${hardware}/preview`,
+          payload: intent,
+        });
+        expect(result.statusCode, result.body).toBe(200);
+        return hardwarePreview.parse(result.json());
+      };
+      const at = { id: 'ibm-at-cga', revision: 1 };
+      const routeInfo = (await preview({ recipe: at })).firmwareRoutes?.find(
+        (row) => row.role === 'bios',
+      );
+      expect(routeInfo).toBeDefined();
+      const selection = {
+        assetId: imported.id,
+        originalSha256: inspected.original.sha256,
+        format: 'rom' as const,
+      };
+      const association = await admin.request({
+        method: 'POST',
+        url: `${hardware}/firmware-associations`,
+        payload: {
+          recipe: at,
+          route: routeInfo!.route,
+          ...selection,
+        },
+      });
+      expect(association.statusCode, association.body).toBe(200);
+      const fromScratch: HardwareIntent = {
+        recipe: at,
+        cpu: { model: 80286, hz: 8000000 },
+        conventionalKiB: 640,
+        display: 'cga',
+        keyboard: 'us101',
+        hardDisk: { driveType: 2 },
+        cdRom: false,
+        firmware: [{ use: routeInfo!.use, ...selection }],
+      };
+      async function create(vmName: string, intent: HardwareIntent, blankDisk: boolean) {
+        const checked = await preview(intent);
+        expect(checked.issues).toEqual([]);
+        const created = await admin.request({
+          method: 'POST',
+          url: `${hardware}/create`,
+          payload: {
+            vmName,
+            displayName: null,
+            description: null,
+            intent,
+            blankDisk,
+            expectedPreviewToken: checked.creationToken,
+          },
+        });
+        expect(created.statusCode, created.body).toBe(201);
+        const path = `/vms/pcjs/${encodeURIComponent(vmName)}`;
+        const launch = generatedBrowserLaunchSchema.parse(
+          (await admin.get(`/browser${path}/launch`)).json(),
+        );
+        const display = launch.definition.components.find(
+          (part) => part.type === 'video' && 'font' in part,
+        );
+        if (!display || display.type !== 'video') throw new Error('Expected a guest renderer');
+        const firmware = launch.firmware.find(({ use, consumer }) =>
+          display.font.kind === 'asset'
+            ? use === display.font.firmware
+            : consumer === display.font.rom,
+        );
+        if (!firmware) throw new Error('Expected a guest glyph ROM');
+        const font = await admin.get(
+          `/browser${path}/construction-assets/firmware/${firmware.use}`,
+        );
+        expect(sha256(font.rawPayload)).toBe(firmware.decoded.sha256);
+        const glyphs = displayGlyphs(display, [
+          { ...firmware, data: font.rawPayload.toString('base64') },
+        ]);
+        expect(glyphs).toBeDefined();
+        return {
+          path,
+          launch,
+          font: font.rawPayload,
+          layouts: display.model === 'cga' ? undefined : glyphs?.layouts,
+        };
+      }
+      const generated = await create('From scratch', fromScratch, true);
+      expect(generated.launch.firmware.find(({ role }) => role === 'bios')?.assetId).toBe(
+        imported.id,
+      );
+      expect(generated.launch.runtime.archiveSha256).toBe(pin.archiveSha256);
+      const privatePath = new URL(
+        `/${pin.archiveSha256}/firmware/${inspected.original.sha256}`,
+        runtime.url,
+      );
+      const staticResult = await new Promise<number | undefined>((resolve, reject) => {
+        const request = httpsGet(privatePath, { ca: tls.cert, timeout: 5000 }, (response) => {
+          response.resume();
+          resolve(response.statusCode);
+        });
+        request
+          .on('error', reject)
+          .on('timeout', () => request.destroy(new Error('Runtime origin timeout')));
+      });
+      expect(staticResult).toBe(404);
+      browser = await launchChromium(tls);
+      const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+      expect(
+        (
+          await page.request.post(`${appOrigin}/api/v1/auth/login`, {
+            data: { username: 'admin', password: ADMIN_PASSWORD },
+          })
+        ).status(),
+      ).toBe(200);
+      if (!guestOnly)
+        for (const [width, theme] of [
+          [1440, 'light'],
+          [1024, 'dark'],
+          [390, 'light'],
+          [390, 'dark'],
+        ] as const) {
+          await page.setViewportSize({ width, height: 900 });
+          await page.emulateMedia({ colorScheme: theme });
+          for (const [path, heading] of [
+            ['/admin/firmware-library', 'Firmware library'],
+            ['/browser-vms/configure', 'Create browser VM'],
+          ] as const) {
+            await page.goto(`${appOrigin}${path}`);
+            await page.getByRole('heading', { name: heading, exact: true }).waitFor();
+            await vi.waitFor(async () =>
+              expect(await page.locator('html').getAttribute('data-bs-theme')).toBe(theme),
+            );
+            if (path === '/admin/firmware-library')
+              await page
+                .getByRole('button', { name: /^Inspect / })
+                .first()
+                .waitFor();
+            const layout: { documentWidth: number; viewportWidth: number; overflow: string[] } =
+              await page.evaluate(`({
+              documentWidth: document.documentElement.scrollWidth,
+              viewportWidth: innerWidth,
+              overflow: [...document.querySelectorAll('body *')]
+                .filter((element) => {
+                  const rect = element.getBoundingClientRect();
+                  return (
+                    rect.width &&
+                    rect.right > innerWidth + 1 &&
+                    getComputedStyle(element).display !== 'none'
+                  );
+                })
+                .slice(0, 10)
+                .map((element) => element.tagName + '.' + element.className),
+            })`);
+            expect(
+              layout.documentWidth,
+              `${path}, ${width}px, ${theme}: ${layout.overflow.join(', ')}`,
+            ).toBeLessThanOrEqual(layout.viewportWidth + 1);
+            if (path === '/browser-vms/configure') {
+              const fromScratch = page
+                .getByRole('group', { name: 'Configuration mode' })
+                .getByRole('button', { name: /Create from scratch/ });
+              await fromScratch.press('Enter');
+              await page.getByRole('heading', { name: 'Machine summary' }).waitFor();
+              await page
+                .getByRole('navigation', { name: 'Hardware categories' })
+                .getByRole('button', { name: 'CPU & Memory', exact: true })
+                .press('Enter');
+            }
+            if (visualOnly) return;
+          }
+        }
+      await page.setViewportSize({ width: 1440, height: 900 });
+      async function insert(page: Page, name: string, drive = '0') {
+        await page
+          .locator('.wb-taskbar')
+          .getByRole('button', { name: 'Media Bay', exact: true })
+          .click();
+        await page
+          .getByRole('region', { name: 'Media Bay', exact: true })
+          .getByRole('button', { name: 'Browse Media', exact: true })
+          .click();
+        const tool = page.getByRole('region', { name: 'Media Browser', exact: true });
+        await tool.getByRole('combobox', { name: 'View', exact: true }).selectOption('images');
+        await tool.getByRole('row', { name, exact: true }).click();
+        await tool.getByRole('combobox', { name: /^Target drive/ }).selectOption(drive);
+        await tool.getByRole('button', { name: 'Insert', exact: true }).click();
+      }
+      async function boot(page: Page, path: string, optical = false) {
+        await page.goto(`${appOrigin}${path}/workbench`);
+        await insert(page, floppyName);
+        if (optical) {
+          await insert(page, 'Device diagnostics', '1');
+          await insert(page, 'B5F5 data CD.iso', 'optical');
+        }
+        await page
+          .locator('.wb-taskbar')
+          .getByRole('button', { name: 'Machine Control', exact: true })
+          .click();
+        await page.getByRole('button', { name: 'Start', exact: true }).click();
+      }
+      await boot(page, generated.path, fromScratch.cdRom);
+      const metrics: Record<string, number> = {};
+      await installAndBootReferenceDos(page, generated.font, 'at', {
+        abi3: true,
+        marker: 'b5gthree',
+        resumeSetup: true,
+        hybridHdd: true,
+        metrics,
+      });
+      for (const key of ['saveLocalMs', 'saveServerMs', 'saveBothMs', 'coldRestartBothMs'])
+        expect(metrics[key]).toBeDefined();
+      if (opticalIso && deviceFloppy) {
+        const optical = await create('Generated optical', { ...fromScratch, cdRom: true }, true);
+        const ranges: number[] = [];
+        page.on('response', (response) => {
+          if (response.status() === 206 && new URL(response.url()).pathname.endsWith('/optical'))
+            ranges.push(response.status());
+        });
+        await boot(page, optical.path, true);
+        await installAndBootReferenceDos(page, optical.font, 'at', {
+          abi3: true,
+          marker: 'b5goptical',
+          resumeSetup: true,
+          saveServer: true,
+          device: { kind: 'optical' },
+        });
+        expect(ranges.length).toBeGreaterThan(0);
+      }
+      await page.close();
+      if (backupContainer) {
+        const restored = await restoreBrowserFixture(backupContainer, context, work, mediaRoot);
+        try {
+          const [[row]] = await restored.pool.execute<import('mysql2/promise').RowDataPacket[]>(
+            'SELECT definition_digest FROM browser_generated_vm_bindings WHERE vm_name = ?',
+            ['From scratch'],
+          );
+          expect(row?.definition_digest).toBe(generated.launch.definition.digest);
+          expect(
+            sha256(
+              await readFile(
+                join(restored.root, 'firmware', 'originals', inspected.original.sha256),
+              ),
+            ),
+          ).toBe(inspected.original.sha256);
+        } finally {
+          await restored.close();
+        }
+      }
+      const desk = { id: 'deskpro-vga', revision: 1 };
+      const conflict = await preview({ recipe: desk, soundBlaster: true, parallel: [1] });
+      expect(conflict.issues.some(({ code }) => code === 'audio_resources')).toBe(true);
+      const deskCandidate = await create(
+        'DeskPro Sound Blaster',
+        { recipe: desk, soundBlaster: true, parallel: [] },
+        false,
+      );
+      const second = await browser.newPage();
+      expect(
+        (
+          await second.request.post(`${appOrigin}/api/v1/auth/login`, {
+            data: { username: 'admin', password: ADMIN_PASSWORD },
+          })
+        ).status(),
+      ).toBe(200);
+      await boot(second, deskCandidate.path);
+      await installAndBootReferenceDos(second, deskCandidate.font, 'at', {
+        abi3: true,
+        bootFloppyOnly: true,
+        resumeSetup: true,
+        ...(deskCandidate.layouts ? { fontLayouts: deskCandidate.layouts } : {}),
+      });
+    } finally {
+      await browser?.close();
+      await runtime?.close();
+      await context?.close();
+      await new Promise<void>((resolve) => gateway.close(() => resolve()));
+      await rm(work, { recursive: true, force: true });
+    }
+  },
+  720_000,
+);

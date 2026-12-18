@@ -1,8 +1,7 @@
-import { pcx86FontRoutes, type Pcx86ConstructionDefinition } from '@emucat/contracts';
+import { pcx86FontRoutes, type Pcx86GeneratedComponent } from '@emucat/contracts';
 import { decodeTextScreen, resumeSetupPrompt } from './reference-dos.js';
 
-type Component = Pcx86ConstructionDefinition['components'][number];
-type Video = Extract<Component, { type: 'video' }>;
+type Video = Extract<Pcx86GeneratedComponent, { type: 'video' }>;
 type Layout = NonNullable<Parameters<typeof decodeTextScreen>[3]>;
 export type FirmwarePrompt = {
   kind: 'rom-basic' | 'setup' | 'missing-boot-medium' | 'diagnostic';

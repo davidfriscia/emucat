@@ -1,5 +1,6 @@
 import schema from './pcx86-abi3-protocol.schema.json' with { type: 'json' };
 import { canonicalPcx86Json, pcx86ConstructionSchema } from './pcx86-construction.js';
+import { generatedConstruction } from './hardware-configuration.js';
 
 interface WireSchema {
   $ref?: string;
@@ -39,8 +40,13 @@ export const isPcx86Abi3Record = (value: unknown): value is Record<string, unkno
   typeof value === 'object' && value !== null && Object.getPrototypeOf(value) === Object.prototype;
 
 function matches(value: unknown, shape: WireSchema): boolean {
-  if (shape.$ref === '../construction/fixtures/schema.json') {
-    const parsed = pcx86ConstructionSchema.safeParse(value);
+  if (
+    shape.$ref === '../construction/fixtures/schema.json' ||
+    shape.$ref === '../construction/fixtures/schema-v2.json'
+  ) {
+    const parsed = shape.$ref.endsWith('/schema-v2.json')
+      ? generatedConstruction.safeParse(value)
+      : pcx86ConstructionSchema.safeParse(value);
     return (
       parsed.success &&
       new TextEncoder().encode(canonicalPcx86Json(parsed.data)).byteLength <=
