@@ -21,6 +21,8 @@ import {
 } from '../bin/deployment.mjs';
 
 const digest = (char) => char.repeat(64);
+const hash = (value) => createHash('sha256').update(value).digest('hex');
+const originalBundle = process.env.EMUCAT_TEST_PRIVATE_INTEGRATION_BUNDLE;
 const review = {
   profileId: `profile-${'c'.repeat(20)}`,
   revision: 1,
@@ -90,21 +92,22 @@ test('stages the exact approved firmware bytes and refuses changed or reused sta
   assert.match(alreadyStaged.stderr, /Deployment I\/O failed: open \(EEXIST\)/);
 });
 
+function streamFixture(t) {
+  const root = mkdtempSync(join(tmpdir(), 'emucat-deployment-stream-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  return root;
+}
+
 test(
   'reads fragmented release input through a Linux nonblocking pipe under backpressure',
-  {
-    skip: process.platform !== 'linux',
-    timeout: 15_000,
-  },
+  { skip: process.platform !== 'linux', timeout: 15_000 },
   async (t) => {
-    const root = mkdtempSync(join(tmpdir(), 'emucat-deployment-stream-'));
-    t.after(() => rmSync(root, { recursive: true, force: true }));
+    const root = streamFixture(t);
     const save = (name, value) => {
       const path = join(root, name);
       writeFileSync(path, JSON.stringify(value), { mode: 0o600 });
       return path;
     };
-    const hash = (value) => createHash('sha256').update(value).digest('hex');
     const firmware = Buffer.alloc(14 * 1024 * 1024, 0x52);
     const packed = Buffer.from(
       JSON.stringify({
@@ -123,10 +126,38 @@ test(
       sha256: hash(firmware),
     });
     const runtime = save('pin.json', pin);
-    const preload = join(root, 'nonblocking.mjs');
-    writeFileSync(
-      preload,
-      `
+    await verifyFragmentedIntegration(t, root, packed, expected, runtime, approval);
+    assert.deepEqual(readFileSync(join(root, 'package.json')), bytes);
+    assert.equal(hash(readFileSync(join(root, 'firmware.json'))), hash(firmware));
+  },
+);
+
+test(
+  'stages the exact approved private integration bundle over the same fragmented pipe',
+  { skip: process.platform !== 'linux' || !originalBundle, timeout: 15_000 },
+  async (t) => {
+    const root = streamFixture(t);
+    const deployFile = (name) => fileURLToPath(new URL(`../${name}`, import.meta.url));
+    const expected = deployFile('release-qualification.json');
+    const runtime = deployFile('browser-construction-runtime-pin.json');
+    const approval = deployFile('firmware-library-bundle.json');
+    const release = JSON.parse(readFileSync(expected, 'utf8'));
+    const packed = readFileSync(originalBundle);
+    assert.equal(hash(packed), release.integrationBundle.sha256);
+    await verifyFragmentedIntegration(t, root, packed, expected, runtime, approval);
+    assert.equal(hash(readFileSync(join(root, 'package.json'))), release.packageSha256);
+    assert.equal(
+      hash(readFileSync(join(root, 'firmware.json'))),
+      release.integrationBundle.firmwareSha256,
+    );
+  },
+);
+
+async function verifyFragmentedIntegration(t, root, packed, expected, runtime, approval) {
+  const preload = join(root, 'nonblocking.mjs');
+  writeFileSync(
+    preload,
+    `
     import { readFileSync } from 'node:fs';
     process.stdin.resume();
     process.stdin.pause();
@@ -134,46 +165,43 @@ test(
     if (!(flags & 0o4000)) throw new Error('Expected nonblocking input');
     console.error('nonblocking stdin ready');
   `,
-    );
-    const helper = fileURLToPath(new URL('../bin/deployment.mjs', import.meta.url));
-    const child = spawn(
-      process.execPath,
-      ['--import', preload, helper, 'integration-bundle', expected, '-', runtime, approval, root],
-      { stdio: ['pipe', 'ignore', 'pipe'] },
-    );
-    t.after(() => {
-      if (child.exitCode === null) child.kill();
-    });
-    let diagnostics = '';
-    let drains = 0;
-    const closed = once(child, 'close');
-    child.stderr.setEncoding('utf8');
-    child.stderr.on('data', (text) => {
-      diagnostics += text;
-    });
-    child.stdin.on('drain', () => {
-      drains += 1;
-    });
-    await Promise.race([once(child.stderr, 'data'), closed]);
-    async function* fragments() {
-      // Let the reader reach an empty pipe, then feed uneven chunks larger than its write queue.
-      await delay(50);
-      yield packed.subarray(0, 37);
-      await delay(30);
-      for (let offset = 37; offset < packed.length; offset += 132_379)
-        yield packed.subarray(offset, offset + 132_379);
-    }
-    const sent = await pipeline(Readable.from(fragments()), child.stdin).then(
-      () => null,
-      (err) => err,
-    );
-    assert.equal((await closed)[0], 0, diagnostics);
-    assert.equal(sent, null);
-    assert.ok(drains > 0, 'Expected input backpressure');
-    assert.deepEqual(readFileSync(join(root, 'package.json')), bytes);
-    assert.equal(hash(readFileSync(join(root, 'firmware.json'))), hash(firmware));
-  },
-);
+  );
+  const helper = fileURLToPath(new URL('../bin/deployment.mjs', import.meta.url));
+  const child = spawn(
+    process.execPath,
+    ['--import', preload, helper, 'integration-bundle', expected, '-', runtime, approval, root],
+    { stdio: ['pipe', 'ignore', 'pipe'] },
+  );
+  t.after(() => {
+    if (child.exitCode === null) child.kill();
+  });
+  let diagnostics = '';
+  let drains = 0;
+  const closed = once(child, 'close');
+  child.stderr.setEncoding('utf8');
+  child.stderr.on('data', (text) => {
+    diagnostics += text;
+  });
+  child.stdin.on('drain', () => {
+    drains += 1;
+  });
+  await Promise.race([once(child.stderr, 'data'), closed]);
+  async function* fragments() {
+    // Let the reader reach an empty pipe, then feed uneven chunks larger than its write queue.
+    await delay(50);
+    yield packed.subarray(0, 37);
+    await delay(30);
+    for (let offset = 37; offset < packed.length; offset += 132_379)
+      yield packed.subarray(offset, offset + 132_379);
+  }
+  const sent = await pipeline(Readable.from(fragments()), child.stdin).then(
+    () => null,
+    (err) => err,
+  );
+  assert.equal((await closed)[0], 0, diagnostics);
+  assert.equal(sent, null);
+  assert.ok(drains > 0, 'Expected input backpressure');
+}
 
 test('distinguishes a missing input stream, size limits and invalid checksums', (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'emucat-deployment-stream-errors-'));

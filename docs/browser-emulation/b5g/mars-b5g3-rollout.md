@@ -2,6 +2,8 @@
 
 The expected installed release is B5f.5-R1 `ef20a6de351e03f07c48f04efdb311c0d250f286`, with its existing 44 reviewed scopes and catalog. Do not separately install B5g.1/2. This update adds migrations 0035–0037, the standalone firmware inbox and the v2 authoring/launch path. ABI 2 and the Windows Agent are unchanged. Only do this on MARS. No developer command in this procedure has been run against the live host.
 
+For the first attempt's `EAGAIN` preflight failure, use the [B5g.3-R1 retry](b5g3-r1-correction-report.md#retry-on-mars). Reuse the transferred bundle, feature flags, and inbox. Start a new operation, not a resume.
+
 ## Prerequisites and single private transfer
 
 Stop guest sessions and complete explicit media saves first. Proceed only once the delivery identifies the exact application SHA, immutable runtime and freshly reviewed 44 scopes, and provides the integrated private bundle. Never substitute the earlier B5f.5 review or the standalone 118-entry bundle. On Windows run at the repository root with `$Approved` set to the delivered full SHA and `$Mars` set to the owner's already trusted SSH destination (`user@host`).
