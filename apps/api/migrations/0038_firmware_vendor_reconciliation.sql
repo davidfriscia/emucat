@@ -25,4 +25,8 @@ JOIN (
   GROUP BY s.asset_id HAVING COUNT(DISTINCT BINARY LOWER(v.vendor)) = 1
 ) source ON source.asset_id = a.id
 SET a.metadata = JSON_SET(a.metadata, '$.vendor', source.vendor), a.revision = a.revision + 1
-WHERE a.revision = 1 AND JSON_VALUE(a.metadata, '$.vendor') IS NULL;
+WHERE a.revision = 1 AND JSON_VALUE(a.metadata, '$.vendor') IS NULL
+  AND NOT EXISTS (
+    SELECT 1 FROM firmware_library_sources user_source
+    WHERE user_source.asset_id = a.id AND JSON_VALUE(user_source.provenance, '$.kind') IN ('upload', 'filesystem')
+  );

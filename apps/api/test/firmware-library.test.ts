@@ -5,7 +5,12 @@ import type { RowDataPacket } from 'mysql2/promise';
 import { expect, it } from 'vitest';
 import { firmwareDetail, firmwareInspection, firmwareScanResult } from '@emucat/contracts';
 import { verifyFirmwareBundle } from '../src/firmware/bundle.js';
-import { getFirmware, ingestFirmware, updateFirmwareMetadata } from '../src/firmware/library.js';
+import {
+  getFirmware,
+  ingestFirmware,
+  prepareFirmware,
+  updateFirmwareMetadata,
+} from '../src/firmware/library.js';
 import { sha256 } from '../src/firmware/originals.js';
 import { importHardwareLibrary } from '../src/browser-library/hardware/store.js';
 import { verifyHardwarePackage } from '../src/browser-library/hardware/package.js';
@@ -167,6 +172,19 @@ it.skipIf(!originalB3 || !privateBundle)(
       expect(rows[0]?.count).toBe(118);
       const at = prepared.find(({ source }) => source.label.endsWith('ATBIOS-REV3.json5'))!;
       const pc = prepared.find(({ source }) => source.label.endsWith('PCBIOS-REV1.json5'))!;
+      const later = prepared.find(({ source }) => source.label.endsWith('PCBIOS-REV3.json5'))!;
+      await ingestFirmware(app.pool, root, [
+        prepareFirmware({
+          ...later,
+          source: {
+            kind: 'upload',
+            label: 'Owner copy.rom',
+            repository: null,
+            revision: null,
+            runtimeEvidence: 'unverified',
+          },
+        }),
+      ]);
       expect((await getFirmware(app.pool, at.id)).metadata.vendor).toBeNull();
       await updateFirmwareMetadata(app.pool, pc.id, 1, {
         ...pc.metadata,
@@ -182,6 +200,7 @@ it.skipIf(!originalB3 || !privateBundle)(
         name: 'Owner diagnostic name',
         vendor: null,
       });
+      expect((await getFirmware(app.pool, later.id)).metadata.vendor).toBeNull();
       expect(await snapshot()).toEqual(before);
     } finally {
       await app.close();
