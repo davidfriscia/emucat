@@ -40,9 +40,7 @@
           "role": "bios",
           "address": 983040,
           "length": 65536,
-          "aliases": [
-            16711680
-          ],
+          "aliases": [16711680],
           "firmware": "fw-romBIOS"
         },
         {
@@ -88,12 +86,7 @@
               "selection": "vm-specific",
               "constraint": {
                 "type": 2,
-                "chs": [
-                  615,
-                  4,
-                  17,
-                  512
-                ]
+                "chs": [615, 4, 17, 512]
               }
             },
             {
@@ -210,9 +203,7 @@
           "role": "bios",
           "address": 983040,
           "length": 65536,
-          "aliases": [
-            16711680
-          ],
+          "aliases": [16711680],
           "firmware": "fw-romBIOS"
         },
         {
@@ -239,10 +230,7 @@
           "firmware": "fw-romEGA",
           "notify": {
             "video": "videoEGA",
-            "offsets": [
-              12640,
-              8752
-            ]
+            "offsets": [12640, 8752]
           }
         },
         {
@@ -275,12 +263,7 @@
               "selection": "vm-specific",
               "constraint": {
                 "type": 2,
-                "chs": [
-                  615,
-                  4,
-                  17,
-                  512
-                ]
+                "chs": [615, 4, 17, 512]
               }
             },
             {
@@ -391,9 +374,7 @@
           "role": "bios",
           "address": 983040,
           "length": 65536,
-          "aliases": [
-            16711680
-          ],
+          "aliases": [16711680],
           "firmware": "fw-romBIOS"
         },
         {
@@ -419,11 +400,7 @@
           "firmware": "fw-romVGA",
           "notify": {
             "video": "videoVGA",
-            "offsets": [
-              14221,
-              16269,
-              20154
-            ]
+            "offsets": [14221, 16269, 20154]
           }
         },
         {
@@ -456,12 +433,7 @@
               "selection": "vm-specific",
               "constraint": {
                 "type": 2,
-                "chs": [
-                  615,
-                  4,
-                  17,
-                  512
-                ]
+                "chs": [615, 4, 17, 512]
               }
             },
             {
@@ -575,9 +547,7 @@
           "role": "bios",
           "address": 983040,
           "length": 65536,
-          "aliases": [
-            16711680
-          ],
+          "aliases": [16711680],
           "firmware": "fw-romBIOS"
         },
         {
@@ -623,12 +593,7 @@
               "selection": "vm-specific",
               "constraint": {
                 "type": 2,
-                "chs": [
-                  615,
-                  4,
-                  17,
-                  512
-                ]
+                "chs": [615, 4, 17, 512]
               }
             },
             {
@@ -745,9 +710,7 @@
           "role": "bios",
           "address": 983040,
           "length": 65536,
-          "aliases": [
-            16711680
-          ],
+          "aliases": [16711680],
           "firmware": "fw-romBIOS"
         },
         {
@@ -773,11 +736,7 @@
           "firmware": "fw-romVGA",
           "notify": {
             "video": "videoVGA",
-            "offsets": [
-              14221,
-              16269,
-              20154
-            ]
+            "offsets": [14221, 16269, 20154]
           }
         },
         {
@@ -815,12 +774,7 @@
               "selection": "vm-specific",
               "constraint": {
                 "type": 2,
-                "chs": [
-                  615,
-                  4,
-                  17,
-                  512
-                ]
+                "chs": [615, 4, 17, 512]
               }
             },
             {
@@ -947,11 +901,7 @@
           "role": "bios",
           "address": 1015808,
           "length": 32768,
-          "aliases": [
-            983040,
-            4294901760,
-            4294934528
-          ],
+          "aliases": [983040, 4294901760, 4294934528],
           "firmware": "fw-romBIOS"
         },
         {
@@ -997,12 +947,7 @@
               "selection": "vm-specific",
               "constraint": {
                 "type": 5,
-                "chs": [
-                  940,
-                  6,
-                  17,
-                  512
-                ]
+                "chs": [940, 6, 17, 512]
               }
             },
             {
@@ -1138,11 +1083,7 @@
           "role": "bios",
           "address": 1015808,
           "length": 32768,
-          "aliases": [
-            983040,
-            4294901760,
-            4294934528
-          ],
+          "aliases": [983040, 4294901760, 4294934528],
           "firmware": "fw-romBIOS"
         },
         {
@@ -1169,10 +1110,7 @@
           "firmware": "fw-romEGA",
           "notify": {
             "video": "videoEGA",
-            "offsets": [
-              12640,
-              8752
-            ]
+            "offsets": [12640, 8752]
           }
         },
         {
@@ -1205,12 +1143,7 @@
               "selection": "vm-specific",
               "constraint": {
                 "type": 5,
-                "chs": [
-                  940,
-                  6,
-                  17,
-                  512
-                ]
+                "chs": [940, 6, 17, 512]
               }
             },
             {
@@ -1346,11 +1279,7 @@
           "role": "bios",
           "address": 1015808,
           "length": 32768,
-          "aliases": [
-            983040,
-            4294901760,
-            4294934528
-          ],
+          "aliases": [983040, 4294901760, 4294934528],
           "firmware": "fw-romBIOS"
         },
         {
@@ -1376,11 +1305,7 @@
           "firmware": "fw-romVGA",
           "notify": {
             "video": "videoVGA",
-            "offsets": [
-              14221,
-              16269,
-              20154
-            ]
+            "offsets": [14221, 16269, 20154]
           }
         },
         {
@@ -1413,12 +1338,7 @@
               "selection": "vm-specific",
               "constraint": {
                 "type": 5,
-                "chs": [
-                  940,
-                  6,
-                  17,
-                  512
-                ]
+                "chs": [940, 6, 17, 512]
               }
             },
             {
@@ -1549,11 +1469,7 @@
           "role": "bios",
           "address": 1015808,
           "length": 32768,
-          "aliases": [
-            983040,
-            4294901760,
-            4294934528
-          ],
+          "aliases": [983040, 4294901760, 4294934528],
           "firmware": "fw-romBIOS"
         },
         {
@@ -1579,11 +1495,7 @@
           "firmware": "fw-romVGA",
           "notify": {
             "video": "videoVGA",
-            "offsets": [
-              14221,
-              16269,
-              20154
-            ]
+            "offsets": [14221, 16269, 20154]
           }
         },
         {
@@ -1616,12 +1528,7 @@
               "selection": "vm-specific",
               "constraint": {
                 "type": 5,
-                "chs": [
-                  940,
-                  6,
-                  17,
-                  512
-                ]
+                "chs": [940, 6, 17, 512]
               }
             },
             {
@@ -2116,12 +2023,7 @@
               "selection": "vm-specific",
               "constraint": {
                 "type": 3,
-                "chs": [
-                  306,
-                  4,
-                  17,
-                  512
-                ]
+                "chs": [306, 4, 17, 512]
               }
             },
             {

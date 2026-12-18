@@ -14,11 +14,11 @@ links `machines/pcx86/ibm/5170/vga/2048kb/cdrom/machine.xml`. The
 The unchanged XML at the candidate source `39729bd4e0ee2070147e4c0e76feb2de1f5f862c`
 projects to `770e7a9f328a44e8d9a6aed5222f766b061aaba5d1cfa80fb5a355f0d8cc8d3a`.
 
-| Controller | Exact structure |
-| --- | --- |
-| Floppy | FDC with A at 1,440 KiB and B at 1,200 KiB, no media bound by the recipe. |
-| Fixed disk | Primary AT PIO (`0x1F0–0x1F7`, control `0x3F6`, IRQ 14), AT type 2 `615/4/17/512` (21,411,840 bytes) in slot 0. The formatted site disk is excluded. |
-| Optical | Secondary ATAPI PIO (`0x170–0x177`, control `0x376`, IRQ 15), one type-0 removable CD-ROM at position 0. IDENTIFY PACKET reports `PCJS CD-ROM`; INQUIRY reports `PCJS.ORG`; reads carry 2,048-byte logical sectors. The site mount and external library URL are excluded. |
+| Controller | Exact structure                                                                                                                                                                                                                                                           |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Floppy     | FDC with A at 1,440 KiB and B at 1,200 KiB, no media bound by the recipe.                                                                                                                                                                                                 |
+| Fixed disk | Primary AT PIO (`0x1F0–0x1F7`, control `0x3F6`, IRQ 14), AT type 2 `615/4/17/512` (21,411,840 bytes) in slot 0. The formatted site disk is excluded.                                                                                                                      |
+| Optical    | Secondary ATAPI PIO (`0x170–0x177`, control `0x376`, IRQ 15), one type-0 removable CD-ROM at position 0. IDENTIFY PACKET reports `PCJS CD-ROM`; INQUIRY reports `PCJS.ORG`; reads carry 2,048-byte logical sectors. The site mount and external library URL are excluded. |
 
 The compiler emits one `atapi` component with an empty drive, independently
 of `hdc` and `fdc`. It does not infer a disk template, path, boot media, or

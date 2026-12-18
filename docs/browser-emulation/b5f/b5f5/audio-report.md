@@ -11,13 +11,13 @@ links `machines/pcx86/compaq/deskpro386/vga/4096kb/soundblaster/machine.xml`.
 The unchanged XML at the candidate source `39729bd4e0ee2070147e4c0e76feb2de1f5f862c`
 projects to `927f1c4115c9b0fd713e26ece82c64d79f8db4c807673bdbca3259b638d6b275`:
 
-| Component | Effective source |
-| --- | --- |
-| CPU and memory | 80386 at the engine default of 16 MHz, 32-bit bus; 640 KiB conventional at `0`, 384 KiB COMPAQ high at `0xFA0000`, 3 MiB extended at `0x100000`. |
-| Firmware and display | COMPAQ BIOS dated 1988-01-28, 32 KiB at `0xF8000`, aliases `0xF0000`, `0xFFFF0000`, `0xFFFF8000`; IBM VGA with the 1986-10-27 option ROM and native font notification. |
-| Input and removable storage | US84 keyboard, COM1 serial mouse, second serial adapter, two 1.44 MiB floppy drives. The web page overrides the XML floppy selection with MS-DOS 5.00 720 KiB disk 1. Neither mount is a hardware parameter. |
-| Fixed storage | Primary AT PIO with the COMPAQ table. XML type 5 is `940/6/17/512` (49,090,560 bytes); the page overrides it to type 4, `1023/8/17/512` (71,233,536 bytes). Type 4 exceeds the current Local/Server envelope; XML projection does not authorize or implement that page override. |
-| Audio | One Sound Blaster 2.0 (`sb2`), DSP version 2.01, base `0x220`, IRQ 7, DMA 1, and AdLib-compatible OPL ports `0x388–0x389`. |
+| Component                   | Effective source                                                                                                                                                                                                                                                                 |
+| --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| CPU and memory              | 80386 at the engine default of 16 MHz, 32-bit bus; 640 KiB conventional at `0`, 384 KiB COMPAQ high at `0xFA0000`, 3 MiB extended at `0x100000`.                                                                                                                                 |
+| Firmware and display        | COMPAQ BIOS dated 1988-01-28, 32 KiB at `0xF8000`, aliases `0xF0000`, `0xFFFF0000`, `0xFFFF8000`; IBM VGA with the 1986-10-27 option ROM and native font notification.                                                                                                           |
+| Input and removable storage | US84 keyboard, COM1 serial mouse, second serial adapter, two 1.44 MiB floppy drives. The web page overrides the XML floppy selection with MS-DOS 5.00 720 KiB disk 1. Neither mount is a hardware parameter.                                                                     |
+| Fixed storage               | Primary AT PIO with the COMPAQ table. XML type 5 is `940/6/17/512` (49,090,560 bytes); the page overrides it to type 4, `1023/8/17/512` (71,233,536 bytes). Type 4 exceeds the current Local/Server envelope; XML projection does not authorize or implement that page override. |
+| Audio                       | One Sound Blaster 2.0 (`sb2`), DSP version 2.01, base `0x220`, IRQ 7, DMA 1, and AdLib-compatible OPL ports `0x388–0x389`.                                                                                                                                                       |
 
 `soundblaster` is a distinct, closed construction component. It does not depend on the
 machine ID or guest OS. Projection rejects unreviewed resource settings; semantic validation
@@ -41,7 +41,7 @@ Older definitions and their digests are unchanged (ADRs 0070–0073).
   commands. The native gesture handler is document-local; autoplay behavior in the isolated
   Workbench, app-level gain/mute, pause/reset flushing and per-session cleanup remain unverified.
 - `pnpm --filter @emucat/contracts build` and `pnpm --filter @emucat/api exec vitest run
-  test/pcx86-construction.test.ts test/pcx86-capability-profile.test.ts --maxWorkers=1` passed
+test/pcx86-construction.test.ts test/pcx86-capability-profile.test.ts --maxWorkers=1` passed
   (23 tests); the compiler CLI independently projected the exact tagged XML.
 
 ## Candidate implementation

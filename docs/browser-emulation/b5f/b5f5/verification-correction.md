@@ -30,14 +30,14 @@ alone could not reveal the omitted keys.
 Node.js 22.22.3 and the repository-pinned pnpm 12.10.1 were used on Windows.
 After `pnpm --filter @emucat/contracts build` refreshed the shared declarations:
 
-| Command | Result |
-| --- | --- |
-| `pnpm --filter @emucat/contracts check` | Passed |
-| `pnpm --filter @emucat/contracts test` | 477 passed in 23 files |
-| `pnpm --filter @emucat/api check` | Passed |
-| `pnpm --filter @emucat/web check` | Passed |
-| `pnpm exec prettier --check packages/contracts/test/pcx86-abi3-wire.test.ts` | Passed |
-| `pnpm exec eslint packages/contracts/test/pcx86-abi3-wire.test.ts` | Passed |
+| Command                                                                      | Result                 |
+| ---------------------------------------------------------------------------- | ---------------------- |
+| `pnpm --filter @emucat/contracts check`                                      | Passed                 |
+| `pnpm --filter @emucat/contracts test`                                       | 477 passed in 23 files |
+| `pnpm --filter @emucat/api check`                                            | Passed                 |
+| `pnpm --filter @emucat/web check`                                            | Passed                 |
+| `pnpm exec prettier --check packages/contracts/test/pcx86-abi3-wire.test.ts` | Passed                 |
+| `pnpm exec eslint packages/contracts/test/pcx86-abi3-wire.test.ts`           | Passed                 |
 
 The correction commit is `d893da6e6e27e8665ce4bf8f2fc74c290758c739`; the
 release candidate is the follow-up commit that adds this report. Use the
