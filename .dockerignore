@@ -19,6 +19,7 @@ docs
 infra
 deploy/test
 !deploy/test/fixtures/pcx86-abi3/*.json
+!deploy/test/deployment.test.mjs
 **/test-results
 # The NTFS reader is built from source by scripts/build-ntfs-wasm.mjs; the image ships only its checked-in .wasm.
 apps/api/ntfs-wasm
