@@ -309,6 +309,7 @@ describe('migration runner', () => {
           '0037_generated_browser_machines',
           '0038_firmware_vendor_reconciliation',
           '0039_nvram_definition_identity',
+          '0040_generated_hardware_revisions',
         ]);
         expect(await vmSnapshot()).toEqual(before);
         const [identity] = await db.query(
@@ -378,6 +379,7 @@ describe('migration runner', () => {
           '0037_generated_browser_machines',
           '0038_firmware_vendor_reconciliation',
           '0039_nvram_definition_identity',
+          '0040_generated_hardware_revisions',
         ]);
         expect(await snapshot()).toEqual(before);
         await db.execute('DELETE FROM browser_reference_bindings WHERE vm_name = ?', [
@@ -406,6 +408,32 @@ describe('migration runner', () => {
           [owner],
         );
         await seedBrowserVm(db, owner);
+        const [[vm]] = await db.query<(RowDataPacket & { id: string })[]>(
+          'SELECT storage_id AS id FROM browser_vms WHERE owner_user_id = ?',
+          [owner],
+        );
+        const nvramTarget = {
+          vmId: vm!.id,
+          codec: 'pcx86-at-cmos-v1',
+          definitionDigest: hash('c'),
+          biosSha256: hash('b'),
+        };
+        const nvramRevision = randomUUID();
+        const nvramAttempt = randomUUID();
+        await db.execute(
+          'INSERT INTO browser_nvram (vm_id, revision, target, record) VALUES (?, ?, ?, NULL)',
+          [vm!.id, nvramRevision, JSON.stringify(nvramTarget)],
+        );
+        const receipt = {
+          target: nvramTarget,
+          revision: nvramRevision,
+          record: null,
+          attempt: nvramAttempt,
+        };
+        await db.execute(
+          'INSERT INTO browser_nvram_receipts (vm_id, attempt, fingerprint, receipt) VALUES (?, ?, ?, ?)',
+          [vm!.id, nvramAttempt, hash('d'), JSON.stringify(receipt)],
+        );
         await db.execute(`INSERT INTO browser_software_assets VALUES (?, 368640)`, [identity]);
         await db.execute(
           `INSERT INTO browser_software_records (id, kind, parent_id, parent_kind, name, status, metadata, asset_sha256) VALUES
@@ -466,8 +494,28 @@ describe('migration runner', () => {
           '0037_generated_browser_machines',
           '0038_firmware_vendor_reconciliation',
           '0039_nvram_definition_identity',
+          '0040_generated_hardware_revisions',
         ]);
         expect(await snapshot()).toEqual(before);
+        const [[legacyNvram]] = await db.query<RowDataPacket[]>(
+          'SELECT revision, LOWER(HEX(definition_digest)) AS digest, codec, record FROM browser_nvram WHERE vm_id = ?',
+          [vm!.id],
+        );
+        expect(legacyNvram).toMatchObject({
+          revision: nvramRevision,
+          digest: nvramTarget.definitionDigest,
+          codec: nvramTarget.codec,
+          record: null,
+        });
+        const [[savedReceipt]] = await db.query<RowDataPacket[]>(
+          'SELECT receipt FROM browser_nvram_receipts WHERE vm_id = ? AND definition_digest = UNHEX(?) AND codec = ? AND attempt = ?',
+          [vm!.id, nvramTarget.definitionDigest, nvramTarget.codec, nvramAttempt],
+        );
+        expect(
+          typeof savedReceipt?.receipt === 'string'
+            ? JSON.parse(savedReceipt.receipt)
+            : savedReceipt?.receipt,
+        ).toEqual(receipt);
         for (const table of [
           'browser_software_records',
           'browser_software_set_items',

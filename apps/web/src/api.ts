@@ -58,6 +58,10 @@ import {
   hardwareCatalogResponse,
   hardwareFirmwareApproval,
   hardwareFirmwareChoices,
+  hardwareRevisionCommitted,
+  vmHardwareHistory,
+  vmHardwareRevision,
+  type CommitVmHardware,
   hardwarePresetDetail,
   hardwarePresetList,
   hardwarePresetRevisions,
@@ -863,6 +867,52 @@ export function createGeneratedBrowserVm(body: CreateGeneratedBrowserVm) {
   return requestJson(`${hardwareConfigurationPath}/create`, generatedVmCreated, {
     method: 'POST',
     body,
+  });
+}
+
+function hardwareOf(vm: BrowserVmIdentity) {
+  return `${hardwareConfigurationPath}/vms/${encodeURIComponent(vm.emulatorType)}/${encodeURIComponent(vm.vmName)}`;
+}
+
+export function getVmHardwareRevision(
+  vm: BrowserVmIdentity,
+  revision?: number,
+  signal?: AbortSignal,
+) {
+  return requestJson(`${hardwareOf(vm)}/revision${queryString({ revision })}`, vmHardwareRevision, {
+    signal,
+  });
+}
+
+export function listVmHardwareRevisions(
+  vm: BrowserVmIdentity,
+  before?: number,
+  signal?: AbortSignal,
+) {
+  return requestJson(`${hardwareOf(vm)}/revisions${queryString({ before })}`, vmHardwareHistory, {
+    signal,
+  });
+}
+
+export function applyVmHardwareRevision(vm: BrowserVmIdentity, body: CommitVmHardware) {
+  return requestJson(`${hardwareOf(vm)}/revision`, hardwareRevisionCommitted, {
+    body,
+    method: 'POST',
+  });
+}
+
+export async function maintainVmHardwareLease(
+  vm: BrowserVmIdentity,
+  revision: number,
+  token: string,
+  epoch: number,
+  method: 'PUT' | 'DELETE',
+  signal?: AbortSignal,
+) {
+  await send(`${relative(browserVmApiPath(vm))}/hardware-lease`, {
+    method,
+    signal,
+    body: { revision, token, epoch },
   });
 }
 

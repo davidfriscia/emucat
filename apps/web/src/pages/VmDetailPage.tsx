@@ -2,6 +2,7 @@ import { useCaptureGalleryRefresh } from '../components/CaptureScreenshot';
 import {
   adminVmRoute,
   browserGalleryPath,
+  browserVmRoute,
   browserWorkbenchRoute,
   EMULATOR_LABELS,
   publicMediaPath,
@@ -397,6 +398,7 @@ function BrowserVmDetail({ identity }: { identity: BrowserVmIdentity }) {
 
 function BrowserVmContent({ vm, reload }: { vm: BrowserVmDetail; reload: () => void }) {
   const navigate = useNavigate();
+  const { hardwareConfigurationEnabled } = useAuth();
   const [edit, setEdit] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const deletionButton = useRef<HTMLButtonElement>(null);
@@ -487,7 +489,10 @@ function BrowserVmContent({ vm, reload }: { vm: BrowserVmDetail; reload: () => v
           )}
           {vm.generatedHardware && (
             <>
-              <p>{vm.generatedHardware.title} · Experimental / Untested</p>
+              <p>
+                {vm.generatedHardware.title} · Experimental / Untested
+                {vm.generatedHardware.revision && ` · Revision ${vm.generatedHardware.revision}`}
+              </p>
               <p>
                 {vm.generatedHardware.hasBlankDisk
                   ? 'Hard disk installed'
@@ -502,7 +507,24 @@ function BrowserVmContent({ vm, reload }: { vm: BrowserVmDetail; reload: () => v
               </details>
             </>
           )}
-          <p>Hardware is fixed. Create another VM to try a different configuration.</p>
+          {vm.generatedHardware && hardwareConfigurationEnabled ? (
+            <div className="d-flex flex-wrap gap-2">
+              <Link
+                className="btn btn-sm btn-outline-primary"
+                to={`${browserVmRoute(vm)}/hardware-edit`}
+              >
+                Edit hardware
+              </Link>
+              <Link
+                className="btn btn-sm btn-outline-secondary"
+                to={`${browserVmRoute(vm)}/hardware-history`}
+              >
+                Hardware revision history
+              </Link>
+            </div>
+          ) : (
+            <p>Hardware is fixed. Create another VM to try a different configuration.</p>
+          )}
           {edit ? (
             <form onSubmit={(event) => void save(event)}>
               <label htmlFor="browser-vm-display" className="form-label">

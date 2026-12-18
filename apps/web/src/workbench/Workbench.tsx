@@ -1006,7 +1006,11 @@ export function Workbench({
             </output>
             <div className="wb-actions">
               <button
-                disabled={guest.pending || !['Ready', 'Stopped'].includes(guest.state)}
+                disabled={
+                  guest.pending ||
+                  guest.hardwareLeaseReady === false ||
+                  !['Ready', 'Stopped'].includes(guest.state)
+                }
                 onClick={() => guest.start()}
               >
                 Start

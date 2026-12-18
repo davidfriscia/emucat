@@ -305,7 +305,8 @@ it.skipIf(!archivePath || !pinPath || !bundlePath || !frontend)(
       });
       expect(staticResult).toBe(404);
       browser = await launchChromium(tls);
-      const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+      const browserContext = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+      const page = await browserContext.newPage();
       expect(
         (
           await page.request.post(`${appOrigin}/api/v1/auth/login`, {
@@ -325,6 +326,8 @@ it.skipIf(!archivePath || !pinPath || !bundlePath || !frontend)(
           for (const [path, heading] of [
             ['/admin/firmware-library', 'Firmware library'],
             ['/browser-vms/configure', 'Create browser VM'],
+            [`${generated.path}/hardware-edit`, 'Edit hardware'],
+            [`${generated.path}/hardware-history`, 'Hardware revision history'],
           ] as const) {
             await page.goto(`${appOrigin}${path}`);
             await page.getByRole('heading', { name: heading, exact: true }).waitFor();
@@ -367,9 +370,43 @@ it.skipIf(!archivePath || !pinPath || !bundlePath || !frontend)(
                 .getByRole('button', { name: 'CPU & Memory', exact: true })
                 .press('Enter');
             }
-            if (visualOnly) return;
+            if (path.endsWith('/hardware-edit')) {
+              await page
+                .getByRole('navigation', { name: 'Hardware categories' })
+                .getByRole('button', { name: 'Review', exact: true })
+                .press('Enter');
+              await expect
+                .poll(() =>
+                  page
+                    .getByText('The VM identity, notes, screenshots', { exact: false })
+                    .isVisible(),
+                )
+                .toBe(true);
+            }
           }
         }
+      if (visualOnly) {
+        await page.goto(`${appOrigin}${generated.path}/workbench`);
+        async function startControl(target: Page) {
+          await target
+            .locator('.wb-taskbar')
+            .getByRole('button', { name: 'Machine Control', exact: true })
+            .click();
+          return target.getByRole('button', { name: 'Start', exact: true });
+        }
+        const initially = await startControl(page);
+        await expect.poll(() => initially.isEnabled()).toBe(true);
+        await page.reload();
+        const start = await startControl(page);
+        await expect.poll(() => start.isEnabled()).toBe(true);
+        const second = await browserContext.newPage();
+        await second.goto(`${appOrigin}${generated.path}/workbench`);
+        const blocked = await startControl(second);
+        await second.getByText('Close the Workbench in the other tab first.').waitFor();
+        await expect.poll(() => blocked.isEnabled()).toBe(false);
+        await second.close();
+        return;
+      }
       await page.setViewportSize({ width: 1440, height: 900 });
       async function insert(page: Page, name: string, drive = '0') {
         await page
@@ -411,6 +448,35 @@ it.skipIf(!archivePath || !pinPath || !bundlePath || !frontend)(
       for (const key of ['saveLocalMs', 'saveServerMs', 'saveBothMs', 'coldRestartBothMs'])
         expect(metrics[key]).toBeDefined();
       console.log('Generated AT RAW firmware and Local/Server/Both cold reads passed', metrics);
+      if (verified.identity.generatedNvram) {
+        page.on('dialog', (dialog) => void dialog.accept());
+        await page.getByRole('button', { name: 'Close Session', exact: true }).last().click();
+        await page.getByRole('link', { name: 'Edit hardware', exact: true }).click();
+        const categories = page.getByRole('navigation', { name: 'Hardware categories' });
+        await categories.getByRole('button', { name: 'Input', exact: true }).click();
+        await page.getByLabel('Physical keyboard', { exact: true }).selectOption('us84');
+        await categories.getByRole('button', { name: 'CPU & Memory', exact: true }).click();
+        await page.getByLabel('Conventional memory (KiB)', { exact: true }).fill('512');
+        await categories.getByRole('button', { name: 'Review', exact: true }).click();
+        await page.getByRole('button', { name: 'Apply hardware revision', exact: true }).click();
+        await page.getByText('Revision 2', { exact: false }).first().waitFor();
+        await page.goto(`${appOrigin}${generated.path}/workbench`);
+        await page
+          .locator('.wb-taskbar')
+          .getByRole('button', { name: 'Machine Control', exact: true })
+          .click();
+        await page.getByRole('button', { name: 'Start', exact: true }).click();
+        await installAndBootReferenceDos(page, generated.font, 'at', {
+          abi3: true,
+          marker: 'b5gthree',
+          resumeSetup: true,
+          readExisting: { personalFloppy: false },
+        });
+        await page.getByRole('button', { name: 'Close Session', exact: true }).last().click();
+        console.log(
+          'D12 keyboard/RAM reconfiguration retained the installed DOS disk and its guest marker',
+        );
+      }
       if (opticalIso && deviceFloppy) {
         const optical = await create('Generated optical', { ...fromScratch, cdRom: true }, true);
         const ranges: number[] = [];

@@ -15,6 +15,7 @@ import {
   fetchDynamicBrowserAsset,
   saveBrowserServerNvram,
   uploadBrowserScreenshot,
+  maintainVmHardwareLease,
 } from '../api';
 import {
   geometryBytes,
@@ -141,6 +142,9 @@ export function useWorkbenchSession(
   openStorageReview?: () => void,
 ) {
   const adapter = useRef<WorkbenchAdapter | null>(null);
+  const hardwareRevision = 'hardwareRevision' in launch ? launch.hardwareRevision : undefined;
+  const leaseDeadline = useRef(0);
+  const [hardwareLeaseReady, setHardwareLeaseReady] = useState(!hardwareRevision);
   const media = useRef<Inputs | null>(null);
   const [drives, setDrives] = useState<Drives>(() => [
     { mounted: library.reference, last: library.reference },
@@ -468,9 +472,113 @@ export function useWorkbenchSession(
     };
   }, []);
 
+  const { emulatorType, vmName } = vm;
+  const leaseVmId = launch.storageIdentity?.vmId;
+  useEffect(() => {
+    if (!hardwareRevision) return;
+    const identity = { emulatorType, vmName };
+    const revision = hardwareRevision;
+    const lifetime = new AbortController();
+    function showLeaseFailure(error: unknown) {
+      leaseDeadline.current = 0;
+      setHardwareLeaseReady(false);
+      setFault(
+        error instanceof Error ? error.message : 'The hardware lease could not be verified.',
+      );
+    }
+    async function holdLease() {
+      if (!leaseVmId || !navigator.locks)
+        throw new WorkbenchRefusal('This browser cannot safely acquire a hardware lease.');
+      const key = `emucat-workbench-lease-${leaseVmId}`;
+      await navigator.locks.request(key, { ifAvailable: true }, async (lock) => {
+        if (lifetime.signal.aborted) return;
+        if (!lock) throw new WorkbenchRefusal('Close the Workbench in the other tab first.');
+        // A tab can resume after reload, but a delayed request from its old document cannot renew or release it.
+        const previous = /^([a-f0-9-]{36}):([1-9]\d{0,8})$/.exec(sessionStorage.getItem(key) ?? '');
+        const token = previous?.[1] ?? crypto.randomUUID();
+        const epoch = previous ? Number(previous[2]) + 1 : 1;
+        sessionStorage.setItem(key, `${token}:${epoch}`);
+        let active = false;
+        let renewing = false;
+        const release = () =>
+          maintainVmHardwareLease(
+            identity,
+            revision,
+            token,
+            epoch,
+            'DELETE',
+            AbortSignal.timeout(5000),
+          ).catch((error: unknown) =>
+            console.warn('Workbench hardware lease will expire automatically.', error),
+          );
+        async function renew() {
+          if (lifetime.signal.aborted || renewing) return;
+          renewing = true;
+          try {
+            await maintainVmHardwareLease(
+              identity,
+              revision,
+              token,
+              epoch,
+              'PUT',
+              AbortSignal.any([lifetime.signal, AbortSignal.timeout(10_000)]),
+            );
+            if (lifetime.signal.aborted) {
+              await release();
+              return;
+            }
+            if (!active) setFault('');
+            active = true;
+            leaseDeadline.current = Date.now() + 60_000;
+            setHardwareLeaseReady(true);
+          } catch (error) {
+            if (lifetime.signal.aborted) return;
+            showLeaseFailure(error);
+            if (active) {
+              scope.current?.abort();
+              saveCancellation.current?.abort();
+              adapter.current?.dispose();
+              adapter.current = null;
+              setState('Faulted');
+              lifetime.abort();
+            }
+          } finally {
+            renewing = false;
+          }
+        }
+        void renew();
+        const timer = window.setInterval(() => void renew(), 20_000);
+        const visible = () => {
+          if (document.visibilityState === 'visible') void renew();
+        };
+        document.addEventListener('visibilitychange', visible);
+        try {
+          await new Promise<void>((resolve) =>
+            lifetime.signal.addEventListener('abort', () => resolve(), { once: true }),
+          );
+        } finally {
+          window.clearInterval(timer);
+          document.removeEventListener('visibilitychange', visible);
+          await release();
+        }
+      });
+    }
+    void holdLease().catch((error: unknown) => {
+      if (!lifetime.signal.aborted) showLeaseFailure(error);
+    });
+    return () => {
+      lifetime.abort();
+      leaseDeadline.current = 0;
+    };
+  }, [emulatorType, vmName, hardwareRevision, leaseVmId]);
+
   function asynchronous(work: (signal: AbortSignal) => Promise<void>, recover?: State) {
     const signal = scope.current?.signal;
     if (operation.current || !signal || signal.aborted) return;
+    if (hardwareRevision && Date.now() >= leaseDeadline.current) {
+      setMessage('Wait for a live hardware lease or reload the Workbench before making changes.');
+      return;
+    }
     operation.current = true;
     setPending(true);
     setMessage('');
@@ -1480,6 +1588,7 @@ export function useWorkbenchSession(
     inputRecovering,
     drives,
     pending,
+    hardwareLeaseReady,
     saving,
     cancelSave: () => saveCancellation.current?.abort(),
     message,

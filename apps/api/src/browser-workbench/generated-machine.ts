@@ -3,6 +3,7 @@ import {
   BROWSER_PERSISTENT_IMAGE_BYTES,
   canonicalPcx86Json,
   generatedBrowserLaunchSchema,
+  generatedConstruction,
   generatedPresetOrigin,
   hardwarePreview,
   firmwareSelection,
@@ -14,7 +15,7 @@ import {
   type GeneratedConstruction,
   type HardwareIntent,
 } from '@emucat/contracts';
-import type { Pool, RowDataPacket } from 'mysql2/promise';
+import type { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
 import type { z } from 'zod';
 import {
   constructionFloppyGeometries,
@@ -78,12 +79,13 @@ function diskOption(definition: GeneratedConstruction, runtime: ConstructionRunt
 
 type Preview = z.infer<typeof hardwarePreview>;
 type Preset = z.infer<typeof generatedPresetOrigin>;
-interface Options {
+export interface GeneratedMachineOptions {
   root: string;
   runtime: ConstructionRuntime | undefined;
   enabled: boolean | undefined;
   onFirmwareError?: (error: unknown, asset: string) => void;
 }
+type Options = GeneratedMachineOptions;
 const canExecute = ({ enabled, runtime }: Options): boolean =>
   Boolean(enabled && runtime?.constructionVersions.length === 2);
 
@@ -100,6 +102,12 @@ function previewSeal(preview: Preview, intent: HardwareIntent, secret: string) {
       }),
     )
     .digest('hex');
+}
+
+export function matchesGeneratedPreview(actual: string | null | undefined, expected: string) {
+  return Boolean(
+    actual && timingSafeEqual(Buffer.from(actual, 'hex'), Buffer.from(expected, 'hex')),
+  );
 }
 
 export async function previewGeneratedMachine(
@@ -242,12 +250,7 @@ export async function createGeneratedMachine(
       'generated_preview_stale',
       'The selection is no longer available; refresh the hardware preview',
     );
-  if (
-    !timingSafeEqual(
-      Buffer.from(preview.creationToken, 'hex'),
-      Buffer.from(input.expectedPreviewToken, 'hex'),
-    )
-  )
+  if (!matchesGeneratedPreview(preview.creationToken, input.expectedPreviewToken))
     throw new ApiError(
       409,
       'generated_preview_stale',
@@ -358,30 +361,53 @@ export async function createGeneratedMachine(
   }
 }
 
-interface Binding extends RowDataPacket {
+export interface GeneratedBinding extends RowDataPacket {
   vm_name: string;
+  vm_id: string;
   title: string;
   definition_digest: string;
   definition: string | object;
+  original_definition: string | object;
+  original_disk: number;
+  hardware_revision: number;
+  revision_intent: string | object | null;
   preset_origin: string | object | null;
   blank_disk: number;
   creation_sha256: string;
 }
-export async function findGeneratedBinding(pool: Pool, owner: string, vm: BrowserVmIdentity) {
-  const [[row]] = await pool.execute<Binding[]>(
-    `SELECT g.*, d.definition FROM browser_generated_vm_bindings g
+export async function findGeneratedBinding(
+  pool: Pool | PoolConnection,
+  owner: string,
+  vm: BrowserVmIdentity,
+  at?: number,
+) {
+  const [[row]] = await pool.execute<GeneratedBinding[]>(
+    `SELECT g.vm_name, b.storage_id AS vm_id, g.creation_sha256, g.preset_origin,
+            COALESCE(r.title, g.title) AS title, g.blank_disk AS original_disk,
+            COALESCE(r.disk_attached, g.blank_disk) AS blank_disk,
+            COALESCE(r.revision, 1) AS hardware_revision, r.intent AS revision_intent,
+            d.definition_digest, d.definition, base.definition AS original_definition
+     FROM browser_generated_vm_bindings g
      JOIN browser_vms b USING (emulator_type, vm_name)
-     JOIN browser_generated_definitions d USING (definition_digest)
+     JOIN browser_generated_definitions base ON base.definition_digest = g.definition_digest
+     LEFT JOIN browser_generated_hardware_revisions r
+       ON r.vm_id = b.storage_id AND r.revision = COALESCE(?, (
+         SELECT MAX(rr.revision) FROM browser_generated_hardware_revisions rr WHERE rr.vm_id = b.storage_id
+       ))
+     JOIN browser_generated_definitions d ON d.definition_digest = COALESCE(r.definition_digest, g.definition_digest)
      WHERE g.emulator_type = ? AND g.vm_name = ? AND b.owner_user_id = ?`,
-    [vm.emulatorType, vm.vmName, owner],
+    [at ?? null, vm.emulatorType, vm.vmName, owner],
   );
-  return row;
+  if (!row) return undefined;
+  const revision = Number(row.hardware_revision);
+  if (!Number.isSafeInteger(revision) || revision < 1) throw integrity();
+  return at === undefined || revision === at ? { ...row, hardware_revision: revision } : undefined;
 }
 
 export async function resolveGeneratedLaunch(
   pool: Pool,
   options: Options,
-  binding: Binding,
+  binding: GeneratedBinding,
   verify: boolean,
 ) {
   const { runtime, root } = options;
@@ -390,6 +416,7 @@ export async function resolveGeneratedLaunch(
   const verified = await verifyGeneratedConstruction(json(binding.definition));
   if (!verified.ok || binding.definition_digest !== verified.definition.digest) throw integrity();
   const definition = verified.definition;
+  const original = generatedConstruction.parse(json(binding.original_definition));
   const admission = evaluatePcx86Graph(
     definition,
     canonicalPcx86Json(definition).length,
@@ -421,11 +448,13 @@ export async function resolveGeneratedLaunch(
   >(
     `SELECT f.use_id AS \`use\`, f.asset_id AS assetId, f.original_sha256 AS originalSha256, f.format,
             r.original_bytes AS originalBytes, a.decoded_bytes AS bytes, a.decoded_sha256 AS sha256
-       FROM browser_generated_vm_firmware f
+       FROM ${binding.hardware_revision === 1 ? 'browser_generated_vm_firmware' : 'browser_generated_revision_firmware'} f
        JOIN firmware_library_representations r USING (asset_id, original_sha256, format)
        JOIN firmware_library_assets a ON a.id = f.asset_id
-       WHERE f.emulator_type = 'pcjs' AND f.vm_name = ? LIMIT 15`,
-    [binding.vm_name],
+       WHERE ${binding.hardware_revision === 1 ? "f.emulator_type = 'pcjs' AND f.vm_name = ?" : 'f.vm_id = ? AND f.revision = ?'} LIMIT 15`,
+    binding.hardware_revision === 1
+      ? [binding.vm_name]
+      : [binding.vm_id, binding.hardware_revision],
   );
   if (rows.length !== definition.firmware.length) throw integrity();
   const representations = new Map(
@@ -516,6 +545,7 @@ export async function resolveGeneratedLaunch(
   return {
     definition,
     firmware,
+    editorFirmware: [...representations].map(([use, selection]) => ({ use, ...selection })),
     media,
     getFirmware,
     diskBytes: option?.bytes ?? 0,
@@ -524,6 +554,12 @@ export async function resolveGeneratedLaunch(
         kind: 'pcx86-construction',
         vm: { emulatorType: 'pcjs', vmName: binding.vm_name },
         binding: { recipe: definition.generation.recipe, definitionDigest: definition.digest },
+        hardwareRevision: binding.hardware_revision,
+        ...(binding.hardware_revision > 1 && option
+          ? {
+              diskAnchor: { recipe: original.generation.recipe, definitionDigest: original.digest },
+            }
+          : {}),
         engineVersion: '2.30',
         title: binding.title,
         qualification: 'experimental',

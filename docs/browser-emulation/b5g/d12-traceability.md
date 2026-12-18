@@ -14,4 +14,8 @@ The supplied ZIP SHA-256 is `ed4b751064b295739465107ca87d73bf8f180265b6fb8c8d381
 | A17–A19      | General frontend themes, responsive F-A/C-A, focus states and direct navigation. Workbench design remains unchanged.                                         | Focused component tests and reported Chromium viewport/theme evidence; not an owner design sign-off. |
 | A20          | App contracts, runtime pin and human qualification remain distinct.                                                                                          | Checked against the final design package and scoped reports.                                         |
 
-This is not a pass of the entire prototype checklist. Owner acceptance remains on MARS, and the B5g.4 cases are not implemented or scored.
+This was not a pass of the entire prototype checklist for B5g.3. The subsequent
+B5g.4 [reconfiguration report](b5g4b-reconfiguration-report.md) and
+[integrated checklist](b5g4-validation.md) cover the real A07–A09 path. No
+simulated lease, verification switch, disk-reset shortcut or historical disk
+content restore is part of the application. Live owner acceptance remains on MARS.

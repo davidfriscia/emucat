@@ -266,3 +266,40 @@ export const hardwareFirmwareChoices = z.strictObject({
     .array()
     .optional(),
 });
+
+export const hardwareRevisionEntry = z.strictObject({
+  revision: hardwareRevision,
+  digest: pcx86Sha256,
+  title: z.string().min(1).max(255),
+  createdAt: z.iso.datetime().nullable(),
+  restoredFrom: hardwareRevision.nullable(),
+  diskAttached: z.boolean(),
+});
+export const vmHardwareRevision = hardwareRevisionEntry.extend({
+  currentRevision: hardwareRevision,
+  intent: hardwareIntent,
+  definition: generatedConstruction,
+  leaseActive: z.boolean(),
+  originalDisk: z.boolean(),
+  serverDiskRevision: z.uuid().nullable(),
+});
+export const vmHardwareHistory = z.strictObject({
+  currentRevision: hardwareRevision,
+  items: hardwareRevisionEntry.array().max(50),
+  nextBefore: hardwareRevision.nullable(),
+});
+export const commitVmHardware = z.strictObject({
+  expectedRevision: hardwareRevision,
+  expectedPreviewToken: pcx86Sha256,
+  restoreFrom: hardwareRevision.optional(),
+  intent: hardwareIntent,
+  expectedServerDiskRevision: z.uuid().nullable(),
+  diskDisposition: z.enum(['keep', 'detach']),
+});
+export const workbenchLeaseInput = z.strictObject({
+  revision: hardwareRevision,
+  token: z.uuid(),
+  epoch: hardwareRevision.default(1),
+});
+export const hardwareRevisionCommitted = z.strictObject({ revision: hardwareRevision });
+export type CommitVmHardware = z.infer<typeof commitVmHardware>;

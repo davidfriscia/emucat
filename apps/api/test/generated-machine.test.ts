@@ -1,17 +1,25 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import {
   generatedBrowserLaunchSchema,
+  browserNvramTarget,
+  canonicalPcx86Json,
   hardwarePreview,
   hardwarePresetDetail,
   persistentHardDiskBinding,
+  persistentSaveReceiptSchema,
+  vmHardwareHistory,
+  vmHardwareRevision,
+  nvramDigestInput,
   type CreateGeneratedBrowserVm,
   type HardwareIntent,
 } from '@emucat/contracts';
 import { verifyConstructionRuntime } from '../src/browser-workbench/construction-runtime.js';
 import { verifyFirmwareBundle } from '../src/firmware/bundle.js';
 import { ingestFirmware } from '../src/firmware/library.js';
+import { sha256 } from '../src/firmware/originals.js';
 import { startBrowserApp, TestClient } from './browser-app.js';
 
 const archive = process.env.EMUCAT_B5G3_RUNTIME_ARCHIVE;
@@ -113,11 +121,11 @@ it.skipIf(!archive || !pinPath || !bundle)(
         preset: { kind: 'custom', id: saved.id, revision: saved.revision },
       });
       expect(frozen.statusCode, frozen.body).toBe(201);
-      expect(
-        generatedBrowserLaunchSchema.parse(
-          (await owner.get('/browser/vms/pcjs/From%20frozen%20revision/launch')).json(),
-        ).definition.digest,
-      ).toBe(saved.constructionDigest);
+      const frozenLaunch = await owner.get('/browser/vms/pcjs/From%20frozen%20revision/launch');
+      expect(frozenLaunch.statusCode, frozenLaunch.body).toBe(200);
+      expect(generatedBrowserLaunchSchema.parse(frozenLaunch.json()).definition.digest).toBe(
+        saved.constructionDigest,
+      );
       const vm = '/browser/vms/pcjs/Generated%20AT';
       const reply = await owner.get(`${vm}/launch`);
       expect(reply.statusCode, reply.body).toBe(200);
@@ -132,6 +140,126 @@ it.skipIf(!archive || !pinPath || !bundle)(
       expect(raw.statusCode).toBe(200);
       expect(raw.rawPayload.length).toBe(launch.firmware[0]!.decoded.bytes);
       expect((await owner.get(`${vm}/library`)).statusCode).toBe(200);
+      const pathRevision = `${hardware}/vms/pcjs/Generated%20AT/revision`;
+      const initial = vmHardwareRevision.parse((await owner.get(pathRevision)).json());
+      expect(initial.revision).toBe(1);
+      expect(initial.definition.digest).toBe(launch.definition.digest);
+      const previousDisk = persistentHardDiskBinding(launch)!;
+      const mediaPath = `${vm}/server-media/${previousDisk.vmId}`;
+      const media = {
+        kind: 'hard-disk',
+        vmId: previousDisk.vmId,
+        slot: 0,
+        chs: previousDisk.chs,
+        binding: sha256(Buffer.from(canonicalPcx86Json(previousDisk.binding))),
+      };
+      const bytes = Buffer.alloc(result.blankDisk!.bytes);
+      bytes.write('retain-current-guest-disk', 512);
+      const published = await owner.request({
+        method: 'PUT',
+        url: mediaPath,
+        headers: {
+          'content-type': 'application/octet-stream',
+          'content-length': String(bytes.length),
+          'x-emucat-media-save': Buffer.from(
+            JSON.stringify({
+              media,
+              expected: null,
+              attempt: randomUUID(),
+              sha256: sha256(bytes),
+            }),
+          ).toString('base64url'),
+        },
+        payload: bytes,
+      });
+      expect(published.statusCode, published.body).toBe(200);
+      const disk = persistentSaveReceiptSchema.parse(published.json());
+      const changed = { ...initial.intent, keyboard: 'us84' as const, conventionalKiB: 512 };
+      const update = await preview(changed);
+      const commit = (
+        expectedRevision: number,
+        draft: HardwareIntent,
+        token: string,
+        diskDisposition: 'keep' | 'detach' = 'keep',
+        restoreFrom?: number,
+        serverRevision: string | null = disk.revision,
+      ) =>
+        owner.request({
+          method: 'POST',
+          url: pathRevision,
+          payload: {
+            expectedRevision,
+            intent: draft,
+            expectedPreviewToken: token,
+            expectedServerDiskRevision: serverRevision,
+            diskDisposition,
+            ...(restoreFrom ? { restoreFrom } : {}),
+          },
+        });
+      const lease = { revision: 1, token: randomUUID() };
+      const leaseRequest = (method: 'PUT' | 'DELETE', epoch: number) =>
+        owner.request({ method, url: `${vm}/hardware-lease`, payload: { ...lease, epoch } });
+      expect((await leaseRequest('PUT', 1)).statusCode).toBe(204);
+      expect((await leaseRequest('PUT', 2)).statusCode).toBe(204);
+      expect((await leaseRequest('DELETE', 1)).statusCode).toBe(204);
+      expect((await leaseRequest('PUT', 1)).statusCode).toBe(409);
+      expect((await commit(1, changed, update.creationToken!)).json().error.code).toBe(
+        'hardware_workbench_active',
+      );
+      expect((await leaseRequest('DELETE', 2)).statusCode).toBe(204);
+      expect(
+        (await commit(1, changed, update.creationToken!, 'keep', undefined, null)).statusCode,
+      ).toBe(409);
+
+      const nvramTarget = browserNvramTarget(launch);
+      const nvramPath = `${vm}/nvram/${previousDisk.vmId}`;
+      if (runtime.identity.generatedNvram) {
+        expect(nvramTarget?.definitionVersion).toBe(2);
+        const { codec, definitionDigest, biosSha256 } = nvramTarget!;
+        const record = { codec, definitionDigest, biosSha256, value: 1 as const, sha256: '' };
+        record.sha256 = sha256(Buffer.from(nvramDigestInput(nvramTarget!, record)));
+        const saved = await owner.request({
+          method: 'PUT',
+          url: nvramPath,
+          payload: { target: nvramTarget, expected: null, attempt: randomUUID(), record },
+        });
+        expect(saved.statusCode, saved.body).toBe(200);
+      }
+
+      const applied = await commit(1, changed, update.creationToken!);
+      expect(applied.statusCode, applied.body).toBe(200);
+      expect(applied.json()).toEqual({ revision: 2 });
+      expect((await commit(1, changed, update.creationToken!)).statusCode).toBe(409);
+      const after = generatedBrowserLaunchSchema.parse((await owner.get(`${vm}/launch`)).json());
+      expect(after.hardwareRevision).toBe(2);
+      expect(after.definition.digest).not.toBe(launch.definition.digest);
+      expect(persistentHardDiskBinding(after)).toEqual(previousDisk);
+      expect((await owner.get(mediaPath)).json().value.sha256).toBe(disk.sha256);
+      if (nvramTarget) expect((await owner.get(nvramPath)).json()).toEqual({ current: null });
+      const incompatible = { ...changed, hardDisk: { driveType: 1 } };
+      const invalid = await preview(incompatible);
+      expect((await commit(2, incompatible, invalid.creationToken!)).json().error.code).toBe(
+        'hardware_disk_incompatible',
+      );
+      expect((await commit(2, incompatible, invalid.creationToken!, 'detach')).json()).toEqual({
+        revision: 3,
+      });
+      expect((await owner.get(mediaPath)).statusCode).toBe(404);
+      const initialPreview = await preview(initial.intent);
+      expect(
+        (await commit(3, initial.intent, initialPreview.creationToken!, 'keep', 1)).json(),
+      ).toEqual({ revision: 4 });
+      expect((await owner.get(mediaPath)).json().value).toMatchObject({
+        sha256: disk.sha256,
+        revision: disk.revision,
+      });
+      if (nvramTarget)
+        expect((await owner.get(nvramPath)).json().current.target).toEqual(nvramTarget);
+      const history = vmHardwareHistory.parse(
+        (await owner.get(`${hardware}/vms/pcjs/Generated%20AT/revisions`)).json(),
+      );
+      expect(history.items.map(({ revision }) => revision)).toEqual([4, 3, 2, 1]);
+      expect(history.items[0]?.restoredFrom).toBe(1);
       await writeFile(
         join(root, 'firmware', 'originals', launch.firmware[0]!.originalSha256),
         'changed',

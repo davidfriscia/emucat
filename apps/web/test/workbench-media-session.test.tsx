@@ -1,6 +1,11 @@
 import { createHash, webcrypto } from 'node:crypto';
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { nvramDigestInput, PCX86_NVRAM_CODEC, pcx86ConstructionSchema } from '@emucat/contracts';
+import {
+  generatedConstruction,
+  nvramDigestInput,
+  PCX86_NVRAM_CODEC,
+  pcx86ConstructionSchema,
+} from '@emucat/contracts';
 import type {
   BrowserLaunch,
   BrowserNvram,
@@ -9,6 +14,7 @@ import type {
   BrowserVmIdentity,
   ConstructionBrowserLaunch,
   DynamicBrowserLaunch,
+  GeneratedBrowserLaunch,
   PersistentSave,
 } from '@emucat/contracts';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -71,23 +77,27 @@ function member(id: string, capacity: 360 | 1200): CollectionMember {
   };
 }
 
-it('retains diskless NVRAM across Stop and Start, and retries only the uncertain destination', async () => {
+async function exerciseDisklessNvram(version: 1 | 2) {
   vi.stubGlobal('crypto', webcrypto);
   const target = {
     codec: PCX86_NVRAM_CODEC,
     vmId: webcrypto.randomUUID(),
-    definitionDigest: 'ccef5f4323bb5d3f77800af5fa0df98bf801d1c5ab51d9c89c0bdb7c02e1d398',
+    definitionDigest:
+      version === 1
+        ? 'ccef5f4323bb5d3f77800af5fa0df98bf801d1c5ab51d9c89c0bdb7c02e1d398'
+        : 'b'.repeat(64),
     biosSha256: '872febf7d7034bfadf72ed1936e06600eca72456b9ded41d15b7a284de20337d',
+    ...(version === 2 ? { definitionVersion: 2 as const } : {}),
   } as const;
-  const { vmId, ...identity } = target;
-  const nvram: BrowserNvram = { ...identity, value: 1, sha256: '' };
+  const { vmId, codec, definitionDigest, biosSha256 } = target;
+  const nvram: BrowserNvram = { codec, definitionDigest, biosSha256, value: 1, sha256: '' };
   nvram.sha256 = createHash('sha256').update(nvramDigestInput(target, nvram)).digest('hex');
   const hash = 'a'.repeat(64);
   const origin = 'https://runtime.example.test';
   const vm = { emulatorType: 'pcjs', vmName: 'Diskless' } as const;
   const storageIdentity = { deploymentId: webcrypto.randomUUID(), vmId };
   const definition = pcx86ConstructionSchema.parse(construction);
-  const launch: ConstructionBrowserLaunch = {
+  const v1: ConstructionBrowserLaunch = {
     kind: 'pcx86-construction',
     vm,
     storageIdentity,
@@ -147,6 +157,47 @@ it('retains diskless NVRAM across Stop and Start, and retries only the uncertain
       screenshotBytes: 1,
     },
   };
+  const recipe = { id: 'ibm-at-cga', revision: 1 };
+  const v2: GeneratedBrowserLaunch = {
+    ...v1,
+    binding: { recipe, definitionDigest },
+    qualification: 'experimental',
+    runtime: { ...v1.runtime, constructionVersions: [1, 2], generatedNvram: true },
+    definition: generatedConstruction.parse({
+      schema: definition.schema,
+      version: 2,
+      engine: definition.engine,
+      generation: { kind: 'board-recipe', recipe },
+      components: definition.components.map((part) => {
+        const { sourcePath, ...component } = part;
+        if (!sourcePath) throw Error('Fixture lacks a component source');
+        return component;
+      }),
+      firmware: v1.firmware.map(({ use, role, consumer, decoded }) => ({
+        id: use,
+        consumer,
+        role,
+        required: true,
+        encoding: 'raw',
+        decoded,
+      })),
+      capabilities: definition.capabilities,
+      digest: definitionDigest,
+    }),
+    firmware: v1.firmware.map(
+      ({ use, consumer, role, decoded, originalBytes, originalSha256 }) => ({
+        use,
+        consumer,
+        role,
+        decoded,
+        originalBytes,
+        originalSha256,
+        encoding: 'raw',
+        assetId: `fw-${hash}`,
+      }),
+    ),
+  };
+  const launch = version === 2 ? v2 : v1;
   const repo = new LocalMediaRepository(storageIdentity.deploymentId, webcrypto.randomUUID());
   vi.spyOn(repo, 'canWrite', 'get').mockReturnValue(true);
   let local: BrowserNvramRevision | null = null;
@@ -244,7 +295,12 @@ it('retains diskless NVRAM across Stop and Start, and retries only the uncertain
   } finally {
     confirmed.mockRestore();
   }
-});
+}
+
+it.each([1, 2] as const)(
+  'retains v%i NVRAM across Stop and Start and retries only the uncertain destination',
+  exerciseDisklessNvram,
+);
 
 it('retains mounted media on controller refusal and installs only verified read-only floppies', async () => {
   const reference = member('reference', 360);

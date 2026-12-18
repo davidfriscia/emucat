@@ -1,9 +1,11 @@
 import {
   browserVmRoute,
+  browserVmIdentitySchema,
   canonicalPcx86Json,
   createGeneratedBrowserVmSchema,
   hardwarePresetInput,
   type FirmwareSelection,
+  type BrowserVmIdentity,
   type HardwareIntent,
   type Pcx86GeneratedComponent,
 } from '@emucat/contracts';
@@ -28,16 +30,19 @@ import {
   type FormEvent,
   type ReactNode,
 } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import {
   ApiRequestError,
+  applyVmHardwareRevision,
   createGeneratedBrowserVm,
+  getVmHardwareRevision,
   getHardwareUserPreset,
   hardwareComponentCatalog,
   hardwareFirmwareChoicesForRoute,
   hardwareSystemPresetList,
   listHardwareUserPresetRevisions,
   listHardwareUserPresets,
+  listVmHardwareRevisions,
   previewHardwareConfiguration,
   reviseHardwareUserPreset,
   saveHardwareUserPreset,
@@ -50,6 +55,8 @@ import { useAsync } from '../useAsync';
 import './machine-configurator.css';
 
 type Preview = Awaited<ReturnType<typeof previewHardwareConfiguration>>;
+type VmRevision = Awaited<ReturnType<typeof getVmHardwareRevision>>;
+type Edit = { vm: BrowserVmIdentity; current: VmRevision; source: VmRevision; restore?: number };
 type Recipe = Awaited<ReturnType<typeof hardwareComponentCatalog>>['recipes'][number];
 type CustomPreset = Awaited<ReturnType<typeof getHardwareUserPreset>>;
 type FirmwareRoute = NonNullable<Preview['firmwareRoutes']>[number];
@@ -188,6 +195,84 @@ function componentLabel(component: Pcx86GeneratedComponent) {
     case 'bus':
       return 'Bus';
   }
+}
+
+function revisionPart(component: Pcx86GeneratedComponent | undefined) {
+  if (!component) return 'Not installed';
+  switch (component.type) {
+    case 'cpu':
+      return cpuLabel(component);
+    case 'keyboard':
+      return physicalKeyboardLabel[component.model];
+    case 'ram':
+      return `${(component.length / 1024).toLocaleString()} KiB`;
+    case 'video':
+      return displayLabel(component.model);
+    case 'fdc':
+      return component.slots
+        .map(({ id, capacityKiB }) => `${id}: ${floppyLabel(capacityKiB)}`)
+        .join('; ');
+    case 'hdc': {
+      const disk = component.slots[0]?.constraint;
+      return disk
+        ? `${component.table} type ${disk.type} · ${diskGeometry(disk.chs)}`
+        : 'No disk selected';
+    }
+    default:
+      return componentLabel(component);
+  }
+}
+
+function ReviewRevision({ edit, preview }: { edit: Edit; preview: Preview | null }) {
+  const previous = edit.current.definition;
+  const next = preview?.definition;
+  if (!next) return <p>A current preview is required to compare hardware.</p>;
+  const parts = new Map<
+    string,
+    { before?: Pcx86GeneratedComponent; after?: Pcx86GeneratedComponent }
+  >(previous.components.map((component) => [component.id, { before: component }]));
+  for (const component of next.components) {
+    const row = parts.get(component.id);
+    if (row) row.after = component;
+    else parts.set(component.id, { after: component });
+  }
+  const changes = [...parts].filter(
+    ([, { before, after }]) =>
+      canonicalPcx86Json(before ?? null) !== canonicalPcx86Json(after ?? null),
+  );
+  const firmware = next.firmware.filter(({ id, decoded }) =>
+    previous.firmware.some((row) => row.id === id && row.decoded.sha256 !== decoded.sha256),
+  );
+  return (
+    <>
+      {changes.length || firmware.length ? (
+        <ul className="list-group mb-3">
+          {changes.map(([id, { before, after }]) => (
+            <li className="list-group-item" key={id}>
+              <strong>{componentLabel((after ?? before)!)}</strong>: {revisionPart(before)} →{' '}
+              {revisionPart(after)}
+            </li>
+          ))}
+          {firmware.map(({ id, role }) => (
+            <li className="list-group-item" key={id}>
+              <strong>{firmwareLabels[role]}</strong>: image changed
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p>No hardware component or firmware has changed.</p>
+      )}
+      <p className="small">
+        The VM identity, notes, screenshots and personal media are not changed. Guest settings or
+        drivers may need adjustment.
+      </p>
+      <p className="small">
+        {edit.restore === undefined
+          ? 'Changing the definition resets NVRAM rather than copying CMOS bytes.'
+          : 'Restoring hardware does not rewind the disk. Previously saved CMOS may be reused only for the exact compatible definition.'}
+      </p>
+    </>
+  );
 }
 
 function issueCategories(issue: Issue, preview: Preview): Category[] {
@@ -672,6 +757,122 @@ function SavePresetDialog({
 }
 
 export function MachineConfiguratorPage() {
+  return <MachineConfigurator />;
+}
+
+export function EditBrowserHardwarePage() {
+  const { emulatorType, vmName } = useParams();
+  const [query] = useSearchParams();
+  const restore = query.has('restore') ? Number(query.get('restore')) : undefined;
+  const load = useCallback(
+    async (signal: AbortSignal): Promise<Edit> => {
+      const vm = browserVmIdentitySchema.parse({ emulatorType, vmName });
+      const current = await getVmHardwareRevision(vm, undefined, signal);
+      const source =
+        restore === undefined ? current : await getVmHardwareRevision(vm, restore, signal);
+      return { vm, current, source, ...(restore !== undefined ? { restore } : {}) };
+    },
+    [emulatorType, vmName, restore],
+  );
+  const result = useAsync(load);
+  if (result.state.status === 'loading')
+    return <LoadingState label="Loading the exact hardware revision" />;
+  if (result.state.status === 'error')
+    return (
+      <ErrorState
+        title="Hardware could not be opened for editing"
+        error={result.state.error}
+        onRetry={result.reload}
+      />
+    );
+  const edit = result.state.data;
+  return (
+    <MachineConfigurator
+      key={`${edit.current.currentRevision}/${edit.restore ?? 'edit'}`}
+      edit={edit}
+      reloadEdit={result.reload}
+    />
+  );
+}
+
+export function BrowserHardwareHistoryPage() {
+  const { emulatorType, vmName } = useParams();
+  const [before, setBefore] = useState<number>();
+  const load = useCallback(
+    async (signal: AbortSignal) => {
+      const vm = browserVmIdentitySchema.parse({ emulatorType, vmName });
+      return { vm, history: await listVmHardwareRevisions(vm, before, signal) };
+    },
+    [emulatorType, vmName, before],
+  );
+  const result = useAsync(load);
+  if (result.state.status === 'loading')
+    return <LoadingState label="Loading hardware revision history" />;
+  if (result.state.status === 'error')
+    return (
+      <ErrorState
+        title="Hardware history could not be loaded"
+        error={result.state.error}
+        onRetry={result.reload}
+      />
+    );
+  const { vm, history } = result.state.data;
+  return (
+    <section className="machine-configurator">
+      <header className="mc-header">
+        <div>
+          <h1>Hardware revision history</h1>
+          <p>Restoring hardware creates a new revision. It does not roll back disk contents.</p>
+        </div>
+        <Link to={browserVmRoute(vm)} className="btn btn-sm btn-outline-secondary">
+          Back to VM
+        </Link>
+      </header>
+      <ul className="list-group">
+        {history.items.map((row) => (
+          <li
+            className="list-group-item d-flex gap-3 justify-content-between align-items-center flex-wrap"
+            key={row.revision}
+          >
+            <div>
+              <strong>
+                Revision {row.revision} · {row.title}
+              </strong>
+              <div>
+                {row.revision === history.currentRevision ? 'Current · ' : ''}
+                {row.restoredFrom !== null ? `Restored from revision ${row.restoredFrom} · ` : ''}
+                {row.diskAttached ? 'Disk attached' : 'No disk attached'}
+                {row.createdAt
+                  ? ` · ${new Date(row.createdAt).toLocaleString()}`
+                  : ' · Original binding'}
+              </div>
+            </div>
+            {row.revision !== history.currentRevision && (
+              <Link
+                className="btn btn-sm btn-outline-primary"
+                to={`${browserVmRoute(vm)}/hardware-edit?restore=${row.revision}`}
+              >
+                Restore previous hardware
+              </Link>
+            )}
+          </li>
+        ))}
+      </ul>
+      {before !== undefined && (
+        <button className="btn btn-link" onClick={() => setBefore(undefined)}>
+          Latest revisions
+        </button>
+      )}
+      {history.nextBefore !== null && (
+        <button className="btn btn-link" onClick={() => setBefore(history.nextBefore ?? undefined)}>
+          Older revisions
+        </button>
+      )}
+    </section>
+  );
+}
+
+function MachineConfigurator({ edit, reloadEdit }: { edit?: Edit; reloadEdit?: () => void } = {}) {
   const navigate = useNavigate();
   const catalog = useAsync(hardwareComponentCatalog);
   const systemPresets = useAsync(hardwareSystemPresetList);
@@ -685,14 +886,16 @@ export function MachineConfiguratorPage() {
   >([]);
   const [listBusy, setListBusy] = useState(false);
   const [listError, setListError] = useState<unknown>(null);
-  const [mode, setMode] = useState<Mode>('system');
-  const [category, setCategory] = useState<Category>('system');
+  const [mode, setMode] = useState<Mode>(edit ? 'customize' : 'system');
+  const [category, setCategory] = useState<Category>(
+    edit?.restore === undefined ? 'system' : 'review',
+  );
   const [family, setFamily] = useState('');
   const [systemId, setSystemId] = useState('');
   const [presetFilter, setPresetFilter] = useState('');
   const [presetSearch, setPresetSearch] = useState('');
-  const [intent, setIntent] = useState<HardwareIntent | null>(null);
-  const [base, setBase] = useState<HardwareIntent | null>(null);
+  const [intent, setIntent] = useState<HardwareIntent | null>(edit?.source.intent ?? null);
+  const [base, setBase] = useState<HardwareIntent | null>(edit?.source.intent ?? null);
   const [firmwareReview, setFirmwareReview] = useState<FirmwareGroup[]>([]);
   const [saved, setSaved] = useState<CustomPreset>();
   const [savedRequest, setSavedRequest] = useState<{
@@ -704,7 +907,8 @@ export function MachineConfiguratorPage() {
   const [vmName, setVmName] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [description, setDescription] = useState('');
-  const [blankDisk, setBlankDisk] = useState(false);
+  const [blankDisk, setBlankDisk] = useState(edit?.current.diskAttached ?? false);
+  const [diskDisposition, setDiskDisposition] = useState<'keep' | 'detach'>('keep');
   const [submitError, setSubmitError] = useState<unknown>(null);
   const [creating, setCreating] = useState(false);
   const [notice, setNotice] = useState('');
@@ -815,7 +1019,11 @@ export function MachineConfiguratorPage() {
     preview.runtime.executionEnabled &&
     preview.creationToken,
   );
-  const canCreate = executionReady && identity.success && (!blankDisk || canBlank);
+  const canCreate =
+    executionReady &&
+    (edit
+      ? !edit.current.leaseActive && category === 'review'
+      : identity.success && (!blankDisk || canBlank));
   const dirty = Boolean(base && intent && canonicalPcx86Json(base) !== canonicalPcx86Json(intent));
   const provenance =
     mode === 'saved' && saved
@@ -1043,7 +1251,30 @@ export function MachineConfiguratorPage() {
   }
 
   async function create() {
-    if (creating || !intent || !identity.success || !canCreate || !preview?.creationToken) return;
+    if (creating || !intent || !canCreate || !preview?.creationToken) return;
+    if (edit) {
+      setSubmitError(null);
+      setCreating(true);
+      try {
+        await applyVmHardwareRevision(edit.vm, {
+          intent,
+          expectedRevision: edit.current.currentRevision,
+          expectedPreviewToken: preview.creationToken,
+          expectedServerDiskRevision: edit.current.serverDiskRevision,
+          diskDisposition,
+          ...(edit.restore !== undefined ? { restoreFrom: edit.restore } : {}),
+        });
+        void navigate(`${browserVmRoute(edit.vm)}/hardware-history`);
+      } catch (error) {
+        setSubmitError(error);
+        if (error instanceof ApiRequestError && error.code === 'generated_preview_stale')
+          retryPreview();
+      } finally {
+        setCreating(false);
+      }
+      return;
+    }
+    if (!identity.success) return;
     setSubmitError(null);
     setCreating(true);
     const preset =
@@ -1289,8 +1520,12 @@ export function MachineConfiguratorPage() {
     editor = (
       <>
         {systemPicker}
-        <h3 className="h6 mt-3">General information</h3>
-        {identityFields}
+        {!edit && (
+          <>
+            <h3 className="h6 mt-3">General information</h3>
+            {identityFields}
+          </>
+        )}
         {blankField}
       </>
     );
@@ -1299,7 +1534,7 @@ export function MachineConfiguratorPage() {
     const bus = findPart(sameRecipe, 'bus');
     editor = (
       <>
-        {mode === 'customize' && systemPicker}
+        {mode === 'customize' && !edit && systemPicker}
         {mode === 'saved' && savedPicker}
         {mode === 'scratch' && (
           <div className="mc-fields">
@@ -1373,8 +1608,27 @@ export function MachineConfiguratorPage() {
             ['Execution', executionReady ? 'Available' : 'Not authorized by this preview'],
           ]}
         />
-        {identityFields}
-        {blankField}
+        {edit ? (
+          <>
+            <ReviewRevision edit={edit} preview={preview} />
+            {edit.current.originalDisk && (
+              <Select
+                label="Existing hard disk"
+                value={diskDisposition}
+                options={[
+                  ['keep', 'Keep current contents only if compatible'],
+                  ['detach', 'Detach without deleting or changing existing contents'],
+                ]}
+                onChange={(value) => setDiskDisposition(value === 'detach' ? 'detach' : 'keep')}
+              />
+            )}
+          </>
+        ) : (
+          <>
+            {identityFields}
+            {blankField}
+          </>
+        )}
         <p className="small text-body-secondary">
           The generated preview does not certify guest compatibility.
         </p>
@@ -1789,13 +2043,24 @@ export function MachineConfiguratorPage() {
     <section className="machine-configurator" aria-labelledby="mc-title">
       <header className="mc-header">
         <div>
-          <h1 id="mc-title">Create browser VM</h1>
+          <h1 id="mc-title">
+            {!edit
+              ? 'Create browser VM'
+              : edit.restore === undefined
+                ? 'Edit hardware'
+                : 'Restore previous hardware'}
+          </h1>
           <p className="text-body-secondary mb-0">
-            Configure a private PCjs machine from the hardware catalog.
+            {edit
+              ? `Current revision ${edit.current.currentRevision} · ${edit.current.title}`
+              : 'Configure a private PCjs machine from the hardware catalog.'}
           </p>
         </div>
-        <Link className="btn btn-sm btn-outline-secondary" to="/browser-vms/new">
-          Open legacy Creator
+        <Link
+          className="btn btn-sm btn-outline-secondary"
+          to={edit ? `${browserVmRoute(edit.vm)}/hardware-history` : '/browser-vms/new'}
+        >
+          {edit ? 'Hardware revision history' : 'Open legacy Creator'}
         </Link>
       </header>
       {catalog.state.status === 'error' ? (
@@ -1806,20 +2071,30 @@ export function MachineConfiguratorPage() {
         />
       ) : (
         <div inert={Boolean(confirmation || saveDialog || creating)}>
-          <div className="mc-modes" role="group" aria-label="Configuration mode">
-            {modes.map(({ id, label, detail }) => (
-              <button
-                key={id}
-                type="button"
-                className="mc-mode"
-                aria-pressed={mode === id}
-                onClick={() => switchMode(id)}
-              >
-                <strong>{label}</strong>
-                <small>{detail}</small>
+          {!edit && (
+            <div className="mc-modes" role="group" aria-label="Configuration mode">
+              {modes.map(({ id, label, detail }) => (
+                <button
+                  key={id}
+                  type="button"
+                  className="mc-mode"
+                  aria-pressed={mode === id}
+                  onClick={() => switchMode(id)}
+                >
+                  <strong>{label}</strong>
+                  <small>{detail}</small>
+                </button>
+              ))}
+            </div>
+          )}
+          {edit?.current.leaseActive && (
+            <p className="alert alert-warning">
+              The Workbench is open. Complete or discard pending saves and close it before editing.{' '}
+              <button type="button" className="btn btn-link btn-sm" onClick={reloadEdit}>
+                Check again
               </button>
-            ))}
-          </div>
+            </p>
+          )}
           {notice && (
             <p className="alert alert-success py-2" role="status">
               {notice}
@@ -1839,6 +2114,7 @@ export function MachineConfiguratorPage() {
                       type="button"
                       key={id}
                       aria-current={category === id ? 'step' : undefined}
+                      disabled={edit?.restore !== undefined && id !== 'review'}
                       aria-label={blocked ? `${label} (has blocking issues)` : undefined}
                       onClick={() => chooseCategory(id)}
                     >
@@ -1920,31 +2196,41 @@ export function MachineConfiguratorPage() {
                   aria-describedby="mc-create-status"
                   onClick={() => void create()}
                 >
-                  {creating ? 'Creating…' : 'Create generated VM'}
+                  {creating
+                    ? edit
+                      ? 'Applying…'
+                      : 'Creating…'
+                    : edit
+                      ? 'Apply hardware revision'
+                      : 'Create generated VM'}
                 </button>
                 <p id="mc-create-status" className="small text-body-secondary mb-0">
-                  {!current
-                    ? 'A current, valid hardware preview is required.'
-                    : !executionReady
-                      ? 'Generated creation is not authorized by this runtime preview.'
-                      : !identity.success
-                        ? 'Enter a valid VM name and metadata to continue.'
-                        : blankDisk && !canBlank
-                          ? 'Select Leave empty or choose a compatible HDD geometry.'
-                          : 'Creates a private VM without starting it.'}
+                  {edit
+                    ? 'Review checks the current hardware revision and disk before applying.'
+                    : !current
+                      ? 'A current, valid hardware preview is required.'
+                      : !executionReady
+                        ? 'Generated creation is not authorized by this runtime preview.'
+                        : !identity.success
+                          ? 'Enter a valid VM name and metadata to continue.'
+                          : blankDisk && !canBlank
+                            ? 'Select Leave empty or choose a compatible HDD geometry.'
+                            : 'Creates a private VM without starting it.'}
                 </p>
-                <button
-                  type="button"
-                  className="btn btn-outline-secondary"
-                  disabled={!current || creating}
-                  aria-haspopup="dialog"
-                  onClick={(event) => {
-                    dialogOpener.current = event.currentTarget;
-                    setSaveDialog('new');
-                  }}
-                >
-                  Save as custom preset
-                </button>
+                {!edit && (
+                  <button
+                    type="button"
+                    className="btn btn-outline-secondary"
+                    disabled={!current || creating}
+                    aria-haspopup="dialog"
+                    onClick={(event) => {
+                      dialogOpener.current = event.currentTarget;
+                      setSaveDialog('new');
+                    }}
+                  >
+                    Save as custom preset
+                  </button>
+                )}
                 {mode === 'saved' && saved && (
                   <button
                     type="button"

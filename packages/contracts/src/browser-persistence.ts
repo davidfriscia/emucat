@@ -78,7 +78,10 @@ export function persistentHardDiskBinding(launch: BrowserWorkbenchLaunch) {
   if (chs.reduce((size, value) => size * value, 1) > BROWSER_PERSISTENT_IMAGE_BYTES) return null;
   const binding =
     'kind' in launch
-      ? { binding: launch.binding, disk: selection }
+      ? {
+          binding: 'diskAnchor' in launch ? (launch.diskAnchor ?? launch.binding) : launch.binding,
+          disk: selection,
+        }
       : 'machine' in launch
         ? { machine: launch.machine, assets: launch.assets, disk: launch.disk }
         : { profile: launch.profile, assets: launch.assets, bytes: PCJS_REFERENCE_BYTES.disk };

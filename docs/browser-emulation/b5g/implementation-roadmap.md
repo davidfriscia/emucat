@@ -2,6 +2,11 @@
 
 The B5g.1/2 foundation and B5g.3 implementation are covered by their [current reports](README.md). The owners' B5g.3 approval includes construction v2 under ABI 3, private generated launch, and the final D12 views; it excludes B5g.4. The table below preserves the assessment-stage sequence and acceptance boundaries.
 
+The separately authorized increment adds [R2 hardware corrections](b5g3-r2-completion-report.md),
+[B5g.4a generated CMOS](b5g4a-nvram-report.md), and
+[B5g.4b generated revision history](b5g4b-reconfiguration-report.md).
+The following milestone is not in this candidate.
+
 Do not treat this sequence as authorization. Each milestone must meet the existing [deployment gate](../../emucat-project-handbook.md#deployment-verification-before-publication) before a candidate is pushed for deployment. Migrations below are prospective, additive and forward-only. Leave the existing pin unless an explicit capability gap requires publishing a new independently verified ABI 3 artifact.
 
 | Milestone                                                | Dependencies and scope                                                              | Modifications and compatibility                                                                                                                                                                                                                                                                                                     | Exit gate                                                                                                                                                                                                                     |

@@ -48,6 +48,7 @@ it('delivers the matching break even if an operation or modifier changes after t
       { mounted: null, last: null },
     ],
     pending: false,
+    hardwareLeaseReady: true,
     saving: false,
     cancelSave: vi.fn(),
     message: '',

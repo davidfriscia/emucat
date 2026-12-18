@@ -13,6 +13,7 @@ import { once } from 'node:events';
 import { z } from 'zod';
 import { requireSameOrigin, sessionOf } from '../auth/guards.js';
 import { type MediaKey, PersistentMediaStore } from '../browser-workbench/persistent-media.js';
+import { duringGeneratedDiskWrite } from '../browser-workbench/hardware-revisions.js';
 import { ApiError } from '../errors.js';
 
 const uuid = z.uuid();
@@ -157,7 +158,22 @@ export function registerBrowserPersistenceRoutes(
             throw new ApiError(415, 'persistent_raw_required', 'An unencoded RAW body is required');
           if (request.headers['content-encoding'] !== undefined)
             throw new ApiError(415, 'persistent_raw_required', 'An unencoded RAW body is required');
-          return store.save(owner, key, save, request.body, Number(length), transferSignal(reply));
+          const input = request.body;
+          const signal = transferSignal(reply);
+          const saveVerified = () => store.save(owner, key, save, input, Number(length), signal);
+          if (hardDisk && 'emulatorType' in request.params)
+            return duringGeneratedDiskWrite(
+              store.pool,
+              owner,
+              request.params,
+              request.log,
+              async () => {
+                const verified = await authorize(request);
+                checkSave(save, verified.key, verified.media);
+                return saveVerified();
+              },
+            );
+          return saveVerified();
         });
       },
     );

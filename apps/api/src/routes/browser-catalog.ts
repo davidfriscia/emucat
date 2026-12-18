@@ -120,6 +120,7 @@ export function registerBrowserCatalogRoutes(
           vm.generatedHardware = {
             title: generated.title,
             digest: generated.definition_digest,
+            revision: generated.hardware_revision,
             hasBlankDisk: Boolean(generated.blank_disk),
             unavailableReason: reason,
           };

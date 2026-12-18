@@ -72,6 +72,18 @@ export class BrowserNvramStore {
         [target.vmId, owner],
       );
       if (!vm) throw notFound();
+      if (target.definitionVersion === 2) {
+        const [[current]] = await db.execute<(RowDataPacket & { digest: string })[]>(
+          `SELECT COALESCE((
+             SELECT r.definition_digest FROM browser_generated_hardware_revisions r
+              WHERE r.vm_id = b.storage_id ORDER BY r.revision DESC LIMIT 1
+           ), g.definition_digest) AS digest
+           FROM browser_vms b JOIN browser_generated_vm_bindings g USING (emulator_type, vm_name)
+           WHERE b.storage_id = ?`,
+          [target.vmId],
+        );
+        if (current && current.digest !== target.definitionDigest) throw conflict();
+      }
       const key = [target.vmId, target.definitionDigest, target.codec];
       const fingerprint = hash(canonicalPcx86Json(save));
       const [[previous]] = await db.execute<Receipt[]>(

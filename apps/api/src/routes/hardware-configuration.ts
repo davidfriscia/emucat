@@ -1,5 +1,7 @@
 import {
   createGeneratedBrowserVmSchema,
+  browserVmIdentitySchema,
+  commitVmHardware,
   firmwareRouteKey,
   hardwareFirmwareApproval,
   hardwareIntent,
@@ -36,6 +38,11 @@ import {
   createGeneratedMachine,
   previewGeneratedMachine,
 } from '../browser-workbench/generated-machine.js';
+import {
+  applyHardwareRevision,
+  listHardwareRevisions,
+  readHardwareRevision,
+} from '../browser-workbench/hardware-revisions.js';
 import type { BrowserDependencies } from './browser.js';
 
 const idParams = z.strictObject({ id: z.uuid() });
@@ -64,6 +71,11 @@ export function registerHardwareConfiguration(
   root: string,
 ) {
   const { pool, publicOrigin, browserConstructionRuntime: runtime } = dependencies;
+  const generatedOptions = {
+    root,
+    runtime,
+    enabled: dependencies.generatedBrowserExecutionEnabled,
+  };
   const gate = new UploadGate(4);
   const bounded = async <T>(run: () => Promise<T>) => {
     if (!gate.tryEnter())
@@ -109,6 +121,59 @@ export function registerHardwareConfiguration(
       api.addHook('onRequest', requireAdmin);
       api.get('/catalog', async () => hardwareCatalog(runtime));
       api.get('/system-presets', async () => systemPresets);
+      const vmPath = '/vms/:emulatorType/:vmName';
+      type Vm = z.infer<typeof browserVmIdentitySchema>;
+      api.get<{ Params: Vm; Querystring: z.infer<typeof revisionsQuery> }>(
+        `${vmPath}/revisions`,
+        { schema: { params: browserVmIdentitySchema, querystring: revisionsQuery } },
+        (request) =>
+          listHardwareRevisions(
+            pool,
+            sessionOf(request).user.id,
+            request.params,
+            request.query.before,
+          ),
+      );
+      api.get<{ Params: Vm; Querystring: z.infer<typeof readQuery> }>(
+        `${vmPath}/revision`,
+        { schema: { params: browserVmIdentitySchema, querystring: readQuery } },
+        (request, reply) =>
+          bounded(() => {
+            const { user, token } = sessionOf(request);
+            const lifetime = new AbortController();
+            reply.raw.once('close', () => lifetime.abort());
+            return readHardwareRevision(
+              pool,
+              user.id,
+              request.params,
+              generatedOptions,
+              token,
+              request.log,
+              AbortSignal.any([lifetime.signal, AbortSignal.timeout(45_000)]),
+              request.query.revision,
+            );
+          }),
+      );
+      api.post<{ Params: Vm; Body: z.infer<typeof commitVmHardware> }>(
+        `${vmPath}/revision`,
+        { bodyLimit: 32768, schema: { params: browserVmIdentitySchema, body: commitVmHardware } },
+        (request, reply) =>
+          bounded(() => {
+            const { user, token } = sessionOf(request);
+            const lifetime = new AbortController();
+            reply.raw.once('close', () => lifetime.abort());
+            return applyHardwareRevision(
+              pool,
+              user.id,
+              request.params,
+              generatedOptions,
+              token,
+              request.log,
+              AbortSignal.any([lifetime.signal, AbortSignal.timeout(45_000)]),
+              request.body,
+            );
+          }),
+      );
       api.post<{ Body: z.infer<typeof hardwareIntent> }>(
         '/preview',
         { schema: { body: hardwareIntent }, bodyLimit: 16_384 },

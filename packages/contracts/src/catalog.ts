@@ -236,6 +236,7 @@ export const browserVmDetailSchema = publicVmDetailSchema.extend({
     .strictObject({
       title: z.string(),
       digest: z.string().regex(/^[a-f0-9]{64}$/),
+      revision: z.number().int().positive().optional(),
       hasBlankDisk: z.boolean(),
       unavailableReason: z.string().nullable(),
     })

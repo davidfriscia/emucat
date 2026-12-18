@@ -23,7 +23,11 @@ import { CatalogPage } from './pages/CatalogPage';
 import { BrowserVmCreatorPage } from './pages/BrowserVmCreatorPage';
 import { BrowserSoftwareLibraryPage } from './pages/BrowserSoftwareLibrary';
 import { FirmwareLibraryPage } from './pages/FirmwareLibrary';
-import { MachineConfiguratorPage } from './pages/MachineConfigurator';
+import {
+  BrowserHardwareHistoryPage,
+  EditBrowserHardwarePage,
+  MachineConfiguratorPage,
+} from './pages/MachineConfigurator';
 import { LoginPage } from './pages/LoginPage';
 import { NotFoundPage } from './pages/NotFoundPage';
 import { SettingsPage } from './pages/SettingsPage';
@@ -41,8 +45,12 @@ function ToCatalog() {
 function BrowserLibrary({ children }: { children: ReactNode }) {
   return useAuth().browserEmulationEnabled ? children : <NotFoundPage />;
 }
-function HardwareConfiguration() {
-  return useAuth().hardwareConfigurationEnabled ? <MachineConfiguratorPage /> : <NotFoundPage />;
+function HardwareConfiguration({
+  children = <MachineConfiguratorPage />,
+}: {
+  children?: ReactNode;
+}) {
+  return useAuth().hardwareConfigurationEnabled ? children : <NotFoundPage />;
 }
 function FirmwareLibrary() {
   const { firmwareLibraryEnabled, hardwareConfigurationEnabled } = useAuth();
@@ -81,6 +89,22 @@ export function App() {
               <Route path="settings" element={<SettingsPage />} />
               <Route element={<RequireAdmin />}>
                 <Route path="browser-vms/configure" element={<HardwareConfiguration />} />
+                <Route
+                  path="vms/:emulatorType/:vmName/hardware-edit"
+                  element={
+                    <HardwareConfiguration>
+                      <EditBrowserHardwarePage />
+                    </HardwareConfiguration>
+                  }
+                />
+                <Route
+                  path="vms/:emulatorType/:vmName/hardware-history"
+                  element={
+                    <HardwareConfiguration>
+                      <BrowserHardwareHistoryPage />
+                    </HardwareConfiguration>
+                  }
+                />
               </Route>
               <Route path="admin" element={<RequireAdmin />}>
                 <Route element={<AdminLayout />}>

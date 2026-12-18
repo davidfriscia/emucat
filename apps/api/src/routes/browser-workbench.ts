@@ -13,6 +13,7 @@ import {
   pcx86GeometrySchema,
   canonicalPcx86Json,
   persistentHardDiskBinding,
+  workbenchLeaseInput,
   browserVmIdentitySchema,
   sha256HexSchema,
   type BrowserVmIdentity,
@@ -42,6 +43,7 @@ import { ApiError } from '../errors.js';
 import { storeUpload, type UploadGate } from '../media/uploads.js';
 import { PersistentMediaStore } from '../browser-workbench/persistent-media.js';
 import { BrowserNvramStore } from '../browser-workbench/browser-nvram.js';
+import { maintainHardwareLease } from '../browser-workbench/hardware-revisions.js';
 import { registerBrowserPersistenceRoutes } from './browser-persistence.js';
 import {
   blankGeneratedDisk,
@@ -393,6 +395,27 @@ export function registerBrowserWorkbenchRoutes(
       api.addContentTypeParser('application/octet-stream', (_request, stream, done) =>
         done(null, stream),
       );
+      for (const method of ['PUT', 'DELETE'] as const) {
+        api.route<{ Params: BrowserVmIdentity; Body: z.infer<typeof workbenchLeaseInput> }>({
+          method,
+          url: '/vms/:emulatorType/:vmName/hardware-lease',
+          onRequest: privateRead,
+          schema: { params: browserVmIdentitySchema, body: workbenchLeaseInput },
+          handler: async (request, reply) => {
+            const { user } = sessionOf(request);
+            await maintainHardwareLease(
+              pool,
+              user.id,
+              request.params,
+              request.body.revision,
+              request.body.token,
+              request.body.epoch,
+              method === 'DELETE',
+            );
+            reply.code(204).send();
+          },
+        });
+      }
       if (serverPersistence.serverPersistence) {
         const store = new PersistentMediaStore(pool, mediaRoot, api.log);
         registerBrowserPersistenceRoutes(api, store, publicOrigin, async (request, vm) => {

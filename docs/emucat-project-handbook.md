@@ -110,8 +110,12 @@ and the [MARS rollout](browser-emulation/b5g/mars-rollout.md). No existing VM is
 [B5g.3](browser-emulation/b5g/b5g3a-completion-report.md) adds explicit construction v2 negotiation
 under verified ABI 3, owner-generated binding/RAW authorization in `generated-machine.ts`,
 and the [D12 application pages](browser-emulation/b5g/b5g3b-completion-report.md).
-The [integrated MARS rollout](browser-emulation/b5g/mars-b5g3-rollout.md) starts at B5f.5-R1; existing
-VMs are never rebound and B5g.4 remains outside this milestone.
+The [B5g.3 rollout](browser-emulation/b5g/mars-b5g3-rollout.md) starts at B5f.5-R1 and does not
+rebind existing VMs. B5g.4 extends the selective CMOS codec to audited generated graphs and adds
+immutable, stopped-machine revisions only for generated v2 bindings. See
+[ADR 0077](decisions/0077-generated-browser-hardware-revisions.md) and
+[`hardware-revisions.ts`](../apps/api/src/browser-workbench/hardware-revisions.ts).
+Hardware restore reauthorizes the current compatible disk; it does not restore prior disk contents.
 The intended B5c.2 rollout from B5c.1 uses the [B5c.3 bootstrap and owner runbook](browser-emulation/b5c/b5c3-mars-runbook.md).
 [ADR 0074](decisions/0074-approved-operator-deployments.md) describes `emucatctl`'s exact-commit
 CLI refresh, quiescent backup, audited qualification and recovery. The policy and disposable

@@ -242,6 +242,13 @@ export const constructionVersionsSchema = z.union([
 ]);
 const generatedBrowserLaunchBody = constructionBrowserLaunchBody.extend({
   binding: z.strictObject({ recipe: hardwareRecipeReference, definitionDigest: sha256HexSchema }),
+  hardwareRevision: z.number().int().positive().optional(),
+  diskAnchor: z
+    .strictObject({
+      recipe: hardwareRecipeReference,
+      definitionDigest: sha256HexSchema,
+    })
+    .optional(),
   runtime: constructionBrowserLaunchBody.shape.runtime.extend({
     constructionVersions: z.tuple([z.literal(1), z.literal(2)]),
   }),

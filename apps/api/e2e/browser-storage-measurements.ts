@@ -32,7 +32,7 @@ export async function sampleBrowserStorage(
         '-Command',
         `Get-Process -Id ${processes.map(({ id }) => id).join(',')} -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Id),$($_.WorkingSet64)" }`,
       ],
-      { encoding: 'utf8', timeout: 5000, windowsHide: true },
+      { encoding: 'utf8', timeout: 20_000, windowsHide: true },
     );
     const memory = new Map(
       samples
