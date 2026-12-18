@@ -2,6 +2,8 @@
 
 The approved foundation is documented separately in the [B5g.1 report](b5g1-completion-report.md), [B5g.2 report](b5g2-completion-report.md), [integrated validation](integrated-validation-report.md), [frontend handover](frontend-integration-handover.md) and [single MARS rollout](mars-rollout.md). The assessment below remains historical.
 
+B5g.3 adds [generated execution](b5g3a-completion-report.md) and the [D12 frontend](b5g3b-completion-report.md) with [traceability](d12-traceability.md). For the integrated B5f.5-R1 to B5g.3 transition use the [new MARS runbook](mars-b5g3-rollout.md). B5g.4 remains out of scope.
+
 **Recommendation:** retain ABI 3 and the private Workbench origin boundary. Build a server-side, data-only construction generator around bounded board families and reusable compatible choices. Use immutable, versioned presets as starting points, not prerequisites; bind VMs to exact generated revisions. Decouple firmware inventory and ingest from topology qualification. Admit structurally valid owner configurations as **Experimental / Untested**, not **Validated**, only after independently checking the verified runtime, interactions, assets and storage.
 
 This is an assessment, not an implementation approval or rollout candidate. EmuCat was inspected at `ef20a6de351e03f07c48f04efdb311c0d250f286` (`develop`); the owner reports that baseline active on MARS and B5f.5 Sound Blaster/ATAPI acceptance in progress. No deployment host was consulted. The local PCjs `master` was clean at `a76ee2e1ef147dffe78f90be99047362f2c7815f`; the shared B5f.5 pin instead identifies `39729bd4e0ee2070147e4c0e76feb2de1f5f862c`. See the [PoC report](proof-of-concept-report.md) for what was actually executed and its limits.

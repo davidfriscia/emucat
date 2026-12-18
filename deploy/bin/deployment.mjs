@@ -1,4 +1,7 @@
 import { createHash } from 'node:crypto';
+import { Buffer } from 'node:buffer';
+import console from 'node:console';
+import process from 'node:process';
 import {
   closeSync,
   constants,
@@ -11,10 +14,11 @@ import {
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
-import { pathToFileURL } from 'node:url';
+import { pathToFileURL, URL } from 'node:url';
 
 const MiB = 1024 * 1024;
 const catalogBundleLimit = 12 * MiB;
+const integrationBundleLimit = 34 * MiB;
 const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const digest = (value) => /^[a-f0-9]{64}$/.test(value);
 const object = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -72,9 +76,11 @@ export function releaseDescriptor(value) {
     validated,
     additions,
     catalogImports,
+    integrationBundle,
   } = value;
   requireCheck(
-    Object.keys(value).length === (catalogImports === undefined ? 7 : 8) &&
+    Object.keys(value).length ===
+      7 + Number(catalogImports !== undefined) + Number(integrationBundle !== undefined) &&
       version === 1 &&
       /^[A-Za-z0-9./-]{1,40}$/.test(release) &&
       digest(packageSha256) &&
@@ -86,6 +92,12 @@ export function releaseDescriptor(value) {
       additions.length <= validated &&
       additions.every(validScope) &&
       new Set(additions).size === additions.length &&
+      (integrationBundle === undefined ||
+        (catalogImports === undefined &&
+          object(integrationBundle) &&
+          Object.keys(integrationBundle).length === 2 &&
+          digest(integrationBundle.sha256) &&
+          digest(integrationBundle.firmwareSha256))) &&
       (catalogImports === undefined ||
         (object(catalogImports) &&
           Object.keys(catalogImports).length === 4 &&
@@ -97,6 +109,43 @@ export function releaseDescriptor(value) {
     'Invalid release qualification descriptor',
   );
   return value;
+}
+
+export function verifyIntegrationBundle(bytes, release, pin, firmwareApproval) {
+  const approval = release.integrationBundle;
+  requireCheck(
+    approval &&
+      bytes.length <= integrationBundleLimit &&
+      sha(bytes) === approval.sha256 &&
+      firmwareApproval.target === 'MARS' &&
+      firmwareApproval.sha256 === approval.firmwareSha256,
+    'Private integration bundle does not match the approved MARS inputs',
+  );
+  const parsed = JSON.parse(bytes);
+  requireCheck(
+    object(parsed) && Object.keys(parsed).length === 3 && parsed.version === 1,
+    'Invalid private integration bundle',
+  );
+  const decode = (text, limit, digest) => {
+    requireCheck(
+      typeof text === 'string' && text.length <= Math.ceil(limit / 3) * 4,
+      'Invalid private integration input size',
+    );
+    const data = Buffer.from(text, 'base64');
+    requireCheck(
+      data.length > 0 &&
+        data.length <= limit &&
+        data.toString('base64') === text &&
+        sha(data) === digest,
+      'Private integration input checksum mismatch',
+    );
+    return data;
+  };
+  const qualification = decode(parsed.qualification, MiB, release.packageSha256);
+  const firmware = decode(parsed.firmware, 24 * MiB, approval.firmwareSha256);
+  requireCheck(firmware.length === firmwareApproval.bytes, 'Private firmware size mismatch');
+  verifyPackage(qualification, release, pin);
+  return { qualification, firmware };
 }
 
 export function verifyCatalogBundle(bytes, release, pin) {
@@ -454,8 +503,29 @@ async function main([command, ...args]) {
         console.log([catalogImports.hardwareSha256, catalogImports.constructionSha256].join('\n'));
       break;
     }
+    case 'integration-digest': {
+      const { integrationBundle } = releaseDescriptor(json(args[0]));
+      if (integrationBundle) console.log(integrationBundle.firmwareSha256);
+      break;
+    }
+    case 'integration-bundle': {
+      const release = releaseDescriptor(json(args[0]));
+      const bytes =
+        args[1] === '-'
+          ? readInput(integrationBundleLimit)
+          : readBounded(args[1], integrationBundleLimit);
+      const { qualification, firmware } = verifyIntegrationBundle(
+        bytes,
+        release,
+        json(args[2]),
+        json(args[3]),
+      );
+      writeFileSync(join(args[4], 'package.json'), qualification, { mode: 0o600, flag: 'wx' });
+      writeFileSync(join(args[4], 'firmware.json'), firmware, { mode: 0o600, flag: 'wx' });
+      break;
+    }
     case 'input':
-      process.stdout.write(readBounded(args[0], catalogBundleLimit));
+      process.stdout.write(readBounded(args[0], integrationBundleLimit));
       break;
     case 'firmware-bundle': {
       const approval = json(args[0]);

@@ -107,6 +107,11 @@ firmware census and a Motif UX handover; it changes no launch, persistence or de
 library (`apps/api/src/firmware`) and versioned PCx86 preview/presets (`apps/api/src/hardware-configuration`).
 Generated v2 construction does not launch on the current v1 wire; follow [ADR 0076](decisions/0076-generated-browser-hardware-and-firmware-library.md)
 and the [MARS rollout](browser-emulation/b5g/mars-rollout.md). No existing VM is rebound.
+[B5g.3](browser-emulation/b5g/b5g3a-completion-report.md) adds explicit construction v2 negotiation
+under verified ABI 3, owner-generated binding/RAW authorization in `generated-machine.ts`,
+and the [D12 application pages](browser-emulation/b5g/b5g3b-completion-report.md).
+The [integrated MARS rollout](browser-emulation/b5g/mars-b5g3-rollout.md) starts at B5f.5-R1; existing
+VMs are never rebound and B5g.4 remains outside this milestone.
 The intended B5c.2 rollout from B5c.1 uses the [B5c.3 bootstrap and owner runbook](browser-emulation/b5c/b5c3-mars-runbook.md).
 [ADR 0074](decisions/0074-approved-operator-deployments.md) describes `emucatctl`'s exact-commit
 CLI refresh, quiescent backup, audited qualification and recovery. The policy and disposable

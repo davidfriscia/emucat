@@ -1,15 +1,18 @@
 import assert from 'node:assert/strict';
+import { Buffer } from 'node:buffer';
+import process from 'node:process';
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, URL } from 'node:url';
 import { test } from 'node:test';
 import {
   releaseDescriptor,
   verifyCatalog,
   verifyCatalogBundle,
+  verifyIntegrationBundle,
   verifyPackage,
 } from '../bin/deployment.mjs';
 
@@ -115,6 +118,40 @@ test('binds managed catalog inputs to a single exact private bundle', () => {
       constructionFileSha256: hash(construction),
       constructionSha256: digest('1'),
     },
+  });
+
+  test('binds an integrated B5g delivery to both the exact review and private firmware', () => {
+    const hash = (input) => createHash('sha256').update(input).digest('hex');
+    const firmware = Buffer.from('synthetic firmware input');
+    const packed = Buffer.from(
+      JSON.stringify({
+        version: 1,
+        qualification: bytes.toString('base64'),
+        firmware: firmware.toString('base64'),
+      }),
+    );
+    const release = releaseDescriptor({
+      ...descriptor,
+      integrationBundle: { sha256: hash(packed), firmwareSha256: hash(firmware) },
+    });
+    const approval = { target: 'MARS', sha256: hash(firmware), bytes: firmware.length };
+    assert.deepEqual(verifyIntegrationBundle(packed, release, pin, approval), {
+      qualification: bytes,
+      firmware,
+    });
+    assert.throws(
+      () => verifyIntegrationBundle(packed, release, pin, { ...approval, target: 'MOON' }),
+      /approved MARS/,
+    );
+    assert.throws(
+      () => verifyIntegrationBundle(packed, release, pin, { ...approval, bytes: 42 }),
+      /size mismatch/,
+    );
+    assert.throws(
+      () =>
+        verifyIntegrationBundle(Buffer.concat([packed, Buffer.from('\n')]), release, pin, approval),
+      /approved MARS/,
+    );
   });
   assert.deepEqual(verifyCatalogBundle(packed, release, pin), {
     hardware,

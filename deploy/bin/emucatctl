@@ -1108,13 +1108,6 @@ cmd_update() {
       target_descriptor=$(git_repo show "$TARGET:deploy/release-qualification.json")
     fi
     managed_init "$current" "$requested_operation" "$target_descriptor"
-    if [[ -n $RESUME_EVENTS ]]; then
-      local previous_firmware
-      previous_firmware=$(event_value "$RESUME_EVENTS" firmwareImportPlanned)
-      [[ $previous_firmware == "$firmware_digest" ]] ||
-        fail firmware_bundle_changed "A resumed update must use the same reviewed firmware bundle"
-    fi
-    [[ -z $firmware_digest ]] || emit firmwareImportPlanned "$firmware_digest"
   else
     guard_pending_deployment
     [[ -z $package && -z $firmware_bundle && -z $resume && -z $restore_image && $allow_infrastructure == 0 && $persistent_change == 0 ]] ||
@@ -1144,6 +1137,13 @@ cmd_update() {
   source=$BUILDS/$TARGET
   export_source "$TARGET" "$source" || fail fetch_failed "Cannot export commit $TARGET"
   if [[ $MANAGED == 1 ]]; then managed_plan "$source" "$PREVIOUS_RELEASE"; fi
+  if [[ -n $RESUME_EVENTS ]]; then
+    local previous_firmware
+    previous_firmware=$(event_value "$RESUME_EVENTS" firmwareImportPlanned)
+    [[ $previous_firmware == "$firmware_digest" ]] ||
+      fail firmware_bundle_changed "A resumed update must use the same reviewed firmware bundle"
+  fi
+  [[ -z $firmware_digest ]] || emit firmwareImportPlanned "$firmware_digest"
 
   stage building "API and web images"
   local builder=(docker build)

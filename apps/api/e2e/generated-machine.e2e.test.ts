@@ -410,6 +410,7 @@ it.skipIf(!archivePath || !pinPath || !bundlePath || !frontend)(
       });
       for (const key of ['saveLocalMs', 'saveServerMs', 'saveBothMs', 'coldRestartBothMs'])
         expect(metrics[key]).toBeDefined();
+      console.log('Generated AT RAW firmware and Local/Server/Both cold reads passed', metrics);
       if (opticalIso && deviceFloppy) {
         const optical = await create('Generated optical', { ...fromScratch, cdRom: true }, true);
         const ranges: number[] = [];
@@ -426,6 +427,9 @@ it.skipIf(!archivePath || !pinPath || !bundlePath || !frontend)(
           device: { kind: 'optical' },
         });
         expect(ranges.length).toBeGreaterThan(0);
+        console.log(
+          'Generated ATAPI guest read both optical markers and kept the copy after cold boot',
+        );
       }
       await page.close();
       if (backupContainer) {
@@ -470,6 +474,7 @@ it.skipIf(!archivePath || !pinPath || !bundlePath || !frontend)(
         resumeSetup: true,
         ...(deskCandidate.layouts ? { fontLayouts: deskCandidate.layouts } : {}),
       });
+      console.log('Generated DeskPro with SB2 reached the guest floppy prompt');
     } finally {
       await browser?.close();
       await runtime?.close();

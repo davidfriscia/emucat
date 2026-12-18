@@ -321,9 +321,25 @@ managed_plan() {
     PACKAGE_STAGED=$DEPLOYMENT_TMP/package.json
     pin=$source/deploy/browser-construction-runtime-pin.json
     local import_digests
+    local combined_firmware
+    combined_firmware=$(deployment_helper integration-digest "$DESCRIPTOR") ||
+      fail qualification_descriptor_invalid "Invalid integration bundle descriptor"
     import_digests=$(deployment_helper catalog-imports "$DESCRIPTOR") ||
       fail qualification_descriptor_invalid "Invalid catalog import descriptor"
-    if [[ -n $import_digests ]]; then
+    if [[ -n $combined_firmware ]]; then
+      [[ $EMUCAT_ENVIRONMENT == test && -z $firmware_digest ]] ||
+        fail firmware_bundle_environment "The integrated B5g bundle is for MARS and cannot be combined with a standalone firmware import"
+      local firmware_approval=$source/deploy/firmware-library-bundle.json
+      if [[ $package == /dev/fd/8 ]]; then
+        deployment_helper integration-bundle "$DESCRIPTOR" - "$pin" "$firmware_approval" "$DEPLOYMENT_TMP" <&8 ||
+          fail qualification_package_invalid "The approved private integration bundle failed verification"
+        exec 8<&-
+      else
+        deployment_helper integration-bundle "$DESCRIPTOR" "$package" "$pin" "$firmware_approval" "$DEPLOYMENT_TMP" ||
+          fail qualification_package_invalid "The approved private integration bundle failed verification"
+      fi
+      firmware_digest=$combined_firmware
+    elif [[ -n $import_digests ]]; then
       mapfile -t CATALOG_IMPORT_DIGESTS < <(printf '%s\n' "$import_digests")
       CATALOG_STAGED=$DEPLOYMENT_TMP/catalog-input
       mkdir -m 700 -- "$CATALOG_STAGED"
