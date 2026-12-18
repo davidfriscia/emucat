@@ -2,6 +2,7 @@
 import { createServer } from 'node:https';
 import { request } from 'node:http';
 import { readFileSync } from 'node:fs';
+import process from 'node:process';
 
 const [cert, key] = process.argv.slice(2).map((path) => readFileSync(path));
 const ports = new Map([

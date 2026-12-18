@@ -1,6 +1,7 @@
 import {
   canonicalGeneratedConstruction,
   canonicalPcx86Json,
+  firmwareMetadata,
   generatedConstruction,
   hardwarePreview,
   PCX86_CONSTRUCTION_SCHEMA,
@@ -90,8 +91,38 @@ export async function listApprovedHardwareFirmware(
   );
   const builtIn = availableRoutes(seed)
     .filter((entry) => entry.route === route)
-    .map(({ asset: { assetId, originalSha256, format } }) => ({ assetId, originalSha256, format }));
-  return { builtIn, approved };
+    .map(({ asset }) => asset);
+  const ids = [...new Set([...builtIn, ...approved].map(({ assetId }) => assetId))];
+  const [rows] = await pool.query<(RowDataPacket & { id: string; metadata: string | object })[]>(
+    'SELECT id, metadata FROM firmware_library_assets WHERE id IN (?)',
+    [ids],
+  );
+  const labels = new Map(
+    rows.map(({ id, metadata }) => {
+      const { name, vendor, version } = firmwareMetadata.parse(
+        typeof metadata === 'string' ? JSON.parse(metadata) : metadata,
+      );
+      return [id, { assetId: id, name, vendor, version }] as const;
+    }),
+  );
+  for (const { assetId, sourcePath } of builtIn) {
+    if (!labels.has(assetId))
+      labels.set(assetId, {
+        assetId,
+        name: sourcePath.split('/').at(-1)!,
+        vendor: null,
+        version: null,
+      });
+  }
+  return {
+    builtIn: builtIn.map(({ assetId, originalSha256, format }) => ({
+      assetId,
+      originalSha256,
+      format,
+    })),
+    approved,
+    labels: [...labels.values()],
+  };
 }
 
 function compose(intent: HardwareIntent, seed: HardwareSeed, issues: Issue[]) {

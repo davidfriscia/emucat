@@ -8,10 +8,44 @@ import {
 import type { ConstructionRuntime } from '../browser-workbench/construction-runtime.js';
 import { sha256 } from '../firmware/originals.js';
 import data from './presets.v1.json' with { type: 'json' };
-import { seedsSchema, type HardwareSeed } from './seeds.js';
+import { seedSchema, seedsSchema, type HardwareSeed } from './seeds.js';
 
 const catalog = seedsSchema.parse(data);
-export const seeds = catalog.seeds;
+const historical5150 = catalog.seeds.filter(({ family }) => family === 'ibm-pc');
+const singleSided = historical5150.map((source) => {
+  const seed = structuredClone(source);
+  for (const slot of part(seed.components, 'fdc')!.slots) slot.capacityKiB = 180;
+  return seedSchema.parse({
+    ...seed,
+    id: `${seed.id}-1981`,
+    name: `IBM PC 5150 · 1981 · ${displayOf(seed.components).toUpperCase()} · Single-sided`,
+  });
+});
+const later5150 = structuredClone(historical5150.find(({ id }) => id === 'ibm-pc-mda')!);
+part(later5150.components, 'bus')!.id = 'pc-mda-256k';
+Object.assign(part(later5150.components, 'ram')!, { length: 256 * 1024, biosTest: false });
+part(later5150.components, 'chipset')!.sw2 = '10011000';
+const rev3 = later5150.firmware.find(({ use }) => use.role === 'bios')!;
+rev3.sourcePath = 'machines/pcx86/ibm/5150/rom/bios/1982-10-27/PCBIOS-REV3.json5';
+rev3.originalSha256 = 'aad00585e732b93939c73f5950d618daa4e203386e39ed7a13e152ce32d3f055';
+rev3.use.decoded.sha256 = '9f97e95febfcb1374d04dba55fcbd53a51bf6f6fdbdda184ae5e76fa24663643';
+rev3.assetId = `fw-${sha256(`raw:${rev3.use.decoded.sha256}`)}`;
+export const seeds = [
+  ...catalog.seeds.map((seed) =>
+    seed.family === 'ibm-pc' ? { ...seed, name: `${seed.name} · Legacy recipe` } : seed,
+  ),
+  ...singleSided,
+  seedSchema.parse({
+    ...later5150,
+    id: 'ibm-pc-mda-rev3',
+    name: 'IBM PC 5150 · Rev 3 · MDA · Double-sided',
+    evidence: {
+      ...later5150.evidence,
+      root: 'machines/pcx86/ibm/5150/mda/256kb/rev3/machine.xml',
+      definitionDigest: '4c3c70f33f11fb9c8c2a81d58fc0f5a94af42852c2843e4ab32d685e18595138',
+    },
+  }),
+];
 export const hardwareRecipeRevision = catalog.revision;
 
 export function resolveSeed({ id, revision }: HardwareIntent['recipe']) {
@@ -144,9 +178,11 @@ export function hardwareCatalog(runtime: ConstructionRuntime | undefined) {
             part(seed.components, 'keyboard')!.model,
           ],
           floppy:
-            board.sw1 || !profile
-              ? unique(floppy.slots.map(({ capacityKiB }) => capacityKiB))
-              : [360, 1200, 1440],
+            board.model === '5150' && profile?.floppy.driveMediaKiB?.[180]
+              ? [180, 360]
+              : board.sw1 || !profile
+                ? unique(floppy.slots.map(({ capacityKiB }) => capacityKiB))
+                : [360, 1200, 1440],
           hardDisk:
             hdc && profile
               ? profile.hardDisk.types[hdc.table].map((driveType) => ({

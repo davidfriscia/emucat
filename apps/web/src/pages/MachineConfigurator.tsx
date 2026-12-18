@@ -95,6 +95,13 @@ const identitySchema = createGeneratedBrowserVmSchema.pick({
 });
 const displayLabel = (display: string) =>
   display === 'cga-mda' ? 'CGA + MDA' : display.toUpperCase();
+const physicalKeyboardLabel = {
+  us62: 'IBM PCjr · 62-key',
+  us83: 'IBM PC/XT · 83-key',
+  us84: 'IBM AT · 84-key',
+  us101: 'Enhanced US · 101-key',
+  iso102: 'Enhanced ISO · 102-key',
+} satisfies Record<NonNullable<HardwareIntent['keyboard']> | 'us62', string>;
 const cpuLabel = ({ model, hz }: NonNullable<HardwareIntent['cpu']>) =>
   `${model} · ${hz / 1e6} MHz`;
 const cpuKey = ({ model, hz }: NonNullable<HardwareIntent['cpu']>) => `${model}:${hz}`;
@@ -102,7 +109,12 @@ const diskBytes = (chs: readonly number[]) => chs.reduce((size, value) => size *
 const diskGeometry = (chs: readonly number[]) =>
   `${chs.slice(0, 3).join(' × ')} CHS · ${chs[3]} B/sector · ${diskBytes(chs).toLocaleString()} bytes`;
 const floppyLabel = (capacity: number) =>
-  `${capacity.toLocaleString()} KiB · ${capacity === 1440 ? '3.5' : '5.25'}″`;
+  ({
+    180: '5.25″ SS/DD · 40 tracks · 1 head (180 KiB max)',
+    360: '5.25″ DS/DD · 40 tracks · 2 heads (360 KiB max)',
+    1200: '5.25″ HD · 80 tracks · 2 heads (1,200 KiB max)',
+    1440: '3.5″ HD · 80 tracks · 2 heads (1,440 KiB max)',
+  })[capacity] ?? `${capacity.toLocaleString()} KiB`;
 const recipeKey = ({ id, revision }: HardwareIntent['recipe']) => `${id}/${revision}`;
 const selectionKey = ({ assetId, originalSha256, format }: FirmwareSelection) =>
   `${assetId}:${originalSha256}:${format}`;
@@ -433,13 +445,22 @@ function FirmwareField({
       if (!choices.has(key)) choices.set(key, { selection, source: 'Administrator-associated' });
     }
   }
+  const labels = new Map(
+    (state.status === 'success' ? (state.data.labels ?? []) : []).map((metadata) => [
+      metadata.assetId,
+      metadata,
+    ]),
+  );
+  function firmwareLabel(selection: FirmwareSelection) {
+    const metadata = labels.get(selection.assetId);
+    return [metadata?.name ?? firmwareLabels[route.role], metadata?.vendor, metadata?.version]
+      .filter(Boolean)
+      .join(' · ');
+  }
   const key = selected ? selectionKey(selected) : '';
   const options = [...choices].map(
     ([id, { selection, source }]) =>
-      [
-        id,
-        `${source} · ${selection.format} · SHA-256 ${selection.originalSha256.slice(0, 12)}…`,
-      ] as const,
+      [id, `${firmwareLabel(selection)} · ${selection.format} · ${source}`] as const,
   );
   const component = route.component;
   const label = `${firmwareLabels[route.role]}${component.type === 'video' ? ` · ${displayLabel(component.model)}` : ''}`;
@@ -450,14 +471,16 @@ function FirmwareField({
         value={key}
         disabled={disabled || state.status !== 'success'}
         options={[
-          ['', requiresChoice ? 'Select an exact representation…' : 'Use recipe default'],
+          [
+            '',
+            requiresChoice
+              ? 'Select firmware…'
+              : resolved
+                ? `Default: ${firmwareLabel(resolved)}`
+                : 'Use recipe default',
+          ],
           ...(selected && !choices.has(key)
-            ? [
-                [
-                  key,
-                  `Selected · ${selected.format} · SHA-256 ${selected.originalSha256.slice(0, 12)}…`,
-                ] as const,
-              ]
+            ? [[key, `${firmwareLabel(selected)} · unavailable`] as const]
             : []),
           ...options,
         ]}
@@ -1538,7 +1561,9 @@ export function MachineConfiguratorPage() {
           value={intent.keyboard ?? ''}
           options={[
             ['', 'Recipe default'],
-            ...recipe.options.keyboard.map((value) => [value, value.toUpperCase()] as const),
+            ...recipe.options.keyboard.map(
+              (value) => [value, physicalKeyboardLabel[value]] as const,
+            ),
           ]}
           onChange={(value) =>
             changeIntent(
@@ -2019,7 +2044,7 @@ function MachineSummary({ preview, blankDisk }: { preview: Preview; blankDisk: b
           ['CPU', cpu ? cpuLabel(cpu) : 'Not resolved'],
           ['Memory', `${preview.effective.ramKiB.toLocaleString()} KiB total`],
           ['Display', preview.effective.displays.map(displayLabel).join(' + ') || 'None'],
-          ['Keyboard', keyboard?.model.toUpperCase() ?? 'None'],
+          ['Keyboard', keyboard ? physicalKeyboardLabel[keyboard.model] : 'None'],
           [
             'Mouse',
             mouse

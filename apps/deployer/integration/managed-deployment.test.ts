@@ -33,9 +33,13 @@ it('deploys an application-only release once, preserving disabled flags without 
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /No publication required/);
   const { id } = h.latestOperation();
-  const report = JSON.parse(
-    readFileSync(join(h.root, `state/operations/${id}.report.json`), 'utf8'),
-  );
+  const report: {
+    from: string;
+    runningCommit: string;
+    featureFlags: string;
+    overallStatus: string;
+    checks: { status: string; reason: string }[];
+  } = JSON.parse(readFileSync(join(h.root, `state/operations/${id}.report.json`), 'utf8'));
   assert.equal(report.from, base);
   assert.equal(report.runningCommit, next);
   assert.equal(report.featureFlags, 'false/false');

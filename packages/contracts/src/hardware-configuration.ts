@@ -1,11 +1,17 @@
 import { z } from 'zod';
-import { firmwareAssetId, firmwareSha256, firmwareStoredFormat } from './firmware-library.js';
+import {
+  firmwareAssetId,
+  firmwareMetadata,
+  firmwareSha256,
+  firmwareStoredFormat,
+} from './firmware-library.js';
 import {
   canonicalPcx86Json,
   PCX86_CONSTRUCTION_SCHEMA,
   pcx86CapabilitySchema,
   pcx86ConstructionSchema,
   PCX86_DEFINITION_MAX_BYTES,
+  pcx86FloppyDriveCapacity,
   pcx86GeneratedComponentSchema,
   pcx86KeyboardModels,
   pcx86NormalizedFirmwareUse,
@@ -39,7 +45,7 @@ const cpuModel = z.union([
   z.literal(80286),
   z.literal(80386),
 ]);
-const floppyDrive = z.union([z.literal(360), z.literal(1200), z.literal(1440)]);
+const floppyDrive = pcx86FloppyDriveCapacity;
 const port = z.union([z.literal(1), z.literal(2)]);
 const parallel = z.union([z.literal(1), z.literal(2), z.literal(3)]);
 export const hardwareRecipeReference = z.strictObject({
@@ -252,4 +258,11 @@ export const hardwarePresetDetail = hardwareUserPreset.extend({
 export const hardwareFirmwareChoices = z.strictObject({
   builtIn: firmwareSelection.array(),
   approved: firmwareSelection.array(),
+  labels: firmwareMetadata
+    .pick({ name: true, vendor: true, version: true })
+    .extend({
+      assetId: firmwareAssetId,
+    })
+    .array()
+    .optional(),
 });

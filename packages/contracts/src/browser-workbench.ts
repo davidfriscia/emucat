@@ -162,7 +162,7 @@ const constructionMediaSchema = z.strictObject({
       .array(
         z.strictObject({
           id: z.enum(['A', 'B', 'C', 'D']),
-          capacityKiB: z.union([z.literal(360), z.literal(1200), z.literal(1440)]),
+          capacityKiB: z.literal([180, 360, 1200, 1440]),
           supportedGeometries: z.array(abi3Geometry).min(1).max(8),
           selected: constructionFloppySelectionSchema.nullable(),
         }),

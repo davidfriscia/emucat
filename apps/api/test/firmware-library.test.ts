@@ -1,14 +1,15 @@
-import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { RowDataPacket } from 'mysql2/promise';
 import { expect, it } from 'vitest';
 import { firmwareDetail, firmwareInspection, firmwareScanResult } from '@emucat/contracts';
 import { verifyFirmwareBundle } from '../src/firmware/bundle.js';
-import { ingestFirmware } from '../src/firmware/library.js';
+import { getFirmware, ingestFirmware, updateFirmwareMetadata } from '../src/firmware/library.js';
 import { sha256 } from '../src/firmware/originals.js';
 import { importHardwareLibrary } from '../src/browser-library/hardware/store.js';
 import { verifyHardwarePackage } from '../src/browser-library/hardware/package.js';
-import { migrate } from '../src/db/migrate.js';
+import { loadMigrations, migrate } from '../src/db/migrate.js';
 import { startB3App } from './browser-b4-fixture.js';
 import { startBrowserApp, TestClient } from './browser-app.js';
 
@@ -121,6 +122,7 @@ it.skipIf(!originalB3 || !privateBundle)(
   'reuses every B3 original after schema upgrade and reconciles the complete pinned firmware bundle twice',
   async () => {
     const app = await startB3App({});
+    const staged = await mkdtemp(join(tmpdir(), 'emucat-before-firmware-vendors-'));
     try {
       const root = join(app.storageRoot, 'managed');
       await mkdir(root);
@@ -133,7 +135,11 @@ it.skipIf(!originalB3 || !privateBundle)(
           )
           .then(([rows]) => rows);
       const before = await snapshot();
-      const sequence = await migrate(app.database.options);
+      for (const migration of await loadMigrations()) {
+        if (migration.version < '0038')
+          await writeFile(join(staged, `${migration.version}.sql`), migration.sql);
+      }
+      const sequence = await migrate(app.database.options, staged);
       expect(sequence.applied).toContain('0035_firmware_library');
       const source = await readFile(privateBundle!);
       const approved = 'ef62268cf288891cfce1e050f99eb78d55fe989348327a18c695cf93b67521c9';
@@ -159,8 +165,27 @@ it.skipIf(!originalB3 || !privateBundle)(
         'SELECT COUNT(*) AS count FROM firmware_library_sources',
       );
       expect(rows[0]?.count).toBe(118);
+      const at = prepared.find(({ source }) => source.label.endsWith('ATBIOS-REV3.json5'))!;
+      const pc = prepared.find(({ source }) => source.label.endsWith('PCBIOS-REV1.json5'))!;
+      expect((await getFirmware(app.pool, at.id)).metadata.vendor).toBeNull();
+      await updateFirmwareMetadata(app.pool, pc.id, 1, {
+        ...pc.metadata,
+        name: 'Owner diagnostic name',
+        vendor: null,
+      });
+      await migrate(app.database.options);
+      const after = await getFirmware(app.pool, at.id);
+      expect(after.metadata.vendor).toMatch(/IBM/i);
+      expect(after.revision).toBe(2);
+      expect(after.normalized).toEqual(at.normalized);
+      expect((await getFirmware(app.pool, pc.id)).metadata).toMatchObject({
+        name: 'Owner diagnostic name',
+        vendor: null,
+      });
+      expect(await snapshot()).toEqual(before);
     } finally {
       await app.close();
+      await rm(staged, { recursive: true, force: true });
     }
   },
   90_000,

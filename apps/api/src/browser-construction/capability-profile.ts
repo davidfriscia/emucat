@@ -86,7 +86,7 @@ const profileSchema = z.strictObject({
       shapes: shapeTable,
       driveMediaKiB: z
         .partialRecord(
-          z.literal(['360', '1200', '1440']),
+          z.literal(['180', '360', '1200', '1440']),
           z.array(browserFloppyCapacitySchema).min(1).max(4),
         )
         .optional(),
@@ -165,8 +165,12 @@ export function authenticatePcx86CapabilityProfile(
   return { ...body, sha256: digest, [authenticated]: true };
 }
 
-type DriveCapacity = Extract<Pcx86Component, { type: 'fdc' }>['slots'][number]['capacityKiB'];
+type DriveCapacity = Extract<
+  Pcx86Graph['components'][number],
+  { type: 'fdc' }
+>['slots'][number]['capacityKiB'];
 const legacyDriveMedia = {
+  180: [],
   360: [360],
   1200: [360, 1200],
   1440: [360, 1200, 1440],

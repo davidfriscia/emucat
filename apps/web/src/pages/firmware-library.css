@@ -59,6 +59,7 @@
 
 .firmware-library .firmware-table .status-chip .icon-tooltip {
   max-width: min(16rem, 30cqw);
+  inset-inline: auto 0;
 }
 
 .firmware-library .firmware-row-button {
@@ -187,5 +188,6 @@
 
   .firmware-library .firmware-table .status-chip .icon-tooltip {
     max-width: min(16rem, 45cqw);
+    inset-inline: 0 auto;
   }
 }

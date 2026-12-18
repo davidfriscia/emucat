@@ -137,9 +137,8 @@ try {
   const overlapping = incompatible.components.find(({ id }) => id === expansion.consumer);
   assert(overlapping?.type === 'rom');
   overlapping.address = 0xf0000;
-  const { digest: _stale, ...invalidBody } = incompatible;
   const rejected = await evaluatePcx86Capability(
-    { ...invalidBody, digest: sha(canonicalPcx86Construction(invalidBody)) },
+    { ...incompatible, digest: sha(canonicalPcx86Construction(incompatible)) },
     staticRuntime.profile,
   );
   assert(!rejected.admitted);

@@ -440,7 +440,11 @@ export function validatePcx86Graph(
   if (
     fdc &&
     (fdc.slots.some((slot, index) => slot.id !== 'ABCD'[index]) ||
-      (floppySwitches && fdc.slots.some((slot) => slot.capacityKiB !== 360)) ||
+      fdc.slots.some(({ capacityKiB }) =>
+        capacityKiB === 180
+          ? chipset?.model !== '5150'
+          : Boolean(floppySwitches && capacityKiB !== 360),
+      ) ||
       (floppySwitches && fdc.slots.length !== 1 + (pcx86Dip(floppySwitches) >> 6)))
   )
     error(

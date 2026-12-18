@@ -60,7 +60,10 @@ const romRole = z.enum(['bios', 'basic', 'disk-option', 'video-option', 'expansi
 const firmwareRole = z.enum([...romRole.options, 'video-font']);
 export const pcx86KeyboardModels = ['us62', 'us83', 'us84', 'us101', 'iso102'] as const;
 
-function componentSchemaFor<T extends z.ZodRawShape>(provenance: T) {
+function componentSchemaFor<T extends z.ZodRawShape, F extends z.ZodType>(
+  provenance: T,
+  capacities: F,
+) {
   const component = { id, ...provenance };
   return z.discriminatedUnion('type', [
     z.strictObject({
@@ -138,7 +141,10 @@ function componentSchemaFor<T extends z.ZodRawShape>(provenance: T) {
       ...component,
       type: z.literal('fdc'),
       model: z.literal('pcx86-fdc'),
-      slots: z.array(floppySlot).min(1).max(4),
+      slots: z
+        .array(floppySlot.extend({ capacityKiB: capacities }))
+        .min(1)
+        .max(4),
     }),
     z.strictObject({
       ...component,
@@ -174,8 +180,9 @@ function componentSchemaFor<T extends z.ZodRawShape>(provenance: T) {
     z.strictObject({ ...component, type: z.literal('mouse'), serial: id }),
   ]);
 }
-const componentSchema = componentSchemaFor({ sourcePath: pcx86XmlPath });
-export const pcx86GeneratedComponentSchema = componentSchemaFor({});
+const componentSchema = componentSchemaFor({ sourcePath: pcx86XmlPath }, floppySize);
+export const pcx86FloppyDriveCapacity = z.literal([180, 360, 1200, 1440]);
+export const pcx86GeneratedComponentSchema = componentSchemaFor({}, pcx86FloppyDriveCapacity);
 
 const firmwareSchema = z.strictObject({
   id,

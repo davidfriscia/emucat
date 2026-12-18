@@ -16,7 +16,7 @@ import { verifyConstructionRuntime } from '../src/browser-workbench/construction
 import { verifyFirmwareBundle } from '../src/firmware/bundle.js';
 import { ingestFirmware, verifyFirmwareRepresentation } from '../src/firmware/library.js';
 import { restoreBrowserFixture } from '../e2e/browser-persistence-restore.js';
-import { seeds } from '../src/hardware-configuration/catalog.js';
+import { part, resolveSeed, seeds } from '../src/hardware-configuration/catalog.js';
 import { TestClient, startBrowserApp } from './browser-app.js';
 
 const endpoint = '/admin/hardware-configuration';
@@ -27,6 +27,23 @@ const privateBundle = process.env.EMUCAT_FIRMWARE_TEST_BUNDLE;
 const restoreContainer = process.env.EMUCAT_FIRMWARE_TEST_RESTORE_CONTAINER;
 
 describe('hardware configuration API', () => {
+  it('keeps the original recipe addressable and separates two evidenced IBM 5150 models', () => {
+    const old = resolveSeed({ id: 'ibm-pc-cga', revision: 1 })!;
+    const single = resolveSeed({ id: 'ibm-pc-cga-1981', revision: 1 })!;
+    const later = resolveSeed({ id: 'ibm-pc-mda-rev3', revision: 1 })!;
+    expect(part(old.components, 'fdc')?.slots.map(({ capacityKiB }) => capacityKiB)).toEqual([
+      360, 360,
+    ]);
+    expect(part(single.components, 'fdc')?.slots.map(({ capacityKiB }) => capacityKiB)).toEqual([
+      180, 180,
+    ]);
+    expect(part(single.components, 'ram')?.length).toBe(64 * 1024);
+    expect(part(later.components, 'ram')?.length).toBe(256 * 1024);
+    expect(later.firmware.find(({ use }) => use.role === 'bios')?.sourcePath).toContain(
+      '1982-10-27',
+    );
+  });
+
   it('refuses unknown intent fields and presents unavailable firmware without creating a VM', async () => {
     const app = await startBrowserApp();
     try {
@@ -128,6 +145,13 @@ describe('hardware configuration API', () => {
         };
         for (const seed of seeds) {
           const projected = await preview({ recipe: { id: seed.id, revision: 1 } });
+          if (
+            part(seed.components, 'fdc')!.slots.some(({ capacityKiB }) => capacityKiB === 180) &&
+            !runtime.profile.parameters.floppy.driveMediaKiB?.[180]
+          ) {
+            expect(projected.runtime?.graphAdmitted).toBe(false);
+            continue;
+          }
           expect(projected.issues, seed.id).toEqual([]);
           expect(projected.definition?.components, seed.id).toEqual(seed.components);
           expect(projected.runtime).toMatchObject({ graphAdmitted: true, executionEnabled: false });
