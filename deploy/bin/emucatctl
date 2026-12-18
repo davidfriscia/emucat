@@ -1094,11 +1094,11 @@ cmd_update() {
         fail firmware_bundle_approval "The target does not approve a firmware bundle"
       if [[ $firmware_bundle == /dev/fd/7 ]]; then
         firmware_digest=$(deployment_helper firmware-bundle "$firmware_descriptor" - "$DEPLOYMENT_TMP/firmware.json" <&7) ||
-          fail firmware_bundle_invalid "The private firmware bundle failed verification"
+          fail_private_package "$?" firmware_bundle "The private firmware bundle failed verification"
         exec 7<&-
       else
         firmware_digest=$(deployment_helper firmware-bundle "$firmware_descriptor" "$firmware_bundle" "$DEPLOYMENT_TMP/firmware.json") ||
-          fail firmware_bundle_invalid "The private firmware bundle failed verification"
+          fail_private_package "$?" firmware_bundle "The private firmware bundle failed verification"
       fi
     fi
     local PUBLIC_ORIGIN='' BROWSER_RUNTIME_ORIGIN='' BROWSER_CONSTRUCTION_RUNTIME_ORIGIN=''

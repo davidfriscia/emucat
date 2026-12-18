@@ -53,10 +53,10 @@ chmod 600 "$bundle"
 printf '%s  %s\n' "$EXPECTED_BUNDLE_SHA256" "$bundle" | sha256sum -c
 read -r -p 'EmuCat administrator username: ' ADMIN
 sudo /opt/emucat/tooling/bin/emucatctl update --expect "$APPROVED" --allow-infrastructure \
-  --restore-image mariadb:10.11.14 --qualification-package "$bundle" --admin "$ADMIN"
+  --restore-image mariadb:11.8.6 --qualification-package "$bundle" --admin "$ADMIN"
 ```
 
-Inspect the printed baseline before allowing the update; if the host database version differs, use the actual matching disposable MariaDB image. The CLI authenticates and separates both private inputs, verifies the existing catalog and runtime before maintenance, creates and rehearses a matched checkpoint, applies additive migrations, reconciles firmware, and publishes only the fresh scope evidence to the exact new artifact. It starts normal ingress only after the managed checks; there are no separate manual import or qualification actions.
+Inspect the printed baseline before allowing the update. MARS reports `11.8.6-MariaDB-5ubuntu0.1`; use `mariadb:11.8.6` for the isolated restore, or the exact matching patch image if MARS is later upgraded. The CLI authenticates and separates both private inputs, verifies the existing catalog and runtime before maintenance, creates and rehearses a matched checkpoint, applies additive migrations, reconciles firmware, and publishes only the fresh scope evidence to the exact new artifact. It starts normal ingress only after the managed checks; there are no separate manual import or qualification actions.
 
 ## Owner checks and recovery
 

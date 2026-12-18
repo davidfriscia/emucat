@@ -14,6 +14,8 @@ import {
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import { pathToFileURL, URL } from 'node:url';
 
 const MiB = 1024 * 1024;
@@ -28,6 +30,7 @@ const validScope = (value) =>
 const requireCheck = (condition, message) => {
   if (!condition) throw new Error(message);
 };
+class PrivateInputError extends Error {}
 
 function readBounded(path, limit = MiB) {
   // Open without blocking on a FIFO; reject links before trusting a caller-supplied path.
@@ -45,22 +48,24 @@ function readBounded(path, limit = MiB) {
       if (count === 0) break;
       bytes += count;
     }
-    requireCheck(bytes === stat.size, 'File changed while being read');
+    if (bytes !== stat.size)
+      throw new PrivateInputError('Private input file changed while being read');
     return buffer.subarray(0, bytes);
   } finally {
     closeSync(fd);
   }
 }
 
-function readInput(limit = MiB) {
-  const buffer = Buffer.alloc(limit + 1);
+async function readInput(limit = MiB) {
+  // Owner forwarding may supply a nonblocking pipe. Let libuv wait for readable bytes.
+  const buffer = Buffer.alloc(limit);
   let length = 0;
-  while (length < buffer.length) {
-    const count = readSync(0, buffer, length, buffer.length - length);
-    if (!count) break;
-    length += count;
+  for await (const chunk of process.stdin) {
+    requireCheck(length + chunk.length <= limit, 'Private release package exceeds the input limit');
+    chunk.copy(buffer, length);
+    length += chunk.length;
   }
-  requireCheck(length <= limit, 'Private release package exceeds the input limit');
+  if (!length) throw new PrivateInputError('Private input stream ended without a package');
   return buffer.subarray(0, length);
 }
 
@@ -115,12 +120,15 @@ export function verifyIntegrationBundle(bytes, release, pin, firmwareApproval) {
   const approval = release.integrationBundle;
   requireCheck(
     approval &&
-      bytes.length <= integrationBundleLimit &&
-      sha(bytes) === approval.sha256 &&
       firmwareApproval.target === 'MARS' &&
       firmwareApproval.sha256 === approval.firmwareSha256,
     'Private integration bundle does not match the approved MARS inputs',
   );
+  requireCheck(
+    bytes.length <= integrationBundleLimit,
+    'Private integration bundle exceeds the input limit',
+  );
+  requireCheck(sha(bytes) === approval.sha256, 'Private integration bundle checksum mismatch');
   const parsed = JSON.parse(bytes);
   requireCheck(
     object(parsed) && Object.keys(parsed).length === 3 && parsed.version === 1,
@@ -483,15 +491,17 @@ async function main([command, ...args]) {
       break;
     }
     case 'package': {
-      const bytes = args[1] === '-' ? readInput() : readBounded(args[1]);
+      const bytes = args[1] === '-' ? await readInput() : readBounded(args[1]);
       verifyPackage(bytes, releaseDescriptor(json(args[0])), json(args[2]));
-      process.stdout.write(bytes);
+      await pipeline(Readable.from([bytes]), process.stdout);
       break;
     }
     case 'catalog-bundle': {
       const release = releaseDescriptor(json(args[0]));
       const bytes =
-        args[1] === '-' ? readInput(catalogBundleLimit) : readBounded(args[1], catalogBundleLimit);
+        args[1] === '-'
+          ? await readInput(catalogBundleLimit)
+          : readBounded(args[1], catalogBundleLimit);
       const files = verifyCatalogBundle(bytes, release, json(args[2]));
       for (const [name, content] of Object.entries(files))
         writeFileSync(join(args[3], `${name}.json`), content, { mode: 0o600, flag: 'wx' });
@@ -512,7 +522,7 @@ async function main([command, ...args]) {
       const release = releaseDescriptor(json(args[0]));
       const bytes =
         args[1] === '-'
-          ? readInput(integrationBundleLimit)
+          ? await readInput(integrationBundleLimit)
           : readBounded(args[1], integrationBundleLimit);
       const { qualification, firmware } = verifyIntegrationBundle(
         bytes,
@@ -525,7 +535,7 @@ async function main([command, ...args]) {
       break;
     }
     case 'input':
-      process.stdout.write(readBounded(args[0], integrationBundleLimit));
+      await pipeline(Readable.from([readBounded(args[0], integrationBundleLimit)]), process.stdout);
       break;
     case 'firmware-bundle': {
       const approval = json(args[0]);
@@ -538,7 +548,7 @@ async function main([command, ...args]) {
           approval.bytes <= limit,
         'Invalid firmware library approval',
       );
-      const bytes = args[1] === '-' ? readInput(limit) : readBounded(args[1], limit);
+      const bytes = args[1] === '-' ? await readInput(limit) : readBounded(args[1], limit);
       requireCheck(
         bytes.length === approval.bytes &&
           createHash('sha256').update(bytes).digest('hex') === approval.sha256,
@@ -582,9 +592,22 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   try {
     await main(process.argv.slice(2));
   } catch (error) {
-    console.error(
-      `Deployment verification failed: ${error instanceof SyntaxError ? 'invalid JSON' : error.message}`,
-    );
-    process.exitCode = 1;
+    const systemError =
+      typeof error?.code === 'string' &&
+      (typeof error.syscall === 'string' || error.code === 'ERR_STREAM_PREMATURE_CLOSE');
+    if (error instanceof PrivateInputError || systemError) {
+      // Avoid printing filesystem paths or package data in the deployment event stream.
+      console.error(
+        `Deployment I/O failed: ${
+          systemError ? `${error.syscall ?? 'stream'} (${error.code})` : error.message
+        }`,
+      );
+      process.exitCode = 2;
+    } else {
+      console.error(
+        `Deployment verification failed: ${error instanceof SyntaxError ? 'invalid JSON' : error.message}`,
+      );
+      process.exitCode = 1;
+    }
   }
 }

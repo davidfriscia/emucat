@@ -1155,6 +1155,14 @@ Earlier layers may use the cache. Record the verified commit, affected-package t
 Docker results in the completion report. Fix any failure before publication and repeat the gate
 on the corrected commit.
 
+The API verify stage also runs the Linux deployment package regression: it sends a release-sized
+bundle over a nonblocking, fragmented pipe with backpressure. When preparing or changing a private
+deployment bundle, additionally rehearse the exact approved bundle through the **owner**
+`emucatctl update` entry point in a disposable Linux environment. That covers opening the file as
+the invoking owner and forwarding it to the deployment account. A direct regular-file check, a small
+stdin fixture, or a successful SCP checksum cannot substitute for this handoff. For a required
+restore rehearsal, match the installed MariaDB patch version.
+
 ## 19. Local development
 
 Required tools (Windows 11 x64): Node.js 22 (`.node-version`), pnpm via Corepack, Rust stable with the MSVC target

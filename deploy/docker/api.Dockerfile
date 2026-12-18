@@ -39,6 +39,8 @@ RUN pnpm --filter @emucat/contracts build && pnpm --filter @emucat/api build
 # and CI instead; see docs/deployment.md.
 FROM build AS verify
 COPY deploy/test/fixtures/pcx86-abi3 deploy/test/fixtures/pcx86-abi3
+COPY deploy/bin/deployment.mjs deploy/bin/deployment.sh deploy/bin/
+COPY deploy/test/deployment.test.mjs deploy/test/
 RUN pnpm --filter @emucat/contracts check \
     && pnpm --filter @emucat/api check \
     && pnpm --filter @emucat/contracts test \
@@ -47,6 +49,7 @@ RUN pnpm --filter @emucat/contracts check \
        test/disk-synthetic.test.ts test/disk-malformed.test.ts \
        test/deflate-index.test.ts test/deflate-preparations.test.ts test/disk-head-hint.test.ts \
        test/deflate-esi.test.ts test/software-filesystem.test.ts test/firmware-decoding.test.ts \
+    && node --test deploy/test/deployment.test.mjs \
     && touch /verified
 
 FROM build AS prod

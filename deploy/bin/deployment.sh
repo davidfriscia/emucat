@@ -2,6 +2,21 @@
 
 deployment_helper() { node "$TOOLING_DIR/bin/deployment.mjs" "$@"; }
 
+fail_private_package() {
+  local status=$1 category=$2 invalid_message=$3
+  # deployment.mjs uses exit 2 for input/output failures, 1 for invalid package data.
+  if [[ $status == 2 ]]; then
+    fail "${category}_io" "Could not read or stage the private package; see the I/O diagnostic"
+  fi
+  fail "${category}_invalid" "$invalid_message"
+}
+
+verify_qualification_input() {
+  local invalid_message=$1; shift
+  deployment_helper "$@" ||
+    fail_private_package "$?" qualification_package "$invalid_message"
+}
+
 forward_update() {
   local -a args=()
   local input='' firmware_input='' arg helper
@@ -16,15 +31,15 @@ forward_update() {
     else
       args+=("$arg")
     fi
-    if [[ -n $firmware_input ]]; then
-      helper=$(dirname -- "$(readlink -f -- "$TOOLING/bin/emucatctl")")/deployment.mjs
-      if [[ -n ${SUDO_USER:-} ]]; then
-        exec 7< <(runuser -u "$SUDO_USER" -- node "$helper" input "$firmware_input")
-      else
-        exec 7< <(deployment_helper input "$firmware_input")
-      fi
-    fi
   done
+  if [[ -n $firmware_input ]]; then
+    helper=$(dirname -- "$(readlink -f -- "$TOOLING/bin/emucatctl")")/deployment.mjs
+    if [[ -n ${SUDO_USER:-} ]]; then
+      exec 7< <(runuser -u "$SUDO_USER" -- node "$helper" input "$firmware_input")
+    else
+      exec 7< <(deployment_helper input "$firmware_input")
+    fi
+  fi
   if [[ -n $input ]]; then
     # Read as the invoking owner, never lend root's file access to a package path.
     helper=$(dirname -- "$(readlink -f -- "$TOOLING/bin/emucatctl")")/deployment.mjs
@@ -331,12 +346,12 @@ managed_plan() {
         fail firmware_bundle_environment "The integrated B5g bundle is for MARS and cannot be combined with a standalone firmware import"
       local firmware_approval=$source/deploy/firmware-library-bundle.json
       if [[ $package == /dev/fd/8 ]]; then
-        deployment_helper integration-bundle "$DESCRIPTOR" - "$pin" "$firmware_approval" "$DEPLOYMENT_TMP" <&8 ||
-          fail qualification_package_invalid "The approved private integration bundle failed verification"
+        verify_qualification_input "The approved private integration bundle failed verification" \
+          integration-bundle "$DESCRIPTOR" - "$pin" "$firmware_approval" "$DEPLOYMENT_TMP" <&8
         exec 8<&-
       else
-        deployment_helper integration-bundle "$DESCRIPTOR" "$package" "$pin" "$firmware_approval" "$DEPLOYMENT_TMP" ||
-          fail qualification_package_invalid "The approved private integration bundle failed verification"
+        verify_qualification_input "The approved private integration bundle failed verification" \
+          integration-bundle "$DESCRIPTOR" "$package" "$pin" "$firmware_approval" "$DEPLOYMENT_TMP"
       fi
       firmware_digest=$combined_firmware
     elif [[ -n $import_digests ]]; then
@@ -344,21 +359,22 @@ managed_plan() {
       CATALOG_STAGED=$DEPLOYMENT_TMP/catalog-input
       mkdir -m 700 -- "$CATALOG_STAGED"
       if [[ $package == /dev/fd/8 ]]; then
-        deployment_helper catalog-bundle "$DESCRIPTOR" - "$pin" "$CATALOG_STAGED" <&8 ||
-          fail qualification_package_invalid "Private catalog bundle does not match the approved release"
+        verify_qualification_input "Private catalog bundle does not match the approved release" \
+          catalog-bundle "$DESCRIPTOR" - "$pin" "$CATALOG_STAGED" <&8
         exec 8<&-
       else
-        deployment_helper catalog-bundle "$DESCRIPTOR" "$package" "$pin" "$CATALOG_STAGED" ||
-          fail qualification_package_invalid "Private catalog bundle does not match the approved release"
+        verify_qualification_input "Private catalog bundle does not match the approved release" \
+          catalog-bundle "$DESCRIPTOR" "$package" "$pin" "$CATALOG_STAGED"
       fi
       PACKAGE_STAGED=$CATALOG_STAGED/qualification.json
       emit catalogImports planned "Exact hardware and construction imports before qualification"
     elif [[ $package == /dev/fd/8 ]]; then
-      deployment_helper package "$DESCRIPTOR" - "$pin" <&8 >"$PACKAGE_STAGED" ||
-        fail qualification_package_invalid "Qualification package does not match the approved descriptor and runtime"
+      verify_qualification_input "Qualification package does not match the approved descriptor and runtime" \
+        package "$DESCRIPTOR" - "$pin" <&8 >"$PACKAGE_STAGED"
       exec 8<&-
-    elif ! deployment_helper package "$DESCRIPTOR" "$package" "$pin" >"$PACKAGE_STAGED"; then
-      fail qualification_package_invalid "Qualification package does not match the approved descriptor and runtime"
+    else
+      verify_qualification_input "Qualification package does not match the approved descriptor and runtime" \
+        package "$DESCRIPTOR" "$package" "$pin" >"$PACKAGE_STAGED"
     fi
     local catalog=$DEPLOYMENT_TMP/catalog.json
     if [[ -n $RESUME_EVENTS ]]; then
