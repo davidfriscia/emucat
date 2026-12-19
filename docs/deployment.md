@@ -516,14 +516,17 @@ The root launcher refreshes a changed CLI from that approved Git tree, without r
 It fetches and exports only as `emucat-deploy`. The deployment itself runs as that account with
 the existing exclusive lock. Read the plan and confirm once. `--yes` is an explicit non-interactive
 approval; `check-update` remains available for discovery if the SHA has not yet been selected. On a
-release with an unapplied private qualification descriptor, add `--qualification-package ABSOLUTE_PATH
---admin USER` and enter the application password once. Package bytes are read as the invoking user.
-If the approved release descriptor includes catalog imports, pass its single private
-deployment bundle in that same argument. The CLI verifies the bundle and its three
-components before maintenance, checks retained catalog scopes, then imports hardware
-and attaches constructions after the matched checkpoint and migrations. It verifies
-the complete catalog before publishing qualifications. Resume with the identical
-bundle; the individual imports are idempotent.
+release with an unapplied private qualification descriptor, add `--admin USER` and enter the
+application password once. Package bytes are read as the invoking user. Existing qualification and
+catalog-bundle releases use their existing `--qualification-package ABSOLUTE_PATH` input.
+An approved target-bound cumulative release uses `--cumulative-bundle ABSOLUTE_PATH` instead; it
+cannot be combined with standalone qualification or firmware options. The CLI verifies the target,
+installed commit/schema baseline, component hashes, runtime scopes and package contents before
+maintenance; it verifies component formats using the target API image, then imports only included
+hardware/construction data, reconciles firmware, and publishes qualifications in that one managed
+operation. Resume with the identical bundle; each existing importer is idempotent. See
+[ADR 0078](decisions/0078-target-bound-cumulative-deployment-bundles.md) and the
+[cumulative format](browser-emulation/production-consolidation/10-cumulative-deployment-bundle-format.md).
 `--password-stdin` is for explicit `--yes` automation; send just the password line from a protected
 source, never put it in shell history, the environment, a file or an argument.
 

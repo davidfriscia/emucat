@@ -3,19 +3,41 @@ import { loadConfig } from '../config.js';
 import { loadMigrations, pendingMigrations } from '../db/migrate.js';
 import { createPool } from '../db/pool.js';
 import { loadDotEnv } from '../env.js';
-import { MAX_FIRMWARE_BUNDLE_BYTES, verifyFirmwareBundle } from './bundle.js';
+import {
+  MAX_FIRMWARE_BUNDLE_BYTES,
+  parseFirmwareBundleTarget,
+  verifyFirmwareBundle,
+} from './bundle.js';
 import { ingestFirmware } from './library.js';
 
 async function main() {
-  const [mode, flag, expected] = process.argv.slice(2);
+  const [
+    mode,
+    flag,
+    expected,
+    targetFlag,
+    environment,
+    hostname,
+    baselineCommit,
+    baselineSchema,
+    release,
+  ] = process.argv.slice(2);
+  const hasTarget = targetFlag === '--target';
   if (
-    process.argv.length !== 5 ||
+    (process.argv.length !== 5 && process.argv.length !== 11) ||
     (mode !== 'verify' && mode !== 'import') ||
     flag !== '--expect' ||
     !expected ||
-    !firmwareSha256.safeParse(expected).success
+    !firmwareSha256.safeParse(expected).success ||
+    (process.argv.length === 11 &&
+      (!hasTarget || !environment || !hostname || !baselineCommit || !baselineSchema || !release))
   )
-    throw new Error('Use verify|import --expect SHA256 with the private bundle on stdin');
+    throw new Error(
+      'Use verify|import --expect SHA256 [--target ENV HOST COMMIT SCHEMA RELEASE] with the private bundle on stdin',
+    );
+  const target = hasTarget
+    ? parseFirmwareBundleTarget({ environment, hostname, baselineCommit, baselineSchema, release })
+    : undefined;
   let length = 0;
   const chunks: Buffer[] = [];
   for await (const chunk of process.stdin) {
@@ -23,13 +45,15 @@ async function main() {
       throw new Error('Firmware bundle exceeds its input limit');
     chunks.push(chunk);
   }
-  const data = verifyFirmwareBundle(Buffer.concat(chunks, length), expected);
+  const data = verifyFirmwareBundle(Buffer.concat(chunks, length), expected, target);
   if (mode === 'import') {
     loadDotEnv();
     const config = loadConfig();
-    if (config.environment !== 'test')
+    if (target ? config.environment !== target.environment : config.environment !== 'test')
       throw new Error(
-        'The approved PCx86 firmware bundle is restricted to the test/MARS environment',
+        target
+          ? 'The approved firmware bundle does not match the application environment'
+          : 'The approved PCx86 firmware bundle is restricted to the test/MARS environment',
       );
     const pool = createPool(config.database);
     try {

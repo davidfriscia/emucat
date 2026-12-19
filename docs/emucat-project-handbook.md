@@ -113,7 +113,8 @@ and the [D12 application pages](browser-emulation/b5g/b5g3b-completion-report.md
 The [B5g.3 rollout](browser-emulation/b5g/mars-b5g3-rollout.md) starts at B5f.5-R1 and does not
 rebind existing VMs. B5g.4 extends the selective CMOS codec to audited generated graphs and adds
 immutable, stopped-machine revisions only for generated v2 bindings. See
-[ADR 0077](decisions/0077-generated-browser-hardware-revisions.md) and
+See [ADR 0077](decisions/0077-generated-browser-hardware-revisions.md) and
+[ADR 0078](decisions/0078-target-bound-cumulative-deployment-bundles.md), plus
 [`hardware-revisions.ts`](../apps/api/src/browser-workbench/hardware-revisions.ts).
 Hardware restore reauthorizes the current compatible disk; it does not restore prior disk contents.
 The intended B5c.2 rollout from B5c.1 uses the [B5c.3 bootstrap and owner runbook](browser-emulation/b5c/b5c3-mars-runbook.md).
@@ -127,6 +128,10 @@ baseline with the integrated browser candidate and links the owner-only deployme
 acceptance procedure. MOON's installed MariaDB 10.11.14 is retained; the
 [compatibility evidence](browser-emulation/production/mariadb-10-11-validation.md) is disposable,
 not deployment certification or authorization for the next milestones.
+For the later B5g.4 candidate, use the [production-consolidation assessment and owner-only runbooks](browser-emulation/production-consolidation/README.md);
+it supersedes historical production SHAs and explicitly distinguishes verified Git/test evidence
+from the live census still required. Follow ADRs 0070–0078, especially runtime isolation, software-library
+filesystem migration, operator deployment, firmware/hardware boundaries, and immutable generated revisions.
 
 The authorized [B2 Workbench](browser-emulation/b2-completion-report.md) adds owner-only execution of the
 existing IBM AT reference VM (`apps/web/src/workbench`, `apps/api/src/routes/browser-workbench.ts`),

@@ -6,6 +6,7 @@ import {
   closeSync,
   constants,
   createReadStream,
+  existsSync,
   fstatSync,
   openSync,
   readSync,
@@ -21,10 +22,15 @@ import { pathToFileURL, URL } from 'node:url';
 const MiB = 1024 * 1024;
 const catalogBundleLimit = 12 * MiB;
 const integrationBundleLimit = 34 * MiB;
+const cumulativeBundleLimit = 44 * MiB;
+const hardwarePackageSetLimit = 16 * MiB;
+const constructionPackageSetLimit = 8 * MiB;
+const cumulativePackageCountLimit = 32;
 const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const digest = (value) => /^[a-f0-9]{64}$/.test(value);
 const object = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const scope = ({ profileId, revision, tupleId }) => `${profileId}/${revision}/${tupleId}`;
+const baselineHardwareCommit = '7461b71afee6af4ff997d65602ef33b9d9ad28f4';
 const validScope = (value) =>
   /^profile-[a-f0-9]{20}\/[1-9][0-9]*\/config-[a-f0-9]{20}$/.test(value);
 const requireCheck = (condition, message) => {
@@ -82,10 +88,14 @@ export function releaseDescriptor(value) {
     additions,
     catalogImports,
     integrationBundle,
+    cumulativeBundle,
   } = value;
   requireCheck(
     Object.keys(value).length ===
-      7 + Number(catalogImports !== undefined) + Number(integrationBundle !== undefined) &&
+      7 +
+        Number(catalogImports !== undefined) +
+        Number(integrationBundle !== undefined) +
+        Number(cumulativeBundle !== undefined) &&
       version === 1 &&
       /^[A-Za-z0-9./-]{1,40}$/.test(release) &&
       digest(packageSha256) &&
@@ -104,16 +114,427 @@ export function releaseDescriptor(value) {
           digest(integrationBundle.sha256) &&
           digest(integrationBundle.firmwareSha256))) &&
       (catalogImports === undefined ||
-        (object(catalogImports) &&
+        (integrationBundle === undefined &&
+          cumulativeBundle === undefined &&
+          object(catalogImports) &&
           Object.keys(catalogImports).length === 4 &&
           digest(catalogImports.bundleSha256) &&
           digest(catalogImports.hardwareSha256) &&
           digest(catalogImports.constructionFileSha256) &&
           digest(catalogImports.constructionSha256) &&
-          additions.length > 0)),
+          additions.length > 0)) &&
+      (cumulativeBundle === undefined ||
+        (catalogImports === undefined &&
+          object(cumulativeBundle) &&
+          Object.keys(cumulativeBundle).length === 9 &&
+          digest(cumulativeBundle.sha256) &&
+          ['test', 'production'].includes(cumulativeBundle.environment) &&
+          typeof cumulativeBundle.hostname === 'string' &&
+          /^[a-z0-9](?:[a-z0-9.-]{0,62}[a-z0-9])?$/.test(cumulativeBundle.hostname) &&
+          /^[a-f0-9]{40}$/.test(cumulativeBundle.baselineCommit) &&
+          /^[0-9]{4}_[a-z0-9_]+$/.test(cumulativeBundle.baselineSchema) &&
+          (cumulativeBundle.hardwareSha256 === null || digest(cumulativeBundle.hardwareSha256)) &&
+          ((cumulativeBundle.constructionFileSha256 === null &&
+            cumulativeBundle.constructionSha256 === null) ||
+            (digest(cumulativeBundle.constructionFileSha256) &&
+              digest(cumulativeBundle.constructionSha256))) &&
+          (cumulativeBundle.firmwareSha256 === null || digest(cumulativeBundle.firmwareSha256)) &&
+          (additions.length === 0 || cumulativeBundle.constructionFileSha256 !== null))),
     'Invalid release qualification descriptor',
   );
   return value;
+}
+
+function decodeCumulativeComponent(value, expected, limit, name) {
+  if (expected === null) {
+    requireCheck(value === null, `Unexpected ${name} in cumulative bundle`);
+    return null;
+  }
+  requireCheck(
+    typeof value === 'string' && value.length <= Math.ceil(limit / 3) * 4,
+    `Invalid ${name} size in cumulative bundle`,
+  );
+  const content = Buffer.from(value, 'base64');
+  requireCheck(
+    content.length > 0 &&
+      content.length <= limit &&
+      content.toString('base64') === value &&
+      sha(content) === expected,
+    `Cumulative ${name} checksum mismatch`,
+  );
+  return content;
+}
+
+function packageSetDigest(packages, construction = false) {
+  return sha(
+    Buffer.from(
+      JSON.stringify(
+        packages.map((item) =>
+          construction
+            ? [item.sourceRevision, item.sha256, item.packageSha256]
+            : [item.sourceRevision, item.sha256],
+        ),
+      ),
+    ),
+  );
+}
+
+function packageSetRows(bytes, kind) {
+  if (!bytes) return [];
+  const data = JSON.parse(bytes.toString('utf8'));
+  const construction = kind === 'construction';
+  const format = construction
+    ? 'emucat.cumulative-construction-packages'
+    : 'emucat.cumulative-hardware-packages';
+  const keys = construction
+    ? ['format', 'version', 'packageSha256', 'packages']
+    : ['format', 'version', 'packageSha256', 'packages'];
+  requireCheck(
+    object(data) &&
+      Object.keys(data).length === keys.length &&
+      keys.every((key) => Object.hasOwn(data, key)) &&
+      data.format === format &&
+      data.version === 1 &&
+      digest(data.packageSha256) &&
+      Array.isArray(data.packages) &&
+      data.packages.length > 0 &&
+      data.packages.length <= cumulativePackageCountLimit,
+    `Invalid cumulative ${kind} package set`,
+  );
+  const seenRevisions = new Set();
+  const seenDigests = new Set();
+  const packages = data.packages.map((item) => {
+    const itemKeys = construction
+      ? ['sourceRevision', 'sha256', 'packageSha256', 'payload']
+      : ['sourceRevision', 'sha256', 'payload'];
+    requireCheck(
+      object(item) &&
+        Object.keys(item).length === itemKeys.length &&
+        itemKeys.every((key) => Object.hasOwn(item, key)) &&
+        /^[a-f0-9]{40}$/.test(item.sourceRevision) &&
+        digest(item.sha256) &&
+        (!construction || digest(item.packageSha256)) &&
+        !seenRevisions.has(item.sourceRevision) &&
+        !seenDigests.has(item.sha256),
+      `Invalid cumulative ${kind} package receipt`,
+    );
+    seenRevisions.add(item.sourceRevision);
+    seenDigests.add(item.sha256);
+    const content = decodeCumulativeComponent(
+      item.payload,
+      item.sha256,
+      construction ? 16 * MiB : 24 * MiB,
+      `${kind} package`,
+    );
+    const packageData = JSON.parse(content.toString('utf8'));
+    requireCheck(
+      object(packageData) &&
+        (construction
+          ? packageData.sourceRevision === item.sourceRevision &&
+            packageData.packageSha256 === item.packageSha256
+          : packageData.source?.commit === item.sourceRevision),
+      `Cumulative ${kind} package identity mismatch`,
+    );
+    return {
+      sourceRevision: item.sourceRevision,
+      sha256: item.sha256,
+      ...(construction ? { packageSha256: item.packageSha256 } : {}),
+      content,
+      data: packageData,
+    };
+  });
+  requireCheck(
+    packageSetDigest(packages, construction) === data.packageSha256,
+    `Cumulative ${kind} package set receipt mismatch`,
+  );
+  return packages;
+}
+
+function catalogTupleId(revision, id) {
+  return revision === baselineHardwareCommit
+    ? id
+    : `config-${sha(Buffer.from(`${revision}:${id}`)).slice(0, 20)}`;
+}
+
+function catalogFirmwareId(revision, path) {
+  const source = revision === baselineHardwareCommit ? path : `${revision}:${path}`;
+  return `firmware-${sha(Buffer.from(source)).slice(0, 32)}`;
+}
+
+export function cumulativeImportPlan(hardwarePackages, constructionPackages) {
+  const tupleProfiles = new Map();
+  const firmware = [];
+  const disks = [];
+  const memberships = new Map();
+  for (const { sourceRevision, data } of hardwarePackages) {
+    const inventory = data.inventory;
+    const tuples = inventory?.['hardware-configurations'];
+    const assets = inventory?.['firmware-assets'];
+    const geometries = inventory?.['hard-disk-geometries'];
+    requireCheck(
+      object(inventory) &&
+        Array.isArray(tuples) &&
+        Array.isArray(assets) &&
+        Array.isArray(geometries),
+      'Cumulative hardware package has no usable catalog inventory',
+    );
+    const assetsByPath = new Map(assets.map((asset) => [asset.path, asset]));
+    const geometryIds = new Set(geometries.map(({ id }) => id));
+    for (const tuple of tuples) {
+      const tupleId = catalogTupleId(sourceRevision, tuple.id);
+      const previousProfile = tupleProfiles.get(tupleId);
+      requireCheck(
+        typeof tuple.normalized_profile === 'string' &&
+          (previousProfile === undefined || previousProfile === tuple.normalized_profile),
+        'Cumulative hardware tuple has a conflicting profile identity',
+      );
+      tupleProfiles.set(tupleId, tuple.normalized_profile);
+      for (const path of tuple.firmware ?? []) {
+        const asset = assetsByPath.get(path);
+        requireCheck(asset, `Cumulative hardware firmware reference is missing: ${path}`);
+        firmware.push({
+          tupleId,
+          assetId: catalogFirmwareId(sourceRevision, path),
+          retired: 0,
+          originalSha256: asset.original_sha256,
+          decodedSha256: asset.decoded_sha256,
+        });
+      }
+      for (const [controllerIndex, controller] of (tuple.hdc ?? []).entries()) {
+        if (!controller.table) continue;
+        for (const [slot, drive] of (controller.drives ?? []).entries()) {
+          if (drive.type === null || drive.type === undefined) continue;
+          const templateId = `${controller.table.toLowerCase()}-type-${drive.type}`;
+          if (geometryIds.has(templateId))
+            disks.push({ tupleId, controllerIndex, slot, retired: 0, templateId });
+        }
+      }
+    }
+  }
+  for (const { data } of constructionPackages) {
+    for (const row of data.crosswalk ?? []) {
+      if (!row.attach) continue;
+      const id = scope(row.attach);
+      const previous = memberships.get(id);
+      requireCheck(
+        previous === undefined || previous === row.definitionDigest,
+        `Cumulative construction packages conflict at ${id}`,
+      );
+      memberships.set(id, row.definitionDigest);
+    }
+  }
+  return { tupleProfiles, firmware, disks, memberships };
+}
+
+export function verifyCumulativeBundle(bytes, release, pin, target, baseline) {
+  const approval = release.cumulativeBundle;
+  requireCheck(
+    approval && bytes.length <= cumulativeBundleLimit && sha(bytes) === approval.sha256,
+    'Cumulative bundle does not match the approved checksum or exceeds the input limit',
+  );
+  requireCheck(
+    approval.environment === target.environment &&
+      approval.hostname === target.hostname &&
+      approval.baselineCommit === baseline.commit &&
+      approval.baselineSchema === baseline.schema,
+    'Cumulative bundle target or production baseline does not match the installed host',
+  );
+  const parsed = JSON.parse(bytes.toString('utf8'));
+  requireCheck(
+    object(parsed) &&
+      Object.keys(parsed).length === 9 &&
+      parsed.format === 'emucat.cumulative-deployment' &&
+      parsed.version === 1 &&
+      parsed.release === release.release &&
+      object(parsed.target) &&
+      Object.keys(parsed.target).length === 2 &&
+      parsed.target.environment === approval.environment &&
+      parsed.target.hostname === approval.hostname &&
+      object(parsed.baseline) &&
+      Object.keys(parsed.baseline).length === 2 &&
+      parsed.baseline.commit === approval.baselineCommit &&
+      parsed.baseline.schema === approval.baselineSchema,
+    'Invalid cumulative bundle identity',
+  );
+  const qualification = decodeCumulativeComponent(
+    parsed.qualification,
+    release.packageSha256,
+    MiB,
+    'qualification package',
+  );
+  const hardwareSet = decodeCumulativeComponent(
+    parsed.hardware,
+    approval.hardwareSha256,
+    hardwarePackageSetLimit,
+    'hardware package set',
+  );
+  const constructionSet = decodeCumulativeComponent(
+    parsed.construction,
+    approval.constructionFileSha256,
+    constructionPackageSetLimit,
+    'construction package set',
+  );
+  const firmware = decodeCumulativeComponent(
+    parsed.firmware,
+    approval.firmwareSha256,
+    24 * MiB,
+    'firmware package',
+  );
+  const evidence = verifyPackage(qualification, release, pin);
+  const hardwarePackages = packageSetRows(hardwareSet, 'hardware');
+  const constructionPackages = packageSetRows(constructionSet, 'construction');
+  requireCheck(
+    (constructionSet === null && approval.constructionSha256 === null) ||
+      (constructionSet !== null &&
+        constructionPackages.length > 0 &&
+        JSON.parse(constructionSet.toString('utf8')).packageSha256 === approval.constructionSha256),
+    'Cumulative construction package receipt mismatch',
+  );
+  if (firmware) {
+    const packageData = JSON.parse(firmware.toString('utf8'));
+    requireCheck(
+      packageData.format === 'emucat.firmware-library' &&
+        packageData.version === 2 &&
+        object(packageData.target) &&
+        Object.keys(packageData.target).length === 5 &&
+        packageData.target.environment === approval.environment &&
+        packageData.target.hostname === approval.hostname &&
+        packageData.target.baselineCommit === approval.baselineCommit &&
+        packageData.target.baselineSchema === approval.baselineSchema &&
+        packageData.target.release === release.release,
+      'Firmware package target does not match the cumulative bundle',
+    );
+  }
+  return {
+    qualification,
+    hardwareSet,
+    hardwarePackages,
+    constructionSet,
+    constructionPackages,
+    firmware,
+    evidence,
+  };
+}
+
+export function buildCumulativeBundle({
+  environment,
+  hostname,
+  baselineCommit,
+  baselineSchema,
+  release,
+  qualification,
+  hardware,
+  construction,
+  firmware,
+}) {
+  requireCheck(
+    ['test', 'production'].includes(environment) &&
+      /^[a-z0-9](?:[a-z0-9.-]{0,62}[a-z0-9])?$/.test(hostname) &&
+      /^[a-f0-9]{40}$/.test(baselineCommit) &&
+      /^[0-9]{4}_[a-z0-9_]+$/.test(baselineSchema) &&
+      /^[A-Za-z0-9./-]{1,40}$/.test(release),
+    'Invalid cumulative bundle target, baseline or release',
+  );
+  const readComponent = (path, limit) => (path ? readBounded(path, limit) : null);
+  const readPackageSet = (paths, kind) => {
+    const inputs =
+      paths === undefined || paths === null ? [] : Array.isArray(paths) ? paths : [paths];
+    requireCheck(inputs.length <= cumulativePackageCountLimit, `Too many ${kind} packages`);
+    if (!inputs.length) return null;
+    const constructionSet = kind === 'construction';
+    const sourceRevisions = new Set();
+    const packageDigests = new Set();
+    const packages = inputs.map((path) => {
+      const content = readBounded(path, constructionSet ? 16 * MiB : 24 * MiB);
+      const packageData = JSON.parse(content.toString('utf8'));
+      requireCheck(object(packageData), `Invalid ${kind} package`);
+      const sourceRevision = constructionSet
+        ? packageData.sourceRevision
+        : packageData.source?.commit;
+      const packageSha256 = constructionSet ? packageData.packageSha256 : undefined;
+      const packageDigest = sha(content);
+      requireCheck(
+        object(packageData) &&
+          /^[a-f0-9]{40}$/.test(sourceRevision) &&
+          (!constructionSet || digest(packageSha256)) &&
+          !sourceRevisions.has(sourceRevision) &&
+          !packageDigests.has(packageDigest),
+        `Invalid or duplicate ${kind} package identity`,
+      );
+      sourceRevisions.add(sourceRevision);
+      packageDigests.add(packageDigest);
+      return {
+        sourceRevision,
+        sha256: packageDigest,
+        ...(constructionSet ? { packageSha256 } : {}),
+        payload: content.toString('base64'),
+      };
+    });
+    const packageSha256 = packageSetDigest(packages, constructionSet);
+    return Buffer.from(
+      JSON.stringify({
+        format: constructionSet
+          ? 'emucat.cumulative-construction-packages'
+          : 'emucat.cumulative-hardware-packages',
+        version: 1,
+        packageSha256,
+        packages,
+      }),
+    );
+  };
+  const qualificationBytes = readComponent(qualification, MiB);
+  const hardwareBytes = readPackageSet(hardware, 'hardware');
+  const constructionBytes = readPackageSet(construction, 'construction');
+  const firmwareBytes = readComponent(firmware, 24 * MiB);
+  requireCheck(qualificationBytes, 'A qualification package is required');
+  const constructionSha256 = constructionBytes
+    ? JSON.parse(constructionBytes.toString('utf8')).packageSha256
+    : null;
+  if (firmwareBytes) {
+    const packageData = JSON.parse(firmwareBytes.toString('utf8'));
+    requireCheck(
+      packageData.format === 'emucat.firmware-library' &&
+        packageData.version === 2 &&
+        object(packageData.target) &&
+        packageData.target.environment === environment &&
+        packageData.target.hostname === hostname &&
+        packageData.target.baselineCommit === baselineCommit &&
+        packageData.target.baselineSchema === baselineSchema &&
+        packageData.target.release === release,
+      'Firmware package target does not match the requested cumulative bundle',
+    );
+  }
+  const content = Buffer.from(
+    JSON.stringify({
+      format: 'emucat.cumulative-deployment',
+      version: 1,
+      release,
+      target: { environment, hostname },
+      baseline: { commit: baselineCommit, schema: baselineSchema },
+      qualification: qualificationBytes.toString('base64'),
+      hardware: hardwareBytes?.toString('base64') ?? null,
+      construction: constructionBytes?.toString('base64') ?? null,
+      firmware: firmwareBytes?.toString('base64') ?? null,
+    }),
+  );
+  requireCheck(
+    content.length <= cumulativeBundleLimit,
+    'Cumulative bundle exceeds the input limit',
+  );
+  return {
+    content,
+    approval: {
+      sha256: sha(content),
+      environment,
+      hostname,
+      baselineCommit,
+      baselineSchema,
+      hardwareSha256: hardwareBytes ? sha(hardwareBytes) : null,
+      constructionFileSha256: constructionBytes ? sha(constructionBytes) : null,
+      constructionSha256,
+      firmwareSha256: firmwareBytes ? sha(firmwareBytes) : null,
+    },
+  };
 }
 
 export function verifyIntegrationBundle(bytes, release, pin, firmwareApproval) {
@@ -220,7 +641,25 @@ export function verifyPackage(bytes, release, pin) {
   return p;
 }
 
-export function verifyCatalog(snapshot, evidence, release, beforeImports = false) {
+function stagedCumulativeImportPlan(directory) {
+  const hardwarePath = join(directory, 'cumulative-hardware-set.json');
+  const constructionPath = join(directory, 'cumulative-construction-set.json');
+  const hardware = existsSync(hardwarePath)
+    ? packageSetRows(readBounded(hardwarePath, hardwarePackageSetLimit), 'hardware')
+    : [];
+  const construction = existsSync(constructionPath)
+    ? packageSetRows(readBounded(constructionPath, constructionPackageSetLimit), 'construction')
+    : [];
+  return cumulativeImportPlan(hardware, construction);
+}
+
+export function verifyCatalog(
+  snapshot,
+  evidence,
+  release,
+  beforeImports = false,
+  plannedImports = null,
+) {
   requireCheck(
     snapshot.format === 'emucat.pcx86.catalog-snapshot' && snapshot.version === 1,
     'Invalid construction catalog census',
@@ -230,18 +669,20 @@ export function verifyCatalog(snapshot, evidence, release, beforeImports = false
   for (const entry of evidence.entries) {
     const id = scope(entry);
     const item = members.get(id);
-    if (
+    const plannedMembership =
+      plannedImports?.memberships.get(id) === entry.definitionDigest &&
+      plannedImports?.tupleProfiles.get(entry.tupleId) === entry.profileId;
+    const pendingMembership =
       beforeImports &&
-      release.catalogImports &&
-      additions.has(id) &&
-      (!item || (item.state === 'draft' && item.attachedDigest === null))
-    )
-      continue;
-    requireCheck(
-      item?.attachedDigest === entry.definitionDigest &&
-        (item.state === 'published' || (item.state === 'draft' && additions.has(id))),
-      `Catalog membership does not match: ${id}`,
-    );
+      (release.catalogImports || release.cumulativeBundle?.constructionFileSha256) &&
+      (additions.has(id) || plannedMembership) &&
+      (!item || (item.state === 'draft' && item.attachedDigest === null));
+    if (!pendingMembership)
+      requireCheck(
+        item?.attachedDigest === entry.definitionDigest &&
+          (item.state === 'published' || (item.state === 'draft' && additions.has(id))),
+        `Catalog membership does not match: ${id}`,
+      );
     for (const asset of entry.firmware) {
       requireCheck(
         snapshot.firmware.some(
@@ -251,7 +692,16 @@ export function verifyCatalog(snapshot, evidence, release, beforeImports = false
             row.retired === 0 &&
             row.originalSha256 === asset.originalSha256 &&
             row.decodedSha256 === asset.decodedSha256,
-        ),
+        ) ||
+          (beforeImports &&
+            plannedImports?.firmware.some(
+              (row) =>
+                row.tupleId === entry.tupleId &&
+                row.assetId === asset.assetId &&
+                row.retired === 0 &&
+                row.originalSha256 === asset.originalSha256 &&
+                row.decodedSha256 === asset.decodedSha256,
+            )),
         `Catalog firmware does not match: ${id}`,
       );
     }
@@ -264,7 +714,16 @@ export function verifyCatalog(snapshot, evidence, release, beforeImports = false
             row.slot === 0 &&
             row.retired === 0 &&
             row.templateId === entry.diskTemplateId,
-        ),
+        ) ||
+          (beforeImports &&
+            plannedImports?.disks.some(
+              (row) =>
+                row.tupleId === entry.tupleId &&
+                row.controllerIndex === 0 &&
+                row.slot === 0 &&
+                row.retired === 0 &&
+                row.templateId === entry.diskTemplateId,
+            )),
         `Catalog disk does not match: ${id}`,
       );
   }
@@ -490,10 +949,130 @@ async function main([command, ...args]) {
       );
       break;
     }
+    case 'cumulative-approvals': {
+      const { cumulativeBundle } = releaseDescriptor(json(args[0]));
+      if (cumulativeBundle)
+        console.log(
+          [
+            cumulativeBundle.sha256,
+            cumulativeBundle.hardwareSha256 ?? '',
+            cumulativeBundle.constructionSha256 ?? '',
+            cumulativeBundle.firmwareSha256 ?? '',
+          ].join('\n'),
+        );
+      break;
+    }
     case 'package': {
       const bytes = args[1] === '-' ? await readInput() : readBounded(args[1]);
       verifyPackage(bytes, releaseDescriptor(json(args[0])), json(args[2]));
       await pipeline(Readable.from([bytes]), process.stdout);
+      break;
+    }
+    case 'cumulative-bundle': {
+      const release = releaseDescriptor(json(args[0]));
+      const bytes =
+        args[1] === '-'
+          ? await readInput(cumulativeBundleLimit)
+          : readBounded(args[1], cumulativeBundleLimit);
+      const files = verifyCumulativeBundle(
+        bytes,
+        release,
+        json(args[2]),
+        { environment: args[3], hostname: args[4] },
+        { commit: args[5], schema: args[6] },
+      );
+      const output = args[7];
+      writeFileSync(join(output, 'qualification.json'), files.qualification, {
+        mode: 0o600,
+        flag: 'wx',
+      });
+      if (files.hardwareSet)
+        writeFileSync(join(output, 'cumulative-hardware-set.json'), files.hardwareSet, {
+          mode: 0o600,
+          flag: 'wx',
+        });
+      for (const [index, item] of files.hardwarePackages.entries()) {
+        writeFileSync(join(output, `hardware-${index}.json`), item.content, {
+          mode: 0o600,
+          flag: 'wx',
+        });
+        writeFileSync(join(output, `hardware-${index}.sha256`), `${item.sha256}\n`, {
+          mode: 0o600,
+          flag: 'wx',
+        });
+      }
+      if (files.constructionSet)
+        writeFileSync(join(output, 'cumulative-construction-set.json'), files.constructionSet, {
+          mode: 0o600,
+          flag: 'wx',
+        });
+      for (const [index, item] of files.constructionPackages.entries()) {
+        writeFileSync(join(output, `construction-${index}.json`), item.content, {
+          mode: 0o600,
+          flag: 'wx',
+        });
+        writeFileSync(join(output, `construction-${index}.sha256`), `${item.packageSha256}\n`, {
+          mode: 0o600,
+          flag: 'wx',
+        });
+      }
+      if (files.firmware)
+        writeFileSync(join(output, 'firmware.json'), files.firmware, {
+          mode: 0o600,
+          flag: 'wx',
+        });
+      break;
+    }
+    case 'pack-cumulative': {
+      requireCheck(args.length >= 13 && args.length % 2 === 1, 'Invalid pack-cumulative arguments');
+      const options = {};
+      const repeated = new Set(['--hardware', '--construction']);
+      const allowed = new Set([
+        '--environment',
+        '--hostname',
+        '--baseline-commit',
+        '--baseline-schema',
+        '--release',
+        '--qualification',
+        '--hardware',
+        '--construction',
+        '--firmware',
+      ]);
+      for (let i = 0; i < args.length - 1; i += 2) {
+        requireCheck(allowed.has(args[i]) && args[i + 1], 'Invalid pack-cumulative option');
+        if (repeated.has(args[i])) {
+          options[args[i]] ??= [];
+          options[args[i]].push(args[i + 1]);
+        } else {
+          requireCheck(!Object.hasOwn(options, args[i]), 'Duplicate pack-cumulative option');
+          options[args[i]] = args[i + 1];
+        }
+      }
+      requireCheck(
+        [
+          '--environment',
+          '--hostname',
+          '--baseline-commit',
+          '--baseline-schema',
+          '--release',
+          '--qualification',
+        ].every((key) => options[key]),
+        'pack-cumulative requires target, baseline, release and qualification inputs',
+      );
+      const built = buildCumulativeBundle({
+        environment: options['--environment'],
+        hostname: options['--hostname'],
+        baselineCommit: options['--baseline-commit'],
+        baselineSchema: options['--baseline-schema'],
+        release: options['--release'],
+        qualification: options['--qualification'],
+        hardware: options['--hardware'],
+        construction: options['--construction'],
+        firmware: options['--firmware'],
+      });
+      const output = args[args.length - 1];
+      writeFileSync(output, built.content, { mode: 0o600, flag: 'wx' });
+      console.log(JSON.stringify(built.approval));
       break;
     }
     case 'catalog-bundle': {
@@ -535,7 +1114,15 @@ async function main([command, ...args]) {
       break;
     }
     case 'input':
-      await pipeline(Readable.from([readBounded(args[0], integrationBundleLimit)]), process.stdout);
+      await pipeline(
+        Readable.from([
+          readBounded(
+            args[0],
+            args[1] === 'cumulative' ? cumulativeBundleLimit : integrationBundleLimit,
+          ),
+        ]),
+        process.stdout,
+      );
       break;
     case 'firmware-bundle': {
       const approval = json(args[0]);
@@ -565,6 +1152,7 @@ async function main([command, ...args]) {
         verifyPackage(readBounded(args[1]), d, json(args[2])),
         d,
         args[4] === 'before-imports',
+        args[5] ? stagedCumulativeImportPlan(args[5]) : null,
       );
       break;
     }

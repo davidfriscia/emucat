@@ -1,9 +1,11 @@
 # Production Readiness Assessment — MOON
 
+> **Historical handoff, superseded for the B5g.4 candidate.** Its baseline, candidate and owner-confirmed inventory are from the earlier assessment and must not be used as current production facts. Start with the [B5g.4 production-consolidation assessment](../production-consolidation/01-production-differential-assessment.md), which verifies current fetched Git refs but still requires owner-run read-only MOON/doubu1 census before any live action.
+
 ## Decision and scope
 
-**GO for readiness closure and owner review; NO-GO for live promotion/deployment
-until the remaining gates close.** The owner-confirmed baseline and the
+**Historical decision only:** GO for readiness closure and owner review; NO-GO for live promotion/deployment
+until the remaining gates close. The owner-confirmed baseline and the
 [MariaDB 10.11.14 workload](mariadb-10-11-validation.md) remove the database-upgrade
 gate; keep the shared database as installed. The two Linux CI failures reproduce
 from the exact production baseline and are proposed non-blocking only for this

@@ -18,6 +18,11 @@ agent
 docs
 infra
 deploy/test
+!deploy/test/
+deploy/test/*
+!deploy/test/fakes/
+deploy/test/fakes/*
+!deploy/test/fakes/systemctl
 !deploy/test/fixtures/pcx86-abi3/*.json
 !deploy/test/deployment.test.mjs
 **/test-results

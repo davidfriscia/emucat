@@ -97,8 +97,19 @@ try {
   ) {
     const build = command === 'prepare-source' ? prepareSource : prepare;
     console.log(JSON.stringify(await build(first, second, third, commit), null, 2));
-  } else if ((command === 'verify' || command === 'preview') && args.length === 1 && args[0]) {
-    const verified = verifyHardwarePackage(await readBoundedFile(args[0], MAX_PACKAGE_BYTES));
+  } else if (
+    (command === 'verify' || command === 'preview') &&
+    ((args.length === 1 && args[0]) ||
+      (command === 'verify' && args.length === 2 && first === '--expect' && second))
+  ) {
+    const packagePath = args.length === 1 ? first : undefined;
+    const bytes = packagePath
+      ? await readBoundedFile(packagePath, MAX_PACKAGE_BYTES)
+      : await stdinPackage();
+    const verified = verifyHardwarePackage(bytes);
+    const expected = args.length === 2 ? digestSchema.parse(second) : null;
+    if (expected !== null && verified.preview.packageSha256 !== expected)
+      throw new Error('Hardware package does not match the reviewed digest');
     console.log(JSON.stringify(verified.preview, null, 2));
   } else if (
     command === 'import' &&

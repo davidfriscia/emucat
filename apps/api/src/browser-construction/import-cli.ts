@@ -8,13 +8,19 @@ import { importConstructionPackage } from './import-store.js';
 import { SourceFailure } from './source.js';
 
 async function main() {
-  const [option, expected] = process.argv.slice(2);
+  const args = process.argv.slice(2);
+  const verifyOnly = args[0] === 'verify';
+  const option = verifyOnly ? args[1] : args[0];
+  const expected = verifyOnly ? args[2] : args[1];
   if (
-    process.argv.length !== 4 ||
+    (verifyOnly ? args.length !== 3 : args.length !== 2) ||
     option !== '--expect' ||
     !pcx86Sha256.safeParse(expected).success
   )
-    throw new SourceFailure('usage', 'Use --expect SHA256 with the reviewed package on stdin.');
+    throw new SourceFailure(
+      'usage',
+      'Use --expect SHA256 for import or verify --expect SHA256 for a read-only package check.',
+    );
   const chunks: Buffer[] = [];
   let length = 0;
   for await (const chunk of process.stdin) {
@@ -30,6 +36,10 @@ async function main() {
       'unexpected_package',
       'Construction package does not match the reviewed digest.',
     );
+  if (verifyOnly) {
+    console.log(JSON.stringify({ records: data.definitions.length, sha256: expected }));
+    return;
+  }
 
   loadDotEnv();
   const config = loadConfig();

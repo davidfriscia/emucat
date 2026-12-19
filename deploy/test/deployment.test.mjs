@@ -4,7 +4,15 @@ import process from 'node:process';
 import { createHash } from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
@@ -14,8 +22,11 @@ import { fileURLToPath, URL } from 'node:url';
 import { test } from 'node:test';
 import {
   releaseDescriptor,
+  buildCumulativeBundle,
+  cumulativeImportPlan,
   verifyCatalog,
   verifyCatalogBundle,
+  verifyCumulativeBundle,
   verifyIntegrationBundle,
   verifyPackage,
 } from '../bin/deployment.mjs';
@@ -335,6 +346,299 @@ test('binds managed catalog inputs to a single exact private bundle', () => {
   );
 });
 
+test('binds a cumulative private bundle to its target, baseline and optional component digests', (t) => {
+  const directory = mkdtempSync(join(tmpdir(), 'emucat-cumulative-bundle-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const save = (name, value) => {
+    const path = join(directory, name);
+    writeFileSync(path, value, { mode: 0o600 });
+    return path;
+  };
+  const hardware = Buffer.from(
+    JSON.stringify({ version: 2, source: { commit: '2'.repeat(40) }, inventory: {} }),
+  );
+  const hardware2 = Buffer.from(
+    JSON.stringify({ version: 2, source: { commit: '3'.repeat(40) }, inventory: {} }),
+  );
+  const construction = Buffer.from(
+    JSON.stringify({ sourceRevision: '4'.repeat(40), packageSha256: digest('8') }),
+  );
+  const firmware = Buffer.from(
+    JSON.stringify({
+      format: 'emucat.firmware-library',
+      version: 2,
+      target: {
+        environment: 'production',
+        hostname: 'moon',
+        baselineCommit: '1'.repeat(40),
+        baselineSchema: '0032_browser_server_media',
+        release: 'B5g4',
+      },
+      entries: [],
+    }),
+  );
+  const built = buildCumulativeBundle({
+    environment: 'production',
+    hostname: 'moon',
+    baselineCommit: '1'.repeat(40),
+    baselineSchema: '0032_browser_server_media',
+    release: 'B5g4',
+    qualification: save('qualification.json', bytes),
+    hardware: [save('hardware.json', hardware), save('hardware-2.json', hardware2)],
+    construction: [save('construction.json', construction)],
+    firmware: save('firmware.json', firmware),
+  });
+  const release = releaseDescriptor({
+    ...descriptor,
+    release: 'B5g4',
+    integrationBundle: { sha256: digest('6'), firmwareSha256: digest('7') },
+    cumulativeBundle: built.approval,
+  });
+  const staged = verifyCumulativeBundle(
+    built.content,
+    release,
+    pin,
+    { environment: 'production', hostname: 'moon' },
+    { commit: '1'.repeat(40), schema: '0032_browser_server_media' },
+  );
+  assert.deepEqual(
+    staged.hardwarePackages.map((item) => item.content),
+    [hardware, hardware2],
+  );
+  assert.deepEqual(
+    staged.constructionPackages.map((item) => item.content),
+    [construction],
+  );
+  assert.deepEqual(staged.firmware, firmware);
+  assert.deepEqual(staged.qualification, bytes);
+  assert.throws(
+    () =>
+      verifyCumulativeBundle(
+        built.content,
+        release,
+        pin,
+        { environment: 'production', hostname: 'mars' },
+        { commit: '1'.repeat(40), schema: '0032_browser_server_media' },
+      ),
+    /target or production baseline/,
+  );
+  assert.throws(
+    () =>
+      verifyCumulativeBundle(
+        built.content,
+        release,
+        pin,
+        { environment: 'production', hostname: 'moon' },
+        { commit: '2'.repeat(40), schema: '0032_browser_server_media' },
+      ),
+    /target or production baseline/,
+  );
+  assert.throws(
+    () =>
+      verifyCumulativeBundle(
+        Buffer.concat([built.content, Buffer.from('\n')]),
+        release,
+        pin,
+        { environment: 'production', hostname: 'moon' },
+        { commit: '1'.repeat(40), schema: '0032_browser_server_media' },
+      ),
+    /approved checksum/,
+  );
+});
+
+test(
+  'stages the exact cumulative bundle over a fragmented Linux pipe',
+  { skip: process.platform !== 'linux', timeout: 15_000 },
+  async (t) => {
+    const root = streamFixture(t);
+    const save = (name, value) => {
+      const path = join(root, name);
+      writeFileSync(path, value, { mode: 0o600 });
+      return path;
+    };
+    const hardware = Buffer.from(
+      JSON.stringify({
+        version: 2,
+        source: { commit: '5'.repeat(40) },
+        payload: 'x'.repeat(5 * 1024 * 1024),
+      }),
+    );
+    const construction = Buffer.from(
+      JSON.stringify({ sourceRevision: '6'.repeat(40), packageSha256: digest('8') }),
+    );
+    const built = buildCumulativeBundle({
+      environment: 'production',
+      hostname: 'moon',
+      baselineCommit: '1'.repeat(40),
+      baselineSchema: '0032_browser_server_media',
+      release: 'B5g4',
+      qualification: save('qualification-input.json', bytes),
+      hardware: save('hardware-input.json', hardware),
+      construction: save('construction-input.json', construction),
+    });
+    const release = releaseDescriptor({
+      ...descriptor,
+      release: 'B5g4',
+      cumulativeBundle: built.approval,
+    });
+    const releasePath = save('release.json', JSON.stringify(release));
+    const pinPath = save('pin.json', JSON.stringify(pin));
+    const output = join(root, 'staged');
+    const helper = fileURLToPath(new URL('../bin/deployment.mjs', import.meta.url));
+    mkdirSync(output, { mode: 0o700 });
+    const preload = save(
+      'nonblocking.mjs',
+      `
+        import { readFileSync } from 'node:fs';
+        process.stdin.resume();
+        process.stdin.pause();
+        const flags = parseInt(/flags:\\s+(\\d+)/.exec(readFileSync('/proc/self/fdinfo/0', 'utf8'))[1], 8);
+        if (!(flags & 0o4000)) throw new Error('Expected nonblocking input');
+        console.error('nonblocking stdin ready');
+      `,
+    );
+    const child = spawn(
+      process.execPath,
+      [
+        '--import',
+        preload,
+        helper,
+        'cumulative-bundle',
+        releasePath,
+        '-',
+        pinPath,
+        'production',
+        'moon',
+        '1'.repeat(40),
+        '0032_browser_server_media',
+        output,
+      ],
+      { stdio: ['pipe', 'ignore', 'pipe'] },
+    );
+    t.after(() => {
+      if (child.exitCode === null) child.kill();
+    });
+    let diagnostics = '';
+    child.stderr.setEncoding('utf8');
+    child.stderr.on('data', (text) => {
+      diagnostics += text;
+    });
+    const closed = once(child, 'close');
+    await Promise.race([once(child.stderr, 'data'), closed]);
+    async function* fragments() {
+      await delay(50);
+      yield built.content.subarray(0, 37);
+      await delay(30);
+      for (let offset = 37; offset < built.content.length; offset += 132_379)
+        yield built.content.subarray(offset, offset + 132_379);
+    }
+    const sent = await pipeline(Readable.from(fragments()), child.stdin).then(
+      () => null,
+      (error) => error,
+    );
+    const [code, signal] = await closed;
+    assert.equal(sent, null, String(sent));
+    assert.equal(code, 0, `${signal ?? ''} ${diagnostics}`);
+    assert.deepEqual(readFileSync(join(output, 'qualification.json')), bytes);
+    assert.deepEqual(readFileSync(join(output, 'hardware-0.json')), hardware);
+    assert.deepEqual(readFileSync(join(output, 'construction-0.json')), construction);
+    assert.equal(existsSync(join(output, 'cumulative-hardware-set.json')), true);
+    assert.equal(existsSync(join(output, 'cumulative-construction-set.json')), true);
+  },
+);
+
+test('preflights missing cumulative catalog dependencies against exact planned imports', () => {
+  const sourceRevision = '7'.repeat(40);
+  const sourceTuple = `config-${'1'.repeat(20)}`;
+  const tupleId = `config-${hash(Buffer.from(`${sourceRevision}:${sourceTuple}`)).slice(0, 20)}`;
+  const firmwarePath = 'machines/pcx86/example/rom.bin';
+  const firmwareId = `firmware-${hash(Buffer.from(`${sourceRevision}:${firmwarePath}`)).slice(0, 32)}`;
+  const hardware = {
+    sourceRevision,
+    data: {
+      inventory: {
+        'hardware-configurations': [
+          {
+            id: sourceTuple,
+            normalized_profile: review.profileId,
+            firmware: [firmwarePath],
+            hdc: [{ table: 'AT', drives: [{ type: 2 }] }],
+          },
+        ],
+        'firmware-assets': [
+          {
+            path: firmwarePath,
+            original_sha256: digest('2'),
+            decoded_sha256: digest('3'),
+          },
+        ],
+        'hard-disk-geometries': [{ id: 'at-type-2' }],
+      },
+    },
+  };
+  const construction = {
+    sourceRevision,
+    data: {
+      crosswalk: [
+        {
+          definitionDigest: review.definitionDigest,
+          attach: {
+            profileId: review.profileId,
+            revision: review.revision,
+            tupleId,
+          },
+        },
+      ],
+    },
+  };
+  const planned = cumulativeImportPlan([hardware], [construction]);
+  const plannedEvidence = {
+    entries: [
+      {
+        ...review,
+        tupleId,
+        firmware: [
+          {
+            assetId: firmwareId,
+            originalSha256: digest('2'),
+            decodedSha256: digest('3'),
+          },
+        ],
+        diskTemplateId: 'at-type-2',
+      },
+    ],
+  };
+  const release = { additions: [], cumulativeBundle: { constructionFileSha256: digest('4') } };
+  const emptySnapshot = {
+    format: 'emucat.pcx86.catalog-snapshot',
+    version: 1,
+    memberships: [],
+    firmware: [],
+    disks: [],
+  };
+  assert.doesNotThrow(() => verifyCatalog(emptySnapshot, plannedEvidence, release, true, planned));
+  assert.throws(
+    () => verifyCatalog(emptySnapshot, plannedEvidence, release, true),
+    /membership does not match/,
+  );
+  assert.throws(
+    () =>
+      verifyCatalog(emptySnapshot, plannedEvidence, release, true, {
+        ...planned,
+        firmware: [],
+      }),
+    /firmware does not match/,
+  );
+  assert.throws(
+    () =>
+      verifyCatalog(emptySnapshot, plannedEvidence, release, true, {
+        ...planned,
+        disks: [],
+      }),
+    /disk does not match/,
+  );
+});
+
 test('does not follow a private package symlink', { skip: process.platform === 'win32' }, (t) => {
   const root = mkdtempSync(join(tmpdir(), 'emucat-deployment-input-'));
   t.after(() => rmSync(root, { force: true, recursive: true }));
@@ -382,4 +686,62 @@ test('a refused managed import cannot continue to qualification publication', (t
   assert.equal(result.status, 9, result.stderr);
   assert.equal(result.stderr.trim(), 'catalog_import_failed');
   assert.equal(result.stdout, '');
+});
+
+test('imports every cumulative hardware package before construction and stops on refusal', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'emucat-deployment-cumulative-import-'));
+  t.after(() => rmSync(root, { force: true, recursive: true }));
+  for (const [name, value] of [
+    ['hardware-0.json', 'hardware one'],
+    ['hardware-1.json', 'hardware two'],
+    ['construction-0.json', 'construction one'],
+  ])
+    writeFileSync(join(root, name), value);
+  for (const [name, value] of [
+    ['hardware-0.sha256', digest('1')],
+    ['hardware-1.sha256', digest('2')],
+    ['construction-0.sha256', digest('3')],
+  ])
+    writeFileSync(join(root, name), `${value}\n`);
+  const shellPath = (path) => path.replaceAll('\\', '/');
+  const helper = fileURLToPath(new URL('../bin/deployment.sh', import.meta.url));
+  const log = join(root, 'imports.log');
+  const script = `
+    set -Eeuo pipefail
+    source "$1"
+    CATALOG_STAGED=$2
+    CALL_LOG=$3
+    TARGET=fixture
+    QUALIFICATION_REQUIRED=1
+    compose_for() {
+      local arg previous='' expect='' command=''
+      for arg in "$@"; do
+        [[ $previous == --expect ]] && expect=$arg
+        case "$arg" in
+          dist/browser-library/hardware/cli.js) command=hardware ;;
+          dist/browser-construction/import-cli.js) command=construction ;;
+        esac
+        previous=$arg
+      done
+      case "$command" in
+        hardware) printf 'hardware:%s\\n' "$expect" >>"$CALL_LOG"; return 0 ;;
+        construction) printf 'construction:%s\\n' "$expect" >>"$CALL_LOG"; return 1 ;;
+        *) printf 'unexpected publication\\n' >>"$CALL_LOG"; return 0 ;;
+      esac
+    }
+    fail() { printf '%s\\n' "$1" >&2; exit 9; }
+    managed_qualification
+  `;
+  const result = spawnSync(
+    'bash',
+    ['-c', script, 'test', shellPath(helper), shellPath(root), shellPath(log)],
+    { encoding: 'utf8' },
+  );
+  if (result.error?.code === 'ENOENT') return t.skip('Bash is not installed');
+  assert.equal(result.status, 9, result.stderr);
+  assert.equal(result.stderr.trim(), 'catalog_import_failed');
+  assert.equal(
+    readFileSync(log, 'utf8'),
+    `hardware:${digest('1')}\nhardware:${digest('2')}\nconstruction:${digest('3')}\n`,
+  );
 });

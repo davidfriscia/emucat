@@ -19,7 +19,7 @@ verify_qualification_input() {
 
 forward_update() {
   local -a args=()
-  local input='' firmware_input='' arg helper
+  local input='' firmware_input='' cumulative_input='' arg helper
   while (($#)); do
     arg=$1; shift
     if [[ $arg == --qualification-package && $# -gt 0 && $1 == /* ]]; then
@@ -28,6 +28,9 @@ forward_update() {
     elif [[ $arg == --firmware-bundle && $# -gt 0 && $1 == /* ]]; then
       firmware_input=$1; shift
       args+=(--firmware-bundle /dev/fd/7)
+    elif [[ $arg == --cumulative-bundle && $# -gt 0 && $1 == /* ]]; then
+      cumulative_input=$1; shift
+      args+=(--cumulative-bundle /dev/fd/6)
     else
       args+=("$arg")
     fi
@@ -38,6 +41,14 @@ forward_update() {
       exec 7< <(runuser -u "$SUDO_USER" -- node "$helper" input "$firmware_input")
     else
       exec 7< <(deployment_helper input "$firmware_input")
+    fi
+  fi
+  if [[ -n $cumulative_input ]]; then
+    helper=$(dirname -- "$(readlink -f -- "$TOOLING/bin/emucatctl")")/deployment.mjs
+    if [[ -n ${SUDO_USER:-} ]]; then
+      exec 6< <(runuser -u "$SUDO_USER" -- node "$helper" input "$cumulative_input" cumulative)
+    else
+      exec 6< <(deployment_helper input "$cumulative_input" cumulative)
     fi
   fi
   if [[ -n $input ]]; then
@@ -253,13 +264,27 @@ managed_init() {
     else
       QUALIFICATION_REQUIRED=1
     fi
-    if [[ -n $package ]]; then QUALIFICATION_REQUIRED=1; fi
+    if [[ -n $package || -n $cumulative_bundle ]]; then QUALIFICATION_REQUIRED=1; fi
   elif [[ -n $package ]]; then
     fail qualification_descriptor_invalid "This release does not accept a qualification package"
   fi
+  if [[ -n $cumulative_bundle && -z ${QUALIFICATION[0]:-} ]]; then
+    fail cumulative_bundle_unapproved "This release does not approve a cumulative deployment bundle"
+  fi
+  if [[ -n ${QUALIFICATION[0]:-} && $QUALIFICATION_REQUIRED -eq 1 ]]; then
+    local approved_cumulative approved_integration
+    approved_cumulative=$(deployment_helper cumulative-approvals "$DESCRIPTOR") ||
+      fail qualification_descriptor_invalid "Invalid cumulative bundle descriptor"
+    approved_integration=$(deployment_helper integration-digest "$DESCRIPTOR") ||
+      fail qualification_descriptor_invalid "Invalid integration bundle descriptor"
+    if [[ -n $approved_cumulative && -z $cumulative_bundle ]]; then
+      [[ $EMUCAT_ENVIRONMENT == test && -n $approved_integration ]] ||
+        fail cumulative_bundle_required "This release requires its target-bound --cumulative-bundle"
+    fi
+  fi
   if [[ $QUALIFICATION_REQUIRED -eq 1 ]]; then
-    [[ -n $package && -n $admin ]] ||
-      fail qualification_package_required "Provide --qualification-package FILE and --admin USER; browser updates cannot publish private packages"
+    [[ ( -n $package || -n $cumulative_bundle ) && -n $admin ]] ||
+      fail qualification_package_required "Provide an approved private bundle and --admin USER; browser updates cannot publish private packages"
     [[ -n $PREVIOUS_RELEASE ]] ||
       fail qualification_catalog_mismatch "The approved package requires an installed catalog"
     [[ ! -e $CONFIG_DIR/browser-construction-runtime-pin.json &&
@@ -341,7 +366,43 @@ managed_plan() {
       fail qualification_descriptor_invalid "Invalid integration bundle descriptor"
     import_digests=$(deployment_helper catalog-imports "$DESCRIPTOR") ||
       fail qualification_descriptor_invalid "Invalid catalog import descriptor"
-    if [[ -n $combined_firmware ]]; then
+    if [[ -n $cumulative_bundle ]]; then
+      local cumulative_approvals
+      cumulative_approvals=$(deployment_helper cumulative-approvals "$DESCRIPTOR") ||
+        fail qualification_descriptor_invalid "Invalid cumulative bundle descriptor"
+      mapfile -t CUMULATIVE_APPROVALS < <(printf '%s\n' "$cumulative_approvals")
+      [[ ${#CUMULATIVE_APPROVALS[@]} -eq 4 && -n ${CUMULATIVE_APPROVALS[0]} ]] ||
+        fail qualification_descriptor_invalid "Invalid cumulative bundle approval fields"
+      CUMULATIVE_BUNDLE_SHA256=${CUMULATIVE_APPROVALS[0]}
+      CUMULATIVE_FIRMWARE_DIGEST=${CUMULATIVE_APPROVALS[3]}
+      CUMULATIVE_RELEASE=${QUALIFICATION[0]}
+      CUMULATIVE_TARGET_HOST=$(hostname -s | tr '[:upper:]' '[:lower:]')
+      CUMULATIVE_STAGED=$DEPLOYMENT_TMP/cumulative-input
+      mkdir -m 700 -- "$CUMULATIVE_STAGED"
+      if [[ $cumulative_bundle == /dev/fd/6 ]]; then
+        verify_qualification_input "Cumulative bundle does not match the approved host and baseline" \
+          cumulative-bundle "$DESCRIPTOR" - "$pin" "$EMUCAT_ENVIRONMENT" "$CUMULATIVE_TARGET_HOST" \
+          "$PREVIOUS_RELEASE" "$SCHEMA_BEFORE" "$CUMULATIVE_STAGED" <&6
+        exec 6<&-
+      else
+        verify_qualification_input "Cumulative bundle does not match the approved host and baseline" \
+          cumulative-bundle "$DESCRIPTOR" "$cumulative_bundle" "$pin" "$EMUCAT_ENVIRONMENT" \
+          "$CUMULATIVE_TARGET_HOST" "$PREVIOUS_RELEASE" "$SCHEMA_BEFORE" "$CUMULATIVE_STAGED"
+      fi
+      PACKAGE_STAGED=$CUMULATIVE_STAGED/qualification.json
+      CATALOG_IMPORT_DIGESTS=("${CUMULATIVE_APPROVALS[1]}" "${CUMULATIVE_APPROVALS[2]}")
+      if [[ -n ${CUMULATIVE_APPROVALS[1]} || -n ${CUMULATIVE_APPROVALS[2]} ]]; then
+        CATALOG_STAGED=$CUMULATIVE_STAGED
+        emit catalogImports planned "Missing hardware and construction imports before qualification"
+      fi
+      if [[ -n $CUMULATIVE_FIRMWARE_DIGEST ]]; then
+        CUMULATIVE_TARGET_ARGS=(
+          --target "$EMUCAT_ENVIRONMENT" "$CUMULATIVE_TARGET_HOST" "$PREVIOUS_RELEASE"
+          "$SCHEMA_BEFORE" "$CUMULATIVE_RELEASE"
+        )
+      fi
+      emit cumulativeBundle "$CUMULATIVE_BUNDLE_SHA256" "Bound to target, baseline and approved release"
+    elif [[ -n $combined_firmware ]]; then
       [[ $EMUCAT_ENVIRONMENT == test && -z $firmware_digest ]] ||
         fail firmware_bundle_environment "The integrated B5g bundle is for MARS and cannot be combined with a standalone firmware import"
       local firmware_approval=$source/deploy/firmware-library-bundle.json
@@ -384,7 +445,8 @@ managed_plan() {
       compose_for "$old" exec -T api node dist/browser-construction/inventory-export-cli.js \
         </dev/null >"$catalog" ||
         fail qualification_catalog_mismatch "Cannot export the installed construction catalog"
-      deployment_helper catalog "$DESCRIPTOR" "$PACKAGE_STAGED" "$pin" "$catalog" "${CATALOG_STAGED:+before-imports}" ||
+      deployment_helper catalog "$DESCRIPTOR" "$PACKAGE_STAGED" "$pin" "$catalog" \
+        "${CATALOG_STAGED:+before-imports}" "${CUMULATIVE_STAGED:-}" ||
         fail qualification_catalog_mismatch "The installed catalog differs from the approved qualification package"
       deployment_check PASS "Qualification package identity and installed catalog"
     fi
@@ -572,7 +634,7 @@ managed_restore() (
 )
 
 managed_qualification() {
-  local output reason
+  local output reason index file expected
   if [[ $QUALIFICATION_REQUIRED -eq 0 ]]; then
     if [[ -n $DESCRIPTOR ]]; then
       emit qualifications previously_verified "Receipt matches the unchanged release descriptor; no new publication"
@@ -583,14 +645,42 @@ managed_qualification() {
     return
   fi
   if [[ -n $CATALOG_STAGED ]]; then
-    compose_for "$TARGET" run --rm --no-deps -T --entrypoint node api \
-      dist/browser-library/hardware/cli.js import --expect "${CATALOG_IMPORT_DIGESTS[0]}" \
-      <"$CATALOG_STAGED/hardware.json" >/dev/null ||
-      fail catalog_import_failed "Hardware import was refused; resume with the same private bundle"
-    compose_for "$TARGET" run --rm --no-deps -T --entrypoint node api \
-      dist/browser-construction/import-cli.js --expect "${CATALOG_IMPORT_DIGESTS[1]}" \
-      <"$CATALOG_STAGED/construction.json" >/dev/null ||
-      fail catalog_import_failed "Construction import was refused; resume with the same private bundle"
+    if [[ -f $CATALOG_STAGED/hardware-0.json ]]; then
+      for ((index = 0; ; index++)); do
+        file=$CATALOG_STAGED/hardware-$index.json
+        [[ -f $file ]] || break
+        expected=$(<"$CATALOG_STAGED/hardware-$index.sha256")
+        [[ $expected =~ ^[a-f0-9]{64}$ ]] ||
+          fail catalog_import_failed "Cumulative hardware receipt is invalid"
+        compose_for "$TARGET" run --rm --no-deps -T --entrypoint node api \
+          dist/browser-library/hardware/cli.js import --expect "$expected" \
+          <"$file" >/dev/null ||
+          fail catalog_import_failed "Hardware import was refused; resume with the same private bundle"
+      done
+    elif [[ -f $CATALOG_STAGED/hardware.json ]]; then
+      compose_for "$TARGET" run --rm --no-deps -T --entrypoint node api \
+        dist/browser-library/hardware/cli.js import --expect "${CATALOG_IMPORT_DIGESTS[0]}" \
+        <"$CATALOG_STAGED/hardware.json" >/dev/null ||
+        fail catalog_import_failed "Hardware import was refused; resume with the same private bundle"
+    fi
+    if [[ -f $CATALOG_STAGED/construction-0.json ]]; then
+      for ((index = 0; ; index++)); do
+        file=$CATALOG_STAGED/construction-$index.json
+        [[ -f $file ]] || break
+        expected=$(<"$CATALOG_STAGED/construction-$index.sha256")
+        [[ $expected =~ ^[a-f0-9]{64}$ ]] ||
+          fail catalog_import_failed "Cumulative construction receipt is invalid"
+        compose_for "$TARGET" run --rm --no-deps -T --entrypoint node api \
+          dist/browser-construction/import-cli.js --expect "$expected" \
+          <"$file" >/dev/null ||
+          fail catalog_import_failed "Construction import was refused; resume with the same private bundle"
+      done
+    elif [[ -f $CATALOG_STAGED/construction.json ]]; then
+      compose_for "$TARGET" run --rm --no-deps -T --entrypoint node api \
+        dist/browser-construction/import-cli.js --expect "${CATALOG_IMPORT_DIGESTS[1]}" \
+        <"$CATALOG_STAGED/construction.json" >/dev/null ||
+        fail catalog_import_failed "Construction import was refused; resume with the same private bundle"
+    fi
     local catalog=$DEPLOYMENT_TMP/catalog-after-import.json
     compose_for "$TARGET" run --rm --no-deps -T --entrypoint node api \
       dist/browser-construction/inventory-export-cli.js </dev/null >"$catalog" ||
@@ -600,6 +690,14 @@ managed_qualification() {
       fail qualification_catalog_mismatch "The imported catalog does not match all approved scopes"
     emit catalogImports verified "Hardware and construction scope verified before publication"
     deployment_check PASS "Exact hardware and construction imports"
+  fi
+  if [[ -n $CUMULATIVE_FIRMWARE_DIGEST ]]; then
+    compose_for "$TARGET" run --rm --no-deps -T --entrypoint node api \
+      dist/firmware/bundle-cli.js import --expect "$CUMULATIVE_FIRMWARE_DIGEST" \
+      "${CUMULATIVE_TARGET_ARGS[@]}" <"$CUMULATIVE_STAGED/firmware.json" >/dev/null ||
+      fail firmware_import_failed "Cumulative firmware reconciliation failed; resume with the same bundle"
+    emit firmwareImport "$CUMULATIVE_FIRMWARE_DIGEST" "Target-bound Firmware Library reconciliation completed"
+    deployment_check PASS "Firmware Library reconciliation for the approved target"
   fi
   if ! output=$(
     { printf '%s\n' "$ADMIN_PASSWORD"; cat -- "$PACKAGE_STAGED"; } |

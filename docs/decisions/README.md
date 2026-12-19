@@ -82,5 +82,6 @@ file for a new decision. To change one, add a new record that supersedes it.
 | [0075](0075-filesystem-software-library.md)                     | Filesystem-backed private Software Library and separate content backups        |
 | [0076](0076-generated-browser-hardware-and-firmware-library.md) | Emulator-neutral firmware and private generated PCx86 construction             |
 | [0077](0077-generated-browser-hardware-revisions.md)            | Immutable generated PCx86 revisions with stable compatible disk identity       |
+| [0078](0078-target-bound-cumulative-deployment-bundles.md)      | One target-bound private bundle per approved managed deployment                |
 
 [tech-licensing]: 0071-separate-technical-development-and-licensing.md

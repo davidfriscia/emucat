@@ -903,7 +903,7 @@ Usage: emucatctl <command> [options]
   check-update [--json]   Fetch the configured branch and report whether an update is available.
   update [--yes] [--expect COMMIT]
          [--qualification-package FILE --admin USER] [--password-stdin]
-         [--firmware-bundle FILE]
+         [--firmware-bundle FILE | --cumulative-bundle FILE]
          [--restore-image mariadb:VERSION] [--allow-infrastructure] [--persistent-storage-change]
          [--resume OPERATION]
                           Deploy the approved tip; sudo refreshes the installed CLI from that commit.
@@ -991,14 +991,21 @@ JSON
 cmd_update() {
   local expect='' yes=0 requested_by="cli:${SUDO_USER:-${USER:-unknown}}" source current started
   local package='' admin='' password_stdin=0 restore_image='' allow_infrastructure=0 persistent_change=0
+  local cumulative_bundle=''
+  local CATALOG_STAGED=''
   local resume='' requested_operation='' target_descriptor='' observed=''
   local firmware_bundle='' firmware_digest='' firmware_descriptor=''
+  local CUMULATIVE_STAGED='' CUMULATIVE_BUNDLE_SHA256='' CUMULATIVE_FIRMWARE_DIGEST=''
+  local CUMULATIVE_RELEASE='' CUMULATIVE_TARGET_HOST=''
   local MANAGED=0 MAINTENANCE=0 QUALIFICATION_REQUIRED=0 SCHEMA_BEFORE='' SCHEMA_EXPECTED=''
   local RESUME_EVENTS='' DESCRIPTOR='' PACKAGE_STAGED='' DEPLOYMENT_TMP='' ADMIN_PASSWORD=''
   local -a QUALIFICATION=()
+  local -a CATALOG_IMPORT_DIGESTS=()
+  local -a CUMULATIVE_TARGET_ARGS=()
+  local -a CUMULATIVE_APPROVALS=()
   while (($#)); do
     case $1 in
-      --expect|--operation|--requested-by|--qualification-package|--firmware-bundle|--admin|--restore-image|--resume)
+      --expect|--operation|--requested-by|--qualification-package|--firmware-bundle|--cumulative-bundle|--admin|--restore-image|--resume)
         if [[ $1 == --expect ]]; then
           [[ ${2:-} =~ $COMMIT_RE ]] || abort "--expect must be a full lowercase commit ID"
         else
@@ -1010,6 +1017,7 @@ cmd_update() {
           --requested-by) requested_by=$2 ;;
           --qualification-package) package=$2 ;;
           --firmware-bundle) firmware_bundle=$2 ;;
+          --cumulative-bundle) cumulative_bundle=$2 ;;
           --admin) admin=$2 ;;
           --restore-image) restore_image=$2 ;;
           --resume) resume=$2 ;;
@@ -1029,6 +1037,10 @@ cmd_update() {
   [[ $password_stdin == 0 || $yes == 1 ]] || abort "--password-stdin requires --yes"
   [[ -z $package || $package == /* ]] || abort "--qualification-package requires an absolute path"
   [[ -z $firmware_bundle || $firmware_bundle == /* ]] || abort "--firmware-bundle requires an absolute path"
+  [[ -z $cumulative_bundle || $cumulative_bundle == /* ]] ||
+    abort "--cumulative-bundle requires an absolute path"
+  [[ -z $cumulative_bundle || ( -z $package && -z $firmware_bundle ) ]] ||
+    abort "--cumulative-bundle cannot be combined with standalone package options"
   requested_by=${requested_by//[^A-Za-z0-9._:-]/_}
   requested_by=${requested_by:0:64}
   start_operation "$requested_by"
@@ -1110,7 +1122,8 @@ cmd_update() {
     managed_init "$current" "$requested_operation" "$target_descriptor"
   else
     guard_pending_deployment
-    [[ -z $package && -z $firmware_bundle && -z $resume && -z $restore_image && $allow_infrastructure == 0 && $persistent_change == 0 ]] ||
+    [[ -z $package && -z $firmware_bundle && -z $cumulative_bundle && -z $resume &&
+      -z $restore_image && $allow_infrastructure == 0 && $persistent_change == 0 ]] ||
       fail tooling_update_required "The target does not support managed updates"
     [[ $yes -eq 1 || -n $requested_operation ]] ||
       confirm "Deploy $TARGET to $EMUCAT_ENVIRONMENT? The application may be briefly unavailable."
@@ -1137,13 +1150,15 @@ cmd_update() {
   source=$BUILDS/$TARGET
   export_source "$TARGET" "$source" || fail fetch_failed "Cannot export commit $TARGET"
   if [[ $MANAGED == 1 ]]; then managed_plan "$source" "$PREVIOUS_RELEASE"; fi
+  local firmware_plan_digest=$firmware_digest
+  [[ -z $CUMULATIVE_BUNDLE_SHA256 ]] || firmware_plan_digest="cumulative:$CUMULATIVE_BUNDLE_SHA256"
   if [[ -n $RESUME_EVENTS ]]; then
     local previous_firmware
     previous_firmware=$(event_value "$RESUME_EVENTS" firmwareImportPlanned)
-    [[ $previous_firmware == "$firmware_digest" ]] ||
-      fail firmware_bundle_changed "A resumed update must use the same reviewed firmware bundle"
+    [[ $previous_firmware == "$firmware_plan_digest" ]] ||
+      fail firmware_bundle_changed "A resumed update must use the same reviewed private bundle"
   fi
-  [[ -z $firmware_digest ]] || emit firmwareImportPlanned "$firmware_digest"
+  [[ -z $firmware_plan_digest ]] || emit firmwareImportPlanned "$firmware_plan_digest"
 
   stage building "API and web images"
   local builder=(docker build)
@@ -1191,6 +1206,26 @@ cmd_update() {
     compose_for "$TARGET" run --rm --no-deps -T api node dist/firmware/bundle-cli.js verify --expect "$firmware_digest" \
       <"$DEPLOYMENT_TMP/firmware.json" ||
       fail firmware_bundle_invalid "The target API rejected the private firmware bundle before maintenance"
+  fi
+  if [[ -n $CATALOG_STAGED ]]; then
+    if [[ -f $CATALOG_STAGED/hardware.json ]]; then
+      compose_for "$TARGET" run --rm --no-deps -T --entrypoint node api \
+        dist/browser-library/hardware/cli.js verify --expect "${CATALOG_IMPORT_DIGESTS[0]}" \
+        <"$CATALOG_STAGED/hardware.json" ||
+        fail catalog_import_invalid "The target API rejected the hardware package before maintenance"
+    fi
+    if [[ -f $CATALOG_STAGED/construction.json ]]; then
+      compose_for "$TARGET" run --rm --no-deps -T --entrypoint node api \
+        dist/browser-construction/import-cli.js verify --expect "${CATALOG_IMPORT_DIGESTS[1]}" \
+        <"$CATALOG_STAGED/construction.json" ||
+        fail catalog_import_invalid "The target API rejected the construction package before maintenance"
+    fi
+  fi
+  if [[ -n $CUMULATIVE_FIRMWARE_DIGEST ]]; then
+    compose_for "$TARGET" run --rm --no-deps -T --entrypoint node api \
+      dist/firmware/bundle-cli.js verify --expect "$CUMULATIVE_FIRMWARE_DIGEST" \
+      "${CUMULATIVE_TARGET_ARGS[@]}" <"$CUMULATIVE_STAGED/firmware.json" ||
+      fail firmware_bundle_invalid "The target API rejected the cumulative firmware bundle before maintenance"
   fi
   if [[ -f $source/apps/api/migrations/0035_firmware_library.sql ]]; then
     compose_for "$TARGET" run --rm --no-deps -T --entrypoint node api -e \
