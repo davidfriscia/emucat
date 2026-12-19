@@ -25,6 +25,54 @@ It includes the exact final 44 ABI 3 qualification scopes, three missing hardwar
 5. After promotion, fetch the exact candidate from `main` on MOON's configured repository mirror. Create a private `git archive` work directory for that SHA and run `sudo <workdir>/deploy/bin/emucatctl install` from it. This refreshes candidate tooling and provisions the missing empty `/opt/emucat/software-library` marker directory and `/opt/emucat/firmware-inbox`; confirm it leaves existing bindings and data directories unchanged. This tooling install is not an application deployment.
 6. Confirm `emucatctl check`, migration ledger/checksums, `status --json`, disk headroom, origins, flags and mount ownership match the census. Stop if anything differs. The old ABI 2 and ABI 3 runtime artifacts remain available.
 
+## Prepare flags and candidate tooling
+
+Back up only the current protected app.env, then idempotently set the three approved flags. This does not restart the currently running API:
+
+```bash
+set -Eeuo pipefail
+STAMP=$(date -u +%Y%m%dT%H%M%SZ)
+APP_ENV=/opt/emucat/config/app.env
+BACKUP=/opt/emucat/backups/app.env-pre-b5g4-$STAMP
+sudo install -o root -g emucat-deploy -m 0640 -- "$APP_ENV" "$BACKUP"
+for key in FIRMWARE_LIBRARY_ENABLED HARDWARE_CONFIGURATION_ENABLED GENERATED_BROWSER_EXECUTION_ENABLED; do
+  count=$(sudo awk -v key="$key" 'index($0,key"=")==1 { n++ } END { print n+0 }' "$APP_ENV")
+  if [[ $count -gt 1 ]]; then echo "Duplicate $key in app.env" >&2; exit 1; fi
+  if [[ $count -eq 1 ]]; then
+    sudo sed -i "s/^$key=.*/$key=true/" "$APP_ENV"
+  else
+    printf '%s=true\n' "$key" | sudo tee -a "$APP_ENV" >/dev/null
+  fi
+done
+sudo chown --reference="$BACKUP" "$APP_ENV"
+sudo chmod --reference="$BACKUP" "$APP_ENV"
+for key in FIRMWARE_LIBRARY_ENABLED HARDWARE_CONFIGURATION_ENABLED GENERATED_BROWSER_EXECUTION_ENABLED; do
+  sudo grep -Fx "$key=true" "$APP_ENV" >/dev/null
+done
+```
+
+After the owner promotes and verifies `$Candidate`, install the candidate tooling without deploying the application:
+
+```bash
+set -Eeuo pipefail
+Candidate='<40-character-final-candidate-SHA>'
+REPO=/opt/emucat/repo.git
+sudo -u emucat-deploy git --git-dir="$REPO" fetch --no-tags origin \
+  +refs/heads/main:refs/remotes/origin/main
+Observed=$(sudo -u emucat-deploy git --git-dir="$REPO" rev-parse refs/remotes/origin/main)
+[[ $Observed == "$Candidate" ]] || { echo 'main is not the approved candidate' >&2; exit 1; }
+Work=$(sudo mktemp -d /opt/emucat/state/tooling-bootstrap.XXXXXXXX)
+trap 'sudo rm -rf -- "$Work"' EXIT
+sudo -u emucat-deploy git --git-dir="$REPO" archive "$Candidate" |
+  sudo tar -xf - -C "$Work"
+sudo "$Work/deploy/bin/emucatctl" install
+sudo rm -rf -- "$Work"
+trap - EXIT
+sudo /opt/emucat/tooling/bin/emucatctl check
+```
+
+`install` creates the missing empty software-library directory/marker and firmware-inbox path. It must not alter existing media, notes, browser-media or repository bindings. Confirm the paths and ownership with `emucatctl check` and the read-only filesystem census fields before proceeding.
+
 ## Transfer the single private bundle
 
 From PowerShell on the owner workstation, replace `$Moon` only if using the already-approved WireGuard destination. SSH must use the existing owner key and strict host-key checking; no credentials are collected by this procedure.
@@ -79,7 +127,7 @@ printf '%s\n' "$AdminPassword" |
 unset AdminPassword
 ```
 
-Do not add `--persistent-storage-change`: MOON already has Server persistence enabled. The production plan detects `0034` and requires the MariaDB restore image; `--allow-infrastructure` acknowledges only the reviewed candidate infrastructure/mount changes. The CLI must confirm the bundle target, baseline, schema, package hashes, catalog dependencies, firmware identities and exact qualification scopes before maintenance. Run the command once. On interruption or uncertain output, inspect `status`, the operation report and checkpoint first; resume only with the same operation ID, candidate and bundle as instructed by `emucatctl`.
+Do not add `--persistent-storage-change`: migration `0034` already makes the plan identify the one-time legacy Software Library reset as storage-impacting, while the Server persistence feature remains enabled and unchanged. That option is not a substitute for the owner acknowledgment in the preconditions. The production plan requires the matching MariaDB restore image; `--allow-infrastructure` acknowledges only the reviewed candidate infrastructure/mount changes. The CLI must confirm the bundle target, baseline, schema, package hashes, catalog dependencies, firmware identities and exact qualification scopes before maintenance. Run the command once. On interruption or uncertain output, inspect `status`, the operation report and checkpoint first; resume only with the same operation ID, candidate and bundle as instructed by `emucatctl`.
 
 After success, verify the report's installed/running SHA equals `$Candidate`, schema is `0040_generated_hardware_revisions`, all 44 R2 scopes are verified (16 Experimental, 28 Validated), firmware/catalog imports succeeded, restore verification is true, and API/web/runtime health is green. Confirm ABI 2, native VM IDs/data, screenshots, notes, repositories and storage remain intact. Then complete the concise [production acceptance checklist](07-production-acceptance-checklist.md). Keep the matched checkpoint, previous app release and both prior runtime artifacts until the owner closes recovery.
 

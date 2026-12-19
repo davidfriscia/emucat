@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from 'react';
 import { BrandMark } from './Brand';
 import type { Tag } from '@emucat/contracts';
 import { VmImage } from './Catalog';
@@ -19,6 +27,11 @@ export function useModalDialog(
   initialFocus: RefObject<HTMLElement | null>,
   onClose: () => void,
 ): void {
+  const onCloseRef = useRef(onClose);
+  useLayoutEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
+
   // Once only: anything re-rendering the dialog must not take the focus away.
   useEffect(() => {
     (initialFocus.current ?? dialog.current)?.focus();
@@ -42,7 +55,7 @@ export function useModalDialog(
       if (event.key === 'Escape' && event.defaultPrevented) return;
       if (event.key === 'Escape') {
         event.preventDefault();
-        onClose();
+        onCloseRef.current();
         return;
       }
       if (event.key !== 'Tab' || !dialog.current) return;
@@ -68,7 +81,7 @@ export function useModalDialog(
       document.removeEventListener('keydown', onKey);
       openDialogs.splice(openDialogs.indexOf(token), 1);
     };
-  }, [dialog, onClose]);
+  }, [dialog]);
 }
 
 /** One screenshot in a gallery, whoever is allowed to see it. */

@@ -13,7 +13,7 @@ project=${6:?unique disposable compose project required}
 [[ $root == /var/lib/docker/volumes/emucat-cumulative-*/_data &&
   $baseline =~ ^[0-9a-f]{40}$ && $target =~ ^[0-9a-f]{40}$ &&
   $environment =~ ^[a-z0-9-]+$ && $host =~ ^[a-z0-9-]+$ &&
-  $project =~ ^emucat-cumulative-[a-z0-9-]+$ && ! -e $root/source.git ]]
+  $project =~ ^emucat-cumulative-[a-z0-9-]+$ && ${#project} -le 32 && ! -e $root/source.git ]]
 for input in baseline-hardware.json baseline-construction.json cumulative-bundle.json moon-census.txt; do
   [[ -r /inputs/$input ]] || { echo "Missing /inputs/$input" >&2; exit 1; }
 done
@@ -23,7 +23,7 @@ db=$project-db
 dbhost=$(ip -4 addr show docker0 | awk '/inet / {split($2,a,"/"); print a[1]; exit}')
 [[ $dbhost =~ ^172\.[0-9.]+$ ]] || { echo "Cannot identify Docker bridge gateway" >&2; exit 1; }
 dbport=35635
-for port in 35625 35626 35627 "$dbport" 4443; do
+for port in 35625 35626 35627 "$dbport" 443; do
   [[ -z $(ss -H -ltn "sport = :$port") ]] ||
     { echo "Disposable rehearsal port $port is already in use" >&2; exit 1; }
 done
@@ -52,6 +52,9 @@ groupadd --gid 1412 emucat-socket
 usermod --append --groups emucat-socket,"$socket_group" node
 groupadd --gid 1413 browserowner
 useradd --uid 1413 --gid browserowner --no-create-home --shell /usr/sbin/nologin browserowner
+groupadd --gid 1414 owner
+useradd --uid 1414 --gid owner --no-create-home --shell /usr/sbin/nologin owner
+runuser -u owner -- test -r /inputs/cumulative-bundle.json
 
 real_docker=$(command -v docker)
 mv "$real_docker" "${real_docker}.real"
@@ -80,6 +83,8 @@ mkdir -p "$root"/{config/repository-ssh,state/{builds,browser-runtimes,operation
 chmod 0755 "$root" "$root"/{tooling,tooling/bin,data,run}
 chown -R root:root "$root/config"
 chmod 0750 "$root/config"
+chown root:emucat-socket "$root/run"
+chmod 0770 "$root/run"
 chown -R node:node "$root/state" "$root/backups" "$root/releases"
 chown -R 1413:1413 "$root/data"
 
@@ -115,7 +120,7 @@ verify_migration_checksums() {
     const directory=process.argv[1];
     for (const file of (await readdir(directory)).filter(x=>x.endsWith(".sql")).sort()) {
       const sql=(await readFile(join(directory,file),"utf8")).replaceAll("\r\n","\n");
-      console.log(`${file.slice(0,4)}\t${createHash("sha256").update(sql).digest("hex")}`);
+      console.log(`${file.slice(0,-4)}\t${createHash("sha256").update(sql).digest("hex")}`);
     }
   ' "$directory")
   actual=$(db_sql -BN -e 'SELECT version, checksum FROM schema_migrations WHERE finished_at IS NOT NULL ORDER BY version')
@@ -159,9 +164,9 @@ BROWSER_SERVER_PERSISTENCE_ENABLED=true
 FIRMWARE_LIBRARY_ENABLED=true
 HARDWARE_CONFIGURATION_ENABLED=true
 GENERATED_BROWSER_EXECUTION_ENABLED=true
-PUBLIC_ORIGIN=https://app.cumulative.invalid:4443
-BROWSER_RUNTIME_ORIGIN=https://abi2.cumulative.invalid:4443
-BROWSER_CONSTRUCTION_RUNTIME_ORIGIN=https://abi3.cumulative.invalid:4443
+PUBLIC_ORIGIN=https://app.cumulative.invalid
+BROWSER_RUNTIME_ORIGIN=https://abi2.cumulative.invalid
+BROWSER_CONSTRUCTION_RUNTIME_ORIGIN=https://abi3.cumulative.invalid
 SETUP_TOKEN=$setup_token
 EOF
 random_hex >"$root/config/deployer.token"
@@ -192,7 +197,7 @@ createServer({ cert: readFileSync(process.argv[2]), key: readFileSync(process.ar
     (response) => { res.writeHead(response.statusCode, response.headers); response.pipe(res); });
   upstream.on('error', () => res.writeHead(502).end());
   req.pipe(upstream);
-}).listen(4443, '127.0.0.1');
+}).listen(443, '127.0.0.1');
 EOF
 printf '\n127.0.0.1 app.cumulative.invalid abi2.cumulative.invalid abi3.cumulative.invalid\n' >>/etc/hosts
 export CURL_CA_BUNDLE=$root/state/tls.crt
@@ -204,6 +209,7 @@ stage=$(mktemp -d)
 git --git-dir="$root/source.git" archive "$baseline" | tar -xf - -C "$stage"
 EMUCAT_DEPLOY_CONFIG=$root/config/deploy.env "$stage/deploy/bin/emucatctl" install
 ctl=$root/tooling/bin/emucatctl
+export EMUCAT_DEPLOY_CONFIG=$root/config/deploy.env
 [[ -x $ctl ]]
 "$ctl" update --yes --expect "$baseline"
 test "$(db_sql -BN -e 'SELECT version FROM schema_migrations WHERE finished_at IS NOT NULL ORDER BY version DESC LIMIT 1')" = 0032_browser_server_media
@@ -213,10 +219,68 @@ hardware_sha=$(sha256sum /inputs/baseline-hardware.json | cut -d' ' -f1)
 construction_sha=$(node -p 'require("/inputs/baseline-construction.json").packageSha256')
 "$ctl" import-browser-library --expect "$hardware_sha" </inputs/baseline-hardware.json
 "$ctl" import-browser-construction --expect "$construction_sha" </inputs/baseline-construction.json
+for pair in \
+  'browser_hardware_profiles:81' \
+  'browser_hardware_revisions:84' \
+  'browser_hardware_tuples:130' \
+  'browser_hardware_revision_tuples:133' \
+  'browser_disk_templates:72' \
+  'browser_machine_construction_definitions:88' \
+  'browser_hardware_membership_construction:85' \
+  'browser_hardware_construction_asset_uses:225'; do
+  table=${pair%%:*}
+  expected=${pair#*:}
+  actual=$(db_sql -BN -e "SELECT COUNT(*) FROM $table")
+  [[ $actual == "$expected" ]] || {
+    echo "Census baseline mismatch for $table: expected $expected, found $actual" >&2
+    exit 1
+  }
+done
+# The importer creates new revisions as drafts; restore their censused lifecycle states in this fixture.
+node --input-type=module -e '
+  import { readFileSync } from "node:fs";
+  const text=readFileSync("/inputs/moon-census.txt","utf8");
+  const marker="## Read-only database census\n";
+  const start=text.indexOf(marker)+marker.length, end=text.indexOf("\n## Filesystem metadata",start);
+  const rows=JSON.parse(text.slice(start,end)).hardwareRevisions.rows;
+  if(rows.length!==84||rows.some(r=>!/^profile-[a-f0-9]{20}$/.test(r.profileId)||
+      !Number.isInteger(r.revision)||!["draft","published"].includes(r.state)))
+    throw Error("Unexpected censused hardware revision baseline");
+  const values=rows.map(r=>`(${JSON.stringify(r.profileId)},${r.revision},${JSON.stringify(r.state)})`).join(",\n");
+  const quote=String.fromCharCode(39);
+  process.stdout.write(`CREATE TEMPORARY TABLE census_revision_state (
+    profile_id VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    revision INT NOT NULL, state VARCHAR(9) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    PRIMARY KEY (profile_id,revision)
+  );
+  INSERT INTO census_revision_state VALUES ${values};
+  UPDATE browser_hardware_revisions r
+    JOIN census_revision_state c ON c.profile_id=r.profile_id AND c.revision=r.revision
+    SET r.state=${quote}published${quote}
+    WHERE c.state=${quote}published${quote} AND r.state=${quote}draft${quote};
+  SELECT IF(
+    (SELECT COUNT(*) FROM browser_hardware_revisions)=84 AND
+    (SELECT COUNT(*) FROM census_revision_state)=84 AND
+    (SELECT COUNT(*) FROM browser_hardware_revisions r
+      JOIN census_revision_state c ON c.profile_id=r.profile_id AND c.revision=r.revision
+      WHERE BINARY r.state=BINARY c.state)=84,
+    ${quote}ok${quote},${quote}mismatch${quote});
+  `);
+' >"$root/state/census-revision-states.sql"
+[[ $(db_sql -BN <"$root/state/census-revision-states.sql") == ok ]] ||
+  { echo 'Synthetic baseline revision lifecycle states differ from the MOON census' >&2; exit 1; }
+IFS=$'\t' read -r first_profile first_revision first_tuple first_digest < <(
+  node -e 'const b=require("/inputs/cumulative-bundle.json");const q=JSON.parse(Buffer.from(b.qualification,"base64"));const e=q.entries[0];process.stdout.write([e.profileId,e.revision,e.tupleId,e.definitionDigest].join("\t")+"\n")'
+)
+first_catalog_state=$(db_sql -BN -e "SELECT CONCAT(r.state,':',COALESCE(LOWER(HEX(c.definition_digest)),'missing')) FROM browser_hardware_revisions r JOIN browser_hardware_revision_tuples rt ON rt.profile_id=r.profile_id AND rt.revision=r.revision LEFT JOIN browser_hardware_membership_construction c ON c.profile_id=rt.profile_id AND c.revision=rt.revision AND c.tuple_id=rt.tuple_id WHERE rt.profile_id='$first_profile' AND rt.revision=$first_revision AND rt.tuple_id='$first_tuple'")
+printf 'Baseline qualification scope: %s/%s/%s %s\n' \
+  "$first_profile" "$first_revision" "$first_tuple" "$first_catalog_state"
+[[ $first_catalog_state == "published:$first_digest" ]] ||
+  { echo 'Synthetic baseline does not match the censused first qualification scope' >&2; exit 1; }
 
 admin_password=$(random_hex)
 setup_response=$(ADMIN_PASSWORD=$admin_password SETUP_TOKEN=$setup_token node --input-type=module -e '
-  const origin="https://app.cumulative.invalid:4443";
+  const origin="https://app.cumulative.invalid";
   const res=await fetch("http://127.0.0.1:35625/api/v1/setup",{method:"POST",
     headers:{origin,"content-type":"application/json"},
     body:JSON.stringify({username:"owner",displayName:"Disposable owner",password:process.env.ADMIN_PASSWORD,
@@ -234,6 +298,37 @@ db_sql -e "INSERT INTO repositories (id,name,kind) VALUES ('$repo_id','Synthetic
   INSERT INTO agents (id,name) VALUES ('$agent_id','Synthetic agent');
   INSERT INTO virtual_machines (emulator_type,vm_name) VALUES
     ('86box','Synthetic 86Box'),('qemu','Synthetic QEMU'),('virtualbox','Synthetic VirtualBox');"
+screenshot_id=$(random_uuid)
+screenshot_info=$(docker exec --env "SCREENSHOT_ID=$screenshot_id" "$project-api-1" \
+  node --input-type=module -e '
+    import { createHash } from "node:crypto";
+    import { mkdir, writeFile } from "node:fs/promises";
+    import sharp from "sharp";
+    const id=process.env.SCREENSHOT_ID;
+    if(!/^[0-9a-f-]{36}$/.test(id))throw Error("Invalid synthetic screenshot ID");
+    const original=await sharp({create:{width:1,height:1,channels:3,background:"#cc0000"}}).png().toBuffer();
+    const jpeg=await sharp(original).jpeg({quality:80}).toBuffer();
+    const thumbnail=await sharp(original).resize(1,1).jpeg({quality:70}).toBuffer();
+    const sha=createHash("sha256").update(original).digest("hex");
+    for(const dir of ["originals","full","thumbnails"])await mkdir(`/data/storage/${dir}`,{recursive:true});
+    await Promise.all([
+      writeFile(`/data/storage/originals/${sha}.png`,original),
+      writeFile(`/data/storage/full/${sha}.jpg`,jpeg),
+      writeFile(`/data/storage/thumbnails/${sha}.jpg`,thumbnail),
+    ]);
+    process.stdout.write(JSON.stringify({sha256:sha,bytes:original.length}));
+  ')
+screenshot_sha=$(node -e 'process.stdout.write(JSON.parse(process.argv[1]).sha256)' "$screenshot_info")
+screenshot_bytes=$(node -e 'process.stdout.write(String(JSON.parse(process.argv[1]).bytes))' "$screenshot_info")
+db_sql -e "INSERT INTO vm_media
+  (id,emulator_type,vm_name,visibility,is_main,sort_order,original_filename,original_sha256,
+   original_size_bytes,original_key,original_mime,jpeg_key,thumbnail_key,width_px,height_px)
+  VALUES ('$screenshot_id','86box','Synthetic 86Box','private',FALSE,1,
+   'screenshots/cumulative.png','$screenshot_sha',$screenshot_bytes,
+   'originals/$screenshot_sha.png','image/png','full/$screenshot_sha.jpg',
+   'thumbnails/$screenshot_sha.jpg',1,1);"
+test "$(db_sql -BN -e "SELECT COUNT(*) FROM vm_media WHERE id='$screenshot_id' AND original_sha256='$screenshot_sha'")" = 1
+test "$(sha256sum "$root/data/media/originals/$screenshot_sha.png" | cut -d' ' -f1)" = "$screenshot_sha"
 
 OWNER_ID="$owner_id" node --input-type=module -e '
   import { readFileSync } from "node:fs";
@@ -273,7 +368,7 @@ floppy_sha=$(ADMIN_PASSWORD=$admin_password SETUP_RESPONSE=$setup_response MEDIA
   const save={media:{kind:"personal-floppy",id:process.env.MEDIA_ID,label:"Synthetic floppy",
     chs:[40,2,9,512],provenance:{kind:"blank"}},sha256:sha,expected:null,attempt:crypto.randomUUID()};
   const res=await fetch(`http://127.0.0.1:35625/api/v1/browser/personal-media/${process.env.MEDIA_ID}`,
-    {method:"PUT",headers:{origin:"https://app.cumulative.invalid:4443",cookie,"x-csrf-token":csrfToken,
+    {method:"PUT",headers:{origin:"https://app.cumulative.invalid",cookie,"x-csrf-token":csrfToken,
       "content-type":"application/octet-stream","x-emucat-media-save":Buffer.from(JSON.stringify(save)).toString("base64url")},
       body:bytes});
   if(!res.ok)throw Error(`Floppy save failed: ${res.status}`);
@@ -284,7 +379,8 @@ test "$(db_sql -BN -e 'SELECT COUNT(*) FROM browser_construction_qualification_r
 test "$(db_sql -BN -e 'SELECT COUNT(*) FROM browser_vm_construction_binding')" = 1
 
 candidate_stage=$(mktemp -d)
-git --git-dir="$root/source.git" update-ref refs/heads/main "$target" "$baseline"
+runuser -u node -- git --git-dir="$root/source.git" update-ref refs/heads/main "$target" "$baseline"
+[[ $(runuser -u node -- git --git-dir="$root/source.git" rev-parse refs/heads/main) == "$target" ]]
 git --git-dir="$root/source.git" archive "$target" | tar -xf - -C "$candidate_stage"
 EMUCAT_DEPLOY_CONFIG=$root/config/deploy.env "$candidate_stage/deploy/bin/emucatctl" install
 ctl=$root/tooling/bin/emucatctl
@@ -292,18 +388,24 @@ grep -q -- '--cumulative-bundle' "$ctl"
 printf '%s\n' "$admin_password" |
   SUDO_USER=owner "$ctl" update --yes --expect "$target" --admin owner --password-stdin \
     --cumulative-bundle /inputs/cumulative-bundle.json --restore-image mariadb:10.11.14 \
-    --allow-infrastructure --persistent-storage-change
+    --allow-infrastructure
 
 test "$(db_sql -BN -e 'SELECT version FROM schema_migrations WHERE finished_at IS NOT NULL ORDER BY version DESC LIMIT 1')" = 0040_generated_hardware_revisions
 verify_migration_checksums "$candidate_stage/apps/api/migrations"
 test "$(db_sql -BN -e 'SELECT COUNT(*) FROM browser_construction_qualification_reviews')" = 64
 test "$(db_sql -BN -e "SELECT COUNT(*) FROM browser_construction_qualification_reviews WHERE archive_digest=UNHEX('c0786cc3333b10fbb2d10d599cd952272dafcf67c5f786386fa01310d830048c')")" = 44
 test "$(db_sql -BN -e 'SELECT COUNT(*) FROM browser_vm_construction_binding')" = 1
+test "$(db_sql -BN -e "SELECT COUNT(*) FROM vm_media WHERE id='$screenshot_id' AND original_sha256='$screenshot_sha'")" = 1
 test "$(db_sql -BN -e "SELECT COUNT(*) FROM virtual_machines WHERE vm_name LIKE 'Synthetic %'")" = 4
-test "$(db_sql -BN -e 'SELECT COUNT(*) FROM firmware_library_assets')" -gt 0
+test "$(db_sql -BN -e 'SELECT COUNT(*) FROM firmware_library_assets')" = 17
+test "$(db_sql -BN -e 'SELECT COUNT(*) FROM firmware_library_representations')" = 17
+test "$(db_sql -BN -e 'SELECT COUNT(*) FROM firmware_library_sources')" = 19
 test "$(find "$root/data/browser-media/persistent/committed" -name '*.raw' -exec sha256sum {} \; | cut -d' ' -f1)" = "$floppy_sha"
 grep -qx 'Synthetic deployment fixture' "$root/data/media/cumulative-fixture.txt"
 grep -qx 'Synthetic note fixture' "$root/data/notes/qemu/cumulative-fixture.md"
+test "$(sha256sum "$root/data/media/originals/$screenshot_sha.png" | cut -d' ' -f1)" = "$screenshot_sha"
+test -s "$root/data/media/full/$screenshot_sha.jpg"
+test -s "$root/data/media/thumbnails/$screenshot_sha.jpg"
 
 operation=$(node -p 'require(process.argv[1]).operationId' "$root/state/current-release.json")
 "$ctl" deployment-report "$operation" | node -e '
@@ -342,9 +444,13 @@ verify_migration_checksums "$stage/apps/api/migrations"
 test "$(db_sql -BN -e 'SELECT version FROM schema_migrations WHERE finished_at IS NOT NULL ORDER BY version DESC LIMIT 1')" = 0032_browser_server_media
 test "$(db_sql -BN -e 'SELECT COUNT(*) FROM browser_construction_qualification_reviews')" = 20
 test "$(db_sql -BN -e 'SELECT COUNT(*) FROM browser_vm_construction_binding')" = 1
+test "$(db_sql -BN -e "SELECT COUNT(*) FROM vm_media WHERE id='$screenshot_id' AND original_sha256='$screenshot_sha'")" = 1
 test "$(db_sql -BN -e "SELECT COUNT(*) FROM virtual_machines WHERE vm_name LIKE 'Synthetic %'")" = 4
 test "$(find "$root/data/browser-media/persistent/committed" -name '*.raw' -exec sha256sum {} \; | cut -d' ' -f1)" = "$floppy_sha"
 grep -qx 'Synthetic deployment fixture' "$root/data/media/cumulative-fixture.txt"
 grep -qx 'Synthetic note fixture' "$root/data/notes/qemu/cumulative-fixture.md"
+test "$(sha256sum "$root/data/media/originals/$screenshot_sha.png" | cut -d' ' -f1)" = "$screenshot_sha"
+test -s "$root/data/media/full/$screenshot_sha.jpg"
+test -s "$root/data/media/thumbnails/$screenshot_sha.jpg"
 "$ctl" status
 printf 'Managed cumulative update, exact 44-scope publication, matched restore and 0032 rollback passed.\n'

@@ -1,28 +1,48 @@
 # Merge and Release Promotion Runbook
 
-**Owner-only action.** This is a prepared fast-forward procedure, not authorization to change `main`. Do not run until all release gates are closed, the owner has accepted the exact candidate on MARS, and the final candidate SHA is unchanged.
+**Owner-only action.** The current task prepares and publishes a verified candidate to `develop`; it does not merge or push `main`. Promotion must remain a fast-forward and must use the exact candidate SHA after owner acceptance on MARS.
 
-## Current identities
+## Verified branch and deployment baseline
 
-The fetched values are:
+At the initial remote comparison, `origin/main` was `48b5590cadd23375e7c94631b277669144c8b98e`; `origin/develop` was `d48fa952093aedef44cec7a1c3bf9ffe8da1deb4`; merge-base was the main SHA; `git rev-list --left-right --count origin/main...origin/develop` returned `0 60`. The current local candidate includes this consolidation work and is validated separately in the [cumulative validation report](04-cumulative-upgrade-validation.md).
 
-```text
-main baseline: 48b5590cadd23375e7c94631b277669144c8b98e
-develop candidate: d48fa952093aedef44cec7a1c3bf9ffe8da1deb4
-merge-base: 48b5590cadd23375e7c94631b277669144c8b98e
-origin/main...origin/develop: 0 60
+MOON's actual installed release is older: `b8961a58b64de734e4868b9a0b0b90353682af09`, schema `0032_browser_server_media`, MariaDB `10.11.14-MariaDB-0ubuntu0.24.04.1`. The private package binds to this installed SHA, not to the current main SHA. The candidate must remain a descendant of the current remote main and target exact candidate SHA when the package is applied.
+
+## Publish the validated candidate to develop
+
+Run after every code/documentation change is committed and all final gates pass. This publishes only `develop`; it does not change `main`:
+
+```powershell
+$Candidate = (git rev-parse HEAD).Trim()
+if ($Candidate -notmatch '^[0-9a-f]{40}$') { throw 'HEAD is not a full commit SHA' }
+git fetch origin main develop
+if ($LASTEXITCODE -ne 0) { throw 'Fetch failed; do not publish' }
+$Main = (git rev-parse origin/main).Trim()
+$Develop = (git rev-parse origin/develop).Trim()
+git merge-base --is-ancestor $Main $Candidate
+if ($LASTEXITCODE -ne 0) { throw 'Candidate is not a fast-forward descendant of main' }
+git merge-base --is-ancestor $Develop $Candidate
+if ($LASTEXITCODE -ne 0) { throw 'Remote develop is not an ancestor; inspect before publishing' }
+$RemoteDevelop = (git ls-remote origin refs/heads/develop).Split()[0]
+if ($RemoteDevelop -cne $Develop) { throw 'Remote develop moved; fetch and reassess' }
+git push origin "${Candidate}:refs/heads/develop"
+if ($LASTEXITCODE -ne 0) { throw 'Develop publication failed; inspect refs before retrying' }
+git fetch origin develop
+if ($LASTEXITCODE -ne 0 -or (git rev-parse origin/develop).Trim() -cne $Candidate) {
+  throw 'Remote develop does not equal the validated candidate'
+}
+Write-Output "Validated develop candidate: $Candidate"
 ```
 
-These are verified remote Git refs, not a live MOON release attestation. Main is an ancestor of develop, so promotion requires no merge commit. If additional application/tooling changes are made, install and owner-verify the new exact develop SHA on MARS before promoting it; then replace `$Candidate` below and rerun all gates.
+Do not force-push, reset, rebase or rewrite published history. If the remote branch moved or a push result is uncertain, inspect `git ls-remote` and stop; do not retry blindly.
 
-## Owner promotion commands
+## Owner-only main promotion
 
-Run in the EmuCat checkout from PowerShell after the owner has recorded MARS acceptance and approved promotion:
+After publication, the owner must install and functionally accept the exact candidate on MARS. Only then may the owner promote it. The command block below is deliberately separate and is not authorized by this assessment:
 
 ```powershell
 $Baseline = '48b5590cadd23375e7c94631b277669144c8b98e'
-$Candidate = 'd48fa952093aedef44cec7a1c3bf9ffe8da1deb4'
-
+$Candidate = '<exact validated SHA printed by the develop publication step>'
 git fetch origin main develop
 if ($LASTEXITCODE -ne 0) { throw 'Fetch failed; do not promote' }
 if ((git rev-parse origin/main).Trim() -cne $Baseline) { throw 'main moved; reassess before promotion' }
@@ -32,7 +52,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Candidate is not a fast-forward of main' }
 $RemoteMain = (git ls-remote origin refs/heads/main).Split()[0]
 if ($RemoteMain -cne $Baseline) { throw 'Remote main moved; stop and reassess' }
 
-# Owner-approved fast-forward only. No force option; server rejects a concurrent non-fast-forward.
+# Requires the owner's explicit approval; no merge commit or force option.
 git push origin "${Candidate}:refs/heads/main"
 if ($LASTEXITCODE -ne 0) { throw 'Promotion push failed; inspect refs before retrying' }
 git fetch origin main
@@ -41,17 +61,13 @@ if ($LASTEXITCODE -ne 0 -or (git rev-parse origin/main).Trim() -cne $Candidate) 
 }
 ```
 
-Do not use `git merge`, force-push, reset, rebase or a mutable `develop` name in the push command. The exact candidate SHA is the ref being promoted. A failed or uncertain push is not permission to retry blindly; inspect `git ls-remote` and stop if main is no longer the baseline or exact candidate.
+## Release order and stop conditions
 
-## Release order
+1. Complete final candidate gates and publish the exact SHA to `develop`.
+2. Owner installs that SHA on MARS and records functional acceptance.
+3. Owner acknowledges migration `0034` will reset an empty legacy MOON Software Library (0 records/assets/bytes) and approves the maintenance window.
+4. Owner performs the guarded fast-forward promotion above.
+5. Confirm remote `main` equals the approved candidate and follow the single MOON cumulative update in [the deployment runbook](06-moon-deployment-runbook.md), with the fixed private bundle checksum and installed baseline.
+6. Preserve previous application/runtime artifacts and the matched checkpoint through owner production acceptance and the agreed recovery period.
 
-1. Owner runs the read-only census script on MOON and doubu1 and resolves the blocking data/package questions.
-2. Build and verify the single target-correct MOON package; record its exact byte length and SHA-256. Complete the populated `0032`→`0040` MariaDB 10.11.14 managed update/restore rehearsal using the exact candidate.
-3. If any code/tooling changes are required, publish them on develop, rerun affected checks and request owner installation/acceptance of that exact SHA on MARS.
-4. Record owner approval; execute the guarded fast-forward commands above.
-5. Confirm remote `main` equals the candidate SHA, then use the exact same SHA/package pair for MOON deployment. Do not select `main` tip again by branch name after approval.
-6. Preserve prior releases and both runtime artifacts through production acceptance and the agreed recovery period.
-
-## Stop conditions
-
-Stop without pushing if main/develop moved, MARS does not run the exact candidate, the live migration ledger differs from expected, a package digest or target does not match, catalog reconciliation is incomplete, a required test failed/skipped without disposition, or a software-library data decision is outstanding.
+Do not promote if main/develop moved, MARS does not run the exact candidate, a required final-candidate gate failed or was skipped without disposition, the census/preflight baseline differs, a package digest/target is wrong, catalog reconciliation is incomplete, or the owner has not acknowledged the empty legacy library reset. No main promotion or MOON deployment has been performed by this work.
