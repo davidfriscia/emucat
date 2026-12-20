@@ -64,7 +64,7 @@ if ($LASTEXITCODE -ne 0 -or (git rev-parse origin/main).Trim() -cne $Candidate) 
 ## Release order and stop conditions
 
 1. Complete final candidate gates and publish the exact SHA to `develop`.
-2. Owner installs that SHA on MARS and records functional acceptance. If MARS already has the verified B5g.4 qualification receipt and identical runtime pin, the production-only bundle does not invalidate that receipt. The owner uses the ordinary `sudo /opt/emucat/tooling/bin/emucatctl update --yes --expect "$Candidate"` on MARS (where `Candidate` is set to the validated SHA), without transferring any MOON inputs.
+2. Owner installs that SHA on MARS and records functional acceptance. If MARS already has the verified B5g.4 qualification receipt and identical runtime pin, the production-only bundle does not invalidate that receipt. Use `sudo /opt/emucat/tooling/bin/emucatctl update --yes --expect "$Candidate" --allow-infrastructure` (where `Candidate` is the validated SHA). The override acknowledges the reviewed API Docker verify-stage change; it does not require a separate deployment or any MOON inputs.
 3. Owner acknowledges migration `0034` will reset an empty legacy MOON Software Library (0 records/assets/bytes) and approves the maintenance window.
 4. Owner performs the guarded fast-forward promotion above.
 5. Confirm remote `main` equals the approved candidate and follow the single MOON cumulative update in [the deployment runbook](06-moon-deployment-runbook.md), with the fixed private bundle checksum and installed baseline.

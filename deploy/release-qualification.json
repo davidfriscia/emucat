@@ -5,12 +5,7 @@
   "revisionImpactSha256": "edbd550661a3bf66d50e16b4b67e58e44c5e805c8350f18e63cf2ff6f4eeb1e3",
   "experimental": 16,
   "validated": 28,
-  "additions": [
-    "profile-6035f0f34b14e396c98a/1/config-9a0ae2bc1b7e47cab38d",
-    "profile-66b7656e4ef34c6683fb/1/config-0a9c22d99c887f08c521",
-    "profile-8f522536ab989c834b4d/1/config-b2d8fe534dbf274e52ee",
-    "profile-e2012c756fd1cfed29e6/1/config-c76dc7fc3c82e2871e39"
-  ],
+  "additions": [],
   "integrationBundle": {
     "sha256": "6ead81f095ed9eb6885d46c37012ab3656bf697e25c06798fd034c99df857cbe",
     "firmwareSha256": "ef62268cf288891cfce1e050f99eb78d55fe989348327a18c695cf93b67521c9"
@@ -21,6 +16,12 @@
     "hostname": "moon",
     "baselineCommit": "b8961a58b64de734e4868b9a0b0b90353682af09",
     "baselineSchema": "0032_browser_server_media",
+    "existingDraftScopes": [
+      "profile-6035f0f34b14e396c98a/1/config-9a0ae2bc1b7e47cab38d",
+      "profile-66b7656e4ef34c6683fb/1/config-0a9c22d99c887f08c521",
+      "profile-8f522536ab989c834b4d/1/config-b2d8fe534dbf274e52ee",
+      "profile-e2012c756fd1cfed29e6/1/config-c76dc7fc3c82e2871e39"
+    ],
     "hardwareSha256": "40f72dddaa3f98d19dc5843edc30bfcc9b20426c91fb128f1eb39afd3e8c2cc5",
     "constructionFileSha256": "98260fb66f5b4f3e9e21c1a1d1b8edd8f1186098b985339cd2c5ccf300f68b42",
     "constructionSha256": "15724e695277640dbd03a22c60863c79fa9974bd014fd2876f9ce3235843b522",

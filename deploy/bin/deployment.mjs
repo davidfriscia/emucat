@@ -91,6 +91,7 @@ export function releaseDescriptor(value) {
     integrationBundle,
     cumulativeBundle,
   } = value;
+  const existingDraftScopes = cumulativeBundle?.existingDraftScopes;
   requireCheck(
     Object.keys(value).length ===
       7 +
@@ -127,7 +128,12 @@ export function releaseDescriptor(value) {
       (cumulativeBundle === undefined ||
         (catalogImports === undefined &&
           object(cumulativeBundle) &&
-          Object.keys(cumulativeBundle).length === 9 &&
+          Object.keys(cumulativeBundle).length === 9 + Number(existingDraftScopes !== undefined) &&
+          (existingDraftScopes === undefined ||
+            (Array.isArray(existingDraftScopes) &&
+              existingDraftScopes.length <= experimental + validated &&
+              existingDraftScopes.every(validScope) &&
+              new Set(existingDraftScopes).size === existingDraftScopes.length)) &&
           digest(cumulativeBundle.sha256) &&
           ['test', 'production'].includes(cumulativeBundle.environment) &&
           typeof cumulativeBundle.hostname === 'string' &&
@@ -646,7 +652,10 @@ export function verifyPackage(bytes, release, pin) {
       new Set(p.entries.map(scope)).size === p.entries.length &&
       p.entries.filter(({ level }) => level === 'L2').length === release.experimental &&
       p.entries.filter(({ level }) => level === 'L3').length === release.validated &&
-      release.additions.every((id) => p.entries.some((e) => scope(e) === id && e.level === 'L3')),
+      release.additions.every((id) => p.entries.some((e) => scope(e) === id && e.level === 'L3')) &&
+      (release.cumulativeBundle?.existingDraftScopes ?? []).every((id) =>
+        p.entries.some((entry) => scope(entry) === id),
+      ),
     'Qualification package does not match the release, runtime pin or approved scopes',
   );
   return p;
@@ -677,6 +686,7 @@ export function verifyCatalog(
   );
   const members = new Map(snapshot.memberships.map((item) => [scope(item), item]));
   const additions = new Set(release.additions);
+  const existingDrafts = new Set(release.cumulativeBundle?.existingDraftScopes ?? []);
   const matchesImport = (entry) =>
     plannedImports?.memberships.get(scope(entry)) === entry.definitionDigest &&
     plannedImports.tupleProfiles.get(entry.tupleId) === entry.profileId;
@@ -684,7 +694,12 @@ export function verifyCatalog(
   const approvedDraftRevisions = new Set(
     plannedImports
       ? evidence.entries
-          .filter((entry) => additions.has(scope(entry)) || matchesImport(entry))
+          .filter(
+            (entry) =>
+              additions.has(scope(entry)) ||
+              existingDrafts.has(scope(entry)) ||
+              matchesImport(entry),
+          )
           .map(revisionKey)
       : [],
   );

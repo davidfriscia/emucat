@@ -36,12 +36,19 @@ the application update service.
 ```
 
 Every included component is SHA-256-bound in the `cumulativeBundle` section of
-`deploy/release-qualification.json`. Its exact keys are `sha256`, `environment`, `hostname`,
+`deploy/release-qualification.json`. Its required keys are `sha256`, `environment`, `hostname`,
 `baselineCommit`, `baselineSchema`, `hardwareSha256`, `constructionFileSha256`,
 `constructionSha256`, and `firmwareSha256`. Absent optional components use `null` for both their
 payload and digest fields. Construction packages are bound both by their raw file hash and their
 verified internal package receipt. Qualification data remains pinned by the existing
 `packageSha256`, runtime pin, scope counts and revision-impact fields.
+
+An optional `existingDraftScopes` list in this target approval names evidence scopes already present
+as drafts on the reviewed target baseline. Each listed scope must be in the pinned qualification
+package and its installed membership must match the expected digest (unless an exact import supplies
+it). The scope list is an approval in the candidate descriptor, not a component of the private
+bundle; do not copy it to the shared `additions` field. A production-only approval does not
+invalidate the receipt for an unchanged runtime and verified qualification package on a test host.
 
 The Firmware Library package version 2 retains the existing entry validation and adds the exact
 target object `{ environment, hostname, baselineCommit, baselineSchema, release }`. An empty

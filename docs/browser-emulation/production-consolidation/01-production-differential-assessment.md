@@ -1,6 +1,6 @@
 # B5g.4 Production Differential Assessment
 
-**Disposition: owner acceptance required; no live deployment authorized.** The owner census is complete, the MOON-specific cumulative package has been assembled, and a disposable MariaDB 10.11.14 managed-update rehearsal is in progress. The production data and configuration decisions below are based on the private owner census, not historical report values. No live host was contacted or changed by this assessment.
+**Disposition: owner acceptance required; no live deployment authorized.** The census, MOON-specific cumulative bundle and disposable MariaDB 10.11.14 managed update and matched rollback are documented here. The production data and configuration decisions below are based on the private owner census, not historical report values. No live host was contacted or changed by this assessment.
 
 ## Release identities
 

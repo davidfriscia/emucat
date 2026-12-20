@@ -75,19 +75,36 @@ test('a production-only bundle does not invalidate the test qualification receip
     constructionFileSha256: digest('2'),
     constructionSha256: digest('3'),
     firmwareSha256: null,
+    existingDraftScopes: descriptor.additions,
   };
-  const target = { ...descriptor, cumulativeBundle };
-  assert.equal(matchesTestQualificationReceipt(descriptor, target), true);
+  const receipt = { ...descriptor, additions: [] };
+  const target = { ...receipt, cumulativeBundle };
+  assert.equal(matchesTestQualificationReceipt(receipt, target), true);
   assert.equal(
-    matchesTestQualificationReceipt(descriptor, { ...target, revisionImpactSha256: digest('0') }),
+    matchesTestQualificationReceipt(receipt, { ...target, revisionImpactSha256: digest('0') }),
     false,
   );
   assert.equal(
-    matchesTestQualificationReceipt(descriptor, {
+    matchesTestQualificationReceipt(receipt, {
       ...target,
       cumulativeBundle: { ...cumulativeBundle, environment: 'test' },
     }),
     false,
+  );
+  assert.throws(
+    () =>
+      verifyPackage(
+        bytes,
+        releaseDescriptor({
+          ...target,
+          cumulativeBundle: {
+            ...cumulativeBundle,
+            existingDraftScopes: [`${review.profileId}/2/${review.tupleId}`],
+          },
+        }),
+        pin,
+      ),
+    /approved scopes/,
   );
 });
 
@@ -694,8 +711,15 @@ test('preflights missing cumulative catalog dependencies against exact planned i
     ),
   );
   const releaseRevision = {
-    additions: [`${review.profileId}/${review.revision}/${tupleId}`],
+    additions: [],
+    cumulativeBundle: {
+      existingDraftScopes: [`${review.profileId}/${review.revision}/${tupleId}`],
+    },
   };
+  assert.throws(
+    () => verifyCatalog(importedSnapshot, importedEvidence, releaseRevision),
+    /membership does not match/,
+  );
   assert.deepEqual(
     verifyCatalog(importedSnapshot, importedEvidence, releaseRevision, false, {
       ...planned,

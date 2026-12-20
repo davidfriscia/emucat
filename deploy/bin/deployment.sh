@@ -440,7 +440,8 @@ managed_plan() {
       verify_qualification_input "Qualification package does not match the approved descriptor and runtime" \
         package "$DESCRIPTOR" "$package" "$pin" >"$PACKAGE_STAGED"
     fi
-    local catalog=$DEPLOYMENT_TMP/catalog.json
+    local catalog=$DEPLOYMENT_TMP/catalog.json catalog_phase=''
+    if [[ -n $CATALOG_STAGED || -n $CUMULATIVE_STAGED ]]; then catalog_phase=before-imports; fi
     if [[ -n $RESUME_EVENTS ]]; then
       # After maintenance began the running API may be stopped, and the source schema may have changed.
       deployment_check SKIP "Resume uses the prior catalog preflight and repeats the authoritative dry run"
@@ -449,7 +450,7 @@ managed_plan() {
         </dev/null >"$catalog" ||
         fail qualification_catalog_mismatch "Cannot export the installed construction catalog"
       deployment_helper catalog "$DESCRIPTOR" "$PACKAGE_STAGED" "$pin" "$catalog" \
-        "${CATALOG_STAGED:+before-imports}" "${CUMULATIVE_STAGED:-}" ||
+        "$catalog_phase" "${CUMULATIVE_STAGED:-}" ||
         fail qualification_catalog_mismatch "The installed catalog differs from the approved qualification package"
       deployment_check PASS "Qualification package identity and installed catalog"
     fi
@@ -467,7 +468,9 @@ managed_plan() {
   say "Database schema:    ${SCHEMA_BEFORE:-empty} -> $SCHEMA_EXPECTED"
   say "Runtime ABI 2:      $abi2"
   say "Runtime ABI 3:      $abi3"
-  if [[ $QUALIFICATION_REQUIRED -eq 1 ]]; then
+  if [[ -n $CUMULATIVE_STAGED ]]; then
+    say "Qualifications:     $((${QUALIFICATION[3]} + ${QUALIFICATION[4]})) exact final scopes (target-bound catalog)"
+  elif [[ $QUALIFICATION_REQUIRED -eq 1 ]]; then
     say "Qualifications:     $((${QUALIFICATION[3]} + ${QUALIFICATION[4]} - ${#QUALIFICATION[@]} + 5)) retained scopes, $((${#QUALIFICATION[@]} - 5)) added"
   else
     say "Qualifications:     No publication required"

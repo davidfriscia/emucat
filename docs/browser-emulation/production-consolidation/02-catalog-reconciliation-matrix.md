@@ -40,10 +40,10 @@ The census comparison resolves the final R2 scopes into three groups:
 | Baseline state                                                            | Scopes | Required treatment                                                                                                                                               |
 | ------------------------------------------------------------------------- | -----: | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Existing `published` revision with the exact required construction digest |     20 | Keep the existing immutable revision and membership unchanged.                                                                                                   |
-| Existing `draft` revision with the exact required construction digest     |      4 | Keep the existing revision and membership; these are the release descriptor's four explicit additions and must be included in final publication.                 |
+| Existing `draft` revision with the exact required construction digest     |      4 | Keep the revision and membership. These are approved only for the MOON bundle under `existingDraftScopes`, not as shared release additions for MARS.             |
 | Required membership absent from the baseline                              |     20 | Supply through the three cumulative construction packages, after the corresponding hardware imports; accept only the exact expected tuple and definition digest. |
 
-Thus 20 of the final 44 scopes are already published in MOON, four are present but draft, and 20 require missing catalog memberships. The deployment-plan summary `40 retained scopes, 4 added` describes the release qualification descriptor (`experimental + validated`, minus its four release-level additions); it is not a count of rows already installed on MOON. The managed preflight must validate the exact catalog state before import, and the final operation must verify all 44 R2 review scopes without changing historical ABI 3 reviews.
+Thus 20 of the final 44 scopes are already published in MOON, four are present but draft, and 20 require missing catalog memberships. The cumulative deployment plan reports 44 final scopes, not 44 new catalog memberships. The managed preflight validates the exact catalog state before import; publication verifies all 44 R2 review scopes without changing historical ABI 3 reviews.
 
 ## Runtime and qualification scope
 
