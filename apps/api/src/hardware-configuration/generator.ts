@@ -26,10 +26,12 @@ import {
   availableRoutes,
   compatibleDisplaySeeds,
   displayOf,
+  eligibleFirmwareAlternatives,
   firmwareRoute,
   isDisplayComponent,
   part,
   resolveSeed,
+  sourceHardwareChoices,
 } from './catalog.js';
 import type { HardwareSeed } from './seeds.js';
 
@@ -106,11 +108,11 @@ export async function listApprovedHardwareFirmware(
       return [id, { assetId: id, name, vendor, version }] as const;
     }),
   );
-  for (const { assetId, sourcePath } of builtIn) {
-    if (!labels.has(assetId))
+  for (const { assetId, sourcePath, label } of builtIn) {
+    if (label || !labels.has(assetId))
       labels.set(assetId, {
         assetId,
-        name: sourcePath.split('/').at(-1)!,
+        name: label ?? sourcePath.split('/').at(-1)!,
         vendor: null,
         version: null,
       });
@@ -140,6 +142,20 @@ function compose(intent: HardwareIntent, seed: HardwareSeed, issues: Issue[]) {
   const board = part(graph, 'chipset')!;
   const bus = part(graph, 'bus')!;
   const cpu = part(graph, 'cpu')!;
+  if (seed.sourceHardware) {
+    const source = sourceHardwareChoices(seed);
+    if (intent.cpu && (intent.cpu.model !== source.cpu.model || intent.cpu.hz !== source.cpu.hz))
+      issue('source_cpu_fixed', 'This recipe requires its source CPU and clock', cpu.id);
+    if (intent.keyboard && intent.keyboard !== source.keyboard)
+      issue('source_keyboard_fixed', 'This recipe requires its source keyboard', board.id);
+    if (intent.conventionalKiB !== undefined || intent.extendedKiB !== undefined)
+      issue('source_ram_fixed', 'This recipe uses the source memory map', board.id);
+    if (
+      intent.floppyDrives &&
+      canonicalPcx86Json(intent.floppyDrives) !== canonicalPcx86Json(source.floppy)
+    )
+      issue('source_floppy_fixed', 'This recipe requires its source floppy bays', board.id);
+  }
   let assets = seed.firmware.map((asset) => ({ asset, origin: seed }));
   if (!videoSeed) {
     issue('display_not_supported', 'No compatible display route for this board recipe', board.id);
@@ -317,6 +333,18 @@ export async function previewHardware(
       message: 'The selected hardware no longer has these firmware uses',
       components: extras,
     });
+  const alternatives = eligibleFirmwareAlternatives(seed, graph);
+  for (const alternative of alternatives) {
+    if (
+      !alternative.videoMemoryBytes ||
+      chosen.get(alternative.use.id)?.assetId !== alternative.assetId
+    )
+      continue;
+    const rom = graph.find(({ id }) => id === alternative.use.consumer);
+    const video = rom?.type === 'rom' && graph.find(({ id }) => id === rom.notify?.video);
+    if (!video || video.type !== 'video') throw new Error('Alternative display consumer missing');
+    video.memoryBytes = alternative.videoMemoryBytes;
+  }
   const capabilities = pcx86RequiredCapabilities(graph);
   const structural = validatePcx86Graph({
     components: graph,
@@ -373,9 +401,12 @@ export async function previewHardware(
         }
         if (
           normalized.sha256 !== asset.use.decoded.sha256 &&
-          !availableRoutes(seed).some(
+          !availableRoutes(seed, false).some(
             (route) =>
               route.route === mapping.route && route.asset.use.decoded.sha256 === normalized.sha256,
+          ) &&
+          !alternatives.some(
+            (item) => item.use.id === asset.use.id && item.use.decoded.sha256 === normalized.sha256,
           )
         ) {
           const [approved] = await pool.execute<RowDataPacket[]>(

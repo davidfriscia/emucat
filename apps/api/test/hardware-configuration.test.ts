@@ -16,7 +16,13 @@ import { verifyConstructionRuntime } from '../src/browser-workbench/construction
 import { verifyFirmwareBundle } from '../src/firmware/bundle.js';
 import { ingestFirmware, verifyFirmwareRepresentation } from '../src/firmware/library.js';
 import { restoreBrowserFixture } from '../e2e/browser-persistence-restore.js';
-import { part, resolveSeed, seeds } from '../src/hardware-configuration/catalog.js';
+import {
+  availableRoutes,
+  eligibleFirmwareAlternatives,
+  part,
+  resolveSeed,
+  seeds,
+} from '../src/hardware-configuration/catalog.js';
 import { TestClient, startBrowserApp } from './browser-app.js';
 
 const endpoint = '/admin/hardware-configuration';
@@ -27,6 +33,43 @@ const privateBundle = process.env.EMUCAT_FIRMWARE_TEST_BUNDLE;
 const restoreContainer = process.env.EMUCAT_FIRMWARE_TEST_RESTORE_CONTAINER;
 
 describe('hardware configuration API', () => {
+  it('keeps the original 6300 graph and preserves separate M24 firmware attribution', () => {
+    const att = resolveSeed({ id: 'att-6300', revision: 1 })!;
+    const m24 = resolveSeed({ id: 'olivetti-m24', revision: 1 })!;
+    expect(m24.components).toEqual(att.components);
+    const bios = (seed: typeof att) => seed.firmware.find(({ use }) => use.role === 'bios')!;
+    expect(bios(m24)).toMatchObject({
+      assetId: bios(att).assetId,
+      originalSha256: bios(att).originalSha256,
+      sourcePath: 'machines/pcx86/olivetti/m24/rom/BIOS-143.json5',
+    });
+    expect(bios(att).sourcePath).toBe('machines/pcx86/att/6300/rom/BIOS-143.json5');
+    const lte = resolveSeed({ id: 'compaq-lte286', revision: 1 })!;
+    const labels = (seed: typeof lte) => availableRoutes(seed).map(({ asset }) => asset.label);
+    expect(labels(lte)).not.toContain('COMPAQ DeskPro 386 Rev K.2');
+    expect(labels(resolveSeed({ id: 'deskpro-ega', revision: 1 })!)).not.toContain(
+      'COMPAQ DeskPro 386 Rev K.2',
+    );
+    const deskproVga = resolveSeed({ id: 'deskpro-vga', revision: 1 })!;
+    expect(labels(deskproVga)).toContain('COMPAQ DeskPro 386 Rev K.2');
+    const changed = structuredClone(deskproVga.components);
+    part(changed, 'ram')!.length -= 128 * 1024;
+    expect(eligibleFirmwareAlternatives(deskproVga, changed)).toEqual([]);
+    const deskproEga = resolveSeed({ id: 'deskpro-ega', revision: 1 })!;
+    expect(eligibleFirmwareAlternatives(deskproEga, deskproEga.components)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          label: expect.stringContaining('Rev B'),
+          videoMemoryBytes: 262144,
+        }),
+        expect.objectContaining({
+          label: expect.stringContaining('Rev G'),
+          videoMemoryBytes: 262144,
+        }),
+      ]),
+    );
+  });
+
   it('keeps the original recipe addressable and separates two evidenced IBM 5150 models', () => {
     const old = resolveSeed({ id: 'ibm-pc-cga', revision: 1 })!;
     const single = resolveSeed({ id: 'ibm-pc-cga-1981', revision: 1 })!;
@@ -89,6 +132,24 @@ describe('hardware configuration API', () => {
           expect.objectContaining({ code: 'firmware_representation_unavailable' }),
         ]),
       });
+      const incompatible = await client.request({
+        method: 'POST',
+        url: `${endpoint}/preview`,
+        payload: {
+          recipe: { id: 'olivetti-m24', revision: 1 },
+          cpu: { model: 8088, hz: 4_772_727 },
+          display: 'ega',
+        },
+      });
+      expect(incompatible.statusCode, incompatible.body).toBe(200);
+      expect(hardwarePreview.parse(incompatible.json())).toMatchObject({
+        status: 'unsupported',
+        definition: null,
+        issues: expect.arrayContaining([
+          expect.objectContaining({ code: 'source_cpu_fixed' }),
+          expect.objectContaining({ code: 'display_not_supported' }),
+        ]),
+      });
     } finally {
       await app.close();
     }
@@ -143,7 +204,7 @@ describe('hardware configuration API', () => {
           expect(response.statusCode, response.body).toBe(200);
           return hardwarePreview.parse(response.json());
         };
-        for (const seed of seeds) {
+        for (const seed of seeds.filter(({ sourceHardware }) => !sourceHardware)) {
           const projected = await preview({ recipe: { id: seed.id, revision: 1 } });
           if (
             part(seed.components, 'fdc')!.slots.some(({ capacityKiB }) => capacityKiB === 180) &&

@@ -147,3 +147,100 @@ export async function hasDiagnosticPattern(
   }
   return true;
 }
+
+/** Enter a standard BIOS mode, confirm its mode number, then draw two distinct pixel blocks. */
+export function graphicsDiagnostic(mode: 0x06 | 0x10 | 0x13) {
+  const image = Buffer.alloc(360 * 1024);
+  image.set([0xeb, 0x3c, 0x90]);
+  image.write('EMUCAT  ', 3, 'ascii');
+  image.set([0, 2, 2, 1, 0, 2, 112, 0, 0xd0, 2, 0xfd, 2, 0, 9, 0, 2, 0], 11);
+  image.set(
+    [
+      0xfa,
+      0x31,
+      0xc0,
+      0x8e,
+      0xd0,
+      0xbc,
+      0x00,
+      0x7c,
+      0xfb,
+      0xb8,
+      mode,
+      0x00,
+      0xcd,
+      0x10,
+      0xb4,
+      0x0f,
+      0xcd,
+      0x10,
+      0x24,
+      0x7f,
+      0x3c,
+      mode,
+      0x75,
+      0x27,
+      0x31,
+      0xdb,
+      0xba,
+      0x10,
+      0x00, // Page 0; y = 16
+      0xb9,
+      0x10,
+      0x00, // x = 16
+      0xb8,
+      mode === 0x06 ? 1 : 15,
+      0x0c,
+      0xcd,
+      0x10,
+      0x41,
+      0x83,
+      0xf9,
+      0x30,
+      0x72,
+      0xf5, // Draw x = 16..47
+      0xb9,
+      0x40,
+      0x00,
+      0xb8,
+      mode === 0x06 ? 1 : 15,
+      0x0c,
+      0xcd,
+      0x10,
+      0x41,
+      0x83,
+      0xf9,
+      0x60,
+      0x72,
+      0xf5, // Draw x = 64..95
+      0x42,
+      0x83,
+      0xfa,
+      0x30,
+      0x72,
+      0xde, // Repeat for y = 16..47
+      0xfb,
+      0xf4,
+      0xeb,
+      0xfd,
+    ],
+    62,
+  );
+  image.set([0x55, 0xaa], 510);
+  return image;
+}
+
+export async function hasGraphicsPattern(png: Buffer, mode: 0x06 | 0x10 | 0x13) {
+  const { data, info } = await sharp(png)
+    .greyscale()
+    .removeAlpha()
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  const width = mode === 0x13 ? 320 : 640;
+  const height = mode === 0x10 ? 350 : 200;
+  const at = (x: number, y: number) =>
+    data[
+      Math.floor((y * info.height) / height) * info.width + Math.floor((x * info.width) / width)
+    ]!;
+  return at(28, 27) > 100 && at(76, 27) > 100 && at(54, 27) < 30 && at(28, 54) < 30;
+}

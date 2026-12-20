@@ -123,6 +123,7 @@ export async function installAndBootReferenceDos(
     abi3?: boolean;
     marker?: string;
     resumeSetup?: boolean;
+    resumeDiagnostic?: RegExp;
     saveLocal?: boolean;
     saveServer?: boolean;
     personalMedia?: boolean;
@@ -132,6 +133,7 @@ export async function installAndBootReferenceDos(
     hybridHdd?: boolean;
     readExisting?: { personalFloppy: boolean; floppyMarker?: string };
     bootFloppyOnly?: boolean;
+    writableBootFloppy?: boolean;
     crossVm?: boolean;
     reuseFloppy?: { original: string; updated?: string };
     device?:
@@ -255,11 +257,19 @@ export async function installAndBootReferenceDos(
       return;
     }
     if (options.resumeSetup) {
+      const resume = new RegExp(
+        [resumeSetupPrompt.source, options.resumeDiagnostic?.source].filter(Boolean).join('|'),
+        'i',
+      );
       const startup = await waitForScreen(
         `${drive} date or firmware setup prompt`,
-        new RegExp(`Enter new date|${resumeSetupPrompt.source}`, 'i'),
+        new RegExp(`Enter new date|${resume.source}`, 'i'),
       );
-      if (resumeSetupPrompt.test(startup) && !/Enter new date/i.test(startup)) {
+      if (resume.test(startup) && !/Enter new date/i.test(startup)) {
+        if (options.resumeDiagnostic?.test(startup))
+          console.log(
+            `Reference DOS ${machine}: resume at the explicit firmware diagnostic prompt`,
+          );
         await display.focus();
         await press('F1');
         await waitForScreen(`${drive} date prompt after F1`, /Enter new date/i);
@@ -501,6 +511,12 @@ export async function installAndBootReferenceDos(
     observe('firstGuestPromptMs', bootedAt);
     await command('ver');
     await waitForScreen('PC-DOS 3.30', /DOS Version\s+3[.,]30[\s\S]*A>\s*$/i);
+    if (options.writableBootFloppy) {
+      await command(`echo ${marker}>b5g.txt`);
+      await waitForScreen('writable A: prompt', /A>\s*$/i);
+      await command('type b5g.txt');
+      await waitForScreen('floppy read after write', new RegExp(`^\\s*${marker}\\s*$`, 'im'));
+    }
     if (options.bootFloppyOnly) return;
     if (options.companion720) {
       await command('dir B:');

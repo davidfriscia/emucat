@@ -1,0 +1,387 @@
+{
+  "revision": 1,
+  "sourceRevision": "6fd4c0cb3b56316fbb25bdc6faac2012150f88f1",
+  "profileSha256": "84b4a14f13772417559701f3ffe4fdd3ec166b3d00d8d6df8eb610b65facb1d6",
+  "seeds": [
+    {
+      "id": "compaq-portable",
+      "kind": "historical",
+      "name": "COMPAQ Portable · Rev C · VDU · 128 KiB",
+      "evidence": {
+        "revision": "6fd4c0cb3b56316fbb25bdc6faac2012150f88f1",
+        "root": "machines/pcx86/compaq/portable/vdu/128kb/machine.xml",
+        "definitionDigest": "93bba33edef87ad3b9c45319bd8a9d349f8f94cc2627b1fed399255a4792d968"
+      },
+      "family": "compaq-portable",
+      "components": [
+        {
+          "id": "compaq-vdu-128k",
+          "type": "bus",
+          "addressBits": 20
+        },
+        {
+          "id": "ramLow",
+          "type": "ram",
+          "role": "conventional",
+          "address": 0,
+          "length": 131072,
+          "allocation": "chipset-switches",
+          "biosTest": false
+        },
+        {
+          "id": "romBIOS",
+          "type": "rom",
+          "role": "bios",
+          "address": 1040384,
+          "length": 8192,
+          "aliases": [],
+          "firmware": "fw-romBIOS"
+        },
+        {
+          "id": "videoMDA",
+          "type": "video",
+          "model": "vdu",
+          "memoryBytes": 16384,
+          "screenWidth": 1440,
+          "screenHeight": 900,
+          "font": {
+            "kind": "asset",
+            "firmware": "fw-videoMDA",
+            "layout": "ibm-cga-mda-8k"
+          }
+        },
+        {
+          "id": "fdcNEC",
+          "type": "fdc",
+          "model": "pcx86-fdc",
+          "slots": [
+            {
+              "id": "A",
+              "capacityKiB": 360,
+              "empty": "no-medium"
+            },
+            {
+              "id": "B",
+              "capacityKiB": 360,
+              "empty": "no-medium"
+            }
+          ]
+        },
+        {
+          "id": "cpu8088",
+          "type": "cpu",
+          "model": 8088,
+          "hz": 4772727
+        },
+        {
+          "id": "keyboard",
+          "type": "keyboard",
+          "model": "us83"
+        },
+        {
+          "id": "chipset",
+          "type": "chipset",
+          "model": "5150",
+          "sw1": "01001001",
+          "sw2": "10111000",
+          "monitor": "color",
+          "speaker": true
+        },
+        {
+          "id": "com1",
+          "type": "serial",
+          "adapter": 1
+        },
+        {
+          "id": "lpt1",
+          "type": "parallel",
+          "adapter": 1
+        }
+      ],
+      "firmware": [
+        {
+          "assetId": "fw-edea6fcf030e776622ba1184075f10edd0e19c7c15098c85e46c8a6679d7d374",
+          "originalSha256": "282079c7bf561bb9a6b9e875483c55cfab4806bbdb713058221d8196e943275e",
+          "format": "pcjs-json5",
+          "use": {
+            "id": "fw-romBIOS",
+            "consumer": "romBIOS",
+            "role": "bios",
+            "required": true,
+            "encoding": "raw",
+            "decoded": {
+              "bytes": 8192,
+              "sha256": "2b6d23a5cc8a991d057af31167116d931aa7649608396b9f7573eabeb2742ad3"
+            }
+          },
+          "sourcePath": "machines/pcx86/compaq/portable/rom/bios/100666-001-REVC.json"
+        },
+        {
+          "assetId": "fw-8b225bf455f2ab8303c6e449c8177da300cb0cb9066c516f4e2900d24ef554b8",
+          "originalSha256": "e6213e6282f1c9f20b8ebfb2f27471dd97e9810668715ed5f9c7e275c41752a8",
+          "format": "pcjs-json5",
+          "use": {
+            "id": "fw-videoMDA",
+            "consumer": "videoMDA",
+            "role": "video-font",
+            "required": true,
+            "encoding": "raw",
+            "decoded": {
+              "bytes": 8192,
+              "sha256": "37527f661580e5a09710051cec67422abfadf31c61b841537a91e7f27be19304"
+            }
+          },
+          "sourcePath": "machines/pcx86/ibm/video/mda/IBM-MDA.json5"
+        }
+      ],
+      "sourceHardware": true
+    },
+    {
+      "id": "compaq-lte286",
+      "kind": "historical",
+      "name": "COMPAQ LTE/286 · CGA · 640 KiB · F1 at POST",
+      "evidence": {
+        "revision": "6fd4c0cb3b56316fbb25bdc6faac2012150f88f1",
+        "root": "machines/pcx86/compaq/lte286/cga/machine.xml",
+        "definitionDigest": "5261c339c0b075be28f239b78a2a95f7517220fc032d00ff72d76ac6578a8e6d"
+      },
+      "family": "compaq-lte286",
+      "components": [
+        {
+          "id": "compaq-lte286-640k",
+          "type": "bus",
+          "addressBits": 24
+        },
+        {
+          "id": "cpu286",
+          "type": "cpu",
+          "model": 80286,
+          "hz": 12000000
+        },
+        {
+          "id": "ramLow",
+          "type": "ram",
+          "role": "conventional",
+          "address": 0,
+          "length": 655360,
+          "allocation": "fixed",
+          "biosTest": true
+        },
+        {
+          "id": "romBIOS",
+          "type": "rom",
+          "role": "bios",
+          "address": 983040,
+          "length": 65536,
+          "aliases": [16711680],
+          "firmware": "fw-romBIOS"
+        },
+        {
+          "id": "videoCGA",
+          "type": "video",
+          "model": "cga",
+          "memoryBytes": 16384,
+          "screenWidth": 1280,
+          "screenHeight": 800,
+          "font": {
+            "kind": "asset",
+            "firmware": "fw-videoCGA",
+            "layout": "ibm-cga-mda-8k"
+          }
+        },
+        {
+          "id": "fdcNEC",
+          "type": "fdc",
+          "model": "pcx86-fdc",
+          "slots": [
+            {
+              "id": "A",
+              "capacityKiB": 1440,
+              "empty": "no-medium"
+            }
+          ]
+        },
+        {
+          "id": "keyboard",
+          "type": "keyboard",
+          "model": "us84"
+        },
+        {
+          "id": "chipset",
+          "type": "chipset",
+          "model": "deskpro386",
+          "monitor": "color",
+          "speaker": true
+        },
+        {
+          "id": "lpt1",
+          "type": "parallel",
+          "adapter": 2
+        },
+        {
+          "id": "com1",
+          "type": "serial",
+          "adapter": 1
+        },
+        {
+          "id": "mouse",
+          "type": "mouse",
+          "serial": "com1"
+        }
+      ],
+      "firmware": [
+        {
+          "assetId": "fw-68949bfa0e3b3ab807340652d080af2dc52f141f3ccd85ace014caf873a27a33",
+          "originalSha256": "83dd9f77ffc1c3b394606f7002e205c566f94537773e44af3e4888fd1493e212",
+          "format": "pcjs-json5",
+          "use": {
+            "id": "fw-romBIOS",
+            "consumer": "romBIOS",
+            "role": "bios",
+            "required": true,
+            "encoding": "raw",
+            "decoded": {
+              "bytes": 65536,
+              "sha256": "3ec59036300f4ee14d64c7521ec78a79b325e989d4d4686962237df12d286e3a"
+            }
+          },
+          "sourcePath": "machines/pcx86/compaq/lte286/rom/1989-09-07/1989-09-07.json5"
+        },
+        {
+          "assetId": "fw-8b225bf455f2ab8303c6e449c8177da300cb0cb9066c516f4e2900d24ef554b8",
+          "originalSha256": "e6213e6282f1c9f20b8ebfb2f27471dd97e9810668715ed5f9c7e275c41752a8",
+          "format": "pcjs-json5",
+          "use": {
+            "id": "fw-videoCGA",
+            "consumer": "videoCGA",
+            "role": "video-font",
+            "required": true,
+            "encoding": "raw",
+            "decoded": {
+              "bytes": 8192,
+              "sha256": "37527f661580e5a09710051cec67422abfadf31c61b841537a91e7f27be19304"
+            }
+          },
+          "sourcePath": "machines/pcx86/ibm/video/cga/IBM-CGA.json5"
+        }
+      ],
+      "sourceHardware": true
+    }
+  ],
+  "aliases": [
+    {
+      "id": "olivetti-m24",
+      "kind": "historical",
+      "name": "Olivetti M24 · CGA compatibility",
+      "evidence": {
+        "revision": "6fd4c0cb3b56316fbb25bdc6faac2012150f88f1",
+        "root": "machines/pcx86/att/6300/cga/640kb/machine.xml",
+        "definitionDigest": "081c9f963786dc33a32ac9010ebe0e1a00390fd52761a3daf4225df87f17d6e6"
+      },
+      "family": "olivetti-m24",
+      "sourceHardware": true,
+      "baseRecipe": "att-6300",
+      "biosSourcePath": "machines/pcx86/olivetti/m24/rom/BIOS-143.json5"
+    }
+  ],
+  "firmwareAlternatives": {
+    "compaq-lte286": [
+      {
+        "assetId": "fw-ac7406516b7ffdf9a8adebb53d1ced54332a7534ed0318f0a5dcbf45e26425bd",
+        "originalSha256": "66eaf736055e4593c260de46fd73766e5ced656afc0015fb708322e65c97c1a6",
+        "format": "pcjs-json5",
+        "use": {
+          "id": "fw-romBIOS",
+          "consumer": "romBIOS",
+          "role": "bios",
+          "required": true,
+          "encoding": "raw",
+          "decoded": {
+            "bytes": 65536,
+            "sha256": "a05e25b1fe51ac7b48632ae32fe8de48e05b34d34345b725bb312a9bb7670d36"
+          }
+        },
+        "sourcePath": "machines/pcx86/compaq/lte286/rom/1990-02-22/1990-02-22.json5",
+        "label": "COMPAQ LTE/286 B.3 · 1990-02-22"
+      }
+    ],
+    "deskpro-vga": [
+      {
+        "assetId": "fw-2fc2fb78569eaca9dcdee78044ddd92e9f44fe36a5f507b329baa3c8de300981",
+        "originalSha256": "3663035ae6c1ad91d74d7f61e51b48db507db107ef198e0dcc059daa099335a6",
+        "format": "pcjs-json5",
+        "use": {
+          "id": "fw-romBIOS",
+          "consumer": "romBIOS",
+          "role": "bios",
+          "required": true,
+          "encoding": "raw",
+          "decoded": {
+            "bytes": 32768,
+            "sha256": "8d7e988585b4ec8ed3338ed958dad5b8921c6017c7dc3f4b4d9bb76ff89bed94"
+          }
+        },
+        "sourcePath": "machines/pcx86/compaq/deskpro386/rom/1988-05-10/1988-05-10.json5",
+        "label": "COMPAQ DeskPro 386 Rev K.2"
+      },
+      {
+        "assetId": "fw-81482148852f9094b358ef065fd0b6b0474599656e0ee5a213ba40b9d28244fc",
+        "originalSha256": "4bf5f8aca6ffd3f5677739aa5e6f70ca2fdbc1ab48dda241c1959121315dc9eb",
+        "format": "pcjs-json5",
+        "use": {
+          "id": "fw-romBIOS",
+          "consumer": "romBIOS",
+          "role": "bios",
+          "required": true,
+          "encoding": "raw",
+          "decoded": {
+            "bytes": 32768,
+            "sha256": "cccafc75836ec7f4e28087c8fd6fa6682e853f4d97d1c62723761aa8ef535d94"
+          }
+        },
+        "sourcePath": "machines/pcx86/compaq/deskpro386/rom/1989-04-14/1989-04-14.json5",
+        "label": "COMPAQ DeskPro 386 Rev N.1"
+      }
+    ],
+    "deskpro-ega": [
+      {
+        "assetId": "fw-14b2e13ca82bd6e3cdfbe7b9078fbe453139d8af5548bcef9f40f572ee4482ae",
+        "originalSha256": "abfa78b2425e64caf3cd756b6c1edfe6dfd2bb50d655dbe2bc79c4a0d73ae4ef",
+        "format": "pcjs-json5",
+        "use": {
+          "id": "fw-romEGA",
+          "consumer": "romEGA",
+          "role": "video-option",
+          "required": true,
+          "encoding": "raw",
+          "decoded": {
+            "bytes": 16384,
+            "sha256": "e3ce21b0b6c23e519d11568710ea59d669ab7167f75ece0dd68157e4508bb0d7"
+          }
+        },
+        "sourcePath": "machines/pcx86/compaq/video/ega/000412-001B/COMPAQ-EGA-001B.json5",
+        "label": "COMPAQ EGA Rev B · 256 KiB (standard EGA)",
+        "videoMemoryBytes": 262144
+      },
+      {
+        "assetId": "fw-789b9e96afc890931e585250522f2d2bf2b55b8efc6391831909ff82d3824ac2",
+        "originalSha256": "801851682222ef36ea257307280b3c1efab3308b3a47505c938c918a1c07d022",
+        "format": "pcjs-json5",
+        "use": {
+          "id": "fw-romEGA",
+          "consumer": "romEGA",
+          "role": "video-option",
+          "required": true,
+          "encoding": "raw",
+          "decoded": {
+            "bytes": 16384,
+            "sha256": "ed95be03c2bc2333a6ffa83fd473915f955acef5d480485a528cd49a4c393bc5"
+          }
+        },
+        "sourcePath": "machines/pcx86/compaq/video/ega/000412-001G/COMPAQ-EGA-001G.json5",
+        "label": "COMPAQ EGA Rev G · 256 KiB (standard EGA)",
+        "videoMemoryBytes": 262144
+      }
+    ]
+  }
+}

@@ -19,6 +19,11 @@ from the roadmap and from MARS owner acceptance.
 include the approved COMPAQ type 5 capacity extension. The Server flag defaults off; actual MARS
 ingress and owner acceptance remain separate.
 
+[B5g.4-R3 and B5g.5b](../b5g/b5g5b-hardware-expansion.md) address the authenticated cover
+regression and expand the pinned PCx86 Machine Configurator. The differential evidence records
+guest limits separately from static admission. B5g.5c storage, B5g.5d PCjr, B5g.5e peripherals
+and NVRAM expansion remain separate milestones. No public execution is authorized here.
+
 ## Current delivery priority
 
 1. [Production Readiness](../production/README.md): technical closure records the accepted B5b.1 behavior, confirmed MOON inventory, disposable MariaDB 10.11.14 pass and reproduced baseline Linux CI failures. No database upgrade.

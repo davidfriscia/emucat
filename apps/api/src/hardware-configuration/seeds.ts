@@ -7,15 +7,17 @@ import {
   pcx86Sha256,
 } from '@emucat/contracts';
 
+export const seedFirmwareSchema = firmwareSelection.extend({
+  use: pcx86NormalizedFirmwareUse,
+  sourcePath: z.string(),
+  label: z.string().optional(),
+});
+
 export const seedSchema = hardwareSystemPreset.omit({ intent: true }).extend({
   family: z.string(),
   components: pcx86GeneratedComponentSchema.array(),
-  firmware: firmwareSelection
-    .extend({
-      use: pcx86NormalizedFirmwareUse,
-      sourcePath: z.string(),
-    })
-    .array(),
+  firmware: seedFirmwareSchema.array(),
+  sourceHardware: z.literal(true).optional(),
 });
 export const seedsSchema = z.strictObject({
   revision: z.literal(1),
@@ -24,3 +26,14 @@ export const seedsSchema = z.strictObject({
   seeds: seedSchema.array().min(1).max(64),
 });
 export type HardwareSeed = z.infer<typeof seedSchema>;
+
+export const expansionSchema = seedsSchema.extend({
+  aliases: seedSchema
+    .omit({ components: true, firmware: true })
+    .extend({ baseRecipe: z.string(), biosSourcePath: z.string() })
+    .array(),
+  firmwareAlternatives: z.record(
+    z.string(),
+    seedFirmwareSchema.extend({ videoMemoryBytes: z.literal(256 * 1024).optional() }).array(),
+  ),
+});

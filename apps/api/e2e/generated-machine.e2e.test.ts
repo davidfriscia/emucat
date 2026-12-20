@@ -19,11 +19,13 @@ import type { FastifyInstance } from 'fastify';
 import type { Page } from 'playwright-core';
 import { expect, it, vi } from 'vitest';
 import { verifyConstructionRuntime } from '../src/browser-workbench/construction-runtime.js';
+import { availableRoutes, resolveSeed } from '../src/hardware-configuration/catalog.js';
 import { verifyFirmwareBundle } from '../src/firmware/bundle.js';
 import { ingestFirmware } from '../src/firmware/library.js';
 import { sha256 } from '../src/firmware/originals.js';
 import { ADMIN_PASSWORD, startBrowserApp, TestClient } from '../test/browser-app.js';
 import { serveFixtureFrontend } from './b5a-release-fixture.js';
+import { graphicsDiagnostic, hasGraphicsPattern } from './diagnostic-floppy.js';
 import { displayGlyphs } from './firmware-observation.js';
 import { installAndBootReferenceDos, readLocalDosReference } from './reference-dos.js';
 import { launchChromium, readLocalRuntimeTls, startRuntimeOrigin } from './runtime-origin.js';
@@ -38,13 +40,17 @@ const deviceFloppy = process.env.EMUCAT_B5F5_GUEST_FLOPPY;
 const opticalIso = process.env.EMUCAT_B5F5_GUEST_ISO;
 const visualOnly = process.env.EMUCAT_B5G3_CHECK === 'visual';
 const guestOnly = process.env.EMUCAT_B5G3_CHECK === 'guest';
+const expansionCases = process.env.EMUCAT_B5G5B_CASES?.split(',');
+const probeUnqualifiedGraphics = process.env.EMUCAT_B5G5B_GRAPHICS_PROBE === '1';
 const hardware = '/admin/hardware-configuration';
 const floppyName = 'Generated DOS';
 
 it.skipIf(!archivePath || !pinPath || !bundlePath || !frontend)(
-  visualOnly
-    ? 'renders the real D12 pages with responsive navigation and both application themes'
-    : 'boots owner-generated ABI 3 machines, reads private RAW firmware, and cold-boots a disk saved Local, Server, and Both',
+  expansionCases
+    ? 'exercises the catalogued B5g.5b recipes in the real generated Workbench'
+    : visualOnly
+      ? 'renders the real D12 pages with responsive navigation and both application themes'
+      : 'boots owner-generated ABI 3 machines, reads private RAW firmware, and cold-boots a disk saved Local, Server, and Both',
   async () => {
     const work = await mkdtemp(join(tmpdir(), 'emucat-b5g3-app-'));
     let app: FastifyInstance | undefined;
@@ -112,7 +118,18 @@ it.skipIf(!archivePath || !pinPath || !bundlePath || !frontend)(
         mediaRoot,
         verifyFirmwareBundle(
           await readFile(bundlePath!),
-          'ef62268cf288891cfce1e050f99eb78d55fe989348327a18c695cf93b67521c9',
+          expansionCases
+            ? 'f5293265685ed691b3817b0f80d2b3e8f3c488aa8a6662c31bd5a08b80fbdae7'
+            : 'ef62268cf288891cfce1e050f99eb78d55fe989348327a18c695cf93b67521c9',
+          expansionCases
+            ? {
+                environment: 'production',
+                hostname: 'moon',
+                baselineCommit: 'a8f77f3238e1fcb2af712d7bcbcbd7d9d429f10e',
+                baselineSchema: '0040_generated_hardware_revisions',
+                release: 'B5g.4',
+              }
+            : undefined,
         ),
       );
       app = context.app;
@@ -153,6 +170,9 @@ it.skipIf(!archivePath || !pinPath || !bundlePath || !frontend)(
           },
         });
         const images: BrowserSoftwareImport['images'] = [floppy(floppyName, dos.assets.install)];
+        if (expansionCases)
+          for (const mode of [0x06, 0x10, 0x13] as const)
+            images.push(floppy(`Graphics probe ${mode}`, graphicsDiagnostic(mode)));
         if (deviceFloppy && opticalIso) {
           images.push(floppy('Device diagnostics', await readFile(deviceFloppy)));
           const iso = await readFile(opticalIso);
@@ -242,22 +262,42 @@ it.skipIf(!archivePath || !pinPath || !bundlePath || !frontend)(
         cdRom: false,
         firmware: [{ use: routeInfo!.use, ...selection }],
       };
-      async function create(vmName: string, intent: HardwareIntent, blankDisk: boolean) {
+      async function create(vmName: string, intent: HardwareIntent, blankDisk: boolean, ui?: Page) {
         const checked = await preview(intent);
         expect(checked.issues).toEqual([]);
-        const created = await admin.request({
-          method: 'POST',
-          url: `${hardware}/create`,
-          payload: {
-            vmName,
-            displayName: null,
-            description: null,
-            intent,
-            blankDisk,
-            expectedPreviewToken: checked.creationToken,
-          },
-        });
-        expect(created.statusCode, created.body).toBe(201);
+        if (
+          intent.recipe.id === 'ibm-at-cga' &&
+          (intent.display === 'ega' || intent.display === 'vga')
+        )
+          expect(checked.nvramCapability).toBe('not-supported');
+        if (ui) {
+          await ui.goto(`${appOrigin}/browser-vms/configure`);
+          if (intent.recipe.id === 'olivetti-m24') {
+            await ui.getByRole('button', { name: /Create from scratch/ }).click();
+            await ui.getByLabel('Machine family').selectOption('olivetti-m24');
+            await ui.getByLabel('Motherboard / recipe').selectOption('olivetti-m24/1');
+          } else {
+            await ui.getByRole('button', { name: /Use system preset/ }).click();
+            await ui.getByLabel('System preset', { exact: true }).selectOption(intent.recipe.id);
+          }
+          await ui.getByLabel('VM name', { exact: true }).fill(vmName);
+          await ui.getByRole('button', { name: 'Create generated VM', exact: true }).click();
+          await ui.getByRole('heading', { name: vmName, exact: true }).waitFor();
+        } else {
+          const created = await admin.request({
+            method: 'POST',
+            url: `${hardware}/create`,
+            payload: {
+              vmName,
+              displayName: null,
+              description: null,
+              intent,
+              blankDisk,
+              expectedPreviewToken: checked.creationToken,
+            },
+          });
+          expect(created.statusCode, created.body).toBe(201);
+        }
         const path = `/vms/pcjs/${encodeURIComponent(vmName)}`;
         const launch = generatedBrowserLaunchSchema.parse(
           (await admin.get(`/browser${path}/launch`)).json(),
@@ -283,8 +323,9 @@ it.skipIf(!archivePath || !pinPath || !bundlePath || !frontend)(
         return {
           path,
           launch,
+          model: display.model,
           font: font.rawPayload,
-          layouts: display.model === 'cga' ? undefined : glyphs?.layouts,
+          layouts: glyphs?.layouts,
         };
       }
       const generated = await create('From scratch', fromScratch, true);
@@ -316,7 +357,7 @@ it.skipIf(!archivePath || !pinPath || !bundlePath || !frontend)(
           })
         ).status(),
       ).toBe(200);
-      if (!guestOnly)
+      if (!guestOnly && !expansionCases)
         for (const [width, theme] of [
           [1440, 'light'],
           [1024, 'dark'],
@@ -410,7 +451,7 @@ it.skipIf(!archivePath || !pinPath || !bundlePath || !frontend)(
         return;
       }
       await page.setViewportSize({ width: 1440, height: 900 });
-      async function insert(page: Page, name: string, drive = '0') {
+      async function insert(page: Page, name: string, drive = '0', writableLabel?: string) {
         await page
           .locator('.wb-taskbar')
           .getByRole('button', { name: 'Media Bay', exact: true })
@@ -423,11 +464,29 @@ it.skipIf(!archivePath || !pinPath || !bundlePath || !frontend)(
         await tool.getByRole('combobox', { name: 'View', exact: true }).selectOption('images');
         await tool.getByRole('row', { name, exact: true }).click();
         await tool.getByRole('combobox', { name: /^Target drive/ }).selectOption(drive);
-        await tool.getByRole('button', { name: 'Insert', exact: true }).click();
+        if (!writableLabel) {
+          await tool.getByRole('button', { name: 'Insert', exact: true }).click();
+          return;
+        }
+        await tool.getByRole('button', { name: 'Create Writable Copy', exact: true }).click();
+        const personal = page.getByRole('region', { name: 'Personal Floppy Library', exact: true });
+        await personal.getByLabel('Name', { exact: true }).fill(writableLabel);
+        await personal.getByLabel('Destination', { exact: true }).selectOption('local');
+        await personal.getByRole('button', { name: 'Create Copy', exact: true }).click();
+        await personal.getByRole('button', { name: new RegExp(`^${writableLabel} ·`) }).click();
+        await personal.getByLabel('Drive', { exact: true }).selectOption(drive);
+        await personal.getByRole('button', { name: 'Insert', exact: true }).click();
+        await personal.getByText('Mounted in A', { exact: false }).waitFor();
       }
-      async function boot(page: Page, path: string, optical = false) {
+      async function boot(
+        page: Page,
+        path: string,
+        optical = false,
+        mediaName = floppyName,
+        writableLabel?: string,
+      ) {
         await page.goto(`${appOrigin}${path}/workbench`);
-        await insert(page, floppyName);
+        await insert(page, mediaName, '0', writableLabel);
         if (optical) {
           await insert(page, 'Device diagnostics', '1');
           await insert(page, 'B5F5 data CD.iso', 'optical');
@@ -437,6 +496,139 @@ it.skipIf(!archivePath || !pinPath || !bundlePath || !frontend)(
           .getByRole('button', { name: 'Machine Control', exact: true })
           .click();
         await page.getByRole('button', { name: 'Start', exact: true }).click();
+      }
+      if (expansionCases) {
+        const failures: string[] = [];
+        for (const [index, value] of expansionCases.entries()) {
+          const [configuration, firmwareLabel] = value.split(':') as [string, string | undefined];
+          const [id, variant] = configuration.split('/') as [string, string | undefined];
+          const recipe = { id, revision: 1 };
+          const seed = resolveSeed(recipe);
+          if (!seed) throw new Error(`Unknown B5g.5b guest recipe: ${id}`);
+          const alternate = firmwareLabel
+            ? availableRoutes(seed).find(({ asset }) => asset.label?.includes(firmwareLabel))?.asset
+            : undefined;
+          if (firmwareLabel && !alternate)
+            throw new Error(`Unknown alternative firmware: ${value}`);
+          if (variant && variant !== 'ega' && variant !== 'vga')
+            throw new Error(`Unknown hardware guest variant: ${value}`);
+          const intent: HardwareIntent = {
+            recipe,
+            ...(variant === 'ega' || variant === 'vga' ? { display: variant } : {}),
+            ...(alternate && {
+              firmware: [
+                {
+                  use: alternate.use.id,
+                  assetId: alternate.assetId,
+                  originalSha256: alternate.originalSha256,
+                  format: alternate.format,
+                },
+              ],
+            }),
+          };
+          const target = await browserContext.newPage();
+          target.on('dialog', (dialog) => void dialog.accept());
+          try {
+            const writable = id === 'att-6300' || id === 'olivetti-m24';
+            const vm = await create(
+              `Hardware validation ${index + 1}`,
+              intent,
+              false,
+              writable ? target : undefined,
+            );
+            await boot(
+              target,
+              vm.path,
+              false,
+              floppyName,
+              writable ? `Writable DOS ${index + 1}` : undefined,
+            );
+            await installAndBootReferenceDos(target, vm.font, 'pc', {
+              abi3: true,
+              resumeSetup: true,
+              ...(id === 'compaq-lte286' && {
+                resumeDiagnostic: /304-Keyboard or System Unit Error[\s\S]*RESUME\s*=\s*"F1"/,
+              }),
+              bootFloppyOnly: true,
+              writableBootFloppy: writable,
+              marker: `b5g5b${index}`,
+              fontLayouts: vm.layouts,
+            });
+            await target.getByRole('button', { name: 'Capture Screenshot', exact: true }).click();
+            const upload = target.waitForResponse(
+              (response) =>
+                response.request().method() === 'POST' &&
+                new URL(response.url()).pathname.endsWith('/screenshots'),
+            );
+            await target.getByRole('button', { name: 'Save to Gallery', exact: true }).click();
+            const response = await upload;
+            expect(response.status(), await response.text()).toBe(201);
+            const { mediaId } = await response.json();
+            expect(
+              (
+                await target.request.get(`${appOrigin}/api/v1/browser/media/${mediaId}/full`)
+              ).status(),
+            ).toBe(200);
+            console.log(
+              `B5g.5b DOS PASS ${value}: firmware ${vm.launch.firmware.find(({ role }) => role === 'bios')?.decoded.sha256}; definition ${vm.launch.definition.digest}`,
+            );
+            const mode =
+              vm.model === 'cga'
+                ? 0x06
+                : vm.model === 'ega'
+                  ? 0x10
+                  : vm.model === 'vga'
+                    ? 0x13
+                    : null;
+            const verifiedGraphics = writable || id === 'ibm-at-cga' || value === 'deskpro-vga:K.2';
+            if (mode && (verifiedGraphics || probeUnqualifiedGraphics)) {
+              await target
+                .getByRole('button', { name: 'Close Session', exact: true })
+                .last()
+                .click();
+              await boot(target, vm.path, false, `Graphics probe ${mode}`);
+              const screen = target.frameLocator('iframe').locator('#guest canvas');
+              let lastFrame: Buffer | undefined;
+              const checkPattern = () =>
+                vi.waitFor(
+                  async () => {
+                    const png = await screen.evaluate(
+                      (canvas) =>
+                        String(
+                          Reflect.apply(Reflect.get(canvas, 'toDataURL'), canvas, ['image/png']),
+                        ).split(',')[1],
+                    );
+                    lastFrame = Buffer.from(png!, 'base64');
+                    expect(await hasGraphicsPattern(lastFrame, mode)).toBe(true);
+                  },
+                  { timeout: 35_000, interval: 400 },
+                );
+              try {
+                await checkPattern();
+                await target.getByRole('button', { name: 'Reset', exact: true }).click();
+                await checkPattern();
+              } catch (error) {
+                const out = process.env.EMUCAT_B5_DOS_EVIDENCE;
+                if (out && lastFrame)
+                  await writeFile(
+                    join(out, `graphics-${value.replace(/[^a-z0-9]+/gi, '-')}.png`),
+                    lastFrame,
+                  );
+                throw error;
+              }
+              console.log(
+                `B5g.5b GRAPHICS PASS ${value}: decoded BIOS mode 0x${mode.toString(16)} pixels after cold start and reset`,
+              );
+            }
+          } catch (error) {
+            failures.push(`${value}: ${String(error)}`);
+            console.error(failures.at(-1));
+          } finally {
+            await target.close({ runBeforeUnload: false });
+          }
+        }
+        expect(failures).toEqual([]);
+        return;
       }
       await boot(page, generated.path, fromScratch.cdRom);
       await page.getByRole('button', { name: 'Capture Screenshot', exact: true }).click();

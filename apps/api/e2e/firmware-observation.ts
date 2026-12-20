@@ -19,7 +19,7 @@ export function displayGlyphs(
     key = font.firmware;
     const offsets = pcx86FontRoutes[font.layout].offsets;
     layouts =
-      display.model === 'mda'
+      display.model === 'mda' || display.model === 'vdu'
         ? [{ offset: offsets[1] ?? 0, height: 14, cellWidth: 9, split: 0x0800 }]
         : [{ offset: offsets[0], height: 8 }];
   } else {

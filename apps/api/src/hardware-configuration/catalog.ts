@@ -7,10 +7,12 @@ import {
 } from '@emucat/contracts';
 import type { ConstructionRuntime } from '../browser-workbench/construction-runtime.js';
 import { sha256 } from '../firmware/originals.js';
+import expansionData from './presets.b5g5b.json' with { type: 'json' };
 import data from './presets.v1.json' with { type: 'json' };
-import { seedSchema, seedsSchema, type HardwareSeed } from './seeds.js';
+import { expansionSchema, seedSchema, seedsSchema, type HardwareSeed } from './seeds.js';
 
 const catalog = seedsSchema.parse(data);
+const expansion = expansionSchema.parse(expansionData);
 const historical5150 = catalog.seeds.filter(({ family }) => family === 'ibm-pc');
 const singleSided = historical5150.map((source) => {
   const seed = structuredClone(source);
@@ -44,6 +46,18 @@ export const seeds = [
       root: 'machines/pcx86/ibm/5150/mda/256kb/rev3/machine.xml',
       definitionDigest: '4c3c70f33f11fb9c8c2a81d58fc0f5a94af42852c2843e4ab32d685e18595138',
     },
+  }),
+  ...expansion.seeds,
+  ...expansion.aliases.map(({ baseRecipe, biosSourcePath, ...alias }) => {
+    const base = catalog.seeds.find(({ id }) => id === baseRecipe);
+    if (!base) throw new Error('Hardware alias has no base recipe');
+    return seedSchema.parse({
+      ...alias,
+      components: base.components,
+      firmware: base.firmware.map((asset) =>
+        asset.use.role === 'bios' ? { ...asset, sourcePath: biosSourcePath } : asset,
+      ),
+    });
   }),
 ];
 export const hardwareRecipeRevision = catalog.revision;
@@ -125,7 +139,7 @@ export function firmwareRoute(
   };
 }
 
-export function availableRoutes(seed: HardwareSeed) {
+export function availableRoutes(seed: HardwareSeed, includeAlternatives = true) {
   const routes = compatibleDisplaySeeds(seed).flatMap((item) =>
     item.firmware.map((asset) => {
       const owner = item.components.find((component) => component.id === asset.use.consumer);
@@ -133,10 +147,39 @@ export function availableRoutes(seed: HardwareSeed) {
       return { ...firmwareRoute(item, asset, owner), asset };
     }),
   );
+  if (includeAlternatives)
+    for (const asset of expansion.firmwareAlternatives[seed.id] ?? []) {
+      const owner = seed.components.find((component) => component.id === asset.use.consumer);
+      if (!owner) throw new Error('Alternative firmware consumer missing');
+      routes.push({ ...firmwareRoute(seed, asset, owner), asset });
+    }
   // Multiple BIOS revisions with the same reviewed mapping are choices in the same slot.
   return [
     ...new Map(routes.map((item) => [`${item.route}:${item.asset.originalSha256}`, item])).values(),
   ];
+}
+
+export function eligibleFirmwareAlternatives(
+  seed: HardwareSeed,
+  graph: readonly Pcx86GeneratedComponent[],
+) {
+  const topology = (graph: readonly Pcx86GeneratedComponent[]) =>
+    canonicalPcx86Json(
+      graph.filter(({ type }) =>
+        ['bus', 'cpu', 'chipset', 'ram', 'fdc', 'hdc', 'keyboard', 'video', 'rom'].includes(type),
+      ),
+    );
+  const choices = expansion.firmwareAlternatives[seed.id];
+  return choices && topology(seed.components) === topology(graph) ? choices : [];
+}
+
+export function sourceHardwareChoices(seed: HardwareSeed) {
+  const { model, hz } = part(seed.components, 'cpu')!;
+  return {
+    cpu: { model, hz },
+    keyboard: part(seed.components, 'keyboard')!.model,
+    floppy: part(seed.components, 'fdc')!.slots.map(({ capacityKiB }) => capacityKiB),
+  };
 }
 
 const unique = <T>(list: readonly T[]) => [...new Set(list)];
@@ -162,6 +205,7 @@ export function hardwareCatalog(runtime: ConstructionRuntime | undefined) {
       const bootDrive = hdc?.slots[0]?.constraint;
       const floppy = part(seed.components, 'fdc')!;
       const checked = profile?.chipsets[board.model];
+      const source = seed.sourceHardware ? sourceHardwareChoices(seed) : null;
       return {
         recipe: ref(seed),
         family: seed.family,
@@ -170,17 +214,17 @@ export function hardwareCatalog(runtime: ConstructionRuntime | undefined) {
         defaultIntent: { recipe: ref(seed) },
         options: {
           cpu:
-            checked && profile
+            !source && checked && profile
               ? checked.cpu.flatMap((model) => profile.clockHz[model]!.map((hz) => ({ model, hz })))
               : [{ model: cpu.model, hz: cpu.hz }],
           display: unique(compatibleDisplaySeeds(seed).map((item) => displayOf(item.components))),
-          keyboard: profile?.keyboard[bus.addressBits] ?? [
+          keyboard: (!source && profile?.keyboard[bus.addressBits]) || [
             part(seed.components, 'keyboard')!.model,
           ],
           floppy:
-            board.model === '5150' && profile?.floppy.driveMediaKiB?.[180]
+            !source && board.model === '5150' && profile?.floppy.driveMediaKiB?.[180]
               ? [180, 360]
-              : board.sw1 || !profile
+              : source || board.sw1 || !profile
                 ? unique(floppy.slots.map(({ capacityKiB }) => capacityKiB))
                 : [360, 1200, 1440],
           hardDisk:
@@ -192,8 +236,8 @@ export function hardwareCatalog(runtime: ConstructionRuntime | undefined) {
               : bootDrive
                 ? [{ driveType: bootDrive.type, chs: bootDrive.chs }]
                 : [],
-          extendedMemory: bus.addressBits !== 20,
-          conventionalMemory: !board.sw1,
+          extendedMemory: !source && bus.addressBits !== 20,
+          conventionalMemory: !source && !board.sw1,
           soundBlaster: runtime?.profile.capabilities.includes('audio.soundblaster.sb2') ?? false,
           cdRom:
             bus.addressBits > 20 &&
