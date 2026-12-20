@@ -78,7 +78,13 @@ it.skipIf(!archive || !pinPath || !bundle)(
         expect(response.statusCode, response.body).toBe(200);
         return hardwarePreview.parse(response.json());
       };
-      const intent = { recipe: { id: 'ibm-at-cga', revision: 1 }, keyboard: 'us101' as const };
+      const intent: HardwareIntent = {
+        recipe: { id: 'ibm-at-cga', revision: 1 },
+        keyboard: 'us101',
+        ...(runtime.identity.generatedNvramVideo?.some(({ model }) => model === 'ega') && {
+          display: 'ega',
+        }),
+      };
       const result = await preview(intent);
       expect(result.runtime?.executionEnabled).toBe(true);
       expect(result.nvramCapability).toBe(

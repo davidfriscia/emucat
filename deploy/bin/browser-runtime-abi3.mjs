@@ -31,6 +31,11 @@ function matches(value, schema) {
           'maximum',
           'pattern',
           'maxLength',
+          'allOf',
+          'contains',
+          'minContains',
+          'maxContains',
+          'dependentSchemas',
         ].includes(key),
     )
   )
@@ -39,14 +44,28 @@ function matches(value, schema) {
     return schema.$ref === './profile.schema.json' && matches(value, profileSchema);
   if (Object.hasOwn(schema, 'const')) return isDeepStrictEqual(value, schema.const);
   if (schema.enum) return schema.enum.some((entry) => isDeepStrictEqual(value, entry));
-  switch (schema.type) {
+  if (schema.allOf && !schema.allOf.every((predicate) => matches(value, predicate))) return false;
+  if (schema.contains && Array.isArray(value)) {
+    const count = value.filter((entry) => matches(entry, schema.contains)).length;
+    if (count < (schema.minContains ?? 1) || count > (schema.maxContains ?? Infinity)) return false;
+  }
+  if (
+    schema.dependentSchemas &&
+    object(value) &&
+    Object.entries(schema.dependentSchemas).some(
+      ([key, predicate]) => Object.hasOwn(value, key) && !matches(value, predicate),
+    )
+  )
+    return false;
+  switch (schema.type ?? (schema.properties || schema.required ? 'object' : undefined)) {
     case 'object':
       return (
         object(value) &&
-        schema.required.every((key) => Object.hasOwn(value, key)) &&
-        Object.keys(value).every(
-          (key) =>
-            Object.hasOwn(schema.properties, key) && matches(value[key], schema.properties[key]),
+        (schema.required ?? []).every((key) => Object.hasOwn(value, key)) &&
+        Object.keys(value).every((key) =>
+          Object.hasOwn(schema.properties ?? {}, key)
+            ? matches(value[key], schema.properties[key])
+            : schema.additionalProperties !== false,
         )
       );
     case 'array':
@@ -64,6 +83,9 @@ function matches(value, schema) {
         value.length <= schema.maxLength &&
         new RegExp(schema.pattern).test(value)
       );
+    case undefined:
+      if (schema.contains || schema.allOf || schema.dependentSchemas) return true;
+      throw new Error('Unsupported browser runtime ABI 3 schema type');
     default:
       throw new Error('Unsupported browser runtime ABI 3 schema type');
   }

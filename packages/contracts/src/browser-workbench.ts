@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { sha256HexSchema } from './version.js';
 import { browserVmIdentitySchema, type BrowserVmIdentity } from './catalog.js';
 import { API_PREFIX } from './api.js';
-import { PCX86_NVRAM_CODEC } from './browser-nvram.js';
+import { generatedNvramVideoSchema, PCX86_NVRAM_CODEC } from './browser-nvram.js';
 import { firmwareAssetId } from './firmware-library.js';
 import { generatedConstruction, hardwareRecipeReference } from './hardware-configuration.js';
 import {
@@ -225,6 +225,7 @@ const constructionBrowserLaunchBody = z.strictObject({
     manifestSha256: sha256HexSchema,
     nvramCodec: z.literal(PCX86_NVRAM_CODEC).optional(),
     generatedNvram: z.literal(true).optional(),
+    generatedNvramVideo: generatedNvramVideoSchema.optional(),
     profile: z.strictObject({
       id: z.literal('pcx86-2.30-construction-abi3'),
       version: z.literal(1),
@@ -270,6 +271,8 @@ function refineConstruction(
 ) {
   const refuse = (path: string, message: string) =>
     context.addIssue({ code: 'custom', path: [path], message });
+  if (runtime.generatedNvramVideo && (!runtime.nvramCodec || !runtime.generatedNvram))
+    refuse('runtime', 'Generated NVRAM video support requires the generated CMOS codec');
   if (
     !URL.canParse(runtime.url) ||
     runtime.origin !== new URL(runtime.url).origin ||

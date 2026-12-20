@@ -4,6 +4,8 @@ import sharp from 'sharp';
 const columns = 16;
 const rows = 8;
 const base = 0x7c00;
+const cmosProbeRegisters = [0x33, 0x10, 0x12, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1a, 0x2e, 0x2f];
+const cmosProbeSignature = [0x96, 0x69];
 
 /** Original test guest: draw a challenge, wait for BIOS Enter, then draw its inverse. */
 export function diagnosticFloppy(challenge: string) {
@@ -146,6 +148,71 @@ export async function hasDiagnosticPattern(
     }
   }
   return true;
+}
+
+/** A read-only guest probe for the setup bit, hardware-derived fields and checksum bytes. */
+export function cmosDiagnostic() {
+  const image = Buffer.alloc(360 * 1024);
+  const code = [
+    0xfa, 0x31, 0xc0, 0x8e, 0xd0, 0xbc, 0, 0x7c, 0xfc, 0xb8, 0, 0xb8, 0x8e, 0xc0, 0x31, 0xff, 0xba,
+    0x70, 0,
+  ];
+  for (const [index, byte] of [...cmosProbeSignature, ...cmosProbeRegisters].entries()) {
+    if (index < cmosProbeSignature.length)
+      code.push(0xb3, byte); // mov bl, immediate
+    else code.push(0xb0, byte, 0xee, 0x42, 0xec, 0x4a, 0x88, 0xc3); // read indexed CMOS
+    code.push(
+      0xb5,
+      8,
+      0xd0,
+      0xe3,
+      0xb8,
+      0x20,
+      7,
+      0x73,
+      2,
+      0xb0,
+      0xdb,
+      0xab,
+      0xab,
+      0xab,
+      0xab,
+      0xfe,
+      0xcd,
+      0x75,
+      0xef, // render BL as eight groups of four cells
+    );
+    if (index % 2 === 1) code.push(0x83, 0xc7, 32);
+  }
+  code.push(0xfb, 0xf4, 0xeb, 0xfd);
+  image.set(code);
+  image.set([0x55, 0xaa], 510);
+  return image;
+}
+
+export async function readCmosDiagnostic(png: Buffer) {
+  const { data, info } = await sharp(png)
+    .removeAlpha()
+    .greyscale()
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  if (info.width < 160 || info.height < 100) return null;
+  const bytes = Array.from(
+    { length: cmosProbeRegisters.length + cmosProbeSignature.length },
+    (_, i) =>
+      Array.from({ length: 8 }, (_, bit) => {
+        const x = ((i % 2) * 8 + bit) * 4 + 1.5;
+        const y = Math.floor(i / 2) + 0.5;
+        return Number(
+          data[
+            Math.floor((y * info.height) / 25) * info.width + Math.floor((x * info.width) / 80)
+          ]! > 110,
+        );
+      }).reduce((byte, bit) => (byte << 1) | bit, 0),
+  );
+  if (!cmosProbeSignature.every((byte, i) => byte === bytes[i])) return null;
+  const [setup, ...hardware] = bytes.slice(cmosProbeSignature.length);
+  return { setupCompleted: (setup! & 0x40) === 0, hardware };
 }
 
 /** Enter a standard BIOS mode, confirm its mode number, then draw two distinct pixel blocks. */

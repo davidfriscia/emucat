@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   browserSoftwareRecordSchema,
+  browserNvramSourceSchema,
   publicBrowserVmDetailSchema,
   type BrowserSoftwareImport,
   firmwareDetail,
@@ -25,9 +26,19 @@ import { ingestFirmware } from '../src/firmware/library.js';
 import { sha256 } from '../src/firmware/originals.js';
 import { ADMIN_PASSWORD, startBrowserApp, TestClient } from '../test/browser-app.js';
 import { serveFixtureFrontend } from './b5a-release-fixture.js';
-import { graphicsDiagnostic, hasGraphicsPattern } from './diagnostic-floppy.js';
+import {
+  cmosDiagnostic,
+  graphicsDiagnostic,
+  hasGraphicsPattern,
+  readCmosDiagnostic,
+} from './diagnostic-floppy.js';
 import { displayGlyphs } from './firmware-observation.js';
-import { installAndBootReferenceDos, readLocalDosReference } from './reference-dos.js';
+import {
+  decodeTextScreen,
+  installAndBootReferenceDos,
+  readLocalDosReference,
+  resumeSetupPrompt,
+} from './reference-dos.js';
 import { launchChromium, readLocalRuntimeTls, startRuntimeOrigin } from './runtime-origin.js';
 import { restoreBrowserFixture } from './browser-persistence-restore.js';
 
@@ -41,9 +52,12 @@ const opticalIso = process.env.EMUCAT_B5F5_GUEST_ISO;
 const visualOnly = process.env.EMUCAT_B5G3_CHECK === 'visual';
 const guestOnly = process.env.EMUCAT_B5G3_CHECK === 'guest';
 const expansionCases = process.env.EMUCAT_B5G5B_CASES?.split(',');
+const ibmDiagnostics = process.env.EMUCAT_B5G5B1_IBM_DIAGNOSTICS_RAW;
 const probeUnqualifiedGraphics = process.env.EMUCAT_B5G5B_GRAPHICS_PROBE === '1';
 const hardware = '/admin/hardware-configuration';
 const floppyName = 'Generated DOS';
+const diagnosticsName = 'IBM Diagnostics 2.00';
+const cmosProbeName = 'Read-only CMOS observer';
 
 it.skipIf(!archivePath || !pinPath || !bundlePath || !frontend)(
   expansionCases
@@ -170,6 +184,15 @@ it.skipIf(!archivePath || !pinPath || !bundlePath || !frontend)(
           },
         });
         const images: BrowserSoftwareImport['images'] = [floppy(floppyName, dos.assets.install)];
+        if (ibmDiagnostics) {
+          const bytes = await readFile(ibmDiagnostics);
+          if (
+            bytes.length !== 368_640 ||
+            sha256(bytes) !== '5c23cd414fffaa4cf35e79c5c7d2edd90c7f8c3af4a8528936746888f419fe6b'
+          )
+            throw new Error('IBM Diagnostics does not match the reviewed setup fixture');
+          images.push(floppy(diagnosticsName, bytes), floppy(cmosProbeName, cmosDiagnostic()));
+        }
         if (expansionCases)
           for (const mode of [0x06, 0x10, 0x13] as const)
             images.push(floppy(`Graphics probe ${mode}`, graphicsDiagnostic(mode)));
@@ -269,7 +292,13 @@ it.skipIf(!archivePath || !pinPath || !bundlePath || !frontend)(
           intent.recipe.id === 'ibm-at-cga' &&
           (intent.display === 'ega' || intent.display === 'vga')
         )
-          expect(checked.nvramCapability).toBe('not-supported');
+          expect(checked.nvramCapability).toBe(
+            verified.identity.generatedNvramVideo?.some(({ model }) => model === intent.display)
+              ? 'supported'
+              : verified.identity.generatedNvram
+                ? 'unqualified'
+                : 'not-supported',
+          );
         if (ui) {
           await ui.goto(`${appOrigin}/browser-vms/configure`);
           if (intent.recipe.id === 'olivetti-m24') {
@@ -497,11 +526,169 @@ it.skipIf(!archivePath || !pinPath || !bundlePath || !frontend)(
           .click();
         await page.getByRole('button', { name: 'Start', exact: true }).click();
       }
+      async function verifyIbmNvram(target: Page, vm: Awaited<ReturnType<typeof create>>) {
+        const id = vm.launch.storageIdentity?.vmId;
+        if (!id) throw new Error('NVRAM qualification requires a stable VM identity');
+        const path = `/browser${vm.path}/nvram/${id}`;
+        const readServer = async () => {
+          const response = await admin.get(path);
+          expect(response.statusCode, response.body).toBe(200);
+          return browserNvramSourceSchema.parse(response.json()).current;
+        };
+        const controls = (page: Page) =>
+          page.getByRole('region', { name: 'Machine Control', exact: true });
+        const storage = (page: Page) => page.getByRole('group', { name: 'NVRAM settings' });
+        const decoded = async (frame: Buffer) =>
+          Promise.all(
+            (vm.layouts ?? [undefined]).map((layout) =>
+              decodeTextScreen(frame, vm.font, 80, layout),
+            ),
+          );
+        async function readFrame(page: Page) {
+          const data = await page
+            .frameLocator('iframe')
+            .locator('#guest canvas')
+            .evaluate(
+              (canvas) =>
+                String(
+                  Reflect.apply(Reflect.get(canvas, 'toDataURL'), canvas, ['image/png']),
+                ).split(',')[1],
+              undefined,
+              { timeout: 3_000 },
+            );
+          if (!data) throw new Error('No guest framebuffer');
+          return Buffer.from(data, 'base64');
+        }
+        async function observe(page: Page, initial: boolean) {
+          await boot(page, vm.path, false, cmosProbeName);
+          let resumed = false;
+          return vi.waitFor(
+            async () => {
+              const frame = await readFrame(page);
+              const observation = await readCmosDiagnostic(frame);
+              if (observation) return observation;
+              if (
+                initial &&
+                !resumed &&
+                (await decoded(frame)).some((text) => resumeSetupPrompt.test(text))
+              ) {
+                await page.getByRole('application', { name: 'Guest display' }).focus();
+                await page.keyboard.press('F1', { delay: 75 });
+                resumed = true;
+              }
+              throw new Error(
+                `Guest did not reach the ${initial ? 'Initial' : 'restored'} CMOS probe`,
+              );
+            },
+            { timeout: 45_000, interval: 400 },
+          );
+        }
+        async function stop(page: Page) {
+          await page
+            .locator('.wb-taskbar')
+            .getByRole('button', { name: 'Machine Control', exact: true })
+            .click();
+          await controls(page).getByRole('button', { name: 'Stop', exact: true }).click();
+          await expect.poll(() => page.getByLabel('Machine state').textContent()).toBe('Stopped');
+          await controls(page)
+            .getByRole('button', { name: 'Storage Manager', exact: true })
+            .click();
+        }
+        async function save(page: Page, destination: 'Local' | 'Server' | 'Both') {
+          await storage(page)
+            .getByRole('button', { name: `Save NVRAM ${destination}`, exact: true })
+            .click();
+        }
+        async function closeSession(page: Page) {
+          await page.getByRole('button', { name: 'Close Session', exact: true }).last().click();
+          await page.waitForURL((url) => url.pathname === vm.path);
+        }
+
+        expect(await readServer()).toBeNull();
+        const initial = await observe(target, true);
+        expect(initial.setupCompleted).toBe(false);
+        await stop(target);
+        await closeSession(target);
+        await boot(target, vm.path, false, diagnosticsName);
+        await vi.waitFor(
+          async () => {
+            const text = await decoded(await readFrame(target));
+            expect(
+              text.some((screen) =>
+                /(?:select an option|system checkout|set[ -]?up)/i.test(screen),
+              ),
+            ).toBe(true);
+          },
+          { timeout: 45_000, interval: 400 },
+        );
+        await stop(target);
+        await save(target, 'Local');
+        await storage(target)
+          .getByText(/^Local: Available/)
+          .waitFor();
+        expect(await readServer()).toBeNull();
+        await closeSession(target);
+
+        const complete = { ...initial, setupCompleted: true };
+        expect(await observe(target, false)).toEqual(complete);
+        await stop(target);
+        await save(target, 'Server');
+        await expect.poll(async () => (await readServer())?.record?.value).toBe(1);
+        await closeSession(target);
+
+        const isolated = await browser!.newContext({ viewport: { width: 1440, height: 900 } });
+        try {
+          const fresh = await isolated.newPage();
+          expect(
+            (
+              await fresh.request.post(`${appOrigin}/api/v1/auth/login`, {
+                data: { username: 'admin', password: ADMIN_PASSWORD },
+              })
+            ).status(),
+          ).toBe(200);
+          expect(await observe(fresh, false)).toEqual(complete);
+          await stop(fresh);
+          await storage(fresh).getByText('Local: No saved copy', { exact: true }).waitFor();
+          await closeSession(fresh);
+          await boot(fresh, vm.path);
+          await installAndBootReferenceDos(fresh, vm.font, 'pc', {
+            abi3: true,
+            bootFloppyOnly: true,
+            fontLayouts: vm.layouts,
+          });
+          await stop(fresh);
+          await closeSession(fresh);
+        } finally {
+          await isolated.close();
+        }
+        expect(await observe(target, false)).toEqual(complete);
+        await stop(target);
+        await storage(target).getByRole('button', { name: 'Reset NVRAM', exact: true }).click();
+        await save(target, 'Both');
+        await storage(target)
+          .getByText(/^Local: Initial/)
+          .waitFor();
+        await storage(target)
+          .getByText(/^Server: Initial/)
+          .waitFor();
+        expect(await readServer()).toMatchObject({ target: { vmId: id }, record: null });
+        await closeSession(target);
+        expect(await observe(target, true)).toEqual(initial);
+        await stop(target);
+        await closeSession(target);
+        console.log(
+          `IBM Diagnostics, cold CMOS readback, DOS and reset passed: ${vm.launch.definition.digest}`,
+        );
+      }
       if (expansionCases) {
         const failures: string[] = [];
         for (const [index, value] of expansionCases.entries()) {
           const [configuration, firmwareLabel] = value.split(':') as [string, string | undefined];
-          const [id, variant] = configuration.split('/') as [string, string | undefined];
+          const [id, variant, topology] = configuration.split('/') as [
+            string,
+            string | undefined,
+            string | undefined,
+          ];
           const recipe = { id, revision: 1 };
           const seed = resolveSeed(recipe);
           if (!seed) throw new Error(`Unknown B5g.5b guest recipe: ${id}`);
@@ -512,9 +699,18 @@ it.skipIf(!archivePath || !pinPath || !bundlePath || !frontend)(
             throw new Error(`Unknown alternative firmware: ${value}`);
           if (variant && variant !== 'ega' && variant !== 'vga')
             throw new Error(`Unknown hardware guest variant: ${value}`);
+          if (topology && (topology !== 'mixed' || !ibmDiagnostics || id !== 'ibm-at-cga'))
+            throw new Error(`Unknown NVRAM guest topology: ${value}`);
           const intent: HardwareIntent = {
             recipe,
             ...(variant === 'ega' || variant === 'vga' ? { display: variant } : {}),
+            ...(topology === 'mixed' && {
+              conventionalKiB: 512,
+              extendedKiB: 384,
+              keyboard: 'us101',
+              floppyDrives: [1200, 1440],
+              hardDisk: null,
+            }),
             ...(alternate && {
               firmware: [
                 {
@@ -533,9 +729,13 @@ it.skipIf(!archivePath || !pinPath || !bundlePath || !frontend)(
             const vm = await create(
               `Hardware validation ${index + 1}`,
               intent,
-              false,
+              !!ibmDiagnostics && id === 'ibm-at-cga' && !topology,
               writable ? target : undefined,
             );
+            if (ibmDiagnostics && id === 'ibm-at-cga') {
+              await verifyIbmNvram(target, vm);
+              continue;
+            }
             await boot(
               target,
               vm.path,

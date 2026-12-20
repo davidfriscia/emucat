@@ -55,5 +55,6 @@ qualification evidence and the current v1 package requirements are not changed b
 - **B5g.4-R2:** [Public Browser VM catalog and owner rollout](b5g/b5g4-r2-public-browser-catalog.md). Public viewing does not grant execution.
 - **B5g.5a:** [Differential catalog assessment](b5g/b5g5a-differential-hardware-catalog.md), [structured source matrix](b5g/inventory/b5g5a-differential.json), and [NVRAM compatibility assessment](b5g/b5g5a-nvram-compatibility.md).
 - **B5g.4-R3 / B5g.5b:** [Owner covers, hardware families, BIOS and video evidence](b5g/b5g5b-hardware-expansion.md) and [managed owner rollout](b5g/b5g5b-rollout.md). Storage, PCjr, additional peripherals and NVRAM expansion remain separate.
+- **B5g.5b.1:** [Selective NVRAM candidate, evidence, and release boundary](b5g/b5g5b1-nvram-compatibility.md).
 
 Accepted ADRs: [0067 dual execution](../decisions/0067-dual-vm-execution-model.md), [0068 private first](../decisions/0068-private-first-browser-execution.md), [0069 explicit persistence](../decisions/0069-explicit-browser-media-persistence.md). **S** inspected source/artifact; **R** prior report/test (not rerun); **O** owner-verified; **P** approved design direction or proposed implementation detail, not an implemented result; **A** assumption; **U** unverified or missing. Historical paths are provenance, not runtime dependencies.

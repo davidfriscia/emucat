@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Download, HardDrive, Save } from 'lucide-react';
 import type { BrowserVmIdentity, PersistentSave } from '@emucat/contracts';
 import { changeServerPersonalFloppy, listServerPersonalFloppies } from '../api';
+import { nvramCapabilityLabel } from '../nvram-labels';
 import { useAsync } from '../useAsync';
 import { driveLabels, geometryBytes, type DriveIndex } from './adapter';
 import type { CollectionMember, WorkbenchLibrary } from './library-media';
@@ -32,7 +33,13 @@ const sourceText = (source: SourceSummary) =>
 
 function NvramStorage({ guest }: { guest: Guest }) {
   const nvram = guest.nvram;
-  if (!nvram) return null;
+  if (!nvram)
+    return (
+      <div role="group" aria-label="NVRAM settings">
+        <strong>NVRAM</strong>
+        <div className="wb-note">{nvramCapabilityLabel[guest.nvramCapability]}</div>
+      </div>
+    );
   const { copy, sources } = nvram;
   const ready = guest.state === 'Ready' && !guest.pending;
   const stopped = guest.state === 'Stopped' && !guest.pending;

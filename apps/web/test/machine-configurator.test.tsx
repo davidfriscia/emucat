@@ -189,7 +189,7 @@ describe('machine configurator', () => {
     vi.mocked(api.previewHardwareConfiguration).mockImplementationOnce(async (intent) => ({
       ...preview(intent),
       creationToken: null,
-      nvramCapability: 'not-supported',
+      nvramCapability: 'unqualified',
       runtime: {
         archiveSha256: digest,
         profileSha256: digest,
@@ -208,7 +208,7 @@ describe('machine configurator', () => {
     expect(summary().getByText(/Sound Blaster 2\.0 · 220h/)).toBeTruthy();
     expect(summary().getByText('Graph admitted')).toBeTruthy();
     expect(summary().getByText('NVRAM persistence')).toBeTruthy();
-    expect(summary().getByText('Not supported')).toBeTruthy();
+    expect(summary().getByText('Applicable, not yet qualified')).toBeTruthy();
     expect(button('Create generated VM').disabled).toBe(true);
     expect(button('Save as custom preset').disabled).toBe(false);
     fireEvent.click(button('Save as custom preset'));

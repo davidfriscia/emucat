@@ -113,6 +113,7 @@ export function registerBrowserCatalogRoutes(
           request.params,
         );
         if (generated) {
+          vm.nvramCapability = 'unresolved';
           let reason: string | null = null;
           try {
             const launch = await resolveGeneratedLaunch(

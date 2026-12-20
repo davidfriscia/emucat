@@ -24,6 +24,10 @@ regression and expand the pinned PCx86 Machine Configurator. The differential ev
 guest limits separately from static admission. B5g.5c storage, B5g.5d PCjr, B5g.5e peripherals
 and NVRAM expansion remain separate milestones. No public execution is authorized here.
 
+[B5g.5b.1](../b5g/b5g5b1-nvram-compatibility.md) prepares IBM AT Rev 3 generated EGA/VGA
+NVRAM admission independently of the CGA font. This does not activate a new runtime or
+transfer previous qualification records.
+
 ## Current delivery priority
 
 1. [Production Readiness](../production/README.md): technical closure records the accepted B5b.1 behavior, confirmed MOON inventory, disposable MariaDB 10.11.14 pass and reproduced baseline Linux CI failures. No database upgrade.

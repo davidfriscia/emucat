@@ -142,7 +142,7 @@ function abi3Bundle(metadata = productionAbi3, entries = abi3Entries) {
     bridgeProtocol: 3,
     adapterCompatibility: 3,
     engineBaseline: previewPin.engineBaseline,
-    constructionVersions: [1],
+    constructionVersions: metadata.constructionVersions,
     profile: previewPin.profile,
     manifestSha256: digest(JSON.stringify(metadata)),
   });
@@ -187,6 +187,30 @@ test('verifies the advertised ABI 3 NVRAM codec without relaxing manifest valida
   assert.equal(verifyBundle(good.archive, good.pin).size, 6);
   const unknown = abi3Bundle({ ...productionAbi3, nvramCodec: 'unknown' });
   assert.throws(() => verifyBundle(unknown.archive, unknown.pin), /incompatible/);
+});
+
+test('requires a generated CMOS codec and unambiguous video routes for expanded NVRAM', () => {
+  const route = { model: 'ega', optionRomSha256: digest('option ROM') };
+  const manifest = {
+    ...productionAbi3,
+    constructionVersions: [1, 2],
+    nvramCodec: 'pcx86-at-cmos-v1',
+    generatedNvram: true,
+    generatedNvramVideo: [route],
+  };
+  const good = abi3Bundle(manifest);
+  assert.equal(verifyBundle(good.archive, good.pin).size, 6);
+  const { generatedNvram: omitted, ...withoutGeneratedCodec } = manifest;
+  assert.equal(omitted, true);
+  for (const metadata of [
+    withoutGeneratedCodec,
+    { ...manifest, constructionVersions: [1] },
+    { ...manifest, generatedNvramVideo: [route, { ...route, optionRomSha256: digest('second') }] },
+    { ...manifest, generatedNvramVideo: [{ ...route, model: 'cga' }] },
+  ]) {
+    const invalid = abi3Bundle(metadata);
+    assert.throws(() => verifyBundle(invalid.archive, invalid.pin), /incompatible/);
+  }
 });
 
 test(

@@ -121,6 +121,9 @@ The [B5g.4-R3 / B5g.5b report](browser-emulation/b5g/b5g5b-hardware-expansion.md
 owner catalog cover fix and versioned Configurator additions, and separates exact guest
 evidence from firmware availability and compatibility. Use the
 [application-only runbook](browser-emulation/b5g/b5g5b-rollout.md) from schema 0041.
+The [B5g.5b.1 NVRAM candidate](browser-emulation/b5g/b5g5b1-nvram-compatibility.md) maps
+field-specific admission and the real guest lane without changing the existing runtime pin
+or definition-scoped record format.
 The intended B5c.2 rollout from B5c.1 uses the [B5c.3 bootstrap and owner runbook](browser-emulation/b5c/b5c3-mars-runbook.md).
 [ADR 0074](decisions/0074-approved-operator-deployments.md) describes `emucatctl`'s exact-commit
 CLI refresh, quiescent backup, audited qualification and recovery. The policy and disposable

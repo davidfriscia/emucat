@@ -7,7 +7,7 @@ import type {
   PersistentSave,
   Pcx86FirmwareRole,
 } from '@emucat/contracts';
-import { browserNvramTarget } from '@emucat/contracts';
+import { browserNvramCapability, browserNvramTarget } from '@emucat/contracts';
 import {
   ApiRequestError,
   fetchBrowserAsset,
@@ -1601,6 +1601,8 @@ export function useWorkbenchSession(
     storageRows,
     storageSource,
     storageEpoch,
+    nvramCapability:
+      'kind' in launch ? browserNvramCapability(launch) : ('not-applicable' as const),
     nvram: nvramTarget && {
       sources: nvramSources,
       copy: nvramCopy,
