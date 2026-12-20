@@ -634,7 +634,8 @@ managed_restore() (
 )
 
 managed_qualification() {
-  local output reason index file expected
+  local output reason index file expected catalog final_catalog
+  local -a qualification_additions=()
   if [[ $QUALIFICATION_REQUIRED -eq 0 ]]; then
     if [[ -n $DESCRIPTOR ]]; then
       emit qualifications previously_verified "Receipt matches the unchanged release descriptor; no new publication"
@@ -681,12 +682,13 @@ managed_qualification() {
         <"$CATALOG_STAGED/construction.json" >/dev/null ||
         fail catalog_import_failed "Construction import was refused; resume with the same private bundle"
     fi
-    local catalog=$DEPLOYMENT_TMP/catalog-after-import.json
+    catalog=$DEPLOYMENT_TMP/catalog-after-import.json
     compose_for "$TARGET" run --rm --no-deps -T --entrypoint node api \
       dist/browser-construction/inventory-export-cli.js </dev/null >"$catalog" ||
       fail qualification_catalog_mismatch "Cannot export the catalog after managed import"
     deployment_helper catalog "$DESCRIPTOR" "$PACKAGE_STAGED" \
-      "$RELEASES/$TARGET/browser-construction-runtime-pin.json" "$catalog" ||
+      "$RELEASES/$TARGET/browser-construction-runtime-pin.json" "$catalog" \
+      after-catalog-imports "$CATALOG_STAGED" ||
       fail qualification_catalog_mismatch "The imported catalog does not match all approved scopes"
     emit catalogImports verified "Hardware and construction scope verified before publication"
     deployment_check PASS "Exact hardware and construction imports"
@@ -698,6 +700,26 @@ managed_qualification() {
       fail firmware_import_failed "Cumulative firmware reconciliation failed; resume with the same bundle"
     emit firmwareImport "$CUMULATIVE_FIRMWARE_DIGEST" "Target-bound Firmware Library reconciliation completed"
     deployment_check PASS "Firmware Library reconciliation for the approved target"
+  fi
+  if [[ -n $CATALOG_STAGED ]]; then
+    final_catalog=$DEPLOYMENT_TMP/catalog-after-all-imports.json
+    compose_for "$TARGET" run --rm --no-deps -T --entrypoint node api \
+      dist/browser-construction/inventory-export-cli.js </dev/null >"$final_catalog" ||
+      fail qualification_catalog_mismatch "Cannot export the catalog after all managed imports"
+    deployment_helper catalog "$DESCRIPTOR" "$PACKAGE_STAGED" \
+      "$RELEASES/$TARGET/browser-construction-runtime-pin.json" "$final_catalog" \
+      after-imports "$CATALOG_STAGED" ||
+      fail qualification_catalog_mismatch "The fully imported catalog does not match all approved scopes"
+    if [[ -n $CUMULATIVE_STAGED ]]; then
+      output=$(deployment_helper cumulative-additions "$DESCRIPTOR" "$PACKAGE_STAGED" \
+        "$RELEASES/$TARGET/browser-construction-runtime-pin.json" "$final_catalog" "$CUMULATIVE_STAGED") ||
+        fail qualification_catalog_mismatch "Cannot verify the cumulative qualification transitions"
+      if [[ -n $output ]]; then mapfile -t qualification_additions <<<"$output"; fi
+    else
+      qualification_additions=("${QUALIFICATION[@]:5}")
+    fi
+  else
+    qualification_additions=("${QUALIFICATION[@]:5}")
   fi
   if ! output=$(
     { printf '%s\n' "$ADMIN_PASSWORD"; cat -- "$PACKAGE_STAGED"; } |
@@ -714,7 +736,7 @@ managed_qualification() {
         done
         node dist/browser-workbench/qualification-cli.js deploy "$@"
       ' qualification "$admin" --approve "${QUALIFICATION[1]}" --impact "${QUALIFICATION[2]}" \
-        "${QUALIFICATION[@]:5}"
+        "${qualification_additions[@]}"
   ); then
     reason=$(node -e '
       const raw = require("fs").readFileSync(0, "utf8");

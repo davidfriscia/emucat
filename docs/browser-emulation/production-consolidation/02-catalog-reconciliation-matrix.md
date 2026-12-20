@@ -33,6 +33,18 @@ The private bundle is `C:\Users\david\.emucat-census\moon-b5g4\cumulative-bundle
 
 The source construction package has 88 definitions and 85 crosswalk entries (`7461b71afee6af4ff997d65602ef33b9d9ad28f4`); this is the already-installed MOON baseline, not a request to replace it. The cumulative import packages are only the reviewed missing/reconciliation inputs. All imports run through existing digest-checked, idempotent API CLIs inside one managed update. The exact final row counts after import must be copied from the disposable rehearsal report before owner rollout; do not infer them by adding package row counts because immutable entries may overlap.
 
+## Exact 44-scope reconciliation against MOON
+
+The census comparison resolves the final R2 scopes into three groups:
+
+| Baseline state | Scopes | Required treatment |
+|---|---:|---|
+| Existing `published` revision with the exact required construction digest | 20 | Keep the existing immutable revision and membership unchanged. |
+| Existing `draft` revision with the exact required construction digest | 4 | Keep the existing revision and membership; these are the release descriptor's four explicit additions and must be included in final publication. |
+| Required membership absent from the baseline | 20 | Supply through the three cumulative construction packages, after the corresponding hardware imports; accept only the exact expected tuple and definition digest. |
+
+Thus 20 of the final 44 scopes are already published in MOON, four are present but draft, and 20 require missing catalog memberships. The deployment-plan summary `40 retained scopes, 4 added` describes the release qualification descriptor (`experimental + validated`, minus its four release-level additions); it is not a count of rows already installed on MOON. The managed preflight must validate the exact catalog state before import, and the final operation must verify all 44 R2 review scopes without changing historical ABI 3 reviews.
+
 ## Runtime and qualification scope
 
 The final runtime is `pcx86-emucat-abi3-b5g4-r2`, archive SHA-256 `c0786cc3333b10fbb2d10d599cd952272dafcf67c5f786386fa01310d830048c`, profile SHA-256 `84b4a14f13772417559701f3ffe4fdd3ec166b3d00d8d6df8eb610b65facb1d6`, manifest SHA-256 `9748697e6648bf202e06f5484ef597233b38873ab5ee3e37f1d58b400cf60cad`. It supports construction versions 1 and 2. Publish precisely the 44 approved runtime scopes only after hardware, construction and firmware reconciliation passes. Retain the 20 historical reviews for archive `f31da9d0b3590088cca104ab41b07178b9064c8f8ab4cf71ea56944ba301e7ad`; do not transform them into R2 reviews.

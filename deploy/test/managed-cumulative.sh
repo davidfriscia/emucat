@@ -394,6 +394,9 @@ test "$(db_sql -BN -e 'SELECT version FROM schema_migrations WHERE finished_at I
 verify_migration_checksums "$candidate_stage/apps/api/migrations"
 test "$(db_sql -BN -e 'SELECT COUNT(*) FROM browser_construction_qualification_reviews')" = 64
 test "$(db_sql -BN -e "SELECT COUNT(*) FROM browser_construction_qualification_reviews WHERE archive_digest=UNHEX('c0786cc3333b10fbb2d10d599cd952272dafcf67c5f786386fa01310d830048c')")" = 44
+test "$(db_sql -BN -e "SELECT COUNT(*) FROM browser_construction_qualification_reviews WHERE archive_digest=UNHEX('c0786cc3333b10fbb2d10d599cd952272dafcf67c5f786386fa01310d830048c') AND qualification='experimental'")" = 16
+test "$(db_sql -BN -e "SELECT COUNT(*) FROM browser_construction_qualification_reviews WHERE archive_digest=UNHEX('c0786cc3333b10fbb2d10d599cd952272dafcf67c5f786386fa01310d830048c') AND qualification='validated'")" = 28
+test "$(db_sql -BN -e "SELECT COUNT(*) FROM browser_construction_qualification_reviews WHERE archive_digest=UNHEX('f31da9d0b3590088cca104ab41b07178b9064c8f8ab4cf71ea56944ba301e7ad')")" = 20
 test "$(db_sql -BN -e 'SELECT COUNT(*) FROM browser_vm_construction_binding')" = 1
 test "$(db_sql -BN -e "SELECT COUNT(*) FROM vm_media WHERE id='$screenshot_id' AND original_sha256='$screenshot_sha'")" = 1
 test "$(db_sql -BN -e "SELECT COUNT(*) FROM virtual_machines WHERE vm_name LIKE 'Synthetic %'")" = 4
@@ -443,6 +446,7 @@ verify_migration_checksums "$stage/apps/api/migrations"
 "$ctl" rollback-app --to "$baseline" --yes
 test "$(db_sql -BN -e 'SELECT version FROM schema_migrations WHERE finished_at IS NOT NULL ORDER BY version DESC LIMIT 1')" = 0032_browser_server_media
 test "$(db_sql -BN -e 'SELECT COUNT(*) FROM browser_construction_qualification_reviews')" = 20
+test "$(db_sql -BN -e "SELECT COUNT(*) FROM browser_construction_qualification_reviews WHERE archive_digest=UNHEX('f31da9d0b3590088cca104ab41b07178b9064c8f8ab4cf71ea56944ba301e7ad')")" = 20
 test "$(db_sql -BN -e 'SELECT COUNT(*) FROM browser_vm_construction_binding')" = 1
 test "$(db_sql -BN -e "SELECT COUNT(*) FROM vm_media WHERE id='$screenshot_id' AND original_sha256='$screenshot_sha'")" = 1
 test "$(db_sql -BN -e "SELECT COUNT(*) FROM virtual_machines WHERE vm_name LIKE 'Synthetic %'")" = 4

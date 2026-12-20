@@ -24,6 +24,7 @@ import {
   releaseDescriptor,
   buildCumulativeBundle,
   cumulativeImportPlan,
+  cumulativeQualificationAdditions,
   verifyCatalog,
   verifyCatalogBundle,
   verifyCumulativeBundle,
@@ -636,6 +637,111 @@ test('preflights missing cumulative catalog dependencies against exact planned i
         disks: [],
       }),
     /disk does not match/,
+  );
+
+  const sibling = {
+    ...review,
+    tupleId: `config-${'1'.repeat(20)}`,
+    definitionDigest: digest('8'),
+    evidenceSha256: digest('7'),
+    firmware: [],
+    diskTemplateId: undefined,
+  };
+  const importedEvidence = { entries: [...plannedEvidence.entries, sibling] };
+  const importedSnapshot = {
+    ...emptySnapshot,
+    memberships: [plannedEvidence.entries[0], sibling].map((entry) => ({
+      profileId: entry.profileId,
+      revision: entry.revision,
+      tupleId: entry.tupleId,
+      state: 'draft',
+      attachedDigest: entry.definitionDigest,
+    })),
+    firmware: planned.firmware,
+    disks: planned.disks,
+  };
+  assert.doesNotThrow(() => verifyCatalog(importedSnapshot, importedEvidence, release, false, planned));
+  assert.deepEqual(
+    cumulativeQualificationAdditions(importedSnapshot, importedEvidence, release, planned),
+    importedEvidence.entries.map((entry) => `${entry.profileId}/${entry.revision}/${entry.tupleId}`),
+  );
+  const releaseRevision = {
+    additions: [`${review.profileId}/${review.revision}/${review.tupleId}`],
+  };
+  assert.deepEqual(
+    cumulativeQualificationAdditions(importedSnapshot, importedEvidence, releaseRevision, null),
+    importedEvidence.entries.map((entry) => `${entry.profileId}/${entry.revision}/${entry.tupleId}`),
+  );
+  assert.doesNotThrow(() =>
+    verifyCatalog(
+      { ...importedSnapshot, firmware: [] },
+      importedEvidence,
+      release,
+      false,
+      planned,
+      true,
+    ),
+  );
+  assert.throws(
+    () =>
+      cumulativeQualificationAdditions(
+        { ...importedSnapshot, firmware: [] },
+        importedEvidence,
+        release,
+        planned,
+      ),
+    /firmware does not match/,
+  );
+  assert.throws(
+    () =>
+      cumulativeQualificationAdditions(
+        {
+          ...importedSnapshot,
+          memberships: importedSnapshot.memberships.map((item, index) =>
+            index === 1 ? { ...item, attachedDigest: digest('0') } : item,
+          ),
+        },
+        importedEvidence,
+        release,
+        planned,
+      ),
+    /membership does not match/,
+  );
+  assert.throws(
+    () =>
+      verifyCatalog(importedSnapshot, importedEvidence, release, false, {
+        ...planned,
+        tupleProfiles: new Map([[tupleId, `profile-${'1'.repeat(20)}`]]),
+      }),
+    /membership does not match/,
+  );
+
+  const unplanned = {
+    ...sibling,
+    profileId: `profile-${'2'.repeat(20)}`,
+    tupleId: `config-${'3'.repeat(20)}`,
+  };
+  assert.throws(
+    () =>
+      cumulativeQualificationAdditions(
+        {
+          ...importedSnapshot,
+          memberships: [
+            ...importedSnapshot.memberships,
+            {
+              profileId: unplanned.profileId,
+              revision: unplanned.revision,
+              tupleId: unplanned.tupleId,
+              state: 'draft',
+              attachedDigest: unplanned.definitionDigest,
+            },
+          ],
+        },
+        { entries: [...importedEvidence.entries, unplanned] },
+        release,
+        planned,
+      ),
+    /membership does not match/,
   );
 });
 

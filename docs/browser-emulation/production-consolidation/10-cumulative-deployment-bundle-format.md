@@ -102,6 +102,17 @@ It preserves the installed filesystem software library, existing bindings, VM id
 unless a separately reviewed migration changes their declared schema. A data reset such as migration
 `0034` is not approved by this package format and requires a distinct owner retention decision.
 
+For qualification publication, the deployer does not treat every draft membership as approved.
+Before import it verifies missing memberships against the exact staged construction packages. After
+hardware and construction imports it checks the resulting catalog snapshot, then checks the complete
+snapshot again after firmware reconciliation. Only draft revisions named by an exact planned
+membership or the release descriptor are eligible; each evidence scope must still have its expected
+construction digest and catalog dependencies. The CLI addition list is derived from the verified
+post-import snapshot and includes every approved evidence scope in each draft revision. The existing
+`revisionImpactSha256` check still covers the full member list of every affected revision. An
+unexpected draft, mismatched digest, or changed revision membership stops the update before
+publication.
+
 ## Recovery and compatibility
 
 The package does not change the existing checkpoint contract: database and browser media are backed
