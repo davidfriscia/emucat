@@ -49,7 +49,12 @@ it('projects the exact authenticated drive/media table without broadening the ol
     browserFloppyShapes[720],
     browserFloppyShapes[1200],
   ]);
-  expect(constructionFloppyGeometries(profile, 1440)).toEqual(Object.values(browserFloppyShapes));
+  expect(constructionFloppyGeometries(profile, 1440)).toEqual([
+    browserFloppyShapes[360],
+    browserFloppyShapes[720],
+    browserFloppyShapes[1200],
+    browserFloppyShapes[1440],
+  ]);
 });
 
 it('does not admit a structurally valid Sound Blaster on the previous ABI 3 profile', async () => {

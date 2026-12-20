@@ -426,7 +426,7 @@ db_sql -BN -e 'SELECT "profiles", COUNT(*) FROM browser_hardware_profiles
   UNION ALL SELECT "tuples", COUNT(*) FROM browser_hardware_tuples
   UNION ALL SELECT "disk_templates", COUNT(*) FROM browser_disk_templates
   UNION ALL SELECT "definitions", COUNT(*) FROM browser_machine_construction_definitions
-  UNION ALL SELECT "construction_imports", COUNT(*) FROM browser_construction_imports
+  UNION ALL SELECT "construction_imports", COUNT(*) FROM browser_machine_construction_imports
   UNION ALL SELECT "construction_memberships", COUNT(*) FROM browser_hardware_membership_construction
   UNION ALL SELECT "construction_firmware_uses", COUNT(*) FROM browser_hardware_construction_asset_uses'
 test "$(find "$root/data/browser-media/persistent/committed" -name '*.raw' -exec sha256sum {} \; | cut -d' ' -f1)" = "$floppy_sha"
