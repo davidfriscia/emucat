@@ -601,12 +601,13 @@ it.skipIf(!archivePath || !pinPath || !bundlePath || !frontend)(
         }
         async function closeSession(page: Page) {
           await page.getByRole('button', { name: 'Close Session', exact: true }).last().click();
-          await page.waitForURL((url) => url.pathname === vm.path);
+          await page.waitForURL((url) => url.pathname === vm.path, { timeout: 15_000 });
         }
 
         expect(await readServer()).toBeNull();
         const initial = await observe(target, true);
         expect(initial.setupCompleted).toBe(false);
+        console.log(`Initial guest CMOS observed: ${vm.launch.definition.digest}`);
         await stop(target);
         await closeSession(target);
         await boot(target, vm.path, false, diagnosticsName);
@@ -631,6 +632,7 @@ it.skipIf(!archivePath || !pinPath || !bundlePath || !frontend)(
 
         const complete = { ...initial, setupCompleted: true };
         expect(await observe(target, false)).toEqual(complete);
+        console.log(`Local cold boot guest CMOS matched: ${vm.launch.definition.digest}`);
         await stop(target);
         await save(target, 'Server');
         await expect.poll(async () => (await readServer())?.record?.value).toBe(1);
@@ -639,6 +641,7 @@ it.skipIf(!archivePath || !pinPath || !bundlePath || !frontend)(
         const isolated = await browser!.newContext({ viewport: { width: 1440, height: 900 } });
         try {
           const fresh = await isolated.newPage();
+          fresh.on('dialog', (dialog) => void dialog.accept());
           expect(
             (
               await fresh.request.post(`${appOrigin}/api/v1/auth/login`, {
@@ -647,6 +650,9 @@ it.skipIf(!archivePath || !pinPath || !bundlePath || !frontend)(
             ).status(),
           ).toBe(200);
           expect(await observe(fresh, false)).toEqual(complete);
+          console.log(
+            `Independent Server cold boot guest CMOS matched: ${vm.launch.definition.digest}`,
+          );
           await stop(fresh);
           await storage(fresh).getByText('Local: No saved copy', { exact: true }).waitFor();
           await closeSession(fresh);

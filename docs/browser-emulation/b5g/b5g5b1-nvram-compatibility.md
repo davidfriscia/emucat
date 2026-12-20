@@ -49,10 +49,19 @@ reassign an old review to the candidate archive.
 | IBM AT 5170 / `5170`                                       | Rev 1, Rev 2, or other decoded BIOS                                                    | Any                                                                        | AT-class CMOS; the Rev 3 marker has not been demonstrated           | Applicable but unqualified. No record admission or Local/Server/reset qualification.                                                                                                                                                                        |
 | COMPAQ DeskPro 386 / `deskpro386`                          | Rev F, `834ce0ae3865e1be69c81eaedf32e7d663b4927c29dcea38748659bf15da4d43`              | Reviewed IBM CGA                                                           | COMPAQ AT-class CMOS, `pcx86-at-cmos-v1`, CGA width (40/80 columns) | Previously supported; retained, including exact v1 and generated v2. [COMPAQ SETUP 5.05 evidence](b5g4a-nvram-report.md), not FASTART. Other CGA font/adapter identities are not enrolled.                                                                  |
 | COMPAQ DeskPro 386 / `deskpro386`                          | Same Rev F                                                                             | EGA or VGA                                                                 | AT-class CMOS; not the CGA-width field                              | Incompatible with the field. No Local, Server, or reset claim.                                                                                                                                                                                              |
-| COMPAQ DeskPro 386 / `deskpro386`                          | Rev E `256fab4c...`, J.4 `fe25babe...`, K.2 `8d7e9885...`, N.1 `cccafc75...`           | Reviewed EGA/VGA selections                                                | AT-class CMOS; no qualified BIOS-specific field                     | Applicable but unqualified. [B5g.5b](b5g5b-hardware-expansion.md) guest display/DOS evidence is not Setup or NVRAM evidence.                                                                                                                                |
-| COMPAQ LTE/286 / `deskpro386`                              | B.1 `3ec59036...`, B.3 `a05e25b1...`                                                   | CGA                                                                        | AT-class CMOS path; DeskPro codec not qualified for these BIOSes    | Deferred. Both variants required F1 at keyboard diagnostic 304. No clean POST, Local, Server, or reset claim.                                                                                                                                               |
+| COMPAQ DeskPro 386 / `deskpro386`                          | Rev E, J.4, K.2, N.1 (digests below)                                                   | Reviewed EGA/VGA selections                                                | AT-class CMOS; no qualified BIOS-specific field                     | Applicable but unqualified. [B5g.5b](b5g5b-hardware-expansion.md) guest display/DOS evidence is not Setup or NVRAM evidence.                                                                                                                                |
+| COMPAQ LTE/286 / `deskpro386`                              | B.1 and B.3 (digests below)                                                            | CGA                                                                        | AT-class CMOS path; DeskPro codec not qualified for these BIOSes    | Deferred. Both variants required F1 at keyboard diagnostic 304. No clean POST, Local, Server, or reset claim.                                                                                                                                               |
 | Progressive PRO386 and other AT-class                      | Not the reviewed IBM or COMPAQ BIOS                                                    | Any                                                                        | An AT-compatible chipset alone does not establish a semantic layout | Deferred or unqualified. PRO386's B5g.5b guest did not reach DOS.                                                                                                                                                                                           |
 | IBM PC/XT, AT&T 6300, Olivetti M24 and other non-AT builds | Existing exact firmware                                                                | Existing routes                                                            | No applicable AT codec                                              | Not applicable; this does not assert absence of all historical expansion RTCs.                                                                                                                                                                              |
+
+| Unenrolled BIOS | Exact normalized SHA-256                                           |
+| --------------- | ------------------------------------------------------------------ |
+| DeskPro Rev E   | `256fab4c5e5f76c9e9d029e45030176ab6eadba5e5a162d5a7b576887b1f0921` |
+| DeskPro Rev J.4 | `fe25babe6bc7281f19a90c5bd8d958d35b2c2c98c6897da7773fb20b790e234a` |
+| DeskPro Rev K.2 | `8d7e988585b4ec8ed3338ed958dad5b8921c6017c7dc3f4b4d9bb76ff89bed94` |
+| DeskPro Rev N.1 | `cccafc75836ec7f4e28087c8fd6fa6682e853f4d97d1c62723761aa8ef535d94` |
+| LTE/286 B.1     | `3ec59036300f4ee14d64c7521ec78a79b325e989d4d4686962237df12d286e3a` |
+| LTE/286 B.3     | `a05e25b1fe51ac7b48632ae32fe8de48e05b34d34345b725bb312a9bb7670d36` |
 
 ## Data and revision compatibility
 
@@ -88,9 +97,22 @@ against the new archive, using the existing evidence workflow (8 firmware observ
 8 bootstraps, 28 L3 guests). An unchanged profile does not make old archive reviews portable.
 No private BIOS, guest media, or qualification package belongs in Git or the runtime archive.
 
+On the exact candidate archive, the PCjs compiled Chromium suite passed 58 checks, including
+real IBM Diagnostics 2.00 and COMPAQ SETUP 5.05 on existing CGA construction v1 and v2.
+The COMPAQ guest retained the reviewed width and the other encoded width replayed without
+changing the native hardware values. The trial does not enroll other COMPAQ firmware.
+
+A separate compiled Chromium probe ran four fresh frames each for IBM EGA and VGA. The real
+Diagnostics floppy set the marker. In a fresh frame, the captured record replayed byte-for-byte
+both with Diagnostics and without it. A matched no-record, no-Diagnostics start captured
+Initial (`null`). Both used US84, 640 KiB conventional + 384 KiB extended, two 1200 KiB drives,
+and the Type 2 disk (`615/4/17/512`). Native video stayed in mode 3 with distinct EGA and VGA
+adapters, and floppy/HDD CMOS encodings stayed `0x22`/`0x20`. This is direct guest evidence for
+the field, not by itself a check of OPFS, Server restoration, or POST text.
+
 ### Windows guest recipe
 
-Use the [existing private diagnostic preparation](../b5c/b5c1-web-to-local-handover.md#8-verify-private-guest-and-rom-identities),
+Use the [existing private diagnostic preparation](../b5c/b5c1-web-to-local-handover.md#8-private-test-inputs),
 the approved B5g.5b Firmware Library corpus, the production-shaped runtime archive and its
 independently verified pin, rebuilt web assets, loopback TLS, Chromium, and disposable
 MariaDB. The stock [generated Workbench test](../../../apps/api/e2e/generated-machine.e2e.test.ts)
@@ -100,7 +122,7 @@ uses the run's ordinary `EMUCAT_B5G3_RUNTIME_ARCHIVE`, `EMUCAT_B5G3_RUNTIME_PIN`
 ```powershell
 $env:EMUCAT_B5G5B1_IBM_DIAGNOSTICS_RAW = $VerifiedPrivateIbmDiagnosticsRaw
 $env:EMUCAT_B5G5B_CASES = 'ibm-at-cga,ibm-at-cga/ega,ibm-at-cga/vga,ibm-at-cga/vga/mixed'
-pnpm --filter @emucat/api test:e2e -- generated-machine.e2e.test.ts --disableConsoleIntercept
+pnpm --filter @emucat/api exec vitest run --config e2e/vitest.config.ts e2e/generated-machine.e2e.test.ts --disableConsoleIntercept
 ```
 
 The read-only observer is an original test guest, not a saved RTC/CMOS dump. It complements
@@ -119,7 +141,10 @@ paths. It has no published release or approved deployment package.
 For a future verified candidate from schema 0041: retain the previous ABI 2 and ABI 3
 archives, app images, and allowlist entries. Confirm the configured distinct MARS and MOON
 origins and managed runtime overlays with `emucatctl status --json` before and after the
-single owner CLI update. A qualification package requires the exact package flags and admin
+single owner CLI update. The installed tool runs its own manifest verifier: refresh it
+with `sudo bash deploy/bin/emucatctl install` from the exact approved source export
+before the update, not by manually replacing files under `/opt/emucat/tooling`. A
+qualification package requires the exact package flags and admin
 authentication, not frontend **Apply update**. On MOON, add the new digest only if the
 effective doubu1 allowlist requires it: preserve all rollback digests, the six-file pattern,
 upstream, method restrictions, CSP and CORS; back up the vhost, validate with `nginx -t`, then
@@ -128,6 +153,13 @@ If the installation still needs a schema/storage transition, reconcile separatel
 `--restore-image mariadb:10.11.14` when that is the actual MOON MariaDB version. For a
 schema-compatible rollback use the retained verified pre-update app/runtime pair through
 `emucatctl rollback-app`, not a manual runtime swap or schema downgrade.
+
+The expected ABI 3 public origins are `https://emucat-runtime-abi3-test.dfri.info` on
+MARS and `https://emucat-runtime-abi3.dfri.info` on MOON. Read-only preflight returned
+HTTP 200 and immutable cache headers for the R2 `runtime.html` on both origins, with
+`frame-ancestors` naming the respective application and no permissive CORS header.
+Both returned 404 for the unpublished candidate manifest. These checks do not prove
+the future Nginx allowlist or deployment; there was no live change.
 
 1. Reproduce Setup and guest cold readback on the exact CGA, EGA, VGA, and tested mixed IBM
    configurations. Check guest memory, equipment, floppy/disk reads, keyboard input,
