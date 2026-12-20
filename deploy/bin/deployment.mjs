@@ -18,6 +18,7 @@ import { createInterface } from 'node:readline';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { pathToFileURL, URL } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
 
 const MiB = 1024 * 1024;
 const catalogBundleLimit = 12 * MiB;
@@ -143,6 +144,16 @@ export function releaseDescriptor(value) {
     'Invalid release qualification descriptor',
   );
   return value;
+}
+
+export function matchesTestQualificationReceipt(receipt, target) {
+  const withoutProductionBundle = (value) => {
+    const { cumulativeBundle, ...descriptor } = releaseDescriptor(value);
+    return cumulativeBundle && cumulativeBundle.environment !== 'production'
+      ? { ...descriptor, cumulativeBundle }
+      : descriptor;
+  };
+  return isDeepStrictEqual(withoutProductionBundle(receipt), withoutProductionBundle(target));
 }
 
 function decodeCumulativeComponent(value, expected, limit, name) {
@@ -653,23 +664,12 @@ function stagedCumulativeImportPlan(directory) {
   return cumulativeImportPlan(hardware, construction);
 }
 
-function plannedImportRevisions(plannedImports) {
-  const revisions = new Set();
-  for (const id of plannedImports?.memberships.keys() ?? []) {
-    const [profileId, revision, tupleId] = id.split('/');
-    if (plannedImports.tupleProfiles.get(tupleId) === profileId)
-      revisions.add(`${profileId}/${revision}`);
-  }
-  return revisions;
-}
-
 export function verifyCatalog(
   snapshot,
   evidence,
   release,
   beforeImports = false,
   plannedImports = null,
-  allowPlannedFirmware = false,
 ) {
   requireCheck(
     snapshot.format === 'emucat.pcx86.catalog-snapshot' && snapshot.version === 1,
@@ -677,27 +677,44 @@ export function verifyCatalog(
   );
   const members = new Map(snapshot.memberships.map((item) => [scope(item), item]));
   const additions = new Set(release.additions);
-  const plannedRevisions = plannedImportRevisions(plannedImports);
-  for (const id of additions) plannedRevisions.add(id.slice(0, id.lastIndexOf('/')));
+  const matchesImport = (entry) =>
+    plannedImports?.memberships.get(scope(entry)) === entry.definitionDigest &&
+    plannedImports.tupleProfiles.get(entry.tupleId) === entry.profileId;
+  const revisionKey = ({ profileId, revision }) => `${profileId}/${revision}`;
+  const approvedDraftRevisions = new Set(
+    plannedImports
+      ? evidence.entries
+          .filter((entry) => additions.has(scope(entry)) || matchesImport(entry))
+          .map(revisionKey)
+      : [],
+  );
+  const revisionStates = new Map();
+  const draftScopes = [];
   for (const entry of evidence.entries) {
     const id = scope(entry);
     const item = members.get(id);
-    const revision = `${entry.profileId}/${entry.revision}`;
-    const plannedMembership =
-      plannedImports?.memberships.get(id) === entry.definitionDigest &&
-      plannedImports?.tupleProfiles.get(entry.tupleId) === entry.profileId;
+    const revision = revisionKey(entry);
     const pendingMembership =
       beforeImports &&
       (release.catalogImports || release.cumulativeBundle?.constructionFileSha256) &&
-      (additions.has(id) || plannedMembership) &&
+      (additions.has(id) || matchesImport(entry)) &&
       (!item || (item.state === 'draft' && item.attachedDigest === null));
     if (!pendingMembership)
       requireCheck(
         item?.attachedDigest === entry.definitionDigest &&
           (item.state === 'published' ||
-            (item.state === 'draft' && plannedRevisions.has(revision))),
+            (item.state === 'draft' &&
+              (additions.has(id) || approvedDraftRevisions.has(revision)))),
         `Catalog membership does not match: ${id}`,
       );
+    if (!beforeImports && plannedImports) {
+      requireCheck(
+        !revisionStates.has(revision) || revisionStates.get(revision) === item.state,
+        `Qualification revision state is inconsistent: ${id}`,
+      );
+      revisionStates.set(revision, item.state);
+      if (item.state === 'draft') draftScopes.push(id);
+    }
     for (const asset of entry.firmware) {
       requireCheck(
         snapshot.firmware.some(
@@ -709,15 +726,6 @@ export function verifyCatalog(
             row.decodedSha256 === asset.decodedSha256,
         ) ||
           (beforeImports &&
-            plannedImports?.firmware.some(
-              (row) =>
-                row.tupleId === entry.tupleId &&
-                row.assetId === asset.assetId &&
-                row.retired === 0 &&
-                row.originalSha256 === asset.originalSha256 &&
-                row.decodedSha256 === asset.decodedSha256,
-            )) ||
-          (allowPlannedFirmware &&
             plannedImports?.firmware.some(
               (row) =>
                 row.tupleId === entry.tupleId &&
@@ -751,25 +759,7 @@ export function verifyCatalog(
         `Catalog disk does not match: ${id}`,
       );
   }
-}
-
-export function cumulativeQualificationAdditions(snapshot, evidence, release, plannedImports) {
-  verifyCatalog(snapshot, evidence, release, false, plannedImports);
-  const members = new Map(snapshot.memberships.map((item) => [scope(item), item]));
-  const draftRevisions = new Set(
-    evidence.entries
-      .filter((entry) => members.get(scope(entry))?.state === 'draft')
-      .map((entry) => `${entry.profileId}/${entry.revision}`),
-  );
-  const additions = [];
-  for (const entry of evidence.entries) {
-    const id = scope(entry);
-    const item = members.get(id);
-    if (!draftRevisions.has(`${entry.profileId}/${entry.revision}`)) continue;
-    requireCheck(item?.state === 'draft', `Qualification revision state is inconsistent: ${id}`);
-    additions.push(id);
-  }
-  return additions;
+  return draftScopes;
 }
 
 function request(origin, route, { host, method = 'GET' } = {}) {
@@ -1005,6 +995,9 @@ async function main([command, ...args]) {
         );
       break;
     }
+    case 'test-qualification-receipt':
+      if (!matchesTestQualificationReceipt(json(args[0]), json(args[1]))) process.exitCode = 1;
+      break;
     case 'package': {
       const bytes = args[1] === '-' ? await readInput() : readBounded(args[1]);
       verifyPackage(bytes, releaseDescriptor(json(args[0])), json(args[2]));
@@ -1190,27 +1183,14 @@ async function main([command, ...args]) {
     }
     case 'catalog': {
       const d = releaseDescriptor(json(args[0]));
-      verifyCatalog(
+      const drafts = verifyCatalog(
         json(args[3], 16 * MiB),
         verifyPackage(readBounded(args[1]), d, json(args[2])),
         d,
         args[4] === 'before-imports',
         args[5] ? stagedCumulativeImportPlan(args[5]) : null,
-        args[4] === 'after-catalog-imports',
       );
-      break;
-    }
-    case 'cumulative-additions': {
-      requireCheck(args.length === 5, 'Invalid cumulative qualification arguments');
-      const d = releaseDescriptor(json(args[0]));
-      const packageEvidence = verifyPackage(readBounded(args[1]), d, json(args[2]));
-      const additions = cumulativeQualificationAdditions(
-        json(args[3], 16 * MiB),
-        packageEvidence,
-        d,
-        stagedCumulativeImportPlan(args[4]),
-      );
-      if (additions.length) console.log(additions.join('\n'));
+      if (drafts.length) console.log(drafts.join('\n'));
       break;
     }
     case 'probe-app':

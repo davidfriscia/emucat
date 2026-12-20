@@ -91,7 +91,8 @@ if ($LASTEXITCODE -ne 0) { throw 'Could not prepare private MOON staging directo
 if ($LASTEXITCODE -ne 0) { throw 'Bundle transfer failed; do not retry before checking the remote file' }
 ```
 
-On MOON, verify the staged copy before installing it in the root-protected config directory:
+On MOON, keep the staged copy in the owner-only directory and verify it as the owner. The root
+entry point opens private package files as the invoking owner, not as root or `emucat-deploy`:
 
 ```bash
 set -Eeuo pipefail
@@ -99,11 +100,7 @@ cd "$HOME/.emucat-census"
 printf '%s  %s\n' \
   '4727b3d3887356ae2c2836c9f8c74672b466b58b1ff4e3e9a24c0ca702043a11' \
   cumulative-bundle-moon-final.json | sha256sum --check --status
-sudo install -o root -g emucat-deploy -m 0640 -- cumulative-bundle-moon-final.json \
-  /opt/emucat/config/cumulative-bundle-moon-final.json
-printf '%s  %s\n' \
-  '4727b3d3887356ae2c2836c9f8c74672b466b58b1ff4e3e9a24c0ca702043a11' \
-  /opt/emucat/config/cumulative-bundle-moon-final.json | sudo sha256sum --check --status
+chmod 0600 -- cumulative-bundle-moon-final.json
 ```
 
 ## One managed application update
@@ -122,7 +119,7 @@ printf '\n'
 printf '%s\n' "$AdminPassword" |
   sudo /opt/emucat/tooling/bin/emucatctl update --yes --expect "$Candidate" \
     --admin "$Admin" --password-stdin \
-    --cumulative-bundle /opt/emucat/config/cumulative-bundle-moon-final.json \
+    --cumulative-bundle "$HOME/.emucat-census/cumulative-bundle-moon-final.json" \
     --restore-image mariadb:10.11.14 --allow-infrastructure
 unset AdminPassword
 ```

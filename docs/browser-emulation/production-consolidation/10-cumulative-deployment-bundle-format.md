@@ -104,8 +104,8 @@ unless a separately reviewed migration changes their declared schema. A data res
 
 For qualification publication, the deployer does not treat every draft membership as approved.
 Before import it verifies missing memberships against the exact staged construction packages. After
-hardware and construction imports it checks the resulting catalog snapshot, then checks the complete
-snapshot again after firmware reconciliation. Only draft revisions named by an exact planned
+hardware, construction and firmware reconciliation it verifies the complete catalog snapshot.
+Only draft revisions named by an exact planned
 membership or the release descriptor are eligible; each evidence scope must still have its expected
 construction digest and catalog dependencies. The CLI addition list is derived from the verified
 post-import snapshot and includes every approved evidence scope in each draft revision. The existing

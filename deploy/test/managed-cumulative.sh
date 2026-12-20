@@ -122,6 +122,12 @@ verify_migration_checksums() {
       const sql=(await readFile(join(directory,file),"utf8")).replaceAll("\r\n","\n");
       console.log(`${file.slice(0,-4)}\t${createHash("sha256").update(sql).digest("hex")}`);
     }
+    verify_preserved_metadata() {
+      test "$(db_sql -BN -e "SELECT COUNT(*) FROM users WHERE id='$owner_id'")" = 1
+      test "$(db_sql -BN -e "SELECT COUNT(*) FROM repositories WHERE id='$repo_id' AND kind='sftp'")" = 1
+      test "$(db_sql -BN -e "SELECT COUNT(*) FROM agents WHERE id='$agent_id'")" = 1
+      test "$(db_sql -BN -e "SELECT COUNT(*) FROM browser_vm_construction_binding WHERE vm_name='Synthetic legacy browser VM' AND definition_digest=UNHEX('$legacy_definition')")" = 1
+    }
   ' "$directory")
   actual=$(db_sql -BN -e 'SELECT version, checksum FROM schema_migrations WHERE finished_at IS NOT NULL ORDER BY version')
   [[ $actual == "$expected" ]] || {
@@ -180,6 +186,7 @@ chown 1413:1413 "$root/data/media/cumulative-fixture.txt" "$root/data/notes/qemu
 openssl req -x509 -newkey rsa:2048 -nodes -days 2 -keyout "$root/state/tls.key" \
   -out "$root/state/tls.crt" -subj '/CN=app.cumulative.invalid' \
   -addext 'subjectAltName=DNS:app.cumulative.invalid,DNS:abi2.cumulative.invalid,DNS:abi3.cumulative.invalid' >/dev/null 2>&1
+chmod 0644 "$root/state/tls.crt"
 cat >"$root/state/proxy.mjs" <<'EOF'
 import { createServer } from 'node:https';
 import { request } from 'node:http';
@@ -204,6 +211,14 @@ export CURL_CA_BUNDLE=$root/state/tls.crt
 export NO_PROXY=app.cumulative.invalid,abi2.cumulative.invalid,abi3.cumulative.invalid,127.0.0.1
 node "$root/state/proxy.mjs" "$root/state/tls.crt" "$root/state/tls.key" &
 proxy_pid=$!
+for ((i=0;i<30;i++)); do
+  # With no app upstream yet, a verified TLS connection returns 502.
+  response=$(runuser -u node -- curl --silent --output /dev/null --write-out '%{http_code}' \
+    --max-time 2 https://app.cumulative.invalid/ || true)
+  [[ $response != 502 ]] || break
+  sleep 1
+done
+[[ $response == 502 ]] || { echo 'Disposable HTTPS probe failed as the deployment account' >&2; exit 1; }
 
 stage=$(mktemp -d)
 git --git-dir="$root/source.git" archive "$baseline" | tar -xf - -C "$stage"
@@ -376,7 +391,8 @@ floppy_sha=$(ADMIN_PASSWORD=$admin_password SETUP_RESPONSE=$setup_response MEDIA
 ')
 unset setup_token setup_response
 test "$(db_sql -BN -e 'SELECT COUNT(*) FROM browser_construction_qualification_reviews')" = 20
-test "$(db_sql -BN -e 'SELECT COUNT(*) FROM browser_vm_construction_binding')" = 1
+legacy_definition=$(db_sql -BN -e "SELECT LOWER(HEX(definition_digest)) FROM browser_vm_construction_binding WHERE vm_name='Synthetic legacy browser VM'")
+[[ $legacy_definition =~ ^[a-f0-9]{64}$ ]]
 
 candidate_stage=$(mktemp -d)
 runuser -u node -- git --git-dir="$root/source.git" update-ref refs/heads/main "$target" "$baseline"
@@ -397,12 +413,21 @@ test "$(db_sql -BN -e "SELECT COUNT(*) FROM browser_construction_qualification_r
 test "$(db_sql -BN -e "SELECT COUNT(*) FROM browser_construction_qualification_reviews WHERE archive_digest=UNHEX('c0786cc3333b10fbb2d10d599cd952272dafcf67c5f786386fa01310d830048c') AND qualification='experimental'")" = 16
 test "$(db_sql -BN -e "SELECT COUNT(*) FROM browser_construction_qualification_reviews WHERE archive_digest=UNHEX('c0786cc3333b10fbb2d10d599cd952272dafcf67c5f786386fa01310d830048c') AND qualification='validated'")" = 28
 test "$(db_sql -BN -e "SELECT COUNT(*) FROM browser_construction_qualification_reviews WHERE archive_digest=UNHEX('f31da9d0b3590088cca104ab41b07178b9064c8f8ab4cf71ea56944ba301e7ad')")" = 20
-test "$(db_sql -BN -e 'SELECT COUNT(*) FROM browser_vm_construction_binding')" = 1
+verify_preserved_metadata
 test "$(db_sql -BN -e "SELECT COUNT(*) FROM vm_media WHERE id='$screenshot_id' AND original_sha256='$screenshot_sha'")" = 1
 test "$(db_sql -BN -e "SELECT COUNT(*) FROM virtual_machines WHERE vm_name LIKE 'Synthetic %'")" = 4
 test "$(db_sql -BN -e 'SELECT COUNT(*) FROM firmware_library_assets')" = 17
 test "$(db_sql -BN -e 'SELECT COUNT(*) FROM firmware_library_representations')" = 17
 test "$(db_sql -BN -e 'SELECT COUNT(*) FROM firmware_library_sources')" = 19
+db_sql -BN -e 'SELECT "profiles", COUNT(*) FROM browser_hardware_profiles
+  UNION ALL SELECT "revisions", COUNT(*) FROM browser_hardware_revisions
+  UNION ALL SELECT "revision_memberships", COUNT(*) FROM browser_hardware_revision_tuples
+  UNION ALL SELECT "tuples", COUNT(*) FROM browser_hardware_tuples
+  UNION ALL SELECT "disk_templates", COUNT(*) FROM browser_disk_templates
+  UNION ALL SELECT "definitions", COUNT(*) FROM browser_machine_construction_definitions
+  UNION ALL SELECT "construction_imports", COUNT(*) FROM browser_construction_imports
+  UNION ALL SELECT "construction_memberships", COUNT(*) FROM browser_hardware_membership_construction
+  UNION ALL SELECT "construction_firmware_uses", COUNT(*) FROM browser_hardware_construction_asset_uses'
 test "$(find "$root/data/browser-media/persistent/committed" -name '*.raw' -exec sha256sum {} \; | cut -d' ' -f1)" = "$floppy_sha"
 grep -qx 'Synthetic deployment fixture' "$root/data/media/cumulative-fixture.txt"
 grep -qx 'Synthetic note fixture' "$root/data/notes/qemu/cumulative-fixture.md"
@@ -437,17 +462,18 @@ gzip -dc "$root/backups/$backup" | db_sql
 mv "$root/data/browser-media" "$root/state/browser-media-after"
 mkdir -m 0755 "$root/data/browser-media"
 tar -xzf "$root/backups/$backup_base.browser-media.tar.gz" -C "$root/data/browser-media"
-for path in storage notes; do
-  if [[ -e $root/data/$path ]]; then mv "$root/data/$path" "$root/state/$path-after"; fi
+for path in media notes; do
+  mv "$root/data/$path" "$root/state/$path-after"
 done
 tar -xzf "$root/backups/$backup_base.app-media.tar.gz" -C "$root/data"
+mv "$root/data/storage" "$root/data/media"
 chown -R 1413:1413 "$root/data"
 verify_migration_checksums "$stage/apps/api/migrations"
 "$ctl" rollback-app --to "$baseline" --yes
 test "$(db_sql -BN -e 'SELECT version FROM schema_migrations WHERE finished_at IS NOT NULL ORDER BY version DESC LIMIT 1')" = 0032_browser_server_media
 test "$(db_sql -BN -e 'SELECT COUNT(*) FROM browser_construction_qualification_reviews')" = 20
 test "$(db_sql -BN -e "SELECT COUNT(*) FROM browser_construction_qualification_reviews WHERE archive_digest=UNHEX('f31da9d0b3590088cca104ab41b07178b9064c8f8ab4cf71ea56944ba301e7ad')")" = 20
-test "$(db_sql -BN -e 'SELECT COUNT(*) FROM browser_vm_construction_binding')" = 1
+verify_preserved_metadata
 test "$(db_sql -BN -e "SELECT COUNT(*) FROM vm_media WHERE id='$screenshot_id' AND original_sha256='$screenshot_sha'")" = 1
 test "$(db_sql -BN -e "SELECT COUNT(*) FROM virtual_machines WHERE vm_name LIKE 'Synthetic %'")" = 4
 test "$(find "$root/data/browser-media/persistent/committed" -name '*.raw' -exec sha256sum {} \; | cut -d' ' -f1)" = "$floppy_sha"
@@ -457,4 +483,6 @@ test "$(sha256sum "$root/data/media/originals/$screenshot_sha.png" | cut -d' ' -
 test -s "$root/data/media/full/$screenshot_sha.jpg"
 test -s "$root/data/media/thumbnails/$screenshot_sha.jpg"
 "$ctl" status
+curl --silent --show-error --fail https://app.cumulative.invalid/api/v1/ready >/dev/null
+test "$(docker inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$project-api-1")" = "$baseline"
 printf 'Managed cumulative update, exact 44-scope publication, matched restore and 0032 rollback passed.\n'

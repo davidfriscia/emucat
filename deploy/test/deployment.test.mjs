@@ -24,7 +24,7 @@ import {
   releaseDescriptor,
   buildCumulativeBundle,
   cumulativeImportPlan,
-  cumulativeQualificationAdditions,
+  matchesTestQualificationReceipt,
   verifyCatalog,
   verifyCatalogBundle,
   verifyCumulativeBundle,
@@ -62,6 +62,33 @@ const descriptor = releaseDescriptor({
   experimental: 0,
   validated: 1,
   additions: [`${review.profileId}/${review.revision}/${review.tupleId}`],
+});
+
+test('a production-only bundle does not invalidate the test qualification receipt', () => {
+  const cumulativeBundle = {
+    sha256: digest('1'),
+    environment: 'production',
+    hostname: 'moon',
+    baselineCommit: '1'.repeat(40),
+    baselineSchema: '0032_browser_server_media',
+    hardwareSha256: null,
+    constructionFileSha256: digest('2'),
+    constructionSha256: digest('3'),
+    firmwareSha256: null,
+  };
+  const target = { ...descriptor, cumulativeBundle };
+  assert.equal(matchesTestQualificationReceipt(descriptor, target), true);
+  assert.equal(
+    matchesTestQualificationReceipt(descriptor, { ...target, revisionImpactSha256: digest('0') }),
+    false,
+  );
+  assert.equal(
+    matchesTestQualificationReceipt(descriptor, {
+      ...target,
+      cumulativeBundle: { ...cumulativeBundle, environment: 'test' },
+    }),
+    false,
+  );
 });
 
 test('rejects changed package bytes or a different pinned runtime', () => {
@@ -660,41 +687,38 @@ test('preflights missing cumulative catalog dependencies against exact planned i
     firmware: planned.firmware,
     disks: planned.disks,
   };
-  assert.doesNotThrow(() => verifyCatalog(importedSnapshot, importedEvidence, release, false, planned));
   assert.deepEqual(
-    cumulativeQualificationAdditions(importedSnapshot, importedEvidence, release, planned),
-    importedEvidence.entries.map((entry) => `${entry.profileId}/${entry.revision}/${entry.tupleId}`),
+    verifyCatalog(importedSnapshot, importedEvidence, release, false, planned),
+    importedEvidence.entries.map(
+      (entry) => `${entry.profileId}/${entry.revision}/${entry.tupleId}`,
+    ),
   );
   const releaseRevision = {
-    additions: [`${review.profileId}/${review.revision}/${review.tupleId}`],
+    additions: [`${review.profileId}/${review.revision}/${tupleId}`],
   };
   assert.deepEqual(
-    cumulativeQualificationAdditions(importedSnapshot, importedEvidence, releaseRevision, null),
-    importedEvidence.entries.map((entry) => `${entry.profileId}/${entry.revision}/${entry.tupleId}`),
-  );
-  assert.doesNotThrow(() =>
-    verifyCatalog(
-      { ...importedSnapshot, firmware: [] },
-      importedEvidence,
-      release,
-      false,
-      planned,
-      true,
+    verifyCatalog(importedSnapshot, importedEvidence, releaseRevision, false, {
+      ...planned,
+      memberships: new Map(),
+    }),
+    importedEvidence.entries.map(
+      (entry) => `${entry.profileId}/${entry.revision}/${entry.tupleId}`,
     ),
   );
   assert.throws(
     () =>
-      cumulativeQualificationAdditions(
+      verifyCatalog(
         { ...importedSnapshot, firmware: [] },
         importedEvidence,
         release,
+        false,
         planned,
       ),
     /firmware does not match/,
   );
   assert.throws(
     () =>
-      cumulativeQualificationAdditions(
+      verifyCatalog(
         {
           ...importedSnapshot,
           memberships: importedSnapshot.memberships.map((item, index) =>
@@ -703,6 +727,7 @@ test('preflights missing cumulative catalog dependencies against exact planned i
         },
         importedEvidence,
         release,
+        false,
         planned,
       ),
     /membership does not match/,
@@ -723,7 +748,7 @@ test('preflights missing cumulative catalog dependencies against exact planned i
   };
   assert.throws(
     () =>
-      cumulativeQualificationAdditions(
+      verifyCatalog(
         {
           ...importedSnapshot,
           memberships: [
@@ -739,8 +764,17 @@ test('preflights missing cumulative catalog dependencies against exact planned i
         },
         { entries: [...importedEvidence.entries, unplanned] },
         release,
+        false,
         planned,
       ),
+    /membership does not match/,
+  );
+  assert.throws(
+    () =>
+      verifyCatalog(importedSnapshot, importedEvidence, release, false, {
+        ...planned,
+        memberships: new Map([[`${review.profileId}/${review.revision}/${tupleId}`, digest('0')]]),
+      }),
     /membership does not match/,
   );
 });
