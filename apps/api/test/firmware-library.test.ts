@@ -206,10 +206,11 @@ it.skipIf(!originalB3 || !privateBundle)(
 
       // Reproduce MOON's ordering: migrations are current before these system records arrive.
       const option = prepared.find(({ source }) => source.label.endsWith('IBM-XEBEC-1982.rom'))!;
+      if (!option.normalized) throw new Error('Expected the normalized controller ROM fixture');
       await app.pool.execute(
         `UPDATE browser_firmware_assets SET evidence = JSON_REMOVE(evidence, '$.copyright_notices')
          WHERE decoded_sha256 = ?`,
-        [option.normalized?.sha256],
+        [option.normalized.sha256],
       );
       for (const { id } of [at, option]) {
         await app.pool.execute('DELETE FROM firmware_library_sources WHERE asset_id = ?', [id]);

@@ -171,6 +171,11 @@ The MariaDB 10.11.14 API regression lane, with the reviewed private hardware and
 passed 13 tests, including private Gallery authorization, saving before and after a v2
 reconfiguration, exact-path Vendor repair after 0038, idempotence, and Local/Server NVRAM isolation.
 Native uploads and source-notice safeguards passed a separate 77-test MariaDB 10.11.14 lane.
+The ABI 2 Creator regression verified capture and the private Gallery main image. Chromium saved
+a generated v2 screenshot and confirmed it remained in the Gallery after hardware
+reconfiguration. The separate IBM Diagnostics guest on legacy ABI 3 saved a screenshot and
+verified Local and Server CMOS saves, cold reload, an independent browser profile and a
+reset to initial state.
 The exact replacement package also staged and imported via the Linux CLI, with stable corpus
 counts across retries. No live data was used. Run the pre-publication gates on the exact
 candidate and keep the result and full SHA with the local release record:
