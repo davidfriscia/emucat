@@ -12,7 +12,6 @@ import {
   type BrowserVmDetail,
   type BrowserVmIdentity,
   type CatalogEmulatorType,
-  type CatalogVmIdentity,
   type VmCloneProvenance,
   type EmulatorType,
   type MediaVariant,
