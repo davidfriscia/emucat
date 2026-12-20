@@ -24,9 +24,9 @@ regression and expand the pinned PCx86 Machine Configurator. The differential ev
 guest limits separately from static admission. B5g.5c storage, B5g.5d PCjr, B5g.5e peripherals
 and NVRAM expansion remain separate milestones. No public execution is authorized here.
 
-[B5g.5b.1](../b5g/b5g5b1-nvram-compatibility.md) prepares IBM AT Rev 3 generated EGA/VGA
-NVRAM admission independently of the CGA font. This does not activate a new runtime or
-transfer previous qualification records.
+[B5g.5b.1](../b5g/b5g5b1-nvram-compatibility.md) qualifies IBM AT Rev 3 generated EGA/VGA
+NVRAM independently of the CGA font. The new ABI 3 pin requires 44 separately replayed
+historical scope reviews; no previous qualification record is transferred.
 
 ## Current delivery priority
 

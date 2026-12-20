@@ -1,9 +1,10 @@
 # B5g.5b.1 - Selective NVRAM compatibility candidate
 
-**Status: local candidate, not an approved rollout.** The active application pin and the
-44 B5g.4-R2 qualification scopes are unchanged. Static admission, successful BIOS POST,
-and guest persistence are separate evidence. Do not mark the new routes qualified, publish
-the replacement runtime, or apply a live update until the exact-candidate gates are closed.
+**Status: qualified runtime and application release candidate, not owner acceptance.** The
+deployed baseline and its 44 B5g.4-R2 reviews are unchanged. The candidate tracks a new
+artifact and 44 newly observed historical scope reviews. Static admission, guest persistence,
+publication, and owner acceptance are separate gates. Use only the exact published EmuCat
+SHA and verified package reported in the delivery; do not deploy an intermediate commit.
 
 ## Baseline and compatibility model
 
@@ -44,8 +45,8 @@ reassign an old review to the candidate archive.
 | Family / chipset                                           | BIOS and normalized identity                                                           | Display                                                                    | CMOS / codec and settings                                           | Eligibility and evidence                                                                                                                                                                                                                                    |
 | ---------------------------------------------------------- | -------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- | ------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | IBM AT 5170 / `5170`                                       | Rev 3 (1985-11-15), `872febf7d7034bfadf72ed1936e06600eca72456b9ded41d15b7a284de20337d` | IBM CGA                                                                    | AT CMOS, `pcx86-at-cmos-v1`, setup-completed only                   | Previously supported; exact v1 and generated v2 routes retained. Existing Local, Server, reset and IBM Diagnostics evidence in [B5g.4a](b5g4a-nvram-report.md) and [R1](../production-consolidation/11-b5g4-r1-production-acceptance.md#gallery-and-nvram). |
-| IBM AT 5170 / `5170`                                       | Same Rev 3                                                                             | IBM EGA `bf1583dd387d6e078ab3f5039bcb3f7020a66a63d5f0e57039883c5081dbbf9c` | Same layout, codec and field                                        | New generated v2 candidate route. B5g.5b demonstrated DOS/Gallery and BIOS graphics mode `10h`; that did not demonstrate Local, Server, or reset.                                                                                                           |
-| IBM AT 5170 / `5170`                                       | Same Rev 3                                                                             | IBM VGA `14b8506381837caa7b1b99be671fa5fac650cc74cf1de28b2d13ad1101f51a3d` | Same layout, codec and field                                        | New generated v2 candidate route. B5g.5b demonstrated DOS/Gallery and BIOS graphics mode `13h`; that did not demonstrate Local, Server, or reset.                                                                                                           |
+| IBM AT 5170 / `5170`                                       | Same Rev 3                                                                             | IBM EGA `bf1583dd387d6e078ab3f5039bcb3f7020a66a63d5f0e57039883c5081dbbf9c` | Same layout, codec and field                                        | Newly supported and guest-validated for the tested v2 graph: Local, independent Server cold boot, DOS, and saved reset. B5g.5b supplied the prior DOS/Gallery and mode `10h` evidence.                                                                      |
+| IBM AT 5170 / `5170`                                       | Same Rev 3                                                                             | IBM VGA `14b8506381837caa7b1b99be671fa5fac650cc74cf1de28b2d13ad1101f51a3d` | Same layout, codec and field                                        | Newly supported and guest-validated for two tested v2 graphs: standard and mixed RAM, US101, mixed floppy, no HDD. Local, independent Server cold boot, DOS, and saved reset passed. B5g.5b supplied the prior DOS/Gallery and mode `13h` evidence.         |
 | IBM AT 5170 / `5170`                                       | Rev 1, Rev 2, or other decoded BIOS                                                    | Any                                                                        | AT-class CMOS; the Rev 3 marker has not been demonstrated           | Applicable but unqualified. No record admission or Local/Server/reset qualification.                                                                                                                                                                        |
 | COMPAQ DeskPro 386 / `deskpro386`                          | Rev F, `834ce0ae3865e1be69c81eaedf32e7d663b4927c29dcea38748659bf15da4d43`              | Reviewed IBM CGA                                                           | COMPAQ AT-class CMOS, `pcx86-at-cmos-v1`, CGA width (40/80 columns) | Previously supported; retained, including exact v1 and generated v2. [COMPAQ SETUP 5.05 evidence](b5g4a-nvram-report.md), not FASTART. Other CGA font/adapter identities are not enrolled.                                                                  |
 | COMPAQ DeskPro 386 / `deskpro386`                          | Same Rev F                                                                             | EGA or VGA                                                                 | AT-class CMOS; not the CGA-width field                              | Incompatible with the field. No Local, Server, or reset claim.                                                                                                                                                                                              |
@@ -86,7 +87,7 @@ owner acceptance is implied by disposable runs. See also ADRs
 | Item                   | Local candidate                                                                                                   |
 | ---------------------- | ----------------------------------------------------------------------------------------------------------------- |
 | PCjs source            | `f82ae534122c2be4c1d3dade1c226a439637cf80`                                                                        |
-| ABI 3 release identity | `pcx86-emucat-abi3-b5g5b1`, construction `[1, 2]`, unpublished                                                    |
+| ABI 3 release identity | `pcx86-emucat-abi3-b5g5b1`, construction `[1, 2]`                                                                 |
 | Archive                | `pcx86-emucat-abi3-b5g5b1.tar`, 720,896 bytes, `2182cde80f6919abc89323859d464eaf1434968fdbb9ed3637e203c3627a83ca` |
 | Manifest               | `5e02b8308fb5cad335501af075be0e02dc506b8d2c90d4dce3ce1ceaa9127aed`                                                |
 | Construction profile   | `84b4a14f13772417559701f3ffe4fdd3ec166b3d00d8d6df8eb610b65facb1d6`, unchanged                                     |
@@ -96,6 +97,15 @@ ABI 2 remains unchanged. A runtime transition must revalidate all 44 historical 
 against the new archive, using the existing evidence workflow (8 firmware observations,
 8 bootstraps, 28 L3 guests). An unchanged profile does not make old archive reviews portable.
 No private BIOS, guest media, or qualification package belongs in Git or the runtime archive.
+
+The exact archive passed all 44 scopes. The independent evidence verifier checked their exact
+identities and created a new 46,516-byte `qualification-review.json` (SHA-256
+`65b4a851e182842364722e489e9cf210cb15b20a8a75b7300da43b7e03772edb`).
+The populated disposable dry run found zero conflicts, 16 Experimental and 28 Validated,
+with unchanged membership impact `edbd550661a3bf66d50e16b4b67e58e44c5e805c8350f18e63cf2ff6f4eeb1e3`.
+No catalog imports, new membership, Firmware Library consolidation, or cumulative bundle is
+necessary on a reconciled schema-0041 host. This qualification is runtime-scoped; the
+replay used a recorded working-source snapshot, not an application deployment verification.
 
 On the exact candidate archive, the PCjs compiled Chromium suite passed 58 checks, including
 real IBM Diagnostics 2.00 and COMPAQ SETUP 5.05 on existing CGA construction v1 and v2.
@@ -132,13 +142,9 @@ F1 on a restored boot. A successful record or API response alone is not a pass.
 
 ## Operator boundary and acceptance checklist
 
-There is **no B5g.5b.1 deployment command to run now**. Keep the existing app/runtime pair and
-the B5g.5b [rollout and rollback runbook](b5g5b-rollout.md). A ready release must supply the
-exact published EmuCat SHA, a new approved qualifier receipt/package and its checksum,
-and exact MARS/MOON instructions. Do not install the local artifact by overriding runtime
-paths. It has no published release or approved deployment package.
-
-For a future verified candidate from schema 0041: retain the previous ABI 2 and ABI 3
+Start only with the delivered verified EmuCat SHA and that release's private review package.
+Never reuse the older package or install the artifact by overriding runtime paths. From schema
+0041 with the expected catalog receipt: retain the previous ABI 2 and ABI 3
 archives, app images, and allowlist entries. Confirm the configured distinct MARS and MOON
 origins and managed runtime overlays with `emucatctl status --json` before and after the
 single owner CLI update. The installed tool runs its own manifest verifier: refresh it
@@ -153,6 +159,46 @@ If the installation still needs a schema/storage transition, reconcile separatel
 `--restore-image mariadb:10.11.14` when that is the actual MOON MariaDB version. For a
 schema-compatible rollback use the retained verified pre-update app/runtime pair through
 `emucatctl rollback-app`, not a manual runtime swap or schema downgrade.
+
+On Windows, verify the exact `origin/develop` candidate, the package and the separately
+published runtime. `$Review` is the absolute private `qualification-review.json` path;
+`$Approved` is the delivered full EmuCat SHA and `$Mars` the existing trusted SSH destination.
+
+```powershell
+git fetch origin develop
+if ($LASTEXITCODE -ne 0 -or (git rev-parse origin/develop) -cne $Approved) { throw 'Unexpected develop head' }
+$Release = git show "${Approved}:deploy/release-qualification.json" | ConvertFrom-Json
+if ((Get-FileHash -LiteralPath $Review -Algorithm SHA256).Hash -ine $Release.packageSha256) {
+    throw 'Wrong qualification package'
+}
+scp.exe -o StrictHostKeyChecking=yes $Review "${Mars}:b5g5b1-qualification-review.json"
+if ($LASTEXITCODE -ne 0) { throw 'Private transfer failed' }
+```
+
+On MARS (or MOON after owner promotion), use an exact approved checkout of the matching
+branch. The host needs Node 22+, Git, Docker with BuildKit/Compose v2, and the existing
+deployment and MariaDB client tools. From that checkout:
+
+```bash
+set -euo pipefail
+[[ $(git rev-parse HEAD) == "$APPROVED" ]]
+Ctl=/opt/emucat/tooling/bin/emucatctl
+sudo "$Ctl" status --json
+sha=65b4a851e182842364722e489e9cf210cb15b20a8a75b7300da43b7e03772edb
+Package=$HOME/b5g5b1-qualification-review.json
+printf '%s  %s\n' "$sha" "$Package" | sha256sum --check
+chmod 600 "$Package"
+sudo bash deploy/bin/emucatctl install
+sudo "$Ctl" update --expect "$APPROVED" --qualification-package "$Package" --admin "$ADMIN"
+sudo "$Ctl" status --json
+```
+
+Set `APPROVED` and `ADMIN` explicitly and reconcile a mismatched baseline before starting.
+Run the owner checks on MARS; only then use the guarded Windows fast-forward promotion
+in the [B5g.5b runbook](b5g5b-rollout.md#windows-powershell-promotion-after-owner-acceptance),
+with the delivered candidate and confirmed prior `main`. On MOON verify the same review
+hash before its separate transfer and managed CLI update. Save each preflight SHA for rollback.
+For an interrupted update use the recorded operation and original flags/package with `--resume`.
 
 The expected ABI 3 public origins are `https://emucat-runtime-abi3-test.dfri.info` on
 MARS and `https://emucat-runtime-abi3.dfri.info` on MOON. Read-only preflight returned

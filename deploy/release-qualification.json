@@ -1,24 +1,9 @@
 {
   "version": 1,
-  "release": "B5g.4",
-  "packageSha256": "663e7d56b4b43f8fa7b1f91ad32ab868ccef0d086cd0c1bb05d408a33337a7ab",
+  "release": "B5g.5b.1",
+  "packageSha256": "65b4a851e182842364722e489e9cf210cb15b20a8a75b7300da43b7e03772edb",
   "revisionImpactSha256": "edbd550661a3bf66d50e16b4b67e58e44c5e805c8350f18e63cf2ff6f4eeb1e3",
   "experimental": 16,
   "validated": 28,
-  "additions": [],
-  "integrationBundle": {
-    "sha256": "6ead81f095ed9eb6885d46c37012ab3656bf697e25c06798fd034c99df857cbe",
-    "firmwareSha256": "ef62268cf288891cfce1e050f99eb78d55fe989348327a18c695cf93b67521c9"
-  },
-  "cumulativeBundle": {
-    "sha256": "07c9bd1b80626ddc773268926927634307a611abe3768d9d1f319d244d1424d4",
-    "environment": "production",
-    "hostname": "moon",
-    "baselineCommit": "a8f77f3238e1fcb2af712d7bcbcbd7d9d429f10e",
-    "baselineSchema": "0040_generated_hardware_revisions",
-    "hardwareSha256": null,
-    "constructionFileSha256": null,
-    "constructionSha256": null,
-    "firmwareSha256": "f5293265685ed691b3817b0f80d2b3e8f3c488aa8a6662c31bd5a08b80fbdae7"
-  }
+  "additions": []
 }
