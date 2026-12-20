@@ -6,6 +6,7 @@ import {
   browserCreatorConfigurationsSchema,
   browserVmDetailSchema,
   dynamicBrowserLaunchSchema,
+  publicBrowserVmDetailSchema,
 } from '@emucat/contracts';
 import { expect, it } from 'vitest';
 import sharp from 'sharp';
@@ -213,11 +214,30 @@ it.skipIf(!b3PackagePath)(
         expect(withCapture.nvramCapability).toBe('not-applicable');
         expect(boot.storageIdentity).toBeDefined();
         expect(boot.runtime.protocol).toBe(2);
+        const visibility = (value: 'private' | 'public') =>
+          owner.request({
+            method: 'PUT',
+            url: `${url}/visibility`,
+            payload: { visibility: value },
+          });
+        expect((await visibility('public')).statusCode).toBe(204);
+        const visitor = new TestClient(app.app);
+        const published = await visitor.get(
+          `${url.replace('/browser/', '/catalog/')}?view=unified`,
+        );
+        expect(published.statusCode, published.body).toBe(200);
+        expect(publicBrowserVmDetailSchema.parse(published.json())).toMatchObject({
+          hardware: { cpu: item.cpu, video: item.video },
+          mainImage: { id: capture.json().mediaId },
+        });
+        expect((await visitor.get(`${url}/runtime-assets/bios`)).statusCode).toBe(401);
+        expect((await other.get(`${url}/launch`)).statusCode).toBe(404);
         const bios = await owner.get(`${url}/runtime-assets/bios`);
         expect(bios.statusCode).toBe(200);
         expect(createHash('sha256').update(bios.rawPayload).digest('hex')).toBe(
           boot.assets.bios.sha256,
         );
+        expect((await visibility('private')).statusCode).toBe(204);
         const disk = await owner.get(`${url}/runtime-assets/disk`);
         if (template && detail.hardware?.disk) {
           expect(disk.statusCode).toBe(200);

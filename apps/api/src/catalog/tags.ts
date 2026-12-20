@@ -141,7 +141,7 @@ export async function tagsOfVms(
 /** The tags of every screenshot of one VM, in one query. */
 export async function tagsOfVmMedia(
   executor: Executor,
-  vm: VmIdentity,
+  vm: CatalogVmIdentity,
 ): Promise<Map<string, Tag[]>> {
   const [rows] = await executor.execute<RowDataPacket[]>(
     `SELECT mt.media_id, tag.id, tag.name

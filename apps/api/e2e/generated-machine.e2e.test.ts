@@ -6,11 +6,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   browserSoftwareRecordSchema,
+  publicBrowserVmDetailSchema,
   type BrowserSoftwareImport,
   firmwareDetail,
   firmwareInspection,
   generatedBrowserLaunchSchema,
   hardwarePreview,
+  persistentHardDiskBinding,
   type HardwareIntent,
 } from '@emucat/contracts';
 import type { FastifyInstance } from 'fastify';
@@ -449,7 +451,7 @@ it.skipIf(!archivePath || !pinPath || !bundlePath || !frontend)(
       const { mediaId } = await screenshot.json();
       await page
         .getByRole('region', { name: 'Machine Control', exact: true })
-        .getByText('Screenshot saved to the private gallery.', { exact: true })
+        .getByText('Screenshot saved to the VM gallery.', { exact: true })
         .waitFor();
       const metrics: Record<string, number> = {};
       await installAndBootReferenceDos(page, generated.font, 'at', {
@@ -484,6 +486,86 @@ it.skipIf(!archivePath || !pinPath || !bundlePath || !frontend)(
         expect((await detail.json()).gallery).toEqual(
           expect.arrayContaining([expect.objectContaining({ id: mediaId })]),
         );
+        await page.goto(`${appOrigin}${generated.path}`);
+        const publish = page.getByRole('button', { name: 'Publish VM', exact: true });
+        await publish.click();
+        const publicLink = page.getByRole('link', { name: 'View public page', exact: true });
+        await publicLink.waitFor();
+        const publicPath = await publicLink.getAttribute('href');
+        const guest = await browser.newContext();
+        try {
+          const visitor = await guest.newPage();
+          await visitor.goto(appOrigin);
+          await visitor.getByRole('button', { name: 'PCjs', exact: true }).click();
+          const card = visitor.getByRole('link', { name: 'From scratch', exact: true });
+          await card.click();
+          expect(new URL(visitor.url()).pathname).toBe(publicPath);
+          await visitor.getByText('512 KiB', { exact: true }).waitFor();
+          const cover = visitor.getByRole('button', {
+            name: 'View the main screenshot at full resolution',
+          });
+          await cover.click();
+          await visitor.getByRole('dialog').waitFor();
+          const image = `/api/v1/catalog/media/${mediaId}/full`;
+          const mediaResponse = await visitor.request.get(`${appOrigin}${image}`);
+          expect(mediaResponse.status()).toBe(200);
+          expect(mediaResponse.headers()['cache-control']).toBe('no-cache');
+          await expect
+            .poll(() =>
+              visitor
+                .getByRole('dialog')
+                .locator('img')
+                .evaluate(
+                  (element) =>
+                    Reflect.get(element, 'complete') === true &&
+                    Number(Reflect.get(element, 'naturalWidth')) > 0,
+                ),
+            )
+            .toBe(true);
+          const publicDetail = await visitor.request.get(
+            `${appOrigin}/api/v1/catalog${generated.path}?view=unified`,
+          );
+          expect(publicBrowserVmDetailSchema.parse(await publicDetail.json())).toMatchObject({
+            hardware: { memoryBytes: 512 * 1024, video: 'CGA' },
+            mainImage: { id: mediaId },
+          });
+          expect(await visitor.getByRole('link', { name: 'Open Workbench' }).count()).toBe(0);
+          const ownerLaunch = generatedBrowserLaunchSchema.parse(
+            await (
+              await page.request.get(`${appOrigin}/api/v1/browser${generated.path}/launch`)
+            ).json(),
+          );
+          const launchPath = `${appOrigin}/api/v1/browser${generated.path}/launch`;
+          expect((await visitor.request.get(launchPath)).status()).toBe(401);
+          const privateApi = `${appOrigin}/api/v1/browser${generated.path}`;
+          expect(
+            (
+              await visitor.request.get(
+                `${privateApi}/construction-assets/firmware/${ownerLaunch.firmware[0]!.use}`,
+              )
+            ).status(),
+          ).toBe(401);
+          const disk = persistentHardDiskBinding(ownerLaunch);
+          if (!disk) throw new Error('Expected the generated VM to retain its disk identity');
+          expect(
+            (await visitor.request.get(`${privateApi}/server-media/${disk.vmId}`)).status(),
+          ).toBe(401);
+          expect(JSON.stringify(await publicDetail.json())).not.toContain(
+            ownerLaunch.definition.digest,
+          );
+          await page.getByRole('button', { name: 'Make private', exact: true }).click();
+          await publish.waitFor();
+          await visitor.reload();
+          await visitor
+            .getByRole('heading', { name: 'This virtual machine is not available' })
+            .waitFor();
+          expect(await visitor.evaluate(async (url) => (await fetch(url)).status, image)).toBe(404);
+          await visitor.goto(appOrigin);
+          await visitor.getByRole('button', { name: 'PCjs', exact: true }).click();
+          await visitor.getByRole('heading', { name: 'Nothing matches' }).waitFor();
+        } finally {
+          await guest.close();
+        }
         await page.goto(`${appOrigin}${generated.path}/workbench`);
         await page
           .locator('.wb-taskbar')

@@ -11,15 +11,14 @@ import {
   type BrowserCatalogResponse,
   type BrowserVmDetail,
   type BrowserVmIdentity,
+  type CatalogEmulatorType,
+  type CatalogVmIdentity,
   type VmCloneProvenance,
   type EmulatorType,
   type MediaVariant,
   type Pagination,
-  type PublicCatalogQuery,
   type PublicCoverStatus,
   type PublicMedia,
-  type PublicVmCard,
-  type PublicVmDetail,
   type UpdateVmMetadataRequest,
   type ReorderMediaRequest,
   type Tag,
@@ -36,8 +35,8 @@ import { tagsOfVmMedia, tagsOfVms, vmKey } from './tags.js';
  * All catalog SQL. Queries name every column they read, and the mappers below build each response
  * field by field, so a column added to a table later cannot reach a response by accident.
  *
- * Public queries read card images only through `public_catalog_card_media`, and media files only
- * after checking that their VM is public. Publication is decided by the VM alone (decision 0036):
+ * Public queries read media only after checking that its VM is public. Publication is decided by
+ * the VM alone (decision 0036):
  * `vm_media.visibility` is a legacy column that no query here reads or writes.
  */
 
@@ -76,7 +75,9 @@ function tagMatch(scope: CatalogScope, operator: '=' | 'LIKE'): { clause: string
       WHERE vt.emulator_type = vm.emulator_type AND vt.vm_name = vm.vm_name
         AND tag.normalized_name ${operator} ?)`;
   const media = `EXISTS (SELECT 1 FROM vm_media_tags AS mt JOIN tags AS tag ON tag.id = mt.tag_id
+      JOIN vm_media AS media ON media.id = mt.media_id
       WHERE mt.emulator_type = vm.emulator_type AND mt.vm_name = vm.vm_name
+        ${scope === 'public' ? `AND ${PUBLIC_SCREENSHOT}` : ''}
         AND tag.normalized_name ${operator} ?)`;
   const versions = `EXISTS (SELECT 1 FROM vm_version_tags AS xt JOIN tags AS tag ON tag.id = xt.tag_id
       WHERE xt.emulator_type = vm.emulator_type AND xt.vm_name = vm.vm_name
@@ -92,14 +93,19 @@ type CatalogScope = 'public' | 'admin' | 'browser';
 function catalogFilter(
   query: {
     q?: string | undefined;
-    emulatorType?: EmulatorType | undefined;
+    emulatorType?: CatalogEmulatorType | undefined;
     visibility?: VmVisibility | undefined;
   },
   access: 'public' | 'admin' | { ownerId: string },
+  includeBrowser = false,
 ): Filter {
   const scope = typeof access === 'string' ? access : 'browser';
   const conditions = [
-    scope === 'browser' ? "vm.execution_model = 'browser'" : "vm.execution_model = 'native'",
+    scope === 'browser'
+      ? "vm.execution_model = 'browser'"
+      : scope === 'public' && includeBrowser
+        ? PUBLIC_MODELS
+        : "vm.execution_model = 'native'",
   ];
   const values: string[] = [];
   if (typeof access !== 'string') {
@@ -151,8 +157,8 @@ function limitClause(page: number, pageSize: number): string {
   return `LIMIT ${Math.trunc(pageSize)} OFFSET ${Math.trunc((page - 1) * pageSize)}`;
 }
 
-interface PublicVmRow extends RowDataPacket {
-  emulator_type: EmulatorType;
+interface PublicVmRow<T extends CatalogEmulatorType = CatalogEmulatorType> extends RowDataPacket {
+  emulator_type: T;
   vm_name: string;
   display_name: string | null;
   summary: string | null;
@@ -162,7 +168,10 @@ interface PublicVmRow extends RowDataPacket {
   height_px: number | null;
 }
 
-function identityOf(row: { emulator_type: EmulatorType; vm_name: string }): VmIdentity {
+function identityOf<T extends CatalogEmulatorType>(row: {
+  emulator_type: T;
+  vm_name: string;
+}): { emulatorType: T; vmName: string } {
   return { emulatorType: row.emulator_type, vmName: row.vm_name };
 }
 
@@ -172,22 +181,41 @@ function publicImage(row: PublicVmRow): PublicMedia | null {
     : null;
 }
 
-export async function listPublicVms(
+const PUBLIC_MODELS = `(vm.execution_model = 'native' OR EXISTS (
+  SELECT 1 FROM browser_vms AS browser
+  WHERE browser.emulator_type = vm.emulator_type AND browser.vm_name = vm.vm_name
+    AND browser.execution_model = vm.execution_model))`;
+const PUBLIC_SCREENSHOT = `(vm.execution_model = 'native' OR (
+  media.uploaded_by_user_id IS NOT NULL AND NOT EXISTS (
+    SELECT 1 FROM vm_media_suppressions AS suppression
+    WHERE suppression.emulator_type = media.emulator_type AND suppression.vm_name = media.vm_name
+      AND suppression.original_sha256 = media.original_sha256)))`;
+const PUBLIC_COVER = `LEFT JOIN public_catalog_card_media AS card
+  ON card.emulator_type = vm.emulator_type AND card.vm_name = vm.vm_name AND vm.execution_model = 'native'
+  LEFT JOIN vm_media AS browser_cover ON vm.execution_model = 'browser' AND browser_cover.id = (
+    SELECT media.id FROM vm_media AS media
+    WHERE media.emulator_type = vm.emulator_type AND media.vm_name = vm.vm_name AND ${PUBLIC_SCREENSHOT}
+    ORDER BY media.is_main DESC, ${MEDIA_ORDER} LIMIT 1)`;
+const PUBLIC_COVER_COLUMNS = `COALESCE(card.media_id, browser_cover.id) AS media_id,
+  COALESCE(card.width_px, browser_cover.width_px) AS width_px,
+  COALESCE(card.height_px, browser_cover.height_px) AS height_px`;
+
+export async function listPublicVms<T extends CatalogEmulatorType>(
   pool: Pool,
-  query: PublicCatalogQuery,
-): Promise<{ items: PublicVmCard[]; pagination: Pagination }> {
-  const filter = catalogFilter({ ...query, visibility: 'public' }, 'public');
+  query: { q?: string | undefined; emulatorType?: T | undefined; page: number; pageSize: number },
+  includeBrowser: T extends EmulatorType ? false : boolean,
+) {
+  const filter = catalogFilter({ ...query, visibility: 'public' }, 'public', includeBrowser);
   const [counts] = await pool.execute<RowDataPacket[]>(
     `SELECT COUNT(*) AS total FROM virtual_machines AS vm ${filter.clause}`,
     filter.values,
   );
-  const [rows] = await pool.execute<PublicVmRow[]>(
+  const [rows] = await pool.execute<PublicVmRow<T>[]>(
     `SELECT vm.emulator_type, vm.vm_name, vm.display_name,
             LEFT(vm.description, ${CATALOG_SUMMARY_LENGTH}) AS summary,
-            card.media_id, card.width_px, card.height_px
+            ${PUBLIC_COVER_COLUMNS}
      FROM virtual_machines AS vm
-     LEFT JOIN public_catalog_card_media AS card
-       ON card.emulator_type = vm.emulator_type AND card.vm_name = vm.vm_name
+     ${PUBLIC_COVER}
      ${filter.clause}
      ORDER BY ${TITLE_ORDER}
      ${limitClause(query.page, query.pageSize)}`,
@@ -207,14 +235,16 @@ export async function listPublicVms(
   };
 }
 
-export async function getPublicVm(pool: Pool, vm: VmIdentity): Promise<PublicVmDetail | null> {
-  const [rows] = await pool.execute<PublicVmRow[]>(
+export async function getPublicVm<T extends CatalogEmulatorType>(
+  pool: Pool,
+  vm: { emulatorType: T; vmName: string },
+) {
+  const [rows] = await pool.execute<PublicVmRow<T>[]>(
     `SELECT vm.emulator_type, vm.vm_name, vm.display_name, vm.description,
-            card.media_id, card.width_px, card.height_px
+            ${PUBLIC_COVER_COLUMNS}
      FROM virtual_machines AS vm
-     LEFT JOIN public_catalog_card_media AS card
-       ON card.emulator_type = vm.emulator_type AND card.vm_name = vm.vm_name
-     WHERE vm.execution_model = 'native' AND vm.visibility = 'public'
+     ${PUBLIC_COVER}
+     WHERE ${PUBLIC_MODELS} AND vm.visibility = 'public'
        AND vm.emulator_type = ? AND vm.vm_name = ?`,
     [vm.emulatorType, vm.vmName],
   );
@@ -226,9 +256,9 @@ export async function getPublicVm(pool: Pool, vm: VmIdentity): Promise<PublicVmD
      FROM vm_media AS media
      JOIN virtual_machines AS vm
        ON vm.emulator_type = media.emulator_type AND vm.vm_name = media.vm_name
-     WHERE vm.execution_model = 'native' AND vm.visibility = 'public'
+     WHERE vm.visibility = 'public' AND ${PUBLIC_SCREENSHOT}
        AND media.emulator_type = ? AND media.vm_name = ?
-     ORDER BY ${MEDIA_ORDER}`,
+     ORDER BY ${MEDIA_ORDER}${vm.emulatorType === 'pcjs' ? ' LIMIT 200' : ''}`,
     [vm.emulatorType, vm.vmName],
   );
   // Read only once the VM is known to be public: these are the tags of public things.
@@ -256,6 +286,7 @@ interface BrowserVmRow extends RowDataPacket {
   display_name: string | null;
   description: string | null;
   summary: string | null;
+  visibility: VmVisibility;
 }
 
 const BROWSER_CATALOG_FROM = `FROM browser_vms AS browser
@@ -268,7 +299,7 @@ function browserCatalogFields(row: BrowserVmRow) {
     vmName: row.vm_name,
     displayName: row.display_name,
     executionModel: 'browser' as const,
-    visibility: 'private' as const,
+    visibility: row.visibility,
     mainImage: null,
   };
 }
@@ -278,13 +309,13 @@ export async function listOwnedBrowserVms(
   ownerId: string,
   query: BrowserCatalogQuery,
 ): Promise<BrowserCatalogResponse> {
-  const { clause, values } = catalogFilter({ ...query, visibility: 'private' }, { ownerId });
+  const { clause, values } = catalogFilter(query, { ownerId });
   const [counts] = await pool.execute<RowDataPacket[]>(
     `SELECT COUNT(*) AS total ${BROWSER_CATALOG_FROM} ${clause}`,
     values,
   );
   const [rows] = await pool.execute<BrowserVmRow[]>(
-    `SELECT vm.emulator_type, vm.vm_name, vm.display_name,
+    `SELECT vm.emulator_type, vm.vm_name, vm.display_name, vm.visibility,
        LEFT(vm.description, ${CATALOG_SUMMARY_LENGTH}) AS summary
      ${BROWSER_CATALOG_FROM} ${clause}
      ORDER BY ${TITLE_ORDER}
@@ -308,9 +339,9 @@ export async function getOwnedBrowserVm(
   runtimeAvailable = false,
 ): Promise<BrowserVmDetail | null> {
   const [rows] = await pool.execute<BrowserVmRow[]>(
-    `SELECT vm.emulator_type, vm.vm_name, vm.display_name, vm.description
+    `SELECT vm.emulator_type, vm.vm_name, vm.display_name, vm.description, vm.visibility
      ${BROWSER_CATALOG_FROM}
-     WHERE browser.owner_user_id = ? AND vm.visibility = 'private'
+     WHERE browser.owner_user_id = ?
        AND vm.emulator_type = ? AND vm.vm_name = ?`,
     [ownerId, vm.emulatorType, vm.vmName],
   );
@@ -322,7 +353,7 @@ export async function getOwnedBrowserVm(
     `SELECT media.id, media.width_px, media.height_px, media.is_main
      ${BROWSER_CATALOG_FROM}
      JOIN vm_media AS media ON media.emulator_type = vm.emulator_type AND media.vm_name = vm.vm_name
-     WHERE browser.owner_user_id = ? AND vm.visibility = 'private'
+     WHERE browser.owner_user_id = ?
        AND media.visibility = 'private' AND media.uploaded_by_user_id IS NOT NULL
        AND vm.emulator_type = ? AND vm.vm_name = ?
      ORDER BY ${MEDIA_ORDER}
@@ -369,7 +400,7 @@ export async function browserMediaKey(
     `SELECT media.${storageKeyColumn(variant)} AS storage_key
      ${BROWSER_CATALOG_FROM}
      JOIN vm_media AS media ON media.emulator_type = vm.emulator_type AND media.vm_name = vm.vm_name
-     WHERE media.id = ? AND browser.owner_user_id = ? AND vm.visibility = 'private'
+     WHERE media.id = ? AND browser.owner_user_id = ?
        AND media.visibility = 'private' AND media.uploaded_by_user_id IS NOT NULL`,
     [mediaId, ownerId],
   );
@@ -385,6 +416,7 @@ export async function publicMediaKey(
   pool: Pool,
   mediaId: string,
   variant: MediaVariant,
+  includeBrowser: boolean,
 ): Promise<string | null> {
   const column = storageKeyColumn(variant);
   const [rows] = await pool.execute<RowDataPacket[]>(
@@ -392,7 +424,9 @@ export async function publicMediaKey(
      FROM vm_media AS media
      JOIN virtual_machines AS vm
        ON vm.emulator_type = media.emulator_type AND vm.vm_name = media.vm_name
-     WHERE media.id = ? AND vm.execution_model = 'native' AND vm.visibility = 'public'`,
+     WHERE media.id = ? AND vm.visibility = 'public'
+       AND ${includeBrowser ? PUBLIC_MODELS : "vm.execution_model = 'native'"}
+       AND ${PUBLIC_SCREENSHOT}`,
     [mediaId],
   );
   return (rows[0]?.storage_key as string | undefined) ?? null;

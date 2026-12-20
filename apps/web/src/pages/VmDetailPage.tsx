@@ -9,6 +9,7 @@ import {
   publicVmRoute,
   vmTitle,
   type PublicGalleryMedia,
+  type PublicBrowserVmDetail,
   type PublicMedia,
   type PublicVmDetail,
   type BrowserVmIdentity,
@@ -20,7 +21,9 @@ import { Link, Navigate, useNavigate } from 'react-router';
 import {
   ApiRequestError,
   changeBrowserVmMetadata,
+  changeBrowserVmVisibility,
   fetchBrowserVm,
+  fetchPublicBrowserVm,
   fetchPublicVm,
   removeBrowserVm,
 } from '../api';
@@ -127,7 +130,7 @@ function GeneralInformation({
   main,
   onOpen,
 }: {
-  vm: PublicVmDetail;
+  vm: PublicVmDetail | PublicBrowserVmDetail;
   main: GalleryItem | null;
   onOpen: (id: string, opener: HTMLElement) => void;
 }) {
@@ -146,7 +149,9 @@ function GeneralInformation({
             <dl className="vm-facts">
               <div>
                 <dt>Emulator</dt>
-                <dd>{EMULATOR_LABELS[vm.emulatorType]}</dd>
+                <dd>
+                  {vm.emulatorType === 'pcjs' ? 'PCjs (browser)' : EMULATOR_LABELS[vm.emulatorType]}
+                </dd>
               </div>
               <div>
                 <dt>VM name</dt>
@@ -407,6 +412,20 @@ function BrowserVmContent({ vm, reload }: { vm: BrowserVmDetail; reload: () => v
   const [description, setDescription] = useState(vm.description ?? '');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  const [changingVisibility, setChangingVisibility] = useState(false);
+  const [publicationError, setPublicationError] = useState<unknown>(null);
+  async function togglePublication() {
+    setPublicationError(null);
+    setChangingVisibility(true);
+    try {
+      await changeBrowserVmVisibility(vm, vm.visibility === 'public' ? 'private' : 'public');
+      reload();
+    } catch (failure) {
+      setPublicationError(failure);
+    } finally {
+      setChangingVisibility(false);
+    }
+  }
   async function save(event: FormEvent) {
     event.preventDefault();
     setError(null);
@@ -475,6 +494,29 @@ function BrowserVmContent({ vm, reload }: { vm: BrowserVmDetail; reload: () => v
               <TagList tags={vm.tags} label={`Tags of ${title}`} />
             </div>
           </div>
+        </div>
+      </section>
+      <section className="card card-body mb-3">
+        <h2 className="h5">Catalog visibility</h2>
+        <p>
+          Publishing shares the VM title, description, hardware summary and current and future
+          screenshots. Workbench and private media remain owner-only.
+        </p>
+        <FormError error={publicationError} />
+        <div className="d-flex flex-wrap gap-2">
+          <button
+            type="button"
+            className="btn btn-outline-primary"
+            disabled={changingVisibility}
+            onClick={() => void togglePublication()}
+          >
+            {vm.visibility === 'public' ? 'Make private' : 'Publish VM'}
+          </button>
+          {vm.visibility === 'public' ? (
+            <Link to={publicVmRoute(vm)} className="btn btn-outline-secondary">
+              View public page
+            </Link>
+          ) : null}
         </div>
       </section>
       {(vm.hardware || vm.generatedHardware) && (
@@ -650,6 +692,92 @@ function OwnedBrowserVm({ identity }: { identity: BrowserVmIdentity }) {
   return (
     <BrowserVmDetail key={`${state.session.user.id}/${identity.vmName}`} identity={identity} />
   );
+}
+
+function PublicBrowserContent({ vm }: { vm: PublicBrowserVmDetail }) {
+  const title = vmTitle(vm);
+  const items = useMemo(
+    () => galleryItems(title, vm.gallery, vm.mainImage),
+    [title, vm.gallery, vm.mainImage],
+  );
+  const { open, registerThumbnail, viewer, openId } = useImageViewer(items);
+  const main = items.find((item) => item.isMain) ?? null;
+  const { hardware } = vm;
+  return (
+    <article>
+      <title>{`${title} · EmuCat`}</title>
+      <nav aria-label="Breadcrumb" className="small mb-3">
+        <Link to="/">Back to the catalog</Link>
+      </nav>
+      <header className="vm-detail-header mb-4">
+        <div className="d-flex flex-wrap align-items-center gap-2">
+          <h1 className="h2 mb-0">{title}</h1>
+          <EmulatorBadge emulatorType={vm.emulatorType} />
+          <span className="badge text-bg-info">Browser</span>
+        </div>
+      </header>
+      <GeneralInformation vm={vm} main={main} onOpen={open} />
+      {hardware ? (
+        <section className="card card-body mb-4">
+          <h2 className="h5">Hardware</h2>
+          <p>{hardware.title}</p>
+          <dl className="vm-facts">
+            {hardware.cpu !== null ? (
+              <div>
+                <dt>CPU</dt>
+                <dd>
+                  {hardware.cpu}
+                  {hardware.cpuHz ? ` · ${hardware.cpuHz.toLocaleString()} Hz` : ''}
+                </dd>
+              </div>
+            ) : null}
+            {hardware.memoryBytes !== null ? (
+              <div>
+                <dt>Memory</dt>
+                <dd>{(hardware.memoryBytes / 1024).toLocaleString()} KiB</dd>
+              </div>
+            ) : null}
+            {hardware.video ? (
+              <div>
+                <dt>Video</dt>
+                <dd>{hardware.video}</dd>
+              </div>
+            ) : null}
+          </dl>
+        </section>
+      ) : null}
+      <ScreenshotGallery
+        items={items}
+        onOpen={open}
+        registerThumbnail={registerThumbnail}
+        openId={openId}
+      />
+      {viewer}
+    </article>
+  );
+}
+
+function PublicBrowserVm({ identity }: { identity: BrowserVmIdentity }) {
+  const { vmName } = identity;
+  const load = useCallback(
+    (signal: AbortSignal) => fetchPublicBrowserVm({ emulatorType: 'pcjs', vmName }, signal),
+    [vmName],
+  );
+  const { state, reload } = useAsync(load);
+  if (state.status === 'loading') return <LoadingState label="Loading the virtual machine" />;
+  if (state.status === 'error') {
+    return state.error instanceof ApiRequestError && state.error.status === 404 ? (
+      <MissingVm />
+    ) : (
+      <ErrorState error={state.error} onRetry={reload} />
+    );
+  }
+  return <PublicBrowserContent vm={state.data} />;
+}
+
+export function PublicBrowserVmDetailPage() {
+  const identity = useBrowserVmRouteIdentity();
+  return identity ? <PublicBrowserVm key={identity.vmName} identity={identity} /> : <MissingVm />;
 }
 
 export function VmDetailPage() {

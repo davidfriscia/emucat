@@ -310,6 +310,7 @@ describe('migration runner', () => {
           '0038_firmware_vendor_reconciliation',
           '0039_nvram_definition_identity',
           '0040_generated_hardware_revisions',
+          '0041_browser_vm_publication',
         ]);
         expect(await vmSnapshot()).toEqual(before);
         const [identity] = await db.query(
@@ -380,6 +381,7 @@ describe('migration runner', () => {
           '0038_firmware_vendor_reconciliation',
           '0039_nvram_definition_identity',
           '0040_generated_hardware_revisions',
+          '0041_browser_vm_publication',
         ]);
         expect(await snapshot()).toEqual(before);
         await db.execute('DELETE FROM browser_reference_bindings WHERE vm_name = ?', [
@@ -495,6 +497,7 @@ describe('migration runner', () => {
           '0038_firmware_vendor_reconciliation',
           '0039_nvram_definition_identity',
           '0040_generated_hardware_revisions',
+          '0041_browser_vm_publication',
         ]);
         expect(await snapshot()).toEqual(before);
         const [[legacyNvram]] = await db.query<RowDataPacket[]>(

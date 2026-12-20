@@ -216,8 +216,11 @@ agent, and a public showcase of selected VMs.
 host's MariaDB. There is no cloud service, registry, telemetry or external identity provider
 ([deployment](deployment.md)).
 
-**Public versus administrative.** The public catalog (`/`, `/vms/:emulatorType/:vmName`) shows only VMs whose
-`visibility` is `public`, with their screenshots ([0036](decisions/0036-vm-level-publication.md)). Everything else
+**Public versus administrative.** The public catalog (`/`, native `/vms/:emulatorType/:vmName`,
+Browser `/catalog/vms/pcjs/:vmName`) shows only VMs whose
+`visibility` is `public`, with their screenshots ([0036](decisions/0036-vm-level-publication.md)).
+[Browser publication](browser-emulation/b5g/b5g4-r2-public-browser-catalog.md) does not grant
+Workbench access, private hardware bindings or private media. Everything else
 (agents, registrations, repositories, version history, local copies, notes, Archive Explorer, updates) is behind an
 administrator session, enforced by the API on every request ([0039](decisions/0039-version-history-is-administrative.md)).
 

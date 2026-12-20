@@ -3,6 +3,7 @@ import {
   type BrowserVmIdentity,
   type CreateBrowserVm,
   type UpdateVmMetadataRequest,
+  type VmVisibility,
 } from '@emucat/contracts';
 import type { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { sha256 } from './reference-package.js';
@@ -138,10 +139,25 @@ async function lockOwnedVm(db: PoolConnection, owner: string, vm: BrowserVmIdent
   const [rows] = await db.execute<RowDataPacket[]>(
     `SELECT v.vm_name FROM virtual_machines v JOIN browser_vms b USING (emulator_type, vm_name)
      WHERE v.emulator_type = ? AND v.vm_name = ? AND b.owner_user_id = ?
-       AND v.execution_model = 'browser' AND v.visibility = 'private' FOR UPDATE`,
+       AND v.execution_model = 'browser' FOR UPDATE`,
     [vm.emulatorType, vm.vmName, owner],
   );
   if (!rows.length) throw notFound();
+}
+
+export async function updateBrowserVmVisibility(
+  pool: Pool,
+  owner: string,
+  vm: BrowserVmIdentity,
+  visibility: VmVisibility,
+) {
+  await withTransaction(pool, async (db) => {
+    await lockOwnedVm(db, owner, vm);
+    await db.execute(
+      'UPDATE virtual_machines SET visibility = ? WHERE emulator_type = ? AND vm_name = ?',
+      [visibility, vm.emulatorType, vm.vmName],
+    );
+  });
 }
 
 export async function updateBrowserVm(

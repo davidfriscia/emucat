@@ -44,18 +44,22 @@ describe('catalog and native identity separation', () => {
 
   it('pairs the engine with its model without changing the native DTO', () => {
     const legacy = { ...native, ...card };
-    const owned = { ...browser, ...card, visibility: 'private', executionModel: 'browser' };
+    const published = { ...browser, ...card, executionModel: 'browser' };
     expect(publicVmCardSchema.parse(legacy)).toEqual(legacy);
     expect(catalogVmCardSchema.parse({ ...legacy, executionModel: 'native' })).toEqual({
       ...legacy,
       executionModel: 'native',
     });
-    expect(catalogVmCardSchema.parse(owned)).toEqual(owned);
-    expect(catalogVmCardSchema.safeParse({ ...owned, executionModel: 'native' }).success).toBe(
+    expect(catalogVmCardSchema.parse(published)).toEqual(published);
+    expect(catalogVmCardSchema.safeParse({ ...published, executionModel: 'native' }).success).toBe(
       false,
     );
-    expect(catalogVmCardSchema.safeParse({ ...owned, emulatorType: 'qemu' }).success).toBe(false);
-    expect(catalogVmCardSchema.safeParse({ ...owned, visibility: 'public' }).success).toBe(false);
+    expect(catalogVmCardSchema.safeParse({ ...published, emulatorType: 'qemu' }).success).toBe(
+      false,
+    );
+    expect(catalogVmCardSchema.safeParse({ ...published, visibility: 'public' }).success).toBe(
+      false,
+    );
     expect(
       catalogVmDetailSchema.safeParse({
         ...browser,

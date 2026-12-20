@@ -407,7 +407,8 @@ printf '%s\n' "$admin_password" |
     --cumulative-bundle /inputs/cumulative-bundle.json --restore-image mariadb:10.11.14 \
     --allow-infrastructure
 
-test "$(db_sql -BN -e 'SELECT version FROM schema_migrations WHERE finished_at IS NOT NULL ORDER BY version DESC LIMIT 1')" = 0040_generated_hardware_revisions
+expected_schema=$(basename "$(find "$candidate_stage/apps/api/migrations" -maxdepth 1 -name '*.sql' | LC_ALL=C sort | tail -n 1)" .sql)
+test "$(db_sql -BN -e 'SELECT version FROM schema_migrations WHERE finished_at IS NOT NULL ORDER BY version DESC LIMIT 1')" = "$expected_schema"
 verify_migration_checksums "$candidate_stage/apps/api/migrations"
 test "$(db_sql -BN -e 'SELECT COUNT(*) FROM browser_construction_qualification_reviews')" = 64
 test "$(db_sql -BN -e "SELECT COUNT(*) FROM browser_construction_qualification_reviews WHERE archive_digest=UNHEX('c0786cc3333b10fbb2d10d599cd952272dafcf67c5f786386fa01310d830048c')")" = 44
@@ -441,10 +442,10 @@ operation=$(node -p 'require(process.argv[1]).operationId' "$root/state/current-
   const r=JSON.parse(require("node:fs").readFileSync(0,"utf8"));
   if(r.overallStatus!=="completed"||r.from!==process.argv[1]||r.target!==process.argv[2]||
      r.installedCommit!==r.target||r.runningCommit!==r.target||
-     r.schemaBefore!=="0032_browser_server_media"||r.schemaAfter!=="0040_generated_hardware_revisions"||
+     r.schemaBefore!=="0032_browser_server_media"||r.schemaAfter!==process.argv[3]||
      r.qualifications!=="44"||r.restoreVerified!=="true"||!r.backup||r.errors.length)process.exit(1);
   console.log(JSON.stringify(r,null,2));
-' "$baseline" "$target"
+' "$baseline" "$target" "$expected_schema"
 
 report="$root/state/operations/$operation.report.json"
 backup=$(node -p 'require(process.argv[1]).backup' "$report")

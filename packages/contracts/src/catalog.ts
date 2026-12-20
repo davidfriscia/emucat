@@ -215,13 +215,17 @@ export const publicCatalogViewQuerySchema = z.union([
   }),
 ]);
 export type PublicCatalogViewQuery = z.infer<typeof publicCatalogViewQuerySchema>;
-export const browserCatalogQuerySchema = publicCatalogQuerySchema.omit({ emulatorType: true });
+export const browserCatalogQuerySchema = publicCatalogQuerySchema
+  .omit({ emulatorType: true })
+  .extend({
+    visibility: vmVisibilitySchema.optional(),
+  });
 export type BrowserCatalogQuery = z.infer<typeof browserCatalogQuerySchema>;
 
 const browserCatalogFields = {
   ...browserVmIdentitySchema.shape,
   executionModel: z.literal('browser'),
-  visibility: z.literal('private'),
+  visibility: vmVisibilitySchema,
 };
 export const browserVmCardSchema = publicVmCardSchema.extend({
   ...browserCatalogFields,
@@ -251,14 +255,32 @@ const nativeVmDetailSchema = publicVmDetailSchema.extend({
   executionModel: z.literal('native'),
   actions: z.strictObject({ execution: z.literal('administrator') }),
 });
+const publicBrowserVmFields = {
+  emulatorType: browserEmulatorTypeSchema,
+  executionModel: z.literal('browser'),
+};
+const publicBrowserVmCardSchema = publicVmCardSchema.extend(publicBrowserVmFields);
+export const publicBrowserHardwareSchema = z.strictObject({
+  title: z.string(),
+  cpu: z.number().int().positive().nullable(),
+  cpuHz: z.number().int().positive().nullable(),
+  memoryBytes: z.number().int().nonnegative().nullable(),
+  video: z.string().nullable(),
+});
+export type PublicBrowserHardware = z.infer<typeof publicBrowserHardwareSchema>;
+export const publicBrowserVmDetailSchema = publicVmDetailSchema.extend({
+  ...publicBrowserVmFields,
+  hardware: publicBrowserHardwareSchema.nullable(),
+});
+export type PublicBrowserVmDetail = z.infer<typeof publicBrowserVmDetailSchema>;
 export const catalogVmCardSchema = z.discriminatedUnion('executionModel', [
   nativeVmCardSchema,
-  browserVmCardSchema,
+  publicBrowserVmCardSchema,
 ]);
 export type CatalogVmCard = z.infer<typeof catalogVmCardSchema>;
 export const catalogVmDetailSchema = z.discriminatedUnion('executionModel', [
   nativeVmDetailSchema,
-  browserVmDetailSchema,
+  publicBrowserVmDetailSchema,
 ]);
 export type CatalogVmDetail = z.infer<typeof catalogVmDetailSchema>;
 export const unifiedCatalogResponseSchema = publicCatalogResponseSchema.extend({
@@ -386,7 +408,7 @@ export function adminMediaPath(
   return `${API_PREFIX}/admin/vms/${vmSegments(vm)}/media/${mediaId}/${variant}`;
 }
 
-export function publicVmApiPath(vm: VmIdentity): string {
+export function publicVmApiPath(vm: CatalogVmIdentity): string {
   return `${API_PREFIX}/catalog/vms/${vmSegments(vm)}`;
 }
 
@@ -395,8 +417,8 @@ export function adminVmApiPath(vm: VmIdentity): string {
 }
 
 /** Web application routes. */
-export function publicVmRoute(vm: VmIdentity): string {
-  return `/vms/${vmSegments(vm)}`;
+export function publicVmRoute(vm: CatalogVmIdentity): string {
+  return `${vm.emulatorType === 'pcjs' ? '/catalog' : ''}/vms/${vmSegments(vm)}`;
 }
 
 export function browserVmRoute(vm: BrowserVmIdentity): string {

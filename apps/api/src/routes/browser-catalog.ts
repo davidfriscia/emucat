@@ -5,12 +5,14 @@ import {
   createBrowserVmSchema,
   mediaVariantSchema,
   updateVmMetadataRequestSchema,
+  updateVmVisibilityRequestSchema,
   type BrowserCatalogQuery,
   type BrowserCatalogResponse,
   type BrowserVmDetail,
   type BrowserVmIdentity,
   type CreateBrowserVm,
   type UpdateVmMetadataRequest,
+  type UpdateVmVisibilityRequest,
 } from '@emucat/contracts';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { noStore, requireSameOrigin, requireSession, sessionOf } from '../auth/guards.js';
@@ -24,6 +26,7 @@ import {
   createBrowserVm,
   deleteCreatedBrowserVm,
   updateBrowserVm,
+  updateBrowserVmVisibility,
 } from '../browser-workbench/vm-creator.js';
 import { browserMediaKey, getOwnedBrowserVm, listOwnedBrowserVms } from '../catalog/repository.js';
 import { ApiError } from '../errors.js';
@@ -53,6 +56,7 @@ export function registerBrowserCatalogRoutes(
     dependencies;
   const workbenchEnabled = Boolean(browserWorkbench || browserConstructionRuntime);
   const onRequest = [noStore, requireSession({ pool, session, cookie })];
+  const mutation = [...onRequest, requireSameOrigin(dependencies.publicOrigin)];
   const resolution = (request: FastifyRequest) => ({
     mediaRoot: browserWorkbench?.mediaRoot ?? dependencies.browserLibraryMediaRoot ?? '',
     dynamicRuntime: browserWorkbench?.protocol === 2,
@@ -152,8 +156,23 @@ export function registerBrowserCatalogRoutes(
       return sendMediaFile(request, reply, storage, key, 'no-store');
     },
   );
+  api.put<{ Params: BrowserVmIdentity; Body: UpdateVmVisibilityRequest }>(
+    '/browser/vms/:emulatorType/:vmName/visibility',
+    {
+      onRequest: mutation,
+      schema: { params: browserVmIdentitySchema, body: updateVmVisibilityRequestSchema },
+    },
+    async (request, reply) => {
+      await updateBrowserVmVisibility(
+        pool,
+        sessionOf(request).user.id,
+        request.params,
+        request.body.visibility,
+      );
+      return reply.status(204).send();
+    },
+  );
   if (workbenchEnabled) {
-    const mutation = [...onRequest, requireSameOrigin(dependencies.publicOrigin)];
     api.get<{ Querystring: z.infer<typeof configurationQuery> }>(
       '/browser/configurations',
       { onRequest, schema: { querystring: configurationQuery } },

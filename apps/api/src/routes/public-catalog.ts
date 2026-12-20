@@ -4,7 +4,10 @@ import {
   publicCatalogViewQuerySchema,
   vmPathParamsSchema,
   type CatalogVmDetail,
+  type CatalogVmCard,
   type CatalogVmIdentity,
+  type CatalogEmulatorType,
+  type EmulatorType,
   type PublicCatalogViewQuery,
   type PublicCatalogResponse,
   type PublicVmDetail,
@@ -13,6 +16,7 @@ import {
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { getPublicVm, listPublicVms, publicMediaKey } from '../catalog/repository.js';
+import { publicBrowserHardware } from '../catalog/public-browser-hardware.js';
 import { ApiError } from '../errors.js';
 import type { BrowserDependencies } from './browser.js';
 import { sendMediaFile } from './media-file.js';
@@ -44,14 +48,20 @@ export function registerPublicCatalogRoutes(
       reply.header('cache-control', REVALIDATE);
       const { view, emulatorType, page, pageSize, q } = request.query;
       checkView(view, browserEmulationEnabled);
-      if (emulatorType === 'pcjs') {
-        return { items: [], pagination: { page, pageSize, total: 0, totalPages: 0 } };
-      }
-      const result = await listPublicVms(pool, { q, emulatorType, page, pageSize });
-      if (!view) return result;
+      if (view !== 'unified')
+        return listPublicVms<EmulatorType>(pool, { q, emulatorType, page, pageSize }, false);
+      const result = await listPublicVms<CatalogEmulatorType>(
+        pool,
+        { q, emulatorType, page, pageSize },
+        true,
+      );
       return {
         ...result,
-        items: result.items.map((vm) => ({ ...vm, executionModel: 'native' })),
+        items: result.items.map(({ emulatorType, ...vm }): CatalogVmCard =>
+          emulatorType === 'pcjs'
+            ? { ...vm, emulatorType, executionModel: 'browser' }
+            : { ...vm, emulatorType, executionModel: 'native' },
+        ),
       };
     },
   );
@@ -63,11 +73,17 @@ export function registerPublicCatalogRoutes(
       reply.header('cache-control', REVALIDATE);
       const { view } = request.query;
       checkView(view, browserEmulationEnabled);
-      const identity =
-        view && request.params.emulatorType === 'pcjs'
-          ? null
-          : vmPathParamsSchema.parse(request.params);
-      const vm = identity && (await getPublicVm(pool, identity));
+      if (view && request.params.emulatorType === 'pcjs') {
+        const identity = { ...request.params, emulatorType: request.params.emulatorType };
+        const vm = await getPublicVm(pool, identity);
+        if (!vm) throw new ApiError(404, 'vm_not_found', 'Virtual machine not found');
+        return {
+          ...vm,
+          executionModel: 'browser',
+          hardware: await publicBrowserHardware(pool, identity),
+        };
+      }
+      const vm = await getPublicVm(pool, vmPathParamsSchema.parse(request.params));
       if (!vm) throw new ApiError(404, 'vm_not_found', 'Virtual machine not found');
       return view
         ? { ...vm, executionModel: 'native', actions: { execution: 'administrator' } }
@@ -80,7 +96,8 @@ export function registerPublicCatalogRoutes(
     { schema: { params: mediaFileParams } },
     async (request, reply) => {
       const { mediaId, variant } = request.params as z.infer<typeof mediaFileParams>;
-      const key = await publicMediaKey(pool, mediaId, variant);
+      reply.header('cache-control', REVALIDATE);
+      const key = await publicMediaKey(pool, mediaId, variant, browserEmulationEnabled === true);
       return sendMediaFile(request, reply, storage, key, REVALIDATE);
     },
   );

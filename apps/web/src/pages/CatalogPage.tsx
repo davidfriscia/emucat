@@ -1,7 +1,12 @@
 import { browserVmRoute, publicMediaPath, publicVmRoute, vmTitle } from '@emucat/contracts';
 import { useCallback } from 'react';
 import { Link } from 'react-router';
-import { ApiRequestError, fetchBrowserCatalog, fetchPublicCatalog } from '../api';
+import {
+  ApiRequestError,
+  fetchBrowserCatalog,
+  fetchPublicCatalog,
+  fetchUnifiedCatalog,
+} from '../api';
 import { useAuth } from '../auth';
 import {
   CatalogControls,
@@ -26,34 +31,41 @@ export function CatalogPage() {
     <CatalogView
       key={user?.id ?? 'public'}
       admin={user?.role === 'admin'}
-      showBrowser={!!user && browserEmulationEnabled}
+      showBrowser={browserEmulationEnabled}
+      showOwned={!!user && browserEmulationEnabled}
     />
   );
 }
 
-function CatalogView({ admin, showBrowser }: { admin: boolean; showBrowser: boolean }) {
+function CatalogView({
+  admin,
+  showBrowser,
+  showOwned,
+}: {
+  admin: boolean;
+  showBrowser: boolean;
+  showOwned: boolean;
+}) {
   const filters = useCatalogFilters();
   const { browserOnly, q, emulatorType, visibility, browserPage, update } = filters;
   return (
     <>
-      {showBrowser && browserOnly ? (
+      {admin && showBrowser && browserOnly && visibility === 'private' ? (
         <>
           <title>Catalog · EmuCat</title>
           <h1 className="h3 mb-3">Catalog</h1>
           <CatalogControls filters={filters} showBrowser showVisibility={admin} />
-          {admin && visibility === 'public' ? (
-            <EmptyState title="Nothing matches">Browser virtual machines are private.</EmptyState>
-          ) : null}
         </>
-      ) : admin ? (
+      ) : admin && !(showBrowser && browserOnly) ? (
         <AdminCatalog showBrowser={showBrowser} />
       ) : (
-        <PublicCatalog showBrowser={showBrowser} />
+        <PublicCatalog showBrowser={showBrowser} showVisibility={admin} />
       )}
-      {showBrowser && !emulatorType && !(admin && visibility === 'public') ? (
+      {showOwned && !emulatorType && !(admin && visibility === 'public') ? (
         <OwnedCatalog
           q={q}
           page={browserPage}
+          privateOnly={admin && visibility === 'private'}
           onPage={(page) => update({ browserPage: page === 1 ? undefined : String(page) })}
         />
       ) : null}
@@ -64,16 +76,19 @@ function CatalogView({ admin, showBrowser }: { admin: boolean; showBrowser: bool
 function OwnedCatalog({
   q,
   page,
+  privateOnly,
   onPage,
 }: {
   q: string;
   page: number;
+  privateOnly: boolean;
   onPage: (page: number) => void;
 }) {
   const { state: auth, hardwareConfigurationEnabled } = useAuth();
   const load = useCallback(
-    (signal: AbortSignal) => fetchBrowserCatalog({ q, page }, signal),
-    [q, page],
+    (signal: AbortSignal) =>
+      fetchBrowserCatalog({ q, page, ...(privateOnly ? { visibility: 'private' } : {}) }, signal),
+    [q, page, privateOnly],
   );
   const { state, reload } = useAsync(load);
   if (
@@ -119,7 +134,7 @@ function OwnedCatalog({
               }
             >
               {state.data.pagination.total === 0 ? (
-                'No private browser virtual machines are available for this view.'
+                'No browser virtual machines are available for this view.'
               ) : (
                 <button type="button" className="btn btn-outline-primary" onClick={() => onPage(1)}>
                   Back to the first page
@@ -155,12 +170,24 @@ function OwnedCatalog({
 }
 
 /** The public catalog. It works without signing in, and only ever shows public VMs. */
-function PublicCatalog({ showBrowser }: { showBrowser: boolean }) {
+function PublicCatalog({
+  showBrowser,
+  showVisibility,
+}: {
+  showBrowser: boolean;
+  showVisibility: boolean;
+}) {
   const filters = useCatalogFilters();
-  const { q, emulatorType, page, filtered, update } = filters;
+  const { q, emulatorType, browserOnly, page, filtered, update } = filters;
   const load = useCallback(
-    (signal: AbortSignal) => fetchPublicCatalog({ q, emulatorType, page }, signal),
-    [q, emulatorType, page],
+    async (signal: AbortSignal) =>
+      showBrowser
+        ? fetchUnifiedCatalog(
+            { q, emulatorType: browserOnly ? 'pcjs' : emulatorType, page },
+            signal,
+          )
+        : fetchPublicCatalog({ q, emulatorType, page }, signal),
+    [q, emulatorType, browserOnly, page, showBrowser],
   );
   const { state, reload } = useAsync(load);
 
@@ -169,14 +196,18 @@ function PublicCatalog({ showBrowser }: { showBrowser: boolean }) {
     state.data.items.length === 0 &&
     state.data.pagination.total === 0;
   // With nothing registered and no filter applied, search controls would have nothing to offer.
-  const nothingAtAll = noResults && !filtered;
+  const nothingAtAll = noResults && !filtered && !browserOnly;
 
   return (
     <>
       <title>Catalog · EmuCat</title>
       <h1 className="h3 mb-3">Catalog</h1>
       {nothingAtAll && !showBrowser ? null : (
-        <CatalogControls filters={filters} showBrowser={showBrowser} />
+        <CatalogControls
+          filters={filters}
+          showBrowser={showBrowser}
+          showVisibility={showVisibility}
+        />
       )}
       {state.status === 'loading' ? <LoadingState label="Loading the catalog" /> : null}
       {state.status === 'error' ? (
@@ -184,11 +215,10 @@ function PublicCatalog({ showBrowser }: { showBrowser: boolean }) {
       ) : null}
       {nothingAtAll ? (
         <EmptyState title="No virtual machines yet">
-          Nothing has been published to this catalog so far. Virtual machines appear here once they
-          have been registered from a connected EmuCat agent and made public.
+          Nothing has been published to this catalog so far.
         </EmptyState>
       ) : null}
-      {noResults && filtered ? (
+      {noResults && !nothingAtAll ? (
         <EmptyState
           title="Nothing matches"
           action={
@@ -216,6 +246,11 @@ function PublicCatalog({ showBrowser }: { showBrowser: boolean }) {
                 summary={vm.summary}
                 tags={vm.tags}
                 imageSrc={vm.mainImage ? publicMediaPath(vm.mainImage.id, 'thumbnail') : null}
+                badges={
+                  vm.emulatorType === 'pcjs' ? (
+                    <span className="badge text-bg-info">Browser</span>
+                  ) : undefined
+                }
               />
             ))}
           </div>

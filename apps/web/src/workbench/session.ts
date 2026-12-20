@@ -1530,10 +1530,10 @@ export function useWorkbenchSession(
         if (!signal.aborted)
           setMessage(
             result.created
-              ? 'Screenshot saved to the private gallery.'
+              ? 'Screenshot saved to the VM gallery.'
               : result.suppressed
                 ? 'This screenshot was previously removed and was not restored.'
-                : 'This screenshot is already in the private gallery.',
+                : 'This screenshot is already in the VM gallery.',
           );
       } catch (error) {
         if (!signal.aborted)

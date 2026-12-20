@@ -150,6 +150,8 @@ import {
   pairingRequestListResponseSchema,
   pairingRequestReviewSchema,
   publicCatalogResponseSchema,
+  publicBrowserVmDetailSchema,
+  unifiedCatalogResponseSchema,
   publicVmApiPath,
   publicVmDetailSchema,
   readyResponseSchema,
@@ -201,6 +203,7 @@ import {
   type VmSessionListResponse,
   type VmVerification,
   type InfoResponse,
+  type CatalogEmulatorType,
   type PairingRequestListResponse,
   type PairingRequestReview,
   type PublicCatalogResponse,
@@ -474,8 +477,27 @@ export function fetchPublicVm(vm: VmIdentity, signal?: AbortSignal): Promise<Pub
   return requestJson(relative(publicVmApiPath(vm)), publicVmDetailSchema, { signal });
 }
 
+export function fetchUnifiedCatalog(
+  filters: Omit<CatalogFilters, 'emulatorType'> & {
+    emulatorType?: CatalogEmulatorType | undefined;
+  },
+  signal?: AbortSignal,
+) {
+  return requestJson(
+    `/catalog/vms${queryString({ ...filters, view: 'unified' })}`,
+    unifiedCatalogResponseSchema,
+    { signal },
+  );
+}
+
+export function fetchPublicBrowserVm(vm: BrowserVmIdentity, signal?: AbortSignal) {
+  return requestJson(`${relative(publicVmApiPath(vm))}?view=unified`, publicBrowserVmDetailSchema, {
+    signal,
+  });
+}
+
 export function fetchBrowserCatalog(
-  filters: Pick<CatalogFilters, 'q' | 'page'>,
+  filters: Pick<CatalogFilters, 'q' | 'page'> & { visibility?: VmVisibility },
   signal?: AbortSignal,
 ): Promise<BrowserCatalogResponse> {
   return requestJson(`/browser/vms${queryString({ ...filters })}`, browserCatalogResponseSchema, {
@@ -618,6 +640,13 @@ export async function changeBrowserVmMetadata(
   body: { displayName: string | null; description: string | null },
 ) {
   await send(relative(browserVmApiPath(vm)), { method: 'PATCH', body });
+}
+
+export async function changeBrowserVmVisibility(vm: BrowserVmIdentity, visibility: VmVisibility) {
+  await send(`${relative(browserVmApiPath(vm))}/visibility`, {
+    method: 'PUT',
+    body: { visibility },
+  });
 }
 
 export async function removeBrowserVm(vm: BrowserVmIdentity) {

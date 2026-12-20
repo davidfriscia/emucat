@@ -32,7 +32,7 @@ import { LoginPage } from './pages/LoginPage';
 import { NotFoundPage } from './pages/NotFoundPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { SetupPage } from './pages/SetupPage';
-import { VmDetailPage } from './pages/VmDetailPage';
+import { PublicBrowserVmDetailPage, VmDetailPage } from './pages/VmDetailPage';
 import { WorkbenchPage } from './pages/WorkbenchPage';
 import { ThemeProvider } from './theme';
 
@@ -74,6 +74,10 @@ export function App() {
           <Route element={<Layout />}>
             <Route index element={<CatalogPage />} />
             <Route path="vms/:emulatorType/:vmName" element={<VmDetailPage />} />
+            <Route
+              path="catalog/vms/:emulatorType/:vmName"
+              element={<PublicBrowserVmDetailPage />}
+            />
             <Route path="login" element={<LoginPage />} />
             <Route path="setup" element={<SetupPage />} />
             <Route element={<RequireSession />}>

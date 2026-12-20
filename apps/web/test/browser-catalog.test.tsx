@@ -417,19 +417,23 @@ describe('private browser catalog and detail', () => {
   it('shows a private PCjs card beside the native catalog, supports filtering and opens the shared detail route', async () => {
     const api = mockApi({
       ...owner,
-      'GET /catalog/vms': {
-        ...list,
-        items: [
-          {
-            emulatorType: 'qemu',
-            vmName: 'Native VM',
-            displayName: null,
-            summary: null,
-            mainImage: null,
-            tags: [],
-          },
-        ],
-      },
+      'GET /catalog/vms': (call: RecordedCall) =>
+        call.query.get('emulatorType') === 'pcjs'
+          ? emptyPage()
+          : {
+              ...list,
+              items: [
+                {
+                  emulatorType: 'qemu',
+                  executionModel: 'native',
+                  vmName: 'Native VM',
+                  displayName: null,
+                  summary: null,
+                  mainImage: null,
+                  tags: [],
+                },
+              ],
+            },
       'GET /browser/vms': list,
       [`GET ${BROWSER_API}`]: detail,
     });

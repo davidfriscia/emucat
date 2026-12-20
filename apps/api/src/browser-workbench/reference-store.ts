@@ -69,7 +69,7 @@ export async function findOwnedReference(
      JOIN browser_vms AS browser USING (emulator_type, vm_name)
      JOIN virtual_machines AS vm ON vm.emulator_type = browser.emulator_type
        AND vm.vm_name = browser.vm_name AND vm.execution_model = 'browser'
-     WHERE browser.owner_user_id = ? AND vm.visibility = 'private'
+     WHERE browser.owner_user_id = ?
        AND vm.emulator_type = ? AND vm.vm_name = ?`,
     [ownerId, vm.emulatorType, vm.vmName],
   );

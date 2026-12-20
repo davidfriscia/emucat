@@ -727,14 +727,25 @@ it.skipIf(!localDos && !process.env.EMUCAT_B2_RUNTIME_ARCHIVE)(
       expect(detail.gallery).toHaveLength(1);
       const [image] = detail.gallery;
       if (!image) throw new Error('Expected a browser screenshot in the existing gallery');
+      const visitor = new TestClient(context.app);
       for (const variant of ['thumbnail', 'full']) {
         const derivative = `/browser/media/${image.id}/${variant}`;
         expect((await owner.client.get(derivative)).statusCode).toBe(200);
-        expect((await new TestClient(context.app).get(derivative)).statusCode).toBe(401);
+        expect((await visitor.get(derivative)).statusCode).toBe(401);
         for (const client of [other.client, admin, disabled]) {
           expect((await client.get(derivative)).statusCode).toBe(404);
         }
       }
+      await button('Publish VM').click();
+      await page.getByRole('link', { name: 'View public page', exact: true }).waitFor();
+      const published = await visitor.get(`/catalog${fixturePath}?view=unified`);
+      expect(published.statusCode, published.body).toBe(200);
+      expect(published.json()).toMatchObject({ mainImage: { id: image.id }, hardware: null });
+      expect((await visitor.get(`/catalog/media/${image.id}/full`)).statusCode).toBe(200);
+      expect((await visitor.get(`${apiPath}/launch`)).statusCode).toBe(401);
+      await button('Make private').click();
+      await button('Publish VM').waitFor();
+      expect((await visitor.get(`/catalog/media/${image.id}/full`)).statusCode).toBe(404);
       const native = await page.request.get(`${appOrigin}/api/v1/catalog/vms`);
       expect(native.ok()).toBe(true);
       expect(await native.text()).toContain('Native reference');

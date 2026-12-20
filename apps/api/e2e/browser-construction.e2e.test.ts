@@ -2178,6 +2178,22 @@ it.skipIf(!realDos && (!archive || !inventory))(
             launch.storageIdentity!.vmId,
             admin,
           );
+          await page.goto(`${appOrigin}${vmPath}`);
+          await page.getByRole('button', { name: 'Publish VM', exact: true }).click();
+          await page.getByRole('link', { name: 'View public page', exact: true }).waitFor();
+          const anonymous = new TestClient(context.app);
+          const publicDetail = await anonymous.get(`/catalog${vmPath}?view=unified`);
+          expect(publicDetail.statusCode, publicDetail.body).toBe(200);
+          expect(publicDetail.json()).toMatchObject({
+            hardware: { cpu: 80286, video: 'CGA' },
+            mainImage: { id: expect.any(String) },
+          });
+          expect(publicDetail.json()).not.toHaveProperty('nvramCapability');
+          expect(
+            (await anonymous.get(`${apiPath}/nvram/${launch.storageIdentity!.vmId}`)).statusCode,
+          ).toBe(401);
+          await page.getByRole('button', { name: 'Make private', exact: true }).click();
+          await page.getByRole('button', { name: 'Publish VM', exact: true }).waitFor();
           return;
         }
         await installAndBootReferenceDos(page, font.rawPayload, dosScenario.dos, {
@@ -2784,7 +2800,7 @@ it.skipIf(!realDos && (!archive || !inventory))(
       await page.getByRole('button', { name: 'Save to Gallery' }).click();
       await page
         .getByLabel('Machine Control')
-        .getByText('Screenshot saved to the private gallery.')
+        .getByText('Screenshot saved to the VM gallery.')
         .waitFor();
 
       const mounts = await admin.get(`${vmApi}/library`);
