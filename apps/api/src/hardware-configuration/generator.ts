@@ -1,4 +1,5 @@
 import {
+  browserNvramCapability,
   canonicalGeneratedConstruction,
   canonicalPcx86Json,
   firmwareMetadata,
@@ -450,6 +451,11 @@ export async function previewHardware(
       : null,
     issues,
     definition,
+    nvramCapability: browserNvramCapability(
+      runtime && definition && report?.admitted
+        ? { runtime: runtime.identity, definition, firmware }
+        : null,
+    ),
     firmware: bindings,
     firmwareRoutes: assets.map(({ asset, origin }) => {
       const owner = graph.find(({ id }) => id === asset.use.consumer)!;

@@ -41,6 +41,7 @@ import { TagList } from '../components/TagList';
 import { VmVersionHistory } from '../components/Versions';
 import { useBrowserVmRouteIdentity, useVmRouteIdentity } from '../navigation';
 import { useAsync } from '../useAsync';
+import { nvramCapabilityLabel } from '../nvram-labels';
 import { BrowserHardwareSummary } from './BrowserVmCreatorPage';
 
 function MissingVm({ browser = false }: { browser?: boolean }) {
@@ -458,6 +459,12 @@ function BrowserVmContent({ vm, reload }: { vm: BrowserVmDetail; reload: () => v
                   <dt>Execution model</dt>
                   <dd>Browser</dd>
                 </div>
+                {vm.nvramCapability && (
+                  <div>
+                    <dt>NVRAM persistence</dt>
+                    <dd>{nvramCapabilityLabel[vm.nvramCapability]}</dd>
+                  </div>
+                )}
                 <div>
                   <dt>Screenshots</dt>
                   <dd>{items.length || 'None yet'}</dd>

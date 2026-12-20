@@ -11,20 +11,14 @@
     "firmwareSha256": "ef62268cf288891cfce1e050f99eb78d55fe989348327a18c695cf93b67521c9"
   },
   "cumulativeBundle": {
-    "sha256": "4727b3d3887356ae2c2836c9f8c74672b466b58b1ff4e3e9a24c0ca702043a11",
+    "sha256": "07c9bd1b80626ddc773268926927634307a611abe3768d9d1f319d244d1424d4",
     "environment": "production",
     "hostname": "moon",
-    "baselineCommit": "b8961a58b64de734e4868b9a0b0b90353682af09",
-    "baselineSchema": "0032_browser_server_media",
-    "existingDraftScopes": [
-      "profile-6035f0f34b14e396c98a/1/config-9a0ae2bc1b7e47cab38d",
-      "profile-66b7656e4ef34c6683fb/1/config-0a9c22d99c887f08c521",
-      "profile-8f522536ab989c834b4d/1/config-b2d8fe534dbf274e52ee",
-      "profile-e2012c756fd1cfed29e6/1/config-c76dc7fc3c82e2871e39"
-    ],
-    "hardwareSha256": "40f72dddaa3f98d19dc5843edc30bfcc9b20426c91fb128f1eb39afd3e8c2cc5",
-    "constructionFileSha256": "98260fb66f5b4f3e9e21c1a1d1b8edd8f1186098b985339cd2c5ccf300f68b42",
-    "constructionSha256": "15724e695277640dbd03a22c60863c79fa9974bd014fd2876f9ce3235843b522",
-    "firmwareSha256": "e8400d2b38e7dc75af6d05d031e0e252890aacae005af68e2d481039d67abfd9"
+    "baselineCommit": "a8f77f3238e1fcb2af712d7bcbcbd7d9d429f10e",
+    "baselineSchema": "0040_generated_hardware_revisions",
+    "hardwareSha256": null,
+    "constructionFileSha256": null,
+    "constructionSha256": null,
+    "firmwareSha256": "f5293265685ed691b3817b0f80d2b3e8f3c488aa8a6662c31bd5a08b80fbdae7"
   }
 }

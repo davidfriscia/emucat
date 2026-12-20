@@ -7,6 +7,7 @@ import {
   generatedBrowserLaunchSchema,
   firmwareMetadata,
   browserNvramTarget,
+  browserVmDetailSchema,
   canonicalPcx86Json,
   hardwarePreview,
   hardwarePresetDetail,
@@ -24,6 +25,7 @@ import { ingestFirmware, prepareFirmware } from '../src/firmware/library.js';
 import { sha256 } from '../src/firmware/originals.js';
 import { startBrowserApp, TestClient } from './browser-app.js';
 import { restoreBrowserFixture } from '../e2e/browser-persistence-restore.js';
+import sharp from 'sharp';
 
 const archive = process.env.EMUCAT_B5G3_RUNTIME_ARCHIVE;
 const pinPath = process.env.EMUCAT_B5G3_RUNTIME_PIN;
@@ -79,6 +81,9 @@ it.skipIf(!archive || !pinPath || !bundle)(
       const intent = { recipe: { id: 'ibm-at-cga', revision: 1 }, keyboard: 'us101' as const };
       const result = await preview(intent);
       expect(result.runtime?.executionEnabled).toBe(true);
+      expect(result.nvramCapability).toBe(
+        runtime.identity.generatedNvram ? 'supported' : 'not-supported',
+      );
       expect(result.blankDisk?.bytes).toBe(21411840);
       const body: CreateGeneratedBrowserVm = {
         vmName: 'Generated AT',
@@ -134,6 +139,27 @@ it.skipIf(!archive || !pinPath || !bundle)(
       const reply = await owner.get(`${vm}/launch`);
       expect(reply.statusCode, reply.body).toBe(200);
       const launch = generatedBrowserLaunchSchema.parse(reply.json());
+      const capture = async (background: string) => {
+        const png = await sharp({ create: { width: 16, height: 12, channels: 3, background } })
+          .png()
+          .toBuffer();
+        return owner.request({
+          method: 'POST',
+          url: `${vm}/screenshots?sha256=${sha256(png)}`,
+          headers: { 'content-type': 'application/octet-stream' },
+          payload: png,
+        });
+      };
+      const firstCapture = await capture('#284158');
+      expect(firstCapture.statusCode, firstCapture.body).toBe(201);
+      const firstMediaId = firstCapture.json().mediaId;
+      expect((await capture('#284158')).json()).toMatchObject({
+        mediaId: firstMediaId,
+        created: false,
+      });
+      expect(browserVmDetailSchema.parse((await owner.get(vm)).json()).nvramCapability).toBe(
+        result.nvramCapability,
+      );
       expect(launch.qualification).toBe('experimental');
       expect(launch.definition.version).toBe(2);
       expect(persistentHardDiskBinding(launch)?.chs).toEqual([615, 4, 17, 512]);
@@ -235,6 +261,13 @@ it.skipIf(!archive || !pinPath || !bundle)(
       expect(applied.json()).toEqual({ revision: 2 });
       expect((await commit(1, changed, update.creationToken!)).statusCode).toBe(409);
       const after = generatedBrowserLaunchSchema.parse((await owner.get(`${vm}/launch`)).json());
+      const secondCapture = await capture('#702535');
+      expect(secondCapture.statusCode, secondCapture.body).toBe(201);
+      const gallery = browserVmDetailSchema.parse((await owner.get(vm)).json());
+      expect(gallery.mainImage?.id).toBe(firstMediaId);
+      expect(gallery.gallery.map(({ id }) => id)).toEqual(
+        expect.arrayContaining([firstMediaId, secondCapture.json().mediaId]),
+      );
       expect(after.hardwareRevision).toBe(2);
       expect(after.definition.digest).not.toBe(launch.definition.digest);
       expect(persistentHardDiskBinding(after)).toEqual(previousDisk);

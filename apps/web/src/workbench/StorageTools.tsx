@@ -52,23 +52,28 @@ function NvramStorage({ guest }: { guest: Guest }) {
     <div role="group" aria-label="NVRAM settings">
       <strong>NVRAM</strong>
       {nvram.dirty && <span> · Modified or save incomplete</span>}
-      {sources &&
-        (['local', 'server'] as const).map((key) => {
-          const source = sources[key];
-          const summary = summarizeNvram(source);
-          return (
-            <div className="wb-note" key={key}>
-              {labels[key]}:{' '}
-              {source.state === 'disabled'
-                ? 'Disabled'
-                : summary.state === 'absent' && summary.revision
-                  ? `Initial · ${summary.revision}`
-                  : sourceText(summary)}
-              {copy?.conflicts[key] && ' · Divergent'}
-              {copy?.failures[key] && ` · ${copy.failures[key]}`}
-            </div>
-          );
-        })}
+      {(['local', 'server'] as const).map((key) => {
+        const source = sources?.[key];
+        const summary = source && summarizeNvram(source);
+        return (
+          <div className="wb-note" key={key}>
+            {labels[key]}:{' '}
+            {key === 'server' && !guest.serverEnabled
+              ? 'Disabled'
+              : !summary
+                ? 'Not checked'
+                : summary.state === 'available'
+                  ? `Available · Saved revision ${summary.revision}`
+                  : summary.state === 'absent'
+                    ? summary.revision
+                      ? `Initial · Reset revision ${summary.revision}`
+                      : 'No saved copy'
+                    : sourceText(summary)}
+            {copy?.conflicts[key] && ' · Divergent'}
+            {copy?.failures[key] && ` · ${copy.failures[key]}`}
+          </div>
+        );
+      })}
       <div className="wb-actions">
         {(ready || stopped) && <button onClick={() => nvram.review()}>Review NVRAM Copies</button>}
         {(ready || stopped) &&

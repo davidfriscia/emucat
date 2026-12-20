@@ -58,16 +58,19 @@ function policy(definition: string) {
 }
 const codecBoards = Object.values(reviewed);
 
-export function browserNvramTarget(launch: {
+export const nvramCapabilitySchema = z.enum(['supported', 'not-supported', 'not-applicable']);
+export type NvramCapability = z.infer<typeof nvramCapabilitySchema>;
+
+type NvramHardware = {
   runtime: {
     nvramCodec?: typeof PCX86_NVRAM_CODEC | undefined;
     generatedNvram?: true | undefined;
   };
-  storageIdentity?: { vmId: string } | undefined;
   definition: { version: 1 | 2; digest: string; components: Pcx86Graph['components'] };
   firmware: readonly { role: string; decoded: { sha256: string } }[];
-}): BrowserNvramTarget | null {
-  const { runtime, storageIdentity, definition, firmware } = launch;
+};
+
+function nvramBios({ runtime, definition, firmware }: NvramHardware) {
   const chipset = definition.components.find((part) => part.type === 'chipset');
   const bios = firmware.find((row) => row.role === 'bios')?.decoded.sha256;
   const board =
@@ -81,18 +84,30 @@ export function browserNvramTarget(launch: {
   if (
     !board ||
     runtime.nvramCodec !== PCX86_NVRAM_CODEC ||
-    !storageIdentity ||
     chipset?.model !== board.chipset ||
     firmware.length !== 2 ||
     !firmware.some((row) => row.role === 'video-font' && row.decoded.sha256 === cga) ||
     !firmware.some((row) => row.role === 'bios' && row.decoded.sha256 === board.bios)
   )
     return null;
+  return board.bios;
+}
+
+export function browserNvramCapability(hardware: NvramHardware | null): NvramCapability {
+  return hardware ? (nvramBios(hardware) ? 'supported' : 'not-supported') : 'not-applicable';
+}
+
+export function browserNvramTarget(
+  launch: NvramHardware & { storageIdentity?: { vmId: string } | undefined },
+): BrowserNvramTarget | null {
+  const bios = nvramBios(launch);
+  if (!bios || !launch.storageIdentity) return null;
+  const { definition, storageIdentity } = launch;
   return {
     codec: PCX86_NVRAM_CODEC,
     vmId: storageIdentity.vmId,
     definitionDigest: definition.digest,
-    biosSha256: board.bios,
+    biosSha256: bios,
     ...(definition.version === 2 ? { definitionVersion: 2 } : {}),
   };
 }

@@ -189,6 +189,7 @@ describe('machine configurator', () => {
     vi.mocked(api.previewHardwareConfiguration).mockImplementationOnce(async (intent) => ({
       ...preview(intent),
       creationToken: null,
+      nvramCapability: 'not-supported',
       runtime: {
         archiveSha256: digest,
         profileSha256: digest,
@@ -206,6 +207,8 @@ describe('machine configurator', () => {
     expect(await summary().findByText('ATAPI CD-ROM · empty')).toBeTruthy();
     expect(summary().getByText(/Sound Blaster 2\.0 · 220h/)).toBeTruthy();
     expect(summary().getByText('Graph admitted')).toBeTruthy();
+    expect(summary().getByText('NVRAM persistence')).toBeTruthy();
+    expect(summary().getByText('Not supported')).toBeTruthy();
     expect(button('Create generated VM').disabled).toBe(true);
     expect(button('Save as custom preset').disabled).toBe(false);
     fireEvent.click(button('Save as custom preset'));

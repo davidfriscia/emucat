@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { nvramCapabilitySchema } from './browser-nvram.js';
 import {
   firmwareAssetId,
   firmwareMetadata,
@@ -137,6 +138,7 @@ export const hardwarePreview = z.strictObject({
   runtime: runtimeResult.nullable(),
   issues: hardwarePreviewIssue.array(),
   definition: generatedConstruction.nullable(),
+  nvramCapability: nvramCapabilitySchema.optional(),
   firmware: firmwareChoice.array(),
   creationToken: pcx86Sha256.nullable().optional(),
   blankDisk: z

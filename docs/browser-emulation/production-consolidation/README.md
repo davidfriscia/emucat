@@ -1,10 +1,10 @@
 # Production Consolidation
 
-The private owner census for MOON and doubu1 is complete and has been reconciled. A single target-bound
-MOON bundle is prepared. The disposable managed-update rehearsal and final release gates are being
-completed and will be recorded in the validation report. No live host has been changed by this
-assessment. Owner approval, the final candidate SHA, MARS acceptance and the explicit empty
-legacy-library reset acknowledgment remain required before promotion or deployment.
+The owner completed the original B5g.4 consolidation on December 20, 2026. Both hosts reached
+`a8f77f3238e1fcb2af712d7bcbcbd7d9d429f10e`, schema `0040_generated_hardware_revisions`.
+The original documents below describe the historical rollout. For the corrections, use the
+[B5g.4-R1 completion and rollout report](11-b5g4-r1-production-acceptance.md).
+The older schema-0032 package must not be used again.
 
 1. [Production differential assessment](01-production-differential-assessment.md)
 2. [Catalog reconciliation matrix](02-catalog-reconciliation-matrix.md)

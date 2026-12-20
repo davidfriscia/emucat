@@ -374,7 +374,9 @@ export async function storeUpload(
                AND (EXISTS (SELECT 1 FROM browser_reference_bindings r
                  WHERE r.emulator_type = vm.emulator_type AND r.vm_name = vm.vm_name)
                  OR EXISTS (SELECT 1 FROM browser_vm_hardware h
-                 WHERE h.emulator_type = vm.emulator_type AND h.vm_name = vm.vm_name)) FOR UPDATE`,
+                 WHERE h.emulator_type = vm.emulator_type AND h.vm_name = vm.vm_name)
+                 OR EXISTS (SELECT 1 FROM browser_generated_vm_bindings g
+                 WHERE g.emulator_type = vm.emulator_type AND g.vm_name = vm.vm_name)) FOR UPDATE`,
             [request.userId, vm.emulatorType, vm.vmName],
           );
           if (allowed.length === 0)

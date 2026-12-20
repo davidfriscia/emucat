@@ -121,6 +121,7 @@ export async function ingestFirmware(
   pool: Pool,
   root: string,
   inputs: readonly PreparedFirmware[],
+  afterImport?: (db: PoolConnection, ids: readonly string[]) => Promise<void>,
 ) {
   if (!inputs.length) return;
   const available = inputs.filter(({ representation }) => representation);
@@ -169,7 +170,8 @@ export async function ingestFirmware(
         ],
       );
     }
-    for (const id of new Set(ordered.map((item) => item.id))) {
+    const ids = [...new Set(ordered.map((item) => item.id))];
+    for (const id of ids) {
       const [[row]] = await db.execute<
         (RowDataPacket & { sources: number; representations: number })[]
       >(
@@ -184,6 +186,7 @@ export async function ingestFirmware(
           'This firmware has too many representations or sources',
         );
     }
+    await afterImport?.(db, ids);
   });
 }
 

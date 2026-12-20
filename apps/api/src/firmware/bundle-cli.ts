@@ -9,6 +9,7 @@ import {
   verifyFirmwareBundle,
 } from './bundle.js';
 import { ingestFirmware } from './library.js';
+import { reconcileFirmwareVendors } from './vendor-reconciliation.js';
 
 async function main() {
   const [
@@ -59,7 +60,7 @@ async function main() {
     try {
       if ((await pendingMigrations((sql) => pool.query(sql), await loadMigrations())).length)
         throw new Error('Database migrations are not current');
-      await ingestFirmware(pool, config.browserMediaPath, data);
+      await ingestFirmware(pool, config.browserMediaPath, data, reconcileFirmwareVendors);
     } finally {
       await pool.end();
     }

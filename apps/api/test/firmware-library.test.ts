@@ -12,6 +12,7 @@ import {
   updateFirmwareMetadata,
 } from '../src/firmware/library.js';
 import { sha256 } from '../src/firmware/originals.js';
+import { reconcileFirmwareVendors } from '../src/firmware/vendor-reconciliation.js';
 import { importHardwareLibrary } from '../src/browser-library/hardware/store.js';
 import { verifyHardwarePackage } from '../src/browser-library/hardware/package.js';
 import { loadMigrations, migrate } from '../src/db/migrate.js';
@@ -200,6 +201,22 @@ it.skipIf(!originalB3 || !privateBundle)(
         name: 'Owner diagnostic name',
         vendor: null,
       });
+      expect((await getFirmware(app.pool, later.id)).metadata.vendor).toBeNull();
+      expect(await snapshot()).toEqual(before);
+
+      // Reproduce MOON's ordering: migrations are current before these system records arrive.
+      await app.pool.execute('DELETE FROM firmware_library_sources WHERE asset_id = ?', [at.id]);
+      await app.pool.execute('DELETE FROM firmware_library_representations WHERE asset_id = ?', [
+        at.id,
+      ]);
+      await app.pool.execute('DELETE FROM firmware_library_assets WHERE id = ?', [at.id]);
+      await ingestFirmware(app.pool, root, [at]);
+      expect((await getFirmware(app.pool, at.id)).metadata.vendor).toBeNull();
+      for (let n = 0; n < 2; n++)
+        await ingestFirmware(app.pool, root, prepared, reconcileFirmwareVendors);
+      expect((await getFirmware(app.pool, at.id)).metadata.vendor).toBe(after.metadata.vendor);
+      expect((await getFirmware(app.pool, at.id)).revision).toBe(2);
+      expect((await getFirmware(app.pool, pc.id)).metadata.name).toBe('Owner diagnostic name');
       expect((await getFirmware(app.pool, later.id)).metadata.vendor).toBeNull();
       expect(await snapshot()).toEqual(before);
     } finally {

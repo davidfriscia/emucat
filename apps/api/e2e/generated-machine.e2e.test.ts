@@ -437,6 +437,20 @@ it.skipIf(!archivePath || !pinPath || !bundlePath || !frontend)(
         await page.getByRole('button', { name: 'Start', exact: true }).click();
       }
       await boot(page, generated.path, fromScratch.cdRom);
+      await page.getByRole('button', { name: 'Capture Screenshot', exact: true }).click();
+      const screenshotUpload = page.waitForResponse(
+        (response) =>
+          response.request().method() === 'POST' &&
+          new URL(response.url()).pathname.endsWith('/screenshots'),
+      );
+      await page.getByRole('button', { name: 'Save to Gallery', exact: true }).click();
+      const screenshot = await screenshotUpload;
+      expect(screenshot.status(), await screenshot.text()).toBe(201);
+      const { mediaId } = await screenshot.json();
+      await page
+        .getByRole('region', { name: 'Machine Control', exact: true })
+        .getByText('Screenshot saved to the private gallery.', { exact: true })
+        .waitFor();
       const metrics: Record<string, number> = {};
       await installAndBootReferenceDos(page, generated.font, 'at', {
         abi3: true,
@@ -465,6 +479,11 @@ it.skipIf(!archivePath || !pinPath || !bundlePath || !frontend)(
         await categories.getByRole('button', { name: 'Review', exact: true }).click();
         await page.getByRole('button', { name: 'Apply hardware revision', exact: true }).click();
         await page.getByText('Revision 2', { exact: false }).first().waitFor();
+        const detail = await page.request.get(`${appOrigin}/api/v1/browser${generated.path}`);
+        expect(detail.ok()).toBe(true);
+        expect((await detail.json()).gallery).toEqual(
+          expect.arrayContaining([expect.objectContaining({ id: mediaId })]),
+        );
         await page.goto(`${appOrigin}${generated.path}/workbench`);
         await page
           .locator('.wb-taskbar')

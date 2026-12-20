@@ -1,4 +1,5 @@
 import {
+  browserNvramCapability,
   browserCatalogQuerySchema,
   browserVmIdentitySchema,
   createBrowserVmSchema,
@@ -76,9 +77,10 @@ export function registerBrowserCatalogRoutes(
         workbenchEnabled,
       );
       if (!vm) throw new ApiError(404, 'vm_not_found', 'Virtual machine not found');
+      vm.nvramCapability = 'not-applicable';
       const binding = await findOwnedVmBinding(pool, sessionOf(request).user.id, request.params);
       if (binding) {
-        const { configuration, machine } = await resolveSelection(
+        const { configuration, machine, construction } = await resolveSelection(
           pool,
           binding,
           resolution(request),
@@ -94,6 +96,12 @@ export function registerBrowserCatalogRoutes(
           disk: disk ?? (binding.diskTemplateId ? (machine?.disk ?? null) : null),
         };
         vm.actions.execution = configuration.reasons.length === 0 ? 'workbench' : 'unavailable';
+        if (binding.constructionDigest)
+          vm.nvramCapability = browserNvramCapability(
+            construction && configuration.reasons.length === 0
+              ? { ...construction, runtime: construction.runtime.identity }
+              : null,
+          );
       } else {
         const generated = await findGeneratedBinding(
           pool,
@@ -103,7 +111,7 @@ export function registerBrowserCatalogRoutes(
         if (generated) {
           let reason: string | null = null;
           try {
-            await resolveGeneratedLaunch(
+            const launch = await resolveGeneratedLaunch(
               pool,
               {
                 root: resolution(request).mediaRoot,
@@ -112,6 +120,11 @@ export function registerBrowserCatalogRoutes(
               },
               generated,
               false,
+            );
+            vm.nvramCapability = browserNvramCapability(
+              browserConstructionRuntime
+                ? { ...launch, runtime: browserConstructionRuntime.identity }
+                : null,
             );
           } catch (error) {
             if (!(error instanceof ApiError)) throw error;

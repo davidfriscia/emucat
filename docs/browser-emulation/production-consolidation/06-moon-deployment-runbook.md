@@ -1,5 +1,8 @@
 # MOON Cumulative Deployment Runbook
 
+**Historical rollout.** See the [B5g.4-R1 report](11-b5g4-r1-production-acceptance.md) for the
+current schema-0040 baseline and the replacement private bundle. Do not retry the old update.
+
 **No live deployment is authorized or performed by this runbook.** It is the single-update owner procedure after the final candidate is published to `main`, verified on MARS, and the owner explicitly acknowledges the empty legacy Software Library reset. Exact MOON census baseline: release `b8961a58b64de734e4868b9a0b0b90353682af09`, schema `0032_browser_server_media`, MariaDB `10.11.14-MariaDB-0ubuntu0.24.04.1`.
 
 ## Approved private package
@@ -51,27 +54,38 @@ for key in FIRMWARE_LIBRARY_ENABLED HARDWARE_CONFIGURATION_ENABLED GENERATED_BRO
 done
 ```
 
-After the owner promotes and verifies `$Candidate`, install the candidate tooling without deploying the application:
+After the owner promotes and verifies `$Candidate`, use an explicit HTTPS fetch for the candidate
+tooling bootstrap (as used in the original production deployment). This does not change the
+configured deployment remote or start the application:
 
 ```bash
 set -Eeuo pipefail
 Candidate='<40-character-final-candidate-SHA>'
-REPO=/opt/emucat/repo.git
-sudo -u emucat-deploy git --git-dir="$REPO" fetch --no-tags origin \
-  +refs/heads/main:refs/remotes/origin/main
-Observed=$(sudo -u emucat-deploy git --git-dir="$REPO" rev-parse refs/remotes/origin/main)
-[[ $Observed == "$Candidate" ]] || { echo 'main is not the approved candidate' >&2; exit 1; }
-Work=$(sudo mktemp -d /opt/emucat/state/tooling-bootstrap.XXXXXXXX)
-trap 'sudo rm -rf -- "$Work"' EXIT
-sudo -u emucat-deploy git --git-dir="$REPO" archive "$Candidate" |
-  sudo tar -xf - -C "$Work"
-sudo "$Work/deploy/bin/emucatctl" install
-sudo rm -rf -- "$Work"
-trap - EXIT
+Work=$(mktemp -d)
+trap 'rm -rf -- "$Work"' EXIT
+git init --bare --quiet "$Work/repo.git"
+GIT_TERMINAL_PROMPT=0 git --git-dir="$Work/repo.git" fetch --no-tags --depth=1 \
+  https://github.com/davidfriscia/emucat.git refs/heads/main
+[[ $(git --git-dir="$Work/repo.git" rev-parse FETCH_HEAD) == "$Candidate" ]] ||
+  { echo 'main is not the approved candidate' >&2; exit 1; }
+mkdir -- "$Work/source"
+git --git-dir="$Work/repo.git" archive "$Candidate" | tar -xf - -C "$Work/source"
+# MOON's default application identity is david:david. Confirm this matches deploy.env first.
+Library=/opt/emucat/software-library
+if ! sudo test -e "$Library"; then
+  sudo test ! -L "$Library"
+  sudo install -d -o david -g david -m 0750 -- "$Library"
+  sudo -u david bash -c 'set -o noclobber; umask 027; printf "%s\n" emucat-software-library-v1 >"$1"' \
+    bash "$Library/.emucat-software-library"
+fi
+sudo "$Work/source/deploy/bin/emucatctl" install
 sudo /opt/emucat/tooling/bin/emucatctl check
 ```
 
-`install` creates the missing empty software-library directory/marker and firmware-inbox path. It must not alter existing media, notes, browser-media or repository bindings. Confirm the paths and ownership with `emucatctl check` and the read-only filesystem census fields before proceeding.
+Create the default Software Library explicitly when it is absent; do not assume tooling install
+will provision a missing mount in every baseline/configuration. Leave an existing path and marker
+untouched. `install` handles the firmware-inbox path. Confirm paths and ownership with
+`emucatctl check` and the filesystem census fields before proceeding.
 
 ## Transfer the single private bundle
 

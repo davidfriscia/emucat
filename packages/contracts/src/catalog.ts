@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { vmCloneProvenanceSchema } from './clone.js';
 import { API_PREFIX } from './api.js';
+import { nvramCapabilitySchema } from './browser-nvram.js';
 import { emulatorTypeSchema, type EmulatorType } from './emulator.js';
 import { tagSchema } from './tags.js';
 import { sha256HexSchema, timestampSchema } from './version.js';
@@ -231,6 +232,7 @@ export type BrowserVmCard = z.infer<typeof browserVmCardSchema>;
 export const browserVmDetailSchema = publicVmDetailSchema.extend({
   ...browserCatalogFields,
   actions: z.strictObject({ execution: z.enum(['unavailable', 'workbench']) }),
+  nvramCapability: nvramCapabilitySchema.optional(),
   hardware: browserVmHardwareSchema.optional(),
   generatedHardware: z
     .strictObject({

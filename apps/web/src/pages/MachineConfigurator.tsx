@@ -52,6 +52,7 @@ import { ConfirmDialog } from '../components/Dialogs';
 import { useModalDialog } from '../components/Gallery';
 import { describeError, ErrorState, FormError, LoadingState } from '../components/States';
 import { useAsync } from '../useAsync';
+import { nvramCapabilityLabel } from '../nvram-labels';
 import './machine-configurator.css';
 
 type Preview = Awaited<ReturnType<typeof previewHardwareConfiguration>>;
@@ -2332,6 +2333,9 @@ function MachineSummary({ preview, blankDisk }: { preview: Preview; blankDisk: b
       <Facts
         items={[
           ['CPU', cpu ? cpuLabel(cpu) : 'Not resolved'],
+          ...(preview.nvramCapability
+            ? ([['NVRAM persistence', nvramCapabilityLabel[preview.nvramCapability]]] as const)
+            : []),
           ['Memory', `${preview.effective.ramKiB.toLocaleString()} KiB total`],
           ['Display', preview.effective.displays.map(displayLabel).join(' + ') || 'None'],
           ['Keyboard', keyboard ? physicalKeyboardLabel[keyboard.model] : 'None'],
