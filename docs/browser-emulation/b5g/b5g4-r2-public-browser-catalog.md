@@ -41,11 +41,12 @@ pin, qualification, archive, proxy, infrastructure, deployment tooling or privat
 - `browser-catalog.test.ts`: real API and MariaDB; anonymous/owner/other user/non-owner admin,
   CSRF, state transitions, public/owner detail, suppression, cover/derivative URLs, feature-off
   and original refusal. `public-catalog.test.ts` checks the native API and cover behavior.
-- `browser-workbench.e2e.test.ts`, `browser-construction.e2e.test.ts` and
-  `generated-machine.e2e.test.ts`: Windows Chromium with the pinned ABI 2 and ABI 3 archives;
-  cover publication, private guest access, and reconfiguration where the respective guest lane
-  is enabled. The generated VM test uses an independent anonymous Chromium context, opens a
-  rendered derivative, and reuses the same URL after revocation.
+- `browser-vm-creator.test.ts`: actual ABI 2 Creator bindings and private launch assets on
+  MariaDB, with public hardware/cover assertions; the pinned ABI 2 Chromium lane separately
+  exercises guest display continuity. `browser-construction.e2e.test.ts` and
+  `generated-machine.e2e.test.ts` cover construction v1/v2 publication in Windows Chromium.
+  The generated VM test checks reconfiguration and private access, and uses an independent
+  anonymous context to open a rendered derivative and reuse the same URL after revocation.
 - Migration and release gate results belong to the exact candidate's publication report, not to
   a prior release or the owner acceptance checklist below.
 
