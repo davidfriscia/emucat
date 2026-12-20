@@ -15,11 +15,9 @@ set -Eeuo pipefail
 STAMP=$(date -u +%Y%m%dT%H%M%SZ)
 sudo install -o root -g emucat-deploy -m 0640 /opt/emucat/config/app.env \
   "/opt/emucat/backups/app.env-pre-b5g4-$STAMP"
-# On doubu1, set VHOST to the exact source file identified by nginx -T for the old ABI 3 digest:
-VHOST='<owner-verified ABI 3 vhost file>'
-sudo cp --preserve=mode,ownership,timestamps -- "$VHOST" "$VHOST.pre-b5g4-$STAMP"
-sudo sha256sum -- "$VHOST" "$VHOST.pre-b5g4-$STAMP"
 ```
+
+For the doubu1 file, record the exact rollback copy printed by the [Nginx procedure](03-production-infrastructure-changes.md#runtime-and-doubu1-nginx).
 
 Keep `/opt/emucat/config` protected; do not print or commit it. The Software Library path is currently missing; if it is later populated before rollout, separately archive it under `/opt/emucat/backups` and verify its checksum. Never overwrite an existing filesystem collection with an empty mount.
 
@@ -41,12 +39,12 @@ Use that SHA only if the preflight still confirms it as the actual installed rel
 
 Do not start old application writers over an advanced schema. Do not treat `rollback-app` as a database rollback. Do not repeat imports/publication solely because a shell command returned an error.
 
-1. Keep the doubu1 maintenance marker in place and preserve the operation report/logs. Stop only the EmuCat API/web services through the installed managed tooling; do not stop MariaDB or modify unrelated services.
+1. On doubu1, close app ingress with `sudo touch /run/emucat-moon-maintenance`. Preserve the operation report/logs. Stop only the EmuCat API/web services through the installed managed tooling; do not stop MariaDB or modify unrelated services.
 2. Select the exact backup names from the report and verify every file against the matched checksum sidecar. Confirm the SQL archive and both media archives pass `gzip -t`; list archives before extraction.
 3. Restore the SQL dump into a clean MOON database, then restore the paired Browser Media archive into a clean `/opt/emucat/data/browser-media` tree. Extract the application-storage archive into a private staging directory: its `storage/` and `notes/` members are container paths and must replace host `/opt/emucat/data/media` and `/opt/emucat/data/notes`, respectively. Keep the failed trees separate for diagnosis. Preserve the checkpoint ownership and permissions. Do not merge a 0032 dump into a partially migrated 0040 schema.
 4. Verify the restored migration ledger and checksums match the archived pre-update release, all pre-update native VM/repository identities and screenshot/note inventory match the owner census, and Browser Media bytes/NVRAM metadata match the matched inventory.
 5. Restore only the exact prior application SHA and corresponding runtime pins. Keep ABI 2 and the prior ABI 3 artifact available; do not remove the B5g.4-R2 artifact until recovery is closed.
-6. If the failure requires reverting the ABI 3 allowlist, copy back the exact timestamped vhost backup, run `sudo nginx -t`, reload Nginx, and verify old ABI 3 plus ABI 2 paths. Revert app.env only from its exact pre-update backup after confirming which flags were changed.
+6. If the failure requires reverting the ABI 3 allowlist, copy back the exact vhost backup printed by the Nginx procedure, run `sudo nginx -t`, reload Nginx, and verify old ABI 3 plus ABI 2 paths. Revert app.env only from its exact pre-update backup after confirming which flags were changed.
 7. Verify private readiness and the native VM, repository, archive, screenshot/note and browser metadata inventory before removing the maintenance gate. Owner acceptance is required before reopening normal ingress.
 
 Migration `0034` deletes the old DB-backed Software Library rows/assets from the active database. The matched pre-update SQL dump is the recovery source for those DB bytes. This census found none. The migration does not delete personal floppy media, persistent VM disks, reference bindings, screenshots or notes. Do not infer that the MARS library reset authorizes deletion of MOON's collection.
@@ -58,7 +56,7 @@ Only the old-digest allowlist is changed. Preserve the existing ABI 3 digest, AB
 ```bash
 set -Eeuo pipefail
 VHOST='<same owner-verified ABI 3 vhost file>'
-BACKUP='<exact timestamped .pre-b5g4 file>'
+BACKUP='<exact rollback copy printed by the Nginx procedure>'
 sudo test -s "$BACKUP"
 sudo cp --preserve=mode,ownership,timestamps -- "$BACKUP" "$VHOST"
 sudo nginx -t

@@ -4,13 +4,13 @@
 
 ## Release identities
 
-| Ref / host | Verified SHA or state | Evidence |
-|---|---|---|
-| `origin/main` at initial comparison | `48b5590cadd23375e7c94631b277669144c8b98e` | Fetched remote ref |
-| `origin/develop` before consolidation changes | `d48fa952093aedef44cec7a1c3bf9ffe8da1deb4` | Fetched remote ref |
-| Initial merge base | `48b5590cadd23375e7c94631b277669144c8b98e` | `git merge-base origin/main origin/develop` |
-| MOON installed and running | `b8961a58b64de734e4868b9a0b0b90353682af09` | Owner census; API healthy |
-| MOON schema / database | `0032_browser_server_media` / `10.11.14-MariaDB-0ubuntu0.24.04.1` | Owner census; 32 finished migration rows |
+| Ref / host                                    | Verified SHA or state                                             | Evidence                                    |
+| --------------------------------------------- | ----------------------------------------------------------------- | ------------------------------------------- |
+| `origin/main` at initial comparison           | `48b5590cadd23375e7c94631b277669144c8b98e`                        | Fetched remote ref                          |
+| `origin/develop` before consolidation changes | `d48fa952093aedef44cec7a1c3bf9ffe8da1deb4`                        | Fetched remote ref                          |
+| Initial merge base                            | `48b5590cadd23375e7c94631b277669144c8b98e`                        | `git merge-base origin/main origin/develop` |
+| MOON installed and running                    | `b8961a58b64de734e4868b9a0b0b90353682af09`                        | Owner census; API healthy                   |
+| MOON schema / database                        | `0032_browser_server_media` / `10.11.14-MariaDB-0ubuntu0.24.04.1` | Owner census; 32 finished migration rows    |
 
 At the initial comparison, `git rev-list --left-right --count origin/main...origin/develop` returned `0 60`; main was an ancestor of develop. The installed MOON release is older than its remote main branch and must be treated as the bundle baseline; it is not the remote main SHA. The approved target should be the exact final candidate commit, not a branch name resolved later. Record that SHA from the published `develop` tip after all code, tests, and documentation are committed.
 

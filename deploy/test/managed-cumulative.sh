@@ -122,18 +122,19 @@ verify_migration_checksums() {
       const sql=(await readFile(join(directory,file),"utf8")).replaceAll("\r\n","\n");
       console.log(`${file.slice(0,-4)}\t${createHash("sha256").update(sql).digest("hex")}`);
     }
-    verify_preserved_metadata() {
-      test "$(db_sql -BN -e "SELECT COUNT(*) FROM users WHERE id='$owner_id'")" = 1
-      test "$(db_sql -BN -e "SELECT COUNT(*) FROM repositories WHERE id='$repo_id' AND kind='sftp'")" = 1
-      test "$(db_sql -BN -e "SELECT COUNT(*) FROM agents WHERE id='$agent_id'")" = 1
-      test "$(db_sql -BN -e "SELECT COUNT(*) FROM browser_vm_construction_binding WHERE vm_name='Synthetic legacy browser VM' AND definition_digest=UNHEX('$legacy_definition')")" = 1
-    }
   ' "$directory")
   actual=$(db_sql -BN -e 'SELECT version, checksum FROM schema_migrations WHERE finished_at IS NOT NULL ORDER BY version')
   [[ $actual == "$expected" ]] || {
     diff -u <(printf '%s\n' "$expected") <(printf '%s\n' "$actual") >&2
     return 1
   }
+}
+
+verify_preserved_metadata() {
+  test "$(db_sql -BN -e "SELECT COUNT(*) FROM users WHERE id='$owner_id'")" = 1
+  test "$(db_sql -BN -e "SELECT COUNT(*) FROM repositories WHERE id='$repo_id' AND kind='sftp'")" = 1
+  test "$(db_sql -BN -e "SELECT COUNT(*) FROM agents WHERE id='$agent_id'")" = 1
+  test "$(db_sql -BN -e "SELECT COUNT(*) FROM browser_vm_construction_binding WHERE vm_name='Synthetic legacy browser VM' AND definition_digest=UNHEX('$legacy_definition')")" = 1
 }
 
 setup_token=$(random_hex)

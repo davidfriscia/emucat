@@ -255,6 +255,9 @@ it('preserves populated B4 through the current schema and enforces immutable con
       '0035_firmware_library',
       '0036_hardware_configuration',
       '0037_generated_browser_machines',
+      '0038_firmware_vendor_reconciliation',
+      '0039_nvram_definition_identity',
+      '0040_generated_hardware_revisions',
     ]);
     expect(await snapshot()).toEqual(before);
     const storageIdentities = async () => {

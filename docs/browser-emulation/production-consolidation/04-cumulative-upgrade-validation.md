@@ -24,15 +24,15 @@ This rehearsal does not contact MARS, MOON, doubu1, Cloudflare or external runti
 
 The following checks passed before the current reconciliation/documentation and the final rehearsal harness. They must be rerun on the exact final candidate after all changes:
 
-| Gate | Previously recorded result |
-|---|---|
-| API Docker `verify` | No-cache verify stage passed; contracts 23 files / 478 tests; selected API tests 14 files / 260 tests; package type-checks passed. |
-| Web Docker `verify` | No-cache verify stage passed; 42 files / 780 tests. |
-| Compose smoke | 65 passed, 0 failed; it used MariaDB 11.8, not the production 10.11.14 gate. |
-| Deployment integration / install | 76 deployment tests passed, 0 failed, 2 skipped; separate install lane 3 passed. The large-pipe Linux test used synthetic package data. |
-| Populated migration regression | `apps/api/test/migrations.test.ts`: 62 passed on disposable MariaDB 10.11.14. It includes earlier schema fixtures and 0034 reset coverage, not the exact MOON 0032 snapshot. |
-| Full source/deployer checks | ESLint, Prettier, deployer check, 51 deployer tests, Rust format and Clippy passed on the earlier candidate. |
-| Census/Nginx filters | Script syntax and synthetic Nginx fixture passed; actual host data is separately available in the private owner census. |
+| Gate                             | Previously recorded result                                                                                                                                                   |
+| -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| API Docker `verify`              | No-cache verify stage passed; contracts 23 files / 478 tests; selected API tests 14 files / 260 tests; package type-checks passed.                                           |
+| Web Docker `verify`              | No-cache verify stage passed; 42 files / 780 tests.                                                                                                                          |
+| Compose smoke                    | 65 passed, 0 failed; it used MariaDB 11.8, not the production 10.11.14 gate.                                                                                                 |
+| Deployment integration / install | 76 deployment tests passed, 0 failed, 2 skipped; separate install lane 3 passed. The large-pipe Linux test used synthetic package data.                                      |
+| Populated migration regression   | `apps/api/test/migrations.test.ts`: 62 passed on disposable MariaDB 10.11.14. It includes earlier schema fixtures and 0034 reset coverage, not the exact MOON 0032 snapshot. |
+| Full source/deployer checks      | ESLint, Prettier, deployer check, 51 deployer tests, Rust format and Clippy passed on the earlier candidate.                                                                 |
+| Census/Nginx filters             | Script syntax and synthetic Nginx fixture passed; actual host data is separately available in the private owner census.                                                      |
 
 These are historical results, not claims about the final commit. This report must replace the status above with exact final SHA, exact commands, outputs and any unresolved limitations only after rerunning the required gates.
 
