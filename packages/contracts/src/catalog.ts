@@ -227,10 +227,7 @@ const browserCatalogFields = {
   executionModel: z.literal('browser'),
   visibility: vmVisibilitySchema,
 };
-export const browserVmCardSchema = publicVmCardSchema.extend({
-  ...browserCatalogFields,
-  mainImage: z.null(),
-});
+export const browserVmCardSchema = publicVmCardSchema.extend(browserCatalogFields);
 export type BrowserVmCard = z.infer<typeof browserVmCardSchema>;
 
 export const browserVmDetailSchema = publicVmDetailSchema.extend({

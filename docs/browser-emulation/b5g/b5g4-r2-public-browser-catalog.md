@@ -28,6 +28,13 @@ screenshot; revoke visibility before capturing material that should not be share
 revalidates listing, detail and derivative requests (`Cache-Control: no-cache`). It does not recall
 bytes previously delivered or remove already displayed copies.
 
+**B5g.4-R3:** The public listing already projected the selected cover, but `/browser/vms`
+declared and returned `mainImage: null`, and the owner card always rendered a placeholder.
+The owner listing now returns its eligible Gallery cover and uses the existing authenticated
+thumbnail route. Both listings choose the selected eligible image, otherwise the first eligible
+image in Gallery order. Browser suppression is honored by both projections; the owner still
+uses the owner Gallery URL after revocation. No migration or runtime change is required for R3.
+
 This follows ADRs [0036](../../decisions/0036-vm-level-publication.md),
 [0067](../../decisions/0067-dual-vm-execution-model.md),
 [0068](../../decisions/0068-private-first-browser-execution.md) and
@@ -97,9 +104,22 @@ if ($LASTEXITCODE -ne 0) { throw 'Promotion not confirmed; inspect remote refs' 
 if ((git ls-remote origin refs/heads/main).Split()[0] -cne $Candidate) { throw 'Wrong remote main' }
 ```
 
-On **MOON**, only after that promotion, run the same managed update and status commands with the
-same full SHA, changing the hostname guard to `moon`. Verify SHA, schema, runtime/receipt, and
-repeat the public/private smoke checks. `doubu1` has no release action.
+On **MOON**, only after that promotion, check the installed schema and use the same full SHA.
+If migration 0041 is pending, the frontend updater cannot apply it: the production migration
+gate requires CLI restore rehearsal with an image matching the installed MariaDB patch version.
+For the documented MOON baseline (MariaDB 10.11.14), run:
+
+```bash
+set -euo pipefail
+[[ $(hostname -s) == moon ]]
+sudo /opt/emucat/tooling/bin/emucatctl status --json
+sudo /opt/emucat/tooling/bin/emucatctl update --expect "$Candidate" --restore-image mariadb:10.11.14
+sudo /opt/emucat/tooling/bin/emucatctl status --json
+```
+
+If 0041 is already installed and the candidate has no schema or storage migration, use the normal
+managed update without the restore flag. Verify SHA, schema, runtime/receipt, and repeat the
+public/private smoke checks. `doubu1` has no release action.
 
 **Rollback:** If necessary, unpublish affected VMs first while 0041 is healthy, or fix forward.
 If the update failed before applying any migration, the previous schema-compatible release can

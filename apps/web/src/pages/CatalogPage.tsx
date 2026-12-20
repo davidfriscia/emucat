@@ -1,4 +1,10 @@
-import { browserVmRoute, publicMediaPath, publicVmRoute, vmTitle } from '@emucat/contracts';
+import {
+  browserGalleryPath,
+  browserVmRoute,
+  publicMediaPath,
+  publicVmRoute,
+  vmTitle,
+} from '@emucat/contracts';
 import { useCallback } from 'react';
 import { Link } from 'react-router';
 import {
@@ -151,7 +157,7 @@ function OwnedCatalog({
                   emulatorType={vm.emulatorType}
                   summary={vm.summary}
                   tags={vm.tags}
-                  imageSrc={null}
+                  imageSrc={vm.mainImage ? browserGalleryPath(vm.mainImage.id, 'thumbnail') : null}
                   badges={
                     <>
                       <span className="badge text-bg-info">Browser</span>

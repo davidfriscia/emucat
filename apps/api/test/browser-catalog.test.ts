@@ -99,12 +99,12 @@ describe('B1 private catalog', () => {
     const vm = { emulatorType: 'pcjs', vmName: BROWSER_FIXTURE_NAME };
     const visible = await insertMedia(context, vm, { filename: 'private-source-name.png' });
     const suppressed = await insertMedia(context, vm, { isMain: true });
-    const foreign = await insertMedia(context, vm);
-    await context.pool.execute('UPDATE vm_media SET uploaded_by_user_id = ? WHERE id IN (?, ?)', [
-      ownerId,
-      visible.id,
-      suppressed.id,
-    ]);
+    const later = await insertMedia(context, vm);
+    const foreign = await insertMedia(context, vm, { sortOrder: 0 });
+    await context.pool.execute(
+      'UPDATE vm_media SET uploaded_by_user_id = ? WHERE id IN (?, ?, ?)',
+      [ownerId, visible.id, suppressed.id, later.id],
+    );
     await context.pool.execute(
       `INSERT INTO vm_media_suppressions (emulator_type, vm_name, original_sha256, media_id, original_filename)
        SELECT emulator_type, vm_name, original_sha256, id, original_filename FROM vm_media WHERE id = ?`,
@@ -129,12 +129,23 @@ describe('B1 private catalog', () => {
     }
 
     expect((await publish(owner, 'public')).statusCode).toBe(204);
-    const listing = unifiedCatalogResponseSchema.parse(
-      (await anonymous.get(`${PUBLIC_PATH}?view=unified&emulatorType=pcjs`)).json(),
-    );
-    expect(listing.items).toMatchObject([
-      { ...vm, executionModel: 'browser', mainImage: { id: visible.id } },
-    ]);
+    async function expectCover(id: string) {
+      for (const client of [anonymous, owner, other, admin]) {
+        const listing = unifiedCatalogResponseSchema.parse(
+          (await client.get(`${PUBLIC_PATH}?view=unified&emulatorType=pcjs`)).json(),
+        );
+        expect(listing.items).toMatchObject([
+          { ...vm, executionModel: 'browser', mainImage: { id } },
+        ]);
+        expect((await client.get(derivative(id, 'thumbnail'))).statusCode).toBe(200);
+      }
+      const ownerListing = browserCatalogResponseSchema.parse(
+        (await owner.get('/browser/vms')).json(),
+      );
+      expect(ownerListing.items).toMatchObject([{ ...vm, mainImage: { id } }]);
+      expect((await owner.get(`/browser/media/${id}/thumbnail`)).statusCode).toBe(200);
+    }
+    await expectCover(visible.id);
     const detail = await anonymous.get(detailUrl);
     expect(detail.statusCode, detail.body).toBe(200);
     expect(detail.headers['cache-control']).toBe('no-cache');
@@ -143,7 +154,7 @@ describe('B1 private catalog', () => {
       description: BROWSER_FIXTURE_DESCRIPTION,
       hardware: null,
       mainImage: { id: visible.id },
-      gallery: [{ id: visible.id }],
+      gallery: [{ id: visible.id }, { id: later.id }],
     });
     expect(detail.body).not.toContain('private-source-name.png');
     expect(detail.body).not.toContain(ownerId);
@@ -168,23 +179,36 @@ describe('B1 private catalog', () => {
     }
     expect((await anonymous.get(derivative(visible.id, 'original'))).statusCode).toBe(400);
 
+    await context.pool.execute('UPDATE vm_media SET is_main = 0 WHERE id = ?', [suppressed.id]);
+    await context.pool.execute('UPDATE vm_media SET is_main = 1 WHERE id = ?', [later.id]);
+    await expectCover(later.id);
+
     expect((await publish(owner, 'private')).statusCode).toBe(204);
-    expect((await anonymous.get(detailUrl)).statusCode).toBe(404);
-    expect(
-      unifiedCatalogResponseSchema.parse(
-        (await anonymous.get(`${PUBLIC_PATH}?view=unified&emulatorType=pcjs`)).json(),
-      ).items,
-    ).toEqual([]);
-    for (const variant of ['full', 'thumbnail']) {
-      expect((await anonymous.get(derivative(visible.id, variant))).statusCode).toBe(404);
-      expect((await owner.get(`/browser/media/${visible.id}/${variant}`)).statusCode).toBe(200);
+    for (const client of [anonymous, other, admin]) {
+      expect((await client.get(detailUrl)).statusCode).toBe(404);
+      expect(
+        unifiedCatalogResponseSchema.parse(
+          (await client.get(`${PUBLIC_PATH}?view=unified&emulatorType=pcjs`)).json(),
+        ).items,
+      ).toEqual([]);
+      for (const variant of ['full', 'thumbnail']) {
+        expect((await client.get(derivative(later.id, variant))).statusCode).toBe(404);
+      }
     }
+    expect(browserVmDetailSchema.parse((await owner.get(BROWSER_PATH)).json())).toMatchObject({
+      visibility: 'private',
+      mainImage: { id: later.id },
+      gallery: [{ id: visible.id }, { id: later.id }],
+    });
+    expect((await owner.get(`/browser/media/${later.id}/full`)).statusCode).toBe(200);
+    expect((await owner.get(`/browser/media/${suppressed.id}/full`)).statusCode).toBe(404);
     await context.pool.execute('DELETE FROM vm_media_suppressions WHERE media_id = ?', [
       suppressed.id,
     ]);
-    await context.pool.execute('DELETE FROM vm_media WHERE id IN (?, ?, ?)', [
+    await context.pool.execute('DELETE FROM vm_media WHERE id IN (?, ?, ?, ?)', [
       visible.id,
       suppressed.id,
+      later.id,
       foreign.id,
     ]);
   });

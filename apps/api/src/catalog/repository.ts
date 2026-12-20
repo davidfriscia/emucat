@@ -35,8 +35,8 @@ import { tagsOfVmMedia, tagsOfVms, vmKey } from './tags.js';
  * field by field, so a column added to a table later cannot reach a response by accident.
  *
  * Public queries read media only after checking that its VM is public. Publication is decided by
- * the VM alone (decision 0036):
- * `vm_media.visibility` is a legacy column that no query here reads or writes.
+ * the VM alone (decision 0036). The owner-only Browser paths separately require
+ * the private upload classification.
  */
 
 export class CatalogNotFoundError extends Error {
@@ -174,7 +174,9 @@ function identityOf<T extends CatalogEmulatorType>(row: {
   return { emulatorType: row.emulator_type, vmName: row.vm_name };
 }
 
-function publicImage(row: PublicVmRow): PublicMedia | null {
+function coverImage(
+  row: Pick<PublicVmRow, 'media_id' | 'width_px' | 'height_px'>,
+): PublicMedia | null {
   return row.media_id && row.width_px && row.height_px
     ? { id: row.media_id, widthPx: row.width_px, heightPx: row.height_px }
     : null;
@@ -184,17 +186,25 @@ const PUBLIC_MODELS = `(vm.execution_model = 'native' OR EXISTS (
   SELECT 1 FROM browser_vms AS browser
   WHERE browser.emulator_type = vm.emulator_type AND browser.vm_name = vm.vm_name
     AND browser.execution_model = vm.execution_model))`;
-const PUBLIC_SCREENSHOT = `(vm.execution_model = 'native' OR (
-  media.uploaded_by_user_id IS NOT NULL AND NOT EXISTS (
+const BROWSER_SCREENSHOT = `media.uploaded_by_user_id IS NOT NULL AND NOT EXISTS (
     SELECT 1 FROM vm_media_suppressions AS suppression
     WHERE suppression.emulator_type = media.emulator_type AND suppression.vm_name = media.vm_name
-      AND suppression.original_sha256 = media.original_sha256)))`;
+      AND suppression.original_sha256 = media.original_sha256)`;
+const OWNED_BROWSER_SCREENSHOT = `media.visibility = 'private' AND ${BROWSER_SCREENSHOT}`;
+const PUBLIC_SCREENSHOT = `(vm.execution_model = 'native' OR (${BROWSER_SCREENSHOT}))`;
+
+function browserCoverJoin(eligible: string): string {
+  return `LEFT JOIN vm_media AS browser_cover ON vm.execution_model = 'browser' AND browser_cover.id = (
+    SELECT media.id FROM vm_media AS media
+    WHERE media.emulator_type = vm.emulator_type AND media.vm_name = vm.vm_name AND ${eligible}
+    ORDER BY media.is_main DESC, ${MEDIA_ORDER} LIMIT 1)`;
+}
+
+const OWNED_BROWSER_COVER_COLUMNS = `browser_cover.id AS media_id,
+  browser_cover.width_px, browser_cover.height_px`;
 const PUBLIC_COVER = `LEFT JOIN public_catalog_card_media AS card
   ON card.emulator_type = vm.emulator_type AND card.vm_name = vm.vm_name AND vm.execution_model = 'native'
-  LEFT JOIN vm_media AS browser_cover ON vm.execution_model = 'browser' AND browser_cover.id = (
-    SELECT media.id FROM vm_media AS media
-    WHERE media.emulator_type = vm.emulator_type AND media.vm_name = vm.vm_name AND ${PUBLIC_SCREENSHOT}
-    ORDER BY media.is_main DESC, ${MEDIA_ORDER} LIMIT 1)`;
+  ${browserCoverJoin(BROWSER_SCREENSHOT)}`;
 const PUBLIC_COVER_COLUMNS = `COALESCE(card.media_id, browser_cover.id) AS media_id,
   COALESCE(card.width_px, browser_cover.width_px) AS width_px,
   COALESCE(card.height_px, browser_cover.height_px) AS height_px`;
@@ -227,7 +237,7 @@ export async function listPublicVms<T extends CatalogEmulatorType>(
       vmName: row.vm_name,
       displayName: row.display_name,
       summary: row.summary,
-      mainImage: publicImage(row),
+      mainImage: coverImage(row),
       tags: tags.get(vmKey(identityOf(row))) ?? [],
     })),
     pagination: paginate(query.page, query.pageSize, Number(counts[0]?.total)),
@@ -268,7 +278,7 @@ export async function getPublicVm<T extends CatalogEmulatorType>(
     vmName: row.vm_name,
     displayName: row.display_name,
     description: row.description,
-    mainImage: publicImage(row),
+    mainImage: coverImage(row),
     tags: vmTags.get(vmKey(identityOf(row))) ?? [],
     gallery: gallery.map((item) => ({
       id: item.id as string,
@@ -279,12 +289,7 @@ export async function getPublicVm<T extends CatalogEmulatorType>(
   };
 }
 
-interface BrowserVmRow extends RowDataPacket {
-  emulator_type: BrowserVmIdentity['emulatorType'];
-  vm_name: string;
-  display_name: string | null;
-  description: string | null;
-  summary: string | null;
+interface BrowserVmRow extends PublicVmRow<BrowserVmIdentity['emulatorType']> {
   visibility: VmVisibility;
 }
 
@@ -299,7 +304,7 @@ function browserCatalogFields(row: BrowserVmRow) {
     displayName: row.display_name,
     executionModel: 'browser' as const,
     visibility: row.visibility,
-    mainImage: null,
+    mainImage: coverImage(row),
   };
 }
 
@@ -315,8 +320,10 @@ export async function listOwnedBrowserVms(
   );
   const [rows] = await pool.execute<BrowserVmRow[]>(
     `SELECT vm.emulator_type, vm.vm_name, vm.display_name, vm.visibility,
-       LEFT(vm.description, ${CATALOG_SUMMARY_LENGTH}) AS summary
-     ${BROWSER_CATALOG_FROM} ${clause}
+       LEFT(vm.description, ${CATALOG_SUMMARY_LENGTH}) AS summary, ${OWNED_BROWSER_COVER_COLUMNS}
+     ${BROWSER_CATALOG_FROM}
+     ${browserCoverJoin(OWNED_BROWSER_SCREENSHOT)}
+     ${clause}
      ORDER BY ${TITLE_ORDER}
      ${limitClause(query.page, query.pageSize)}`,
     values,
@@ -338,8 +345,10 @@ export async function getOwnedBrowserVm(
   runtimeAvailable = false,
 ): Promise<BrowserVmDetail | null> {
   const [rows] = await pool.execute<BrowserVmRow[]>(
-    `SELECT vm.emulator_type, vm.vm_name, vm.display_name, vm.description, vm.visibility
+    `SELECT vm.emulator_type, vm.vm_name, vm.display_name, vm.description, vm.visibility,
+       ${OWNED_BROWSER_COVER_COLUMNS}
      ${BROWSER_CATALOG_FROM}
+     ${browserCoverJoin(OWNED_BROWSER_SCREENSHOT)}
      WHERE browser.owner_user_id = ?
        AND vm.emulator_type = ? AND vm.vm_name = ?`,
     [ownerId, vm.emulatorType, vm.vmName],
@@ -349,15 +358,19 @@ export async function getOwnedBrowserVm(
   const fields = browserCatalogFields(row);
   const tags = await tagsOfVms(pool, [fields]);
   const [gallery] = await pool.execute<RowDataPacket[]>(
-    `SELECT media.id, media.width_px, media.height_px, media.is_main
-     ${BROWSER_CATALOG_FROM}
-     JOIN vm_media AS media ON media.emulator_type = vm.emulator_type AND media.vm_name = vm.vm_name
-     WHERE browser.owner_user_id = ?
-       AND media.visibility = 'private' AND media.uploaded_by_user_id IS NOT NULL
-       AND vm.emulator_type = ? AND vm.vm_name = ?
-     ORDER BY ${MEDIA_ORDER}
-     LIMIT 200`,
-    [ownerId, vm.emulatorType, vm.vmName],
+    `SELECT media.id, media.width_px, media.height_px
+     FROM (
+       SELECT media.id, media.width_px, media.height_px, media.sort_order
+       ${BROWSER_CATALOG_FROM}
+       JOIN vm_media AS media ON media.emulator_type = vm.emulator_type AND media.vm_name = vm.vm_name
+       WHERE browser.owner_user_id = ?
+         AND ${OWNED_BROWSER_SCREENSHOT}
+         AND vm.emulator_type = ? AND vm.vm_name = ?
+       ORDER BY (media.id = ?) DESC, ${MEDIA_ORDER}
+       LIMIT 200
+     ) AS media
+     ORDER BY ${MEDIA_ORDER}`,
+    [ownerId, vm.emulatorType, vm.vmName, row.media_id],
   );
   const images = gallery.map((item) => ({
     id: item.id as string,
@@ -365,8 +378,6 @@ export async function getOwnedBrowserVm(
     heightPx: item.height_px as number,
     tags: [],
   }));
-  const mainIndex = gallery.findIndex((item) => Boolean(item.is_main));
-  const main = images[mainIndex < 0 ? 0 : mainIndex];
   const [bindings] = runtimeAvailable
     ? await pool.execute<RowDataPacket[]>(
         `SELECT 1 FROM browser_reference_bindings AS binding
@@ -379,7 +390,6 @@ export async function getOwnedBrowserVm(
     ...fields,
     description: row.description,
     tags: tags.get(vmKey(fields)) ?? [],
-    mainImage: main ? { id: main.id, widthPx: main.widthPx, heightPx: main.heightPx } : null,
     gallery: images,
     actions: { execution: bindings.length ? 'workbench' : 'unavailable' },
   };
@@ -400,7 +410,7 @@ export async function browserMediaKey(
      ${BROWSER_CATALOG_FROM}
      JOIN vm_media AS media ON media.emulator_type = vm.emulator_type AND media.vm_name = vm.vm_name
      WHERE media.id = ? AND browser.owner_user_id = ?
-       AND media.visibility = 'private' AND media.uploaded_by_user_id IS NOT NULL`,
+       AND ${OWNED_BROWSER_SCREENSHOT}`,
     [mediaId, ownerId],
   );
   return (rows[0]?.storage_key as string | undefined) ?? null;
