@@ -1493,6 +1493,23 @@ async function verifyWorkbenchNvram(
   expect(await current()).toBeNull();
   // The IBM Diagnostics floppy completes Setup during its initial boot.
   await page.waitForTimeout(19_000);
+  await page
+    .locator('.wb-taskbar')
+    .getByRole('button', { name: 'Machine Control', exact: true })
+    .click();
+  await control(page, 'Capture Screenshot').click();
+  const screenshot = page.waitForResponse(
+    (reply) =>
+      reply.url().startsWith(`${appOrigin}/api/v1${apiPath}/screenshots?`) &&
+      reply.request().method() === 'POST',
+  );
+  await control(page, 'Save to Gallery').click();
+  const capture = await screenshot;
+  expect(capture.status(), await capture.text()).toBe(201);
+  expect((await admin.get(apiPath)).json()).toMatchObject({
+    nvramCapability: 'supported',
+    gallery: [expect.objectContaining({ id: (await capture.json()).mediaId })],
+  });
   await stop(page);
   await nvramButton(page, 'Save NVRAM Local').click();
   await storage(page)
@@ -1519,7 +1536,7 @@ async function verifyWorkbenchNvram(
       ).status(),
     ).toBe(200);
     await inspectColdStart(fresh, saved);
-    await storage(fresh).getByText('Local: Absent', { exact: true }).waitFor();
+    await storage(fresh).getByText('Local: No saved copy', { exact: true }).waitFor();
     await expect.poll(() => nvramButton(fresh, 'Reset NVRAM').isEnabled()).toBe(true);
   } finally {
     await other.close();

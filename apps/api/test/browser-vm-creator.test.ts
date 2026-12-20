@@ -8,6 +8,7 @@ import {
   dynamicBrowserLaunchSchema,
 } from '@emucat/contracts';
 import { expect, it } from 'vitest';
+import sharp from 'sharp';
 import { b3PackagePath, populateAndUpgradeB3, startB3App } from './browser-b4-fixture.js';
 import { verifyHardwarePackage } from '../src/browser-library/hardware/package.js';
 import { importHardwareLibrary } from '../src/browser-library/hardware/store.js';
@@ -195,6 +196,21 @@ it.skipIf(!b3PackagePath)(
         const launched = await owner.get(`${url}/launch`);
         expect(launched.statusCode, launched.body).toBe(200);
         const boot = dynamicBrowserLaunchSchema.parse(launched.json());
+        const screenshot = await sharp({
+          create: { width: 16, height: 12, channels: 3, background: '#31383d' },
+        })
+          .png()
+          .toBuffer();
+        const capture = await owner.request({
+          method: 'POST',
+          url: `${url}/screenshots?sha256=${createHash('sha256').update(screenshot).digest('hex')}`,
+          headers: { 'content-type': 'application/octet-stream' },
+          payload: screenshot,
+        });
+        expect(capture.statusCode, capture.body).toBe(201);
+        const withCapture = browserVmDetailSchema.parse((await owner.get(url)).json());
+        expect(withCapture.mainImage?.id).toBe(capture.json().mediaId);
+        expect(withCapture.nvramCapability).toBe('not-applicable');
         expect(boot.storageIdentity).toBeDefined();
         expect(boot.runtime.protocol).toBe(2);
         const bios = await owner.get(`${url}/runtime-assets/bios`);

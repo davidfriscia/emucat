@@ -205,12 +205,20 @@ it.skipIf(!originalB3 || !privateBundle)(
       expect(await snapshot()).toEqual(before);
 
       // Reproduce MOON's ordering: migrations are current before these system records arrive.
-      await app.pool.execute('DELETE FROM firmware_library_sources WHERE asset_id = ?', [at.id]);
-      await app.pool.execute('DELETE FROM firmware_library_representations WHERE asset_id = ?', [
-        at.id,
-      ]);
-      await app.pool.execute('DELETE FROM firmware_library_assets WHERE id = ?', [at.id]);
-      await ingestFirmware(app.pool, root, [at]);
+      const option = prepared.find(({ source }) => source.label.endsWith('IBM-XEBEC-1982.rom'))!;
+      await app.pool.execute(
+        `UPDATE browser_firmware_assets SET evidence = JSON_REMOVE(evidence, '$.copyright_notices')
+         WHERE decoded_sha256 = ?`,
+        [option.normalized?.sha256],
+      );
+      for (const { id } of [at, option]) {
+        await app.pool.execute('DELETE FROM firmware_library_sources WHERE asset_id = ?', [id]);
+        await app.pool.execute('DELETE FROM firmware_library_representations WHERE asset_id = ?', [
+          id,
+        ]);
+        await app.pool.execute('DELETE FROM firmware_library_assets WHERE id = ?', [id]);
+      }
+      await ingestFirmware(app.pool, root, [at, option]);
       expect((await getFirmware(app.pool, at.id)).metadata.vendor).toBeNull();
       for (let n = 0; n < 2; n++)
         await ingestFirmware(app.pool, root, prepared, reconcileFirmwareVendors);
@@ -218,6 +226,7 @@ it.skipIf(!originalB3 || !privateBundle)(
       expect((await getFirmware(app.pool, at.id)).revision).toBe(2);
       expect((await getFirmware(app.pool, pc.id)).metadata.name).toBe('Owner diagnostic name');
       expect((await getFirmware(app.pool, later.id)).metadata.vendor).toBeNull();
+      expect((await getFirmware(app.pool, option.id)).metadata.vendor).toBeNull();
       expect(await snapshot()).toEqual(before);
     } finally {
       await app.close();

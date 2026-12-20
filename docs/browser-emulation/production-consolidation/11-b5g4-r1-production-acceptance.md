@@ -23,12 +23,14 @@ already be present, but the Library needs separate identities and provenance. Th
 consolidation scoped its bundle to launch dependencies; it did not reconcile the full Library.
 
 Both source payloads had null vendors. On MOON migration 0038 ran before any Library sources were
-ingested, so it could not backfill them. The managed import now runs the same exact path/digest
-and unambiguous source-evidence policy after ingestion, in the same SQL transaction. It fills
+ingested, so it could not backfill them. The managed import now runs an exact path/digest
+and unambiguous source-evidence check after ingestion, in the same SQL transaction. It fills
 only blank vendors on unedited system assets; it leaves owner-edited or personally sourced
 assets alone. Tuple manufacturer evidence is restricted to the same-family system BIOS paths
-reviewed in B5g.3-R2. An option ROM, font, archival source or missing file without reliable vendor
-evidence stays unset. This is not a new migration or a licensing determination.
+reviewed in B5g.3-R2. The source inventory can derive the firmware manufacturer label from its
+directory, so other paths additionally require a source notice corroborating the vendor. An option
+ROM, font, archival source or missing file without reliable vendor evidence stays unset. This is
+not a new migration or a licensing determination.
 
 MARS's original approved package contained all 118 entries; its **current** row counts are not
 known without an owner read. On each host, the owner can verify system counts (no personal rows or
@@ -168,8 +170,10 @@ restore the old schema-0032 checkpoint for this update.
 The MariaDB 10.11.14 API regression lane, with the reviewed private hardware and firmware fixtures,
 passed 13 tests, including private Gallery authorization, saving before and after a v2
 reconfiguration, exact-path Vendor repair after 0038, idempotence, and Local/Server NVRAM isolation.
-No live data was used. Run the pre-publication gates on the exact candidate and keep the result
-and full SHA with the local release record:
+Native uploads and source-notice safeguards passed a separate 77-test MariaDB 10.11.14 lane.
+The exact replacement package also staged and imported via the Linux CLI, with stable corpus
+counts across retries. No live data was used. Run the pre-publication gates on the exact
+candidate and keep the result and full SHA with the local release record:
 
 ```text
 pnpm exec eslint .
@@ -180,6 +184,7 @@ docker build --progress=plain --no-cache-filter verify --file deploy/docker/api.
 docker build --progress=plain --no-cache-filter verify --file deploy/docker/web.Dockerfile --target verify .
 bash deploy/test/integration.sh
 pnpm --filter @emucat/api exec vitest run test/generated-machine.test.ts test/firmware-library.test.ts test/browser-workbench.test.ts test/browser-persistence.test.ts --maxWorkers=2
+pnpm --filter @emucat/api exec vitest run test/browser-vm-creator.test.ts test/media-uploads.test.ts --maxWorkers=2
 pnpm --filter @emucat/api test:e2e e2e/generated-machine.e2e.test.ts --maxWorkers=1
 pnpm --filter @emucat/api test:e2e e2e/browser-construction.e2e.test.ts -t "persists guest CMOS" --maxWorkers=1
 ```
