@@ -1,11 +1,11 @@
 {
   "engine": "pcx86",
   "sourceRepository": "davidfriscia/pcjs",
-  "release": "pcx86-emucat-abi3-b5g5b1",
-  "asset": "pcx86-emucat-abi3-b5g5b1.tar",
-  "archiveSize": 720896,
-  "archiveSha256": "2182cde80f6919abc89323859d464eaf1434968fdbb9ed3637e203c3627a83ca",
-  "sourceCommit": "f82ae534122c2be4c1d3dade1c226a439637cf80",
+  "release": "pcx86-emucat-abi3-b5g5b1-r1b",
+  "asset": "pcx86-emucat-abi3-b5g5b1-r1b.tar",
+  "archiveSize": 737280,
+  "archiveSha256": "f2e4ad715eb6986062b351a08a08fc06995ab2130e2a933aa39ec7593a2edd35",
+  "sourceCommit": "e141bc9a84e3825f5efbe64399845297806d7690",
   "bridgeProtocol": 3,
   "adapterCompatibility": 3,
   "engineBaseline": "3f4b8fb08c8552256623b9ab93916beda1fa375c",
@@ -15,5 +15,5 @@
     "version": 1,
     "sha256": "84b4a14f13772417559701f3ffe4fdd3ec166b3d00d8d6df8eb610b65facb1d6"
   },
-  "manifestSha256": "5e02b8308fb5cad335501af075be0e02dc506b8d2c90d4dce3ce1ceaa9127aed"
+  "manifestSha256": "6740780bbb68d1dca5506dc16f7a3563d1ee96115c83d56f2930057709076d5c"
 }

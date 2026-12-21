@@ -1,6 +1,6 @@
 # B5g.5b.1-R1b — Device-level NVRAM
 
-**Status: development; not a deployment candidate.** [ADR 0079](../../decisions/0079-pcx86-device-level-nvram.md)
+**Status: release candidate; owner deployment is separate.** [ADR 0079](../../decisions/0079-pcx86-device-level-nvram.md)
 records the approved decision. See the [validation record](b5g5b1-r1b-validation.md) for what has
 actually been observed and the [rollout gates](b5g5b1-r1b-rollout.md) before considering deployment.
 The [R1a assessment](b5g5b1-r1a-device-nvram-assessment.md) describes the previous runtime in detail.

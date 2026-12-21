@@ -1,28 +1,41 @@
 # B5g.5b.1-R1b — Validation record
 
-**No current raw qualification is implied by this record.** Historical reports below describe
-the baseline, not a fresh run on R1b. An exact guest case is eligible for enrollment only after
-the documented observations have been reproduced with the new runtime.
+This record distinguishes exact guest qualification evidence from release publication
+and owner acceptance. Historical reports describe their own archives, not fresh runs
+on R1b. Only the exact bindings documented below are enabled in the R1b manifest.
 
-## Local runtime candidate
+## Exact runtime candidate
 
-| Identity                           | Value                                                                             |
-| ---------------------------------- | --------------------------------------------------------------------------------- |
-| PCjs source                        | `e141bc9a84e3825f5efbe64399845297806d7690`                                        |
-| Release identifier (not published) | `pcx86-emucat-abi3-b5g5b1-r1b`                                                    |
-| Archive size and SHA-256           | 737,280 bytes; `f2e4ad715eb6986062b351a08a08fc06995ab2130e2a933aa39ec7593a2edd35` |
-| Manifest SHA-256                   | `6740780bbb68d1dca5506dc16f7a3563d1ee96115c83d56f2930057709076d5c`                |
-| Construction profile SHA-256       | `84b4a14f13772417559701f3ffe4fdd3ec166b3d00d8d6df8eb610b65facb1d6`                |
+| Identity                     | Value                                                                             |
+| ---------------------------- | --------------------------------------------------------------------------------- |
+| PCjs source                  | `e141bc9a84e3825f5efbe64399845297806d7690`                                        |
+| Release identifier           | `pcx86-emucat-abi3-b5g5b1-r1b`                                                    |
+| Archive size and SHA-256     | 737,280 bytes; `f2e4ad715eb6986062b351a08a08fc06995ab2130e2a933aa39ec7593a2edd35` |
+| Manifest SHA-256             | `6740780bbb68d1dca5506dc16f7a3563d1ee96115c83d56f2930057709076d5c`                |
+| Construction profile SHA-256 | `84b4a14f13772417559701f3ffe4fdd3ec166b3d00d8d6df8eb610b65facb1d6`                |
 
 Two independent Windows builds from the clean PCjs commit matched byte for byte. The
 EmuCat production verifier and API loader accepted the archive (six allowed files,
-ABI 3, construction versions 1 and 2, seven exact raw bindings). The exact local
-PCjs commit matches all eight shared ABI 3 schema and fixture files. This is not a
-published release or a substitute for guest and deployment gates.
+ABI 3, construction versions 1 and 2, seven exact raw bindings). The exact PCjs commit
+matches all eight shared ABI 3 schema and fixture files.
 
 The historical qualification replay for the first candidate (`658f35a0565fecf227347de288ef73aa7366015c`)
 was stopped after the two additional bindings were admitted by the follow-up commit. Its partial
 results are not carried over to the expanded archive.
+
+All 44 historical scopes were executed again against the exact expanded archive: eight
+firmware observations, eight bootstraps and 28 L3 guests. The Windows campaign recorded
+EmuCat source `dfb5db62419c9e4dda7bc76d6808bc5c24c886a8` and working-source snapshot
+SHA-256 `4129cd8f95af4c385fb3d63badd6ba19c97833c065f41096a837c1a396bdc1a6`.
+
+The private 46,516-byte review has SHA-256
+`bc9706bcd69fa51525c3dc2031dc2f699a7206bbeba825a3ca1ace089cf5b484`.
+The disposable catalog dry-run verified 16 Experimental and 28 Validated scopes, with
+no conflicts or membership changes (impact SHA-256
+`edbd550661a3bf66d50e16b4b67e58e44c5e805c8350f18e63cf2ff6f4eeb1e3`).
+The prior B5g.5b.1 and new R1b reviews were also rehearsed side by side in a populated
+disposable catalog: both sets of 44 remained verified and the prior review digest was unchanged.
+This runtime-scoped replay is independent of the exact application Docker verification gate.
 
 ## Baseline
 
