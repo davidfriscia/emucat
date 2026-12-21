@@ -66,6 +66,11 @@ media, credentials or absolute workstation dependencies. Pin the **outer package
 inside the hashed package itself. Validate the selected manifest against the app pin, then validate each
 allowlisted extracted file before the artifact is eligible for activation.
 
+For [B5g.5b.1-R1b](b5g/b5g5b1-r1b-device-nvram-implementation.md), manifest verification also
+covers the optional exact-binding device-level NVRAM capability. Retain the previous
+immutable release and replay its historical scopes against the candidate archive.
+Record new device-level guest evidence separately from existing execution qualification.
+
 ## Deployment integration proposal
 
 The [existing update lifecycle](../deployment.md#9-the-deployment-service) uses `cmd_update` in

@@ -1,4 +1,4 @@
-import { join } from 'node:path';
+import { extname, join } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import {
   browserFloppyShapes,
@@ -37,6 +37,7 @@ const media: PersonalFloppy = {
   provenance: { kind: 'blank' },
 };
 const fixture = { deploy, account, otherAccount, media };
+const previousWorkbench = process.env.EMUCAT_B5G5B1_R1B_ROLLBACK_WEB_HARNESS;
 let host: HarnessServer;
 let browser: Browser;
 
@@ -184,6 +185,56 @@ it.each(['legacy', 'raw'] as const)(
       );
       expect(first.retry).toEqual(first.saved);
       if (format === 'raw') expect(first.manifestBytes).toBe(899);
+      let legacyAfterRollback = first.legacy;
+      let ledgerAfterRollback = first.ledgerBefore;
+      if (format === 'raw' && previousWorkbench) {
+        await page.route(`${host.url}/r1b-previous/**`, async (route) => {
+          const path = new URL(route.request().url()).pathname.slice('/r1b-previous/'.length);
+          if (path && !/^assets\/[A-Za-z0-9._-]+$/.test(path)) {
+            await route.abort();
+            return;
+          }
+          const file = join(previousWorkbench, path || 'index.html');
+          const extension = extname(file);
+          await route.fulfill({
+            body: await readFile(file),
+            contentType:
+              extension === '.js'
+                ? 'application/javascript'
+                : extension === '.css'
+                  ? 'text/css'
+                  : 'text/html',
+          });
+        });
+        await page.goto(`${host.url}/r1b-previous/`);
+        await page.waitForFunction(() => !!window.LocalMediaRepository);
+        const old = await page.evaluate(
+          async ({ fixture, target }) => {
+            const repo = new window.LocalMediaRepository(fixture.deploy, fixture.account);
+            const previous = await repo.discoverNvram(target);
+            if (!previous?.record)
+              throw new Error('The previous Workbench could not read legacy NVRAM.');
+            const saved = await repo.saveNvram({
+              target,
+              record: null,
+              expected: previous.revision,
+              attempt: crypto.randomUUID(),
+            });
+            return {
+              previous,
+              saved,
+              ledger: localStorage.getItem(
+                `emucat-browser-media-v1:${fixture.deploy}-${fixture.account}`,
+              ),
+            };
+          },
+          { fixture, target },
+        );
+        expect(old.previous.revision).toBe(first.legacy?.revision);
+        expect(old.previous.record).toEqual(data);
+        legacyAfterRollback = old.saved;
+        ledgerAfterRollback = old.ledger;
+      }
       await open(page);
       const after = await page.evaluate(
         async ({ fixture, input, saved }) => {
@@ -290,8 +341,12 @@ it.each(['legacy', 'raw'] as const)(
             { fixture, target },
           ),
         ).toEqual({
-          legacy: { target, revision: first.legacy?.revision, record: data },
-          ledger: first.ledgerBefore,
+          legacy: {
+            target,
+            revision: legacyAfterRollback?.revision,
+            record: legacyAfterRollback?.record,
+          },
+          ledger: ledgerAfterRollback,
           personal: [],
         });
       }

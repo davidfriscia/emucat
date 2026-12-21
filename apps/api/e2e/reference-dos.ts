@@ -133,6 +133,7 @@ export async function installAndBootReferenceDos(
     hybridHdd?: boolean;
     readExisting?: { personalFloppy: boolean; floppyMarker?: string };
     bootFloppyOnly?: boolean;
+    textColumns?: 40 | 80;
     writableBootFloppy?: boolean;
     crossVm?: boolean;
     reuseFloppy?: { original: string; updated?: string };
@@ -152,7 +153,7 @@ export async function installAndBootReferenceDos(
     }
   }
   page.on('framenavigated', navigated);
-  let columns = 80;
+  let columns: 40 | 80 = options.textColumns ?? 80;
   let opticalSetup = false;
   const control = (name: string) =>
     page

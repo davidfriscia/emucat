@@ -124,6 +124,10 @@ evidence from firmware availability and compatibility. Use the
 The [B5g.5b.1 NVRAM candidate](browser-emulation/b5g/b5g5b1-nvram-compatibility.md) maps
 field-specific admission, real guest evidence and the separately pinned ABI 3 artifact.
 The release requires fresh exact-archive qualification, but not a schema or record-format change.
+[ADR 0079](decisions/0079-pcx86-device-level-nvram.md) governs the separate
+[R1b device-level NVRAM work](browser-emulation/b5g/b5g5b1-r1b-device-nvram-implementation.md).
+The original semantic record remains supported; hardware eligibility and release readiness
+must be established separately in the [R1b validation record](browser-emulation/b5g/b5g5b1-r1b-validation.md).
 The intended B5c.2 rollout from B5c.1 uses the [B5c.3 bootstrap and owner runbook](browser-emulation/b5c/b5c3-mars-runbook.md).
 [ADR 0074](decisions/0074-approved-operator-deployments.md) describes `emucatctl`'s exact-commit
 CLI refresh, quiescent backup, audited qualification and recovery. The policy and disposable

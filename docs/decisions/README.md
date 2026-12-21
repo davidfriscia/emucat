@@ -83,5 +83,6 @@ file for a new decision. To change one, add a new record that supersedes it.
 | [0076](0076-generated-browser-hardware-and-firmware-library.md) | Emulator-neutral firmware and private generated PCx86 construction             |
 | [0077](0077-generated-browser-hardware-revisions.md)            | Immutable generated PCx86 revisions with stable compatible disk identity       |
 | [0078](0078-target-bound-cumulative-deployment-bundles.md)      | One target-bound private bundle per approved managed deployment                |
+| [0079](0079-pcx86-device-level-nvram.md)                        | Persist PCx86 battery-backed device memory, not new BIOS-specific fields       |
 
 [tech-licensing]: 0071-separate-technical-development-and-licensing.md

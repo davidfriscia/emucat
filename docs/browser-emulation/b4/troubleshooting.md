@@ -43,3 +43,17 @@ do not change the ROM mapping, allow an untrusted iframe or disable integrity ch
 | Handshake, initialization or terminal protocol fault | Record the application build, origin, archive/profile/definition digests and refusal code. Check the exact runtime URL, frame policy and private asset verification before a new session. Do not reuse a retired frame or downgrade the binding.                                                        |
 | Capture busy or uncertain                            | A refusal does not confirm new writes were retained. Let the guest finish I/O, then retry Stop. If the frame is retired, only the previously verified volatile media (if any) is reusable.                                                                                                              |
 | Update or runtime readiness failure                  | Stop activation. Verify the app and runtime digest URLs separately, the migration state and matched backup. Use the [managed recovery instructions](../b4-r1/b42/reconciliation-handoff.md#4-separate-owner-authorization-for-mars); do not switch to the preview or repair applied migrations by hand. |
+
+### NVRAM in a Workbench with device-level support
+
+For an [admitted binding](../b5g/b5g5b1-r1b-validation.md), Storage Manager shows one NVRAM
+resource. Select a verified Local, Server, or Initial source before Start. A session can start
+from an explicitly selected legacy copy without updating it. Stop and save the new capture to
+Local, Server, or Both when you want it to survive a reload. Reset NVRAM applies to this
+resource only; save the reset explicitly if it should survive a reload.
+
+If Stop reports that NVRAM was not captured, the existing NVRAM copies are unchanged.
+Save any safely captured disk changes separately. To recover the NVRAM configuration,
+review the saved copies or boot from Initial and use the guest's Setup utility; a failed
+capture does not automatically replace a stored copy with Initial. Reconnect the compatible
+disk or explicitly restore the matching hardware revision if the current hardware is ineligible.

@@ -1,20 +1,28 @@
+import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { get as httpsGet } from 'node:https';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import {
   browserSoftwareRecordSchema,
   browserNvramSourceSchema,
+  browserNvramTarget,
+  browserRawNvramSourceSchema,
+  browserRawNvramTarget,
   publicBrowserVmDetailSchema,
   type BrowserSoftwareImport,
   firmwareDetail,
   firmwareInspection,
   generatedBrowserLaunchSchema,
   hardwarePreview,
+  nvramDigestInput,
   persistentHardDiskBinding,
+  PCX86_RAW_NVRAM_CODEC,
   type HardwareIntent,
+  verifyWorkbenchNvram,
 } from '@emucat/contracts';
 import type { FastifyInstance } from 'fastify';
 import type { Page } from 'playwright-core';
@@ -28,6 +36,7 @@ import { ADMIN_PASSWORD, startBrowserApp, TestClient } from '../test/browser-app
 import { serveFixtureFrontend } from './b5a-release-fixture.js';
 import {
   cmosDiagnostic,
+  cmosProbeMarkers,
   graphicsDiagnostic,
   hasGraphicsPattern,
   readCmosDiagnostic,
@@ -53,11 +62,17 @@ const visualOnly = process.env.EMUCAT_B5G3_CHECK === 'visual';
 const guestOnly = process.env.EMUCAT_B5G3_CHECK === 'guest';
 const expansionCases = process.env.EMUCAT_B5G5B_CASES?.split(',');
 const ibmDiagnostics = process.env.EMUCAT_B5G5B1_IBM_DIAGNOSTICS_RAW;
+const compaqDiagnostics = process.env.EMUCAT_B5G5B1_R1B_COMPAQ_SETUP_RAW;
+const requireRawNvram = process.env.EMUCAT_B5G5B1_R1B_EXPECT_RAW === '1';
+const rollbackBaseline = process.env.EMUCAT_B5G5B1_R1B_ROLLBACK_BASELINE;
+const rollbackArchive = process.env.EMUCAT_B5G5B1_R1B_ROLLBACK_ARCHIVE;
 const probeUnqualifiedGraphics = process.env.EMUCAT_B5G5B_GRAPHICS_PROBE === '1';
 const hardware = '/admin/hardware-configuration';
 const floppyName = 'Generated DOS';
 const diagnosticsName = 'IBM Diagnostics 2.00';
+const compaqSetupName = 'COMPAQ SETUP 5.05';
 const cmosProbeName = 'Read-only CMOS observer';
+const cmosWriteName = 'Disposable CMOS marker writer';
 
 it.skipIf(!archivePath || !pinPath || !bundlePath || !frontend)(
   expansionCases
@@ -191,7 +206,22 @@ it.skipIf(!archivePath || !pinPath || !bundlePath || !frontend)(
             sha256(bytes) !== '5c23cd414fffaa4cf35e79c5c7d2edd90c7f8c3af4a8528936746888f419fe6b'
           )
             throw new Error('IBM Diagnostics does not match the reviewed setup fixture');
-          images.push(floppy(diagnosticsName, bytes), floppy(cmosProbeName, cmosDiagnostic()));
+          images.push(floppy(diagnosticsName, bytes));
+        }
+        if (compaqDiagnostics) {
+          const bytes = await readFile(compaqDiagnostics);
+          if (
+            bytes.length !== 368_640 ||
+            sha256(bytes) !== '8b5be3d0f2c9b0d4cf6dbd88f41a3dbf19c71896e7ec9ccf65ba8cab41224b5d'
+          )
+            throw new Error('COMPAQ Diagnostics does not match the reviewed setup fixture');
+          images.push(floppy(compaqSetupName, bytes));
+        }
+        if (ibmDiagnostics || compaqDiagnostics) {
+          images.push(
+            floppy(cmosProbeName, cmosDiagnostic(false, Boolean(compaqDiagnostics))),
+            floppy(cmosWriteName, cmosDiagnostic(true, Boolean(compaqDiagnostics))),
+          );
         }
         if (expansionCases)
           for (const mode of [0x06, 0x10, 0x13] as const)
@@ -526,22 +556,61 @@ it.skipIf(!archivePath || !pinPath || !bundlePath || !frontend)(
           .click();
         await page.getByRole('button', { name: 'Start', exact: true }).click();
       }
-      async function verifyIbmNvram(target: Page, vm: Awaited<ReturnType<typeof create>>) {
+      async function verifyGuestNvram(
+        target: Page,
+        vm: Awaited<ReturnType<typeof create>>,
+        deskpro = false,
+      ) {
         const id = vm.launch.storageIdentity?.vmId;
         if (!id) throw new Error('NVRAM qualification requires a stable VM identity');
-        const path = `/browser${vm.path}/nvram/${id}`;
-        const readServer = async () => {
+        const legacyPath = `/browser${vm.path}/nvram/${id}`;
+        const raw = browserRawNvramTarget(vm.launch);
+        const semantic = browserNvramTarget(vm.launch);
+        const deskproCga = deskpro && vm.model === 'cga';
+        const rehearseRollback = Boolean(rollbackBaseline && raw && !deskpro && vm.model === 'cga');
+        const diskPath = `/browser${vm.path}/server-media/${id}`;
+        const readServerDisk = async (client: TestClient) => {
+          const response = await client.get(diskPath);
+          expect(response.statusCode, response.body).toBe(200);
+          return response.json<{ current: unknown }>().current;
+        };
+        if (requireRawNvram || deskpro) expect(raw, vm.launch.definition.digest).not.toBeNull();
+        const readServer = async (rawMode = Boolean(raw)) => {
+          const path = rawMode ? `${legacyPath}/raw` : legacyPath;
           const response = await admin.get(path);
           expect(response.statusCode, response.body).toBe(200);
-          return browserNvramSourceSchema.parse(response.json()).current;
+          const value = response.json<unknown>();
+          return rawMode
+            ? browserRawNvramSourceSchema.parse(value).current
+            : browserNvramSourceSchema.parse(value).current;
         };
+        async function putLegacy(client: TestClient) {
+          const legacyTarget = semantic;
+          if (!legacyTarget) throw new Error('Expected the compatible legacy NVRAM target');
+          const record = {
+            codec: legacyTarget.codec,
+            definitionDigest: legacyTarget.definitionDigest,
+            biosSha256: legacyTarget.biosSha256,
+            value: 1 as const,
+            sha256: '',
+          };
+          record.sha256 = sha256(Buffer.from(nvramDigestInput(legacyTarget, record), 'utf8'));
+          const stored = await client.request({
+            method: 'PUT',
+            url: legacyPath,
+            headers: { origin: appOrigin },
+            payload: { target: legacyTarget, record, expected: null, attempt: randomUUID() },
+          });
+          expect(stored.statusCode, stored.body).toBe(200);
+          return record;
+        }
         const controls = (page: Page) =>
           page.getByRole('region', { name: 'Machine Control', exact: true });
         const storage = (page: Page) => page.getByRole('group', { name: 'NVRAM settings' });
-        const decoded = async (frame: Buffer) =>
+        const decoded = async (frame: Buffer, columns = 80) =>
           Promise.all(
             (vm.layouts ?? [undefined]).map((layout) =>
-              decodeTextScreen(frame, vm.font, 80, layout),
+              decodeTextScreen(frame, vm.font, columns, layout),
             ),
           );
         async function readFrame(page: Page) {
@@ -559,8 +628,8 @@ it.skipIf(!archivePath || !pinPath || !bundlePath || !frontend)(
           if (!data) throw new Error('No guest framebuffer');
           return Buffer.from(data, 'base64');
         }
-        async function observe(page: Page, initial: boolean) {
-          await boot(page, vm.path, false, cmosProbeName);
+        async function observe(page: Page, initial: boolean, writeMarkers = false) {
+          await boot(page, vm.path, false, writeMarkers ? cmosWriteName : cmosProbeName);
           let resumed = false;
           return vi.waitFor(
             async () => {
@@ -589,7 +658,14 @@ it.skipIf(!archivePath || !pinPath || !bundlePath || !frontend)(
             .getByRole('button', { name: 'Machine Control', exact: true })
             .click();
           await controls(page).getByRole('button', { name: 'Stop', exact: true }).click();
-          await expect.poll(() => page.getByLabel('Machine state').textContent()).toBe('Stopped');
+          await expect
+            .poll(async () => {
+              const state = await page.getByLabel('Machine state').textContent();
+              if (state === 'Faulted')
+                return (await page.getByRole('alert').allTextContents()).join(' ');
+              return state;
+            })
+            .toBe('Stopped');
           await controls(page)
             .getByRole('button', { name: 'Storage Manager', exact: true })
             .click();
@@ -606,36 +682,165 @@ it.skipIf(!archivePath || !pinPath || !bundlePath || !frontend)(
 
         expect(await readServer()).toBeNull();
         const initial = await observe(target, true);
-        expect(initial.setupCompleted).toBe(false);
+        if (deskproCga) expect(initial.hardware[2]! & 0x30).not.toBe(0x10);
+        else if (deskpro) expect(initial.hardware[7]).toBe(0);
+        else expect(initial.setupCompleted).toBe(false);
+        if (raw)
+          for (const [index, [, value]] of cmosProbeMarkers.entries())
+            expect(initial.markers[index]).not.toBe(value);
         console.log(`Initial guest CMOS observed: ${vm.launch.definition.digest}`);
         await stop(target);
         await closeSession(target);
-        await boot(target, vm.path, false, diagnosticsName);
-        await vi.waitFor(
-          async () => {
-            const text = await decoded(await readFrame(target));
-            expect(
-              text.some((screen) =>
-                /(?:select an option|system checkout|set[ -]?up)/i.test(screen),
-              ),
-            ).toBe(true);
-          },
-          { timeout: 45_000, interval: 400 },
-        );
+        await boot(target, vm.path, false, deskpro ? compaqSetupName : diagnosticsName);
+        const screens = async () => {
+          const frame = await readFrame(target);
+          return [...(await decoded(frame)), ...(deskpro ? await decoded(frame, 40) : [])];
+        };
+        const waitText = (match: (screen: string) => boolean, label: string) =>
+          vi.waitFor(
+            async () => {
+              const screen = (await screens()).find(match);
+              if (!screen) throw new Error(`Guest did not reach ${label}`);
+              return screen;
+            },
+            { timeout: 45_000, interval: 400 },
+          );
+        if (deskpro) {
+          const prompt = /^A(?::[\\/]?)?>\s*$/im;
+          const first = await waitText(
+            (screen) => resumeSetupPrompt.test(screen) || prompt.test(screen),
+            'initial COMPAQ Setup boot',
+          );
+          await target.getByRole('application', { name: 'Guest display' }).focus();
+          if (resumeSetupPrompt.test(first)) {
+            await target.keyboard.press('F1', { delay: 75 });
+            await waitText((screen) => prompt.test(screen), 'COMPAQ diagnostics DOS prompt');
+          }
+          await target.keyboard.type('setup', { delay: 75 });
+          await target.keyboard.press('Enter', { delay: 75 });
+          const press = async (...keys: string[]) => {
+            for (const key of keys) await target.keyboard.press(key, { delay: 75 });
+          };
+          const options = (screen: string) =>
+            /setup version 5\.05/i.test(screen) && /^\s*6\s*-\s*primary monitor/im.test(screen);
+          const displayBoard = (screen: string) =>
+            /video display[\s\S]*controller board installed/i.test(screen) &&
+            !/dual-mode monitor/i.test(screen);
+          const monitor = (screen: string) => /dual-mode monitor/i.test(screen);
+          await waitText(
+            (screen) => /setup version 5\.05[\s\S]*press enter to continue/i.test(screen),
+            'COMPAQ SETUP welcome',
+          );
+          await press('Enter');
+          await waitText((screen) => /current date/i.test(screen), 'COMPAQ date prompt');
+          await press('Enter');
+          await waitText(
+            (screen) => /following boards are installed/i.test(screen),
+            'COMPAQ memory prompt',
+          );
+          await press('Enter');
+          if (deskproCga) {
+            await waitText(displayBoard, 'COMPAQ display board selection');
+            await press('Enter');
+            await waitText(monitor, 'COMPAQ monitor selection');
+            await press('n', 'Enter');
+            await waitText(options, 'COMPAQ SETUP option menu');
+            await press('6', 'Enter');
+            await waitText(
+              (screen) =>
+                /screen width selection/i.test(screen) &&
+                /2\s*-\s*screen width:\s*40 columns/i.test(screen) &&
+                /select 1 or 2/i.test(screen),
+              'COMPAQ 40-column selection',
+            );
+            await press('2', 'Enter');
+            await waitText(displayBoard, 'COMPAQ display board confirmation');
+            await press('Enter');
+            await waitText(monitor, 'COMPAQ monitor confirmation');
+            await press('n', 'Enter');
+            await waitText(
+              (screen) => options(screen) && /40 columns/i.test(screen),
+              'COMPAQ SETUP with 40 columns selected',
+            );
+          } else {
+            await waitText(
+              (screen) => options(screen) && /the current monitor/i.test(screen),
+              'COMPAQ SETUP option-ROM monitor',
+            );
+          }
+          await press('Enter');
+          await vi.waitFor(
+            async () => {
+              const text = await screens();
+              if (text.some(options) || !text.some((screen) => /\w{3}/.test(screen)))
+                throw new Error('Guest did not reach COMPAQ SETUP exit');
+            },
+            { timeout: 45_000, interval: 400 },
+          );
+        } else {
+          await waitText(
+            (screen) => /(?:select an option|system checkout|set[ -]?up)/i.test(screen),
+            'IBM Diagnostics',
+          );
+        }
         await stop(target);
-        await save(target, 'Local');
+        await save(target, deskpro ? 'Both' : 'Local');
         await storage(target)
           .getByText(/^Local: Available/)
           .waitFor();
-        expect(await readServer()).toBeNull();
+        if (deskpro) {
+          await expect.poll(async () => Boolean((await readServer())?.record)).toBe(true);
+          const record = (await readServer())?.record;
+          if (record?.codec !== PCX86_RAW_NVRAM_CODEC)
+            throw new Error('Expected raw DeskPro Setup capture');
+          const bytes = Buffer.from(record.payloadHex, 'hex');
+          if (deskproCga) expect(bytes[0x14 - 0x10]! & 0x30).toBe(0x10);
+          else expect(bytes[0x19 - 0x10]).toBe(5);
+        } else expect(await readServer()).toBeNull();
         await closeSession(target);
 
-        const complete = { ...initial, setupCompleted: true };
-        expect(await observe(target, false)).toEqual(complete);
+        const cold = await observe(target, false, Boolean(raw));
+        const complete = deskpro
+          ? cold
+          : {
+              ...initial,
+              setupCompleted: true,
+              ...(raw && { markers: cmosProbeMarkers.map(([, value]) => value) }),
+            };
+        if (deskpro) {
+          if (deskproCga) expect(cold.hardware[2]! & 0x30).toBe(0x10);
+          expect(cold.markers).toEqual(cmosProbeMarkers.map(([, value]) => value));
+        } else expect(cold).toEqual(complete);
         console.log(`Local cold boot guest CMOS matched: ${vm.launch.definition.digest}`);
         await stop(target);
-        await save(target, 'Server');
-        await expect.poll(async () => (await readServer())?.record?.value).toBe(1);
+        const previousServer = await readServer();
+        await save(target, raw ? 'Both' : 'Server');
+        await expect
+          .poll(async () => {
+            const current = await readServer();
+            return !!current?.record && current.revision !== previousServer?.revision;
+          })
+          .toBe(true);
+        const saved = await readServer();
+        if (!saved?.record) throw new Error('Expected the verified Server NVRAM record');
+        await verifyWorkbenchNvram(saved.target, saved.record);
+        if (raw) {
+          expect(saved.target).toEqual(raw.target);
+          if (saved.record.codec !== PCX86_RAW_NVRAM_CODEC)
+            throw new Error('Expected device-level CMOS after saving to the raw target');
+          const bytes = Buffer.from(saved.record.payloadHex, 'hex');
+          expect(bytes).toHaveLength(47);
+          if (deskproCga) expect(bytes[0x14 - 0x10]! & 0x30).toBe(0x10);
+          else if (deskpro) expect(bytes[0x19 - 0x10]).toBe(cold.hardware[7]);
+          // 0x33 follows the 34 addresses at 0x10..0x31; century 0x32 is not persisted.
+          else expect(bytes[34]! & 0x40).toBe(0);
+          for (const [address, value] of cmosProbeMarkers)
+            expect(bytes[address - 0x11]).toBe(value);
+          if (semantic) expect(await readServer(false)).toBeNull();
+          else expect((await admin.get(legacyPath)).statusCode).toBe(404);
+        } else {
+          expect(saved.record).toMatchObject({ value: 1 });
+        }
         await closeSession(target);
 
         const isolated = await browser!.newContext({ viewport: { width: 1440, height: 900 } });
@@ -657,15 +862,104 @@ it.skipIf(!archivePath || !pinPath || !bundlePath || !frontend)(
           await storage(fresh).getByText('Local: No saved copy', { exact: true }).waitFor();
           await closeSession(fresh);
           await boot(fresh, vm.path);
-          await installAndBootReferenceDos(fresh, vm.font, 'pc', {
+          await installAndBootReferenceDos(fresh, vm.font, rehearseRollback ? 'at' : 'pc', {
             abi3: true,
-            bootFloppyOnly: true,
+            bootFloppyOnly: !rehearseRollback,
+            ...(deskproCga && { textColumns: 40 as const }),
+            ...(rehearseRollback && { saveServer: true, marker: 'r1brollback' }),
             fontLayouts: vm.layouts,
           });
           await stop(fresh);
           await closeSession(fresh);
         } finally {
           await isolated.close();
+        }
+        const diskBeforeReset = rehearseRollback ? await readServerDisk(admin) : null;
+        if (rollbackBaseline && rehearseRollback) {
+          expect(diskBeforeReset).not.toBeNull();
+          if (!rollbackArchive || !backupContainer)
+            throw new Error(
+              'Supply the published baseline archive and disposable MariaDB for rollback',
+            );
+          const oldAppModule = pathToFileURL(join(rollbackBaseline, 'apps/api/dist/app.js')).href;
+          const oldRuntimeModule = pathToFileURL(
+            join(rollbackBaseline, 'apps/api/dist/browser-workbench/construction-runtime.js'),
+          ).href;
+          const { buildApp: buildBaseline }: typeof import('../src/app.js') = await import(
+            /* @vite-ignore */ oldAppModule
+          );
+          const {
+            verifyConstructionRuntime: verifyBaseline,
+          }: typeof import('../src/browser-workbench/construction-runtime.js') = await import(
+            /* @vite-ignore */ oldRuntimeModule
+          );
+          const oldPin = JSON.parse(
+            await readFile(
+              join(rollbackBaseline, 'deploy/browser-construction-runtime-pin.json'),
+              'utf8',
+            ),
+          );
+          const oldRuntime = await verifyBaseline(
+            await readFile(rollbackArchive),
+            oldPin,
+            `https://previous.runtime.example.test/${oldPin.archiveSha256}/runtime.html`,
+            appOrigin,
+            'production',
+          );
+          const restored = await restoreBrowserFixture(backupContainer, context!, work, mediaRoot);
+          let previous: FastifyInstance | undefined;
+          let upgraded: FastifyInstance | undefined;
+          try {
+            const deps = {
+              ...context!.dependencies,
+              pool: restored.pool,
+              browserLibraryMediaRoot: restored.root,
+            };
+            const build = (
+              make: typeof buildBaseline,
+              browserConstructionRuntime: typeof oldRuntime,
+            ) =>
+              make({
+                readiness: async () => ({ database: 'ok', migrations: 'ok' }),
+                authenticateAgent: async () => null,
+                browser: { ...deps, browserConstructionRuntime },
+              });
+            previous = await build(buildBaseline, oldRuntime);
+            const old = new TestClient(previous);
+            expect((await old.login('admin', ADMIN_PASSWORD)).statusCode).toBe(200);
+            expect(await readServerDisk(old)).toEqual(diskBeforeReset);
+            expect((await old.get(`${legacyPath}/raw`)).statusCode).toBe(404);
+            expect(
+              browserNvramSourceSchema.parse((await old.get(legacyPath)).json()).current,
+            ).toBeNull();
+            const legacyRecord = await putLegacy(old);
+            const oldRevision = browserNvramSourceSchema.parse(
+              (await old.get(legacyPath)).json(),
+            ).current;
+            expect(oldRevision?.record).toEqual(legacyRecord);
+            await previous.close();
+            previous = undefined;
+
+            const { buildApp } = await import('../src/app.js');
+            upgraded = await build(buildApp, verified);
+            const next = new TestClient(upgraded);
+            expect((await next.login('admin', ADMIN_PASSWORD)).statusCode).toBe(200);
+            expect(await readServerDisk(next)).toEqual(diskBeforeReset);
+            expect(
+              browserRawNvramSourceSchema.parse((await next.get(`${legacyPath}/raw`)).json())
+                .current,
+            ).toEqual(saved);
+            expect(
+              browserNvramSourceSchema.parse((await next.get(legacyPath)).json()).current,
+            ).toEqual(oldRevision);
+            console.log(
+              'Restored NVRAM backup, wrote legacy on the previous application, and recovered both exact records after re-upgrade.',
+            );
+          } finally {
+            await previous?.close();
+            await upgraded?.close();
+            await restored.close();
+          }
         }
         expect(await observe(target, false)).toEqual(complete);
         await stop(target);
@@ -678,12 +972,21 @@ it.skipIf(!archivePath || !pinPath || !bundlePath || !frontend)(
           .getByText(/^Server: Initial/)
           .waitFor();
         expect(await readServer()).toMatchObject({ target: { vmId: id }, record: null });
+        if (diskBeforeReset) expect(await readServerDisk(admin)).toEqual(diskBeforeReset);
+        let legacyRevision;
+        if (raw && semantic) {
+          expect(await readServer(false)).toBeNull();
+          const record = await putLegacy(admin);
+          legacyRevision = await readServer(false);
+          expect(legacyRevision?.record).toEqual(record);
+        }
         await closeSession(target);
         expect(await observe(target, true)).toEqual(initial);
         await stop(target);
         await closeSession(target);
+        if (legacyRevision) expect(await readServer(false)).toEqual(legacyRevision);
         console.log(
-          `IBM Diagnostics, cold CMOS readback, DOS and reset passed: ${vm.launch.definition.digest}`,
+          `${deskpro ? compaqSetupName : diagnosticsName}, cold CMOS readback, DOS and reset passed: ${vm.launch.definition.digest}`,
         );
       }
       if (expansionCases) {
@@ -735,11 +1038,16 @@ it.skipIf(!archivePath || !pinPath || !bundlePath || !frontend)(
             const vm = await create(
               `Hardware validation ${index + 1}`,
               intent,
-              !!ibmDiagnostics && id === 'ibm-at-cga' && !topology,
+              (!!ibmDiagnostics && id === 'ibm-at-cga' && !topology) ||
+                (!!compaqDiagnostics && id === 'deskpro-cga'),
               writable ? target : undefined,
             );
             if (ibmDiagnostics && id === 'ibm-at-cga') {
-              await verifyIbmNvram(target, vm);
+              await verifyGuestNvram(target, vm);
+              continue;
+            }
+            if (compaqDiagnostics && id === 'deskpro-cga') {
+              await verifyGuestNvram(target, vm, true);
               continue;
             }
             await boot(

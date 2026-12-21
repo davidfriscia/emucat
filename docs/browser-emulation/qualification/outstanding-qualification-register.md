@@ -16,6 +16,10 @@
 
 These items are production gating conditions, not a request to resume standalone implementation. Owner-supplied media and previous tests must remain unchanged.
 
+For B5g.5b.1-R1b, track [exact device-level NVRAM guest validation](../b5g/b5g5b1-r1b-validation.md)
+separately from existing launch reviews. Neither a bootable tuple nor a matching construction
+profile transfers qualification to a new runtime archive.
+
 For subsequent B5b evidence on Q2, Q3, Q7 and Q8, see the
 [implementation verification report](../b4-r1/b5/b5b-completion-report.md) and
 [HDD capacity assessment](../b4-r1/b5/b5b-hdd-capacity-assessment.md). Neither changes published hardware

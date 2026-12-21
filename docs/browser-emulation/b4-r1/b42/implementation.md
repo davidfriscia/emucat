@@ -119,6 +119,11 @@ The seven vendored PCjs ABI 3 schema/example files are checked by
 PCjs merge revision, under the [PCjs MIT license](../../../../deploy/bin/pcx86-abi3/LICENSE.txt).
 The artifact has its own distinct build revision; see the report for both identities.
 
+[R1b device-level NVRAM](../../b5g/b5g5b1-r1b-device-nvram-implementation.md) uses an
+optional capability in that verified manifest and explicit per-machine negotiation.
+ABI 3 and both construction versions remain available. Exact definition, BIOS and
+effective topology admission for this capability are independent of launch eligibility.
+
 See the [runtime origin decision](runtime-origins.md) for the security and operational tradeoffs
 of keeping ABI 3 separate. The [coverage data](coverage.json) distinguishes source projection, independent static admission,
 compiled-runtime synthetic construction, and operational eligibility. The 109 roots are not

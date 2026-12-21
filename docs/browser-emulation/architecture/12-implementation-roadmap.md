@@ -28,6 +28,11 @@ and NVRAM expansion remain separate milestones. No public execution is authorize
 NVRAM independently of the CGA font. The new ABI 3 pin requires 44 separately replayed
 historical scope reviews; no previous qualification record is transferred.
 
+[B5g.5b.1-R1b](../b5g/b5g5b1-r1b-device-nvram-implementation.md) starts device-level
+CMOS RAM persistence under [ADR 0079](../../decisions/0079-pcx86-device-level-nvram.md).
+The mandatory IBM and COMPAQ anchor guest lanes, COMPAQ expansion trials and
+exact-archive replay are separate from implementation and must precede publication.
+
 ## Current delivery priority
 
 1. [Production Readiness](../production/README.md): technical closure records the accepted B5b.1 behavior, confirmed MOON inventory, disposable MariaDB 10.11.14 pass and reproduced baseline Linux CI failures. No database upgrade.
