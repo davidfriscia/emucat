@@ -91,6 +91,16 @@ Workbench also passed the IBM CGA semantic lane against the previous runtime aft
 a parser that incorrectly required the optional `nvramError` field. An initial baseline
 EGA cold-restore timeout did not recur in the isolated baseline rerun.
 
+On a second disposable IBM CGA VM, the owner explicitly started with the compatible
+Server legacy copy. The guest read the Setup-completed marker. Stop did not create a
+raw Server revision; the subsequent explicit Save Server did. The legacy revision was
+unchanged. This exercised the actual paired runtime and Workbench, not an offline translation.
+
+The PCjs Machine Reset control preserved a live marker, stayed paused and resumed
+the guest without replaying the old seed. Ctrl+Alt+Del and a separate 8042 warm-reset
+probe did not demonstrate a second guest callback. They are inconclusive, not passing
+warm-reset tests or evidence of changed native reset behavior.
+
 The populated backup rehearsal on MariaDB 10.11.14 included a Type 2 Server master written
 and read by DOS. It restored the raw record and the matching Browser Media files, ran the
 exact previous EmuCat API binary with the previous verified runtime, wrote a semantic

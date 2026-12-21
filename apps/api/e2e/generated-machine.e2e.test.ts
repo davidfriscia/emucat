@@ -560,6 +560,7 @@ it.skipIf(!archivePath || !pinPath || !bundlePath || !frontend)(
         target: Page,
         vm: Awaited<ReturnType<typeof create>>,
         deskpro = false,
+        adoptionIntent?: HardwareIntent,
       ) {
         const id = vm.launch.storageIdentity?.vmId;
         if (!id) throw new Error('NVRAM qualification requires a stable VM identity');
@@ -584,8 +585,7 @@ it.skipIf(!archivePath || !pinPath || !bundlePath || !frontend)(
             ? browserRawNvramSourceSchema.parse(value).current
             : browserNvramSourceSchema.parse(value).current;
         };
-        async function putLegacy(client: TestClient) {
-          const legacyTarget = semantic;
+        async function putLegacy(client: TestClient, legacyTarget = semantic, path = legacyPath) {
           if (!legacyTarget) throw new Error('Expected the compatible legacy NVRAM target');
           const record = {
             codec: legacyTarget.codec,
@@ -597,7 +597,7 @@ it.skipIf(!archivePath || !pinPath || !bundlePath || !frontend)(
           record.sha256 = sha256(Buffer.from(nvramDigestInput(legacyTarget, record), 'utf8'));
           const stored = await client.request({
             method: 'PUT',
-            url: legacyPath,
+            url: path,
             headers: { origin: appOrigin },
             payload: { target: legacyTarget, record, expected: null, attempt: randomUUID() },
           });
@@ -675,9 +675,9 @@ it.skipIf(!archivePath || !pinPath || !bundlePath || !frontend)(
             .getByRole('button', { name: `Save NVRAM ${destination}`, exact: true })
             .click();
         }
-        async function closeSession(page: Page) {
+        async function closeSession(page: Page, path = vm.path) {
           await page.getByRole('button', { name: 'Close Session', exact: true }).last().click();
-          await page.waitForURL((url) => url.pathname === vm.path, { timeout: 15_000 });
+          await page.waitForURL((url) => url.pathname === path, { timeout: 15_000 });
         }
 
         expect(await readServer()).toBeNull();
@@ -985,6 +985,48 @@ it.skipIf(!archivePath || !pinPath || !bundlePath || !frontend)(
         await stop(target);
         await closeSession(target);
         if (legacyRevision) expect(await readServer(false)).toEqual(legacyRevision);
+        if (raw && adoptionIntent) {
+          const adopted = await create('Explicit legacy CMOS adoption', adoptionIntent, true);
+          expect(adopted.launch.definition.digest).toBe(vm.launch.definition.digest);
+          const adoptedTarget = browserRawNvramTarget(adopted.launch);
+          const adoptedLegacy = browserNvramTarget(adopted.launch);
+          if (!adoptedTarget || !adoptedLegacy) throw new Error('Expected both adoption formats');
+          const path = `/browser${adopted.path}/nvram/${adoptedTarget.target.vmId}`;
+          const record = await putLegacy(admin, adoptedLegacy, path);
+          const readAdopted = async (rawMode: boolean) => {
+            const response = await admin.get(rawMode ? `${path}/raw` : path);
+            expect(response.statusCode, response.body).toBe(200);
+            const value = response.json<unknown>();
+            return rawMode
+              ? browserRawNvramSourceSchema.parse(value).current
+              : browserNvramSourceSchema.parse(value).current;
+          };
+          const old = await readAdopted(false);
+          expect(old?.record).toEqual(record);
+          await boot(target, adopted.path, false, cmosProbeName);
+          await storage(target)
+            .getByRole('button', { name: 'Start with Server Legacy NVRAM', exact: true })
+            .click();
+          await vi.waitFor(
+            async () => {
+              expect(await readCmosDiagnostic(await readFrame(target))).toMatchObject({
+                setupCompleted: true,
+              });
+            },
+            { timeout: 45_000, interval: 400 },
+          );
+          await stop(target);
+          expect(await readAdopted(true)).toBeNull();
+          await save(target, 'Server');
+          await expect
+            .poll(async () => (await readAdopted(true))?.record?.codec)
+            .toBe(PCX86_RAW_NVRAM_CODEC);
+          expect(await readAdopted(false)).toEqual(old);
+          await closeSession(target, adopted.path);
+          console.log(
+            'Explicit Server legacy adoption captured raw and left the legacy revision unchanged.',
+          );
+        }
         console.log(
           `${deskpro ? compaqSetupName : diagnosticsName}, cold CMOS readback, DOS and reset passed: ${vm.launch.definition.digest}`,
         );
@@ -1043,7 +1085,12 @@ it.skipIf(!archivePath || !pinPath || !bundlePath || !frontend)(
               writable ? target : undefined,
             );
             if (ibmDiagnostics && id === 'ibm-at-cga') {
-              await verifyGuestNvram(target, vm);
+              await verifyGuestNvram(
+                target,
+                vm,
+                false,
+                value === 'ibm-at-cga' ? intent : undefined,
+              );
               continue;
             }
             if (compaqDiagnostics && id === 'deskpro-cga') {
