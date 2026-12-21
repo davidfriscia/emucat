@@ -2,6 +2,7 @@ import {
   browserRuntimeUrlSchema,
   constructionVersionsSchema,
   generatedNvramVideoSchema,
+  generatedRawNvramSchema,
   PCX86_NVRAM_CODEC,
   type ConstructionBrowserLaunch,
 } from '@emucat/contracts';
@@ -80,12 +81,19 @@ export async function verifyConstructionRuntime(
     mode === 'production' ? verifyBundle(archive, pin) : verifyPreviewBundle(archive, pin);
   const manifestBytes = entries.get('manifest.json');
   if (!manifestBytes) throw new Error('The verified construction manifest is missing');
-  const { constructionProfile, nvramCodec, generatedNvram, generatedNvramVideo } = z
+  const {
+    constructionProfile,
+    nvramCodec,
+    generatedNvram,
+    generatedNvramVideo,
+    generatedRawNvram,
+  } = z
     .object({
       constructionProfile: z.unknown(),
       nvramCodec: z.literal(PCX86_NVRAM_CODEC).optional(),
       generatedNvram: z.literal(true).optional(),
       generatedNvramVideo: generatedNvramVideoSchema.optional(),
+      generatedRawNvram: generatedRawNvramSchema.optional(),
     })
     .parse(JSON.parse(manifestBytes.toString('utf8')));
   return {
@@ -107,6 +115,7 @@ export async function verifyConstructionRuntime(
       ...(nvramCodec ? { nvramCodec } : {}),
       ...(generatedNvram ? { generatedNvram } : {}),
       ...(generatedNvramVideo ? { generatedNvramVideo } : {}),
+      ...(generatedRawNvram ? { generatedRawNvram } : {}),
     },
     profile: authenticatePcx86CapabilityProfile(constructionProfile, pin.profile.sha256),
   };

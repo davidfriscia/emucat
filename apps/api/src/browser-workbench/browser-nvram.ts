@@ -1,16 +1,18 @@
 import { createHash, randomUUID } from 'node:crypto';
 import {
-  browserNvramReceiptSchema,
-  browserNvramRevisionSchema,
   canonicalPcx86Json,
-  nvramDigestInput,
   sameNvramTarget,
-  type BrowserNvram,
-  type BrowserNvramSave,
-  type BrowserNvramTarget,
+  workbenchNvramDigestInput,
+  workbenchNvramReceiptSchema,
+  workbenchNvramRevisionSchema,
+  type BrowserVmIdentity,
+  type WorkbenchNvram,
+  type WorkbenchNvramSave,
+  type WorkbenchNvramTarget,
 } from '@emucat/contracts';
 import type { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { ApiError } from '../errors.js';
+import { findGeneratedBinding } from './generated-machine.js';
 
 type Database = Pool | PoolConnection;
 type Master = RowDataPacket & { revision: string; target: unknown; record: unknown };
@@ -22,15 +24,15 @@ const conflict = () =>
 const notFound = () =>
   new ApiError(404, 'persistent_media_not_found', 'Server NVRAM was not found');
 
-function verifyRecord(target: BrowserNvramTarget, record: BrowserNvram | null) {
-  if (record && record.sha256 !== hash(nvramDigestInput(target, record)))
+function verifyRecord(target: WorkbenchNvramTarget, record: WorkbenchNvram | null) {
+  if (record && record.sha256 !== hash(workbenchNvramDigestInput(target, record)))
     throw new Error('NVRAM did not pass SHA-256 verification');
 }
 
 export class BrowserNvramStore {
   constructor(private readonly pool: Pool) {}
 
-  async current(owner: string, target: BrowserNvramTarget, db: Database = this.pool) {
+  async current(owner: string, target: WorkbenchNvramTarget, db: Database = this.pool) {
     const [[row]] = await db.execute<Master[]>(
       `SELECT n.revision, n.target, n.record FROM browser_nvram n
        JOIN browser_vms v ON v.storage_id = n.vm_id
@@ -39,7 +41,7 @@ export class BrowserNvramStore {
     );
     if (!row) return null;
     try {
-      const current = browserNvramRevisionSchema.parse({
+      const current = workbenchNvramRevisionSchema.parse({
         revision: row.revision,
         target: json(row.target),
         record: json(row.record),
@@ -52,7 +54,13 @@ export class BrowserNvramStore {
     }
   }
 
-  async save(owner: string, target: BrowserNvramTarget, save: BrowserNvramSave) {
+  async save(
+    owner: string,
+    vm: BrowserVmIdentity,
+    target: WorkbenchNvramTarget,
+    save: WorkbenchNvramSave,
+    authorizedDiskAttached?: boolean,
+  ) {
     if (!sameNvramTarget(target, save.target))
       throw new ApiError(422, 'invalid_persistent_media', 'The NVRAM does not match its target');
     try {
@@ -67,22 +75,23 @@ export class BrowserNvramStore {
     const db = await this.pool.getConnection();
     try {
       await db.beginTransaction();
-      const [[vm]] = await db.execute<RowDataPacket[]>(
-        'SELECT storage_id FROM browser_vms WHERE storage_id = ? AND owner_user_id = ? FOR UPDATE',
-        [target.vmId, owner],
+      // The hardware revision path takes the same primary-key lock.
+      const [[locked]] = await db.execute<(RowDataPacket & { id: string })[]>(
+        `SELECT storage_id AS id FROM browser_vms
+         WHERE emulator_type = ? AND vm_name = ? AND owner_user_id = ? FOR UPDATE`,
+        [vm.emulatorType, vm.vmName, owner],
       );
-      if (!vm) throw notFound();
+      if (locked?.id !== target.vmId) throw notFound();
       if (target.definitionVersion === 2) {
-        const [[current]] = await db.execute<(RowDataPacket & { digest: string })[]>(
-          `SELECT COALESCE((
-             SELECT r.definition_digest FROM browser_generated_hardware_revisions r
-              WHERE r.vm_id = b.storage_id ORDER BY r.revision DESC LIMIT 1
-           ), g.definition_digest) AS digest
-           FROM browser_vms b JOIN browser_generated_vm_bindings g USING (emulator_type, vm_name)
-           WHERE b.storage_id = ?`,
-          [target.vmId],
-        );
-        if (current && current.digest !== target.definitionDigest) throw conflict();
+        const current = await findGeneratedBinding(db, owner, vm);
+        if (
+          !current ||
+          current.vm_id !== target.vmId ||
+          current.definition_digest !== target.definitionDigest ||
+          authorizedDiskAttached === undefined ||
+          Number(current.blank_disk) !== (authorizedDiskAttached ? 1 : 0)
+        )
+          throw conflict();
       }
       const key = [target.vmId, target.definitionDigest, target.codec];
       const fingerprint = hash(canonicalPcx86Json(save));
@@ -93,18 +102,23 @@ export class BrowserNvramStore {
       );
       if (previous) {
         if (previous.fingerprint !== fingerprint) throw conflict();
-        const receipt = browserNvramReceiptSchema.parse(json(previous.receipt));
-        if (
-          !sameNvramTarget(receipt.target, target) ||
-          receipt.attempt !== save.attempt ||
-          receipt.record?.sha256 !== save.record?.sha256
-        )
+        let receipt;
+        try {
+          receipt = workbenchNvramReceiptSchema.parse(json(previous.receipt));
+          if (
+            !sameNvramTarget(receipt.target, target) ||
+            receipt.attempt !== save.attempt ||
+            receipt.record?.sha256 !== save.record?.sha256
+          )
+            throw new Error('NVRAM receipt identity changed');
+          verifyRecord(target, receipt.record);
+        } catch {
           throw new ApiError(
             503,
             'persistent_media_unavailable',
             'Server NVRAM receipt is invalid',
           );
-        verifyRecord(target, receipt.record);
+        }
         await db.commit();
         return receipt;
       }

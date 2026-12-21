@@ -213,6 +213,49 @@ test('requires a generated CMOS codec and unambiguous video routes for expanded 
   }
 });
 
+test('validates bounded exact v2 raw CMOS advertisements independently of the legacy codec', () => {
+  const binding = {
+    definitionDigest: digest('definition'),
+    deviceModel: 'deskpro386',
+    biosSha256: digest('normalized BIOS'),
+  };
+  const manifest = {
+    ...productionAbi3,
+    constructionVersions: [1, 2],
+    generatedRawNvram: { codec: 'pcx86-at-cmos-ram-v1', bindings: [binding] },
+  };
+  const good = abi3Bundle(manifest);
+  assert.equal(verifyBundle(good.archive, good.pin).size, 6);
+  for (const metadata of [
+    { ...manifest, constructionVersions: [1] },
+    { ...manifest, generatedRawNvram: { ...manifest.generatedRawNvram, bindings: [] } },
+    {
+      ...manifest,
+      generatedRawNvram: { ...manifest.generatedRawNvram, bindings: [binding, binding] },
+    },
+    {
+      ...manifest,
+      generatedRawNvram: {
+        ...manifest.generatedRawNvram,
+        bindings: [{ ...binding, model: 'extra' }],
+      },
+    },
+    {
+      ...manifest,
+      generatedRawNvram: {
+        ...manifest.generatedRawNvram,
+        bindings: Array.from({ length: 33 }, (_, i) => ({
+          ...binding,
+          definitionDigest: digest(String(i)),
+        })),
+      },
+    },
+  ]) {
+    const invalid = abi3Bundle(metadata);
+    assert.throws(() => verifyBundle(invalid.archive, invalid.pin), /incompatible/);
+  }
+});
+
 test(
   'the actual pinned ABI 3 preview verifies only through the explicit test path',
   {

@@ -4,6 +4,10 @@ import {
   generatedConstruction,
   nvramDigestInput,
   PCX86_NVRAM_CODEC,
+  PCX86_RAW_NVRAM_CODEC,
+  rawNvramDigestInput,
+  workbenchNvramReceiptSchema,
+  workbenchNvramRevisionSchema,
   pcx86ConstructionSchema,
 } from '@emucat/contracts';
 import type {
@@ -11,11 +15,14 @@ import type {
   BrowserNvram,
   BrowserNvramRevision,
   BrowserNvramSave,
+  BrowserRawNvram,
+  BrowserRawNvramTarget,
   BrowserVmIdentity,
   ConstructionBrowserLaunch,
   DynamicBrowserLaunch,
   GeneratedBrowserLaunch,
   PersistentSave,
+  WorkbenchNvramRevision,
 } from '@emucat/contracts';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { Floppy, WorkbenchAdapter, WorkbenchStatus } from '../src/workbench/adapter';
@@ -77,7 +84,7 @@ function member(id: string, capacity: 360 | 1200): CollectionMember {
   };
 }
 
-async function exerciseDisklessNvram(version: 1 | 2) {
+function nvramFixture(version: 1 | 2) {
   vi.stubGlobal('crypto', webcrypto);
   const target = {
     codec: PCX86_NVRAM_CODEC,
@@ -197,7 +204,11 @@ async function exerciseDisklessNvram(version: 1 | 2) {
       }),
     ),
   };
-  const launch = version === 2 ? v2 : v1;
+  return { launch: version === 2 ? v2 : v1, v2, target, nvram, vm, storageIdentity };
+}
+
+async function exerciseDisklessNvram(version: 1 | 2) {
+  const { launch, nvram, vm, storageIdentity } = nvramFixture(version);
   const repo = new LocalMediaRepository(storageIdentity.deploymentId, webcrypto.randomUUID());
   vi.spyOn(repo, 'canWrite', 'get').mockReturnValue(true);
   let local: BrowserNvramRevision | null = null;
@@ -206,8 +217,16 @@ async function exerciseDisklessNvram(version: 1 | 2) {
   const saveLocal = vi
     .spyOn(repo, 'saveNvram')
     .mockImplementation(async ({ target, record, attempt }) => {
-      local = { target, revision: webcrypto.randomUUID(), record };
-      return { ...local, attempt };
+      const saved = workbenchNvramReceiptSchema.parse({
+        target,
+        revision: webcrypto.randomUUID(),
+        record,
+        attempt,
+      });
+      if (saved.target.codec !== PCX86_NVRAM_CODEC || saved.record?.codec === PCX86_RAW_NVRAM_CODEC)
+        throw new Error('Expected the legacy format');
+      local = { target: saved.target, revision: saved.revision, record: saved.record };
+      return saved;
     });
   mocks.discoverNvram.mockImplementation(async () => ({ current: server }));
   mocks.saveNvram
@@ -301,6 +320,198 @@ it.each([1, 2] as const)(
   'retains v%i NVRAM across Stop and Start and retries only the uncertain destination',
   exerciseDisklessNvram,
 );
+
+it('adopts only an explicitly chosen legacy seed, retains disks on failed capture, and honors a saved raw Reset', async () => {
+  const { v2, target, nvram, vm, storageIdentity } = nvramFixture(2);
+  const binding = {
+    definitionVersion: 2,
+    definitionDigest: target.definitionDigest,
+    biosSha256: target.biosSha256,
+    deviceModel: '5170',
+    codec: PCX86_RAW_NVRAM_CODEC,
+  } as const;
+  const rawTarget: BrowserRawNvramTarget = { ...binding, vmId: target.vmId };
+  const rawRecord: BrowserRawNvram = {
+    ...binding,
+    byteLength: 47,
+    payloadHex: '00'.repeat(46) + 'a5',
+    sha256: '0'.repeat(64),
+  };
+  rawRecord.sha256 = createHash('sha256')
+    .update(rawNvramDigestInput(rawTarget, rawRecord))
+    .digest('hex');
+  const hdc = v2.definition.components.find((part) => part.type === 'hdc');
+  const primary = hdc?.slots.find((slot) => slot.index === 0)?.constraint;
+  if (!hdc || !primary) throw new Error('Test fixture is missing its authorized HDD');
+  const original = new ArrayBuffer(primary.chs.reduce((a, b) => a * b));
+  const originalHash = await mediaDigest(original);
+  const launch: GeneratedBrowserLaunch = {
+    ...v2,
+    runtime: {
+      ...v2.runtime,
+      generatedRawNvram: {
+        codec: PCX86_RAW_NVRAM_CODEC,
+        bindings: [
+          {
+            definitionDigest: rawTarget.definitionDigest,
+            biosSha256: rawTarget.biosSha256,
+            deviceModel: '5170',
+          },
+        ],
+      },
+    },
+    media: {
+      ...v2.media,
+      hardDisk: {
+        controller: hdc.id,
+        model: hdc.model,
+        table: hdc.table,
+        interface: hdc.interface,
+        slots: [
+          {
+            index: 0,
+            selectable: true,
+            constraint: primary,
+            selected: {
+              id: 'disk',
+              driveType: primary.type,
+              chs: primary.chs,
+              readOnly: false,
+              sha256: originalHash,
+            },
+          },
+          { index: 1, selectable: false, constraint: null, selected: null },
+        ],
+      },
+    },
+  };
+  const repo = new LocalMediaRepository(storageIdentity.deploymentId, webcrypto.randomUUID());
+  const legacy: BrowserNvramRevision = { target, revision: webcrypto.randomUUID(), record: nvram };
+  let localRaw: WorkbenchNvramRevision | null = null;
+  vi.spyOn(repo, 'canWrite', 'get').mockReturnValue(true);
+  vi.spyOn(repo, 'discover').mockResolvedValue({ state: 'absent', revision: null });
+  vi.spyOn(repo, 'discoverNvram').mockImplementation(async (request) =>
+    request.codec === PCX86_RAW_NVRAM_CODEC ? localRaw : legacy,
+  );
+  const save = vi
+    .spyOn(repo, 'saveNvram')
+    .mockImplementation(async ({ target, record, attempt }) => {
+      const saved = workbenchNvramReceiptSchema.parse({
+        target,
+        revision: webcrypto.randomUUID(),
+        record,
+        attempt,
+      });
+      localRaw = workbenchNvramRevisionSchema.parse({
+        target: saved.target,
+        record: saved.record,
+        revision: saved.revision,
+      });
+      return saved;
+    });
+  mocks.discoverServer.mockReset().mockResolvedValue({ state: 'absent', revision: null });
+  mocks.discoverNvram.mockReset().mockResolvedValue({ current: null });
+  mocks.saveNvram.mockReset();
+  mocks.load.mockResolvedValue(original);
+  const initialize = vi.fn();
+  const dirty = original.slice(0);
+  new Uint8Array(dirty)[7] = 0xff;
+  const capture = vi
+    .fn<WorkbenchAdapter['captureStable']>()
+    .mockResolvedValueOnce({
+      busy: false,
+      image: dirty,
+      nvramError: 'The guest BIOS checksum is invalid.',
+    })
+    .mockResolvedValue({ busy: false, image: dirty, nvram: rawRecord });
+  const running: WorkbenchStatus = {
+    state: 'running',
+    running: true,
+    busy: false,
+    aborted: false,
+    width: 1,
+    height: 1,
+    mode: null,
+    leds: null,
+    drives: [],
+  };
+  mocks.abi3.mockImplementation(function () {
+    return {
+      initialize,
+      start: async () => running,
+      status: async () => running,
+      releaseAll: async () => {},
+      dispose: vi.fn(),
+      captureStable: capture,
+    };
+  });
+  const frame = { current: document.createElement('div') };
+  const library = { members: [], reference: null, readDisk: vi.fn() };
+  const { result } = renderHook(() => useWorkbenchSession(vm, launch, frame, library, repo));
+  act(() => result.current.start());
+  await waitFor(() => expect(result.current.message).toMatch(/Review the verified NVRAM sources/));
+  expect(initialize).not.toHaveBeenCalled();
+  act(() => result.current.nvram?.choose('legacy-local'));
+  await waitFor(() => expect(result.current.state).toBe('Running'));
+  expect(initialize.mock.lastCall?.[0]?.nvram).toEqual(nvram);
+  act(() => result.current.stop());
+  await waitFor(() => expect(result.current.state).toBe('Stopped'));
+  expect(result.current.nvram?.copy?.captureError).toContain('checksum');
+  expect(result.current.storageRows).toEqual([
+    expect.objectContaining({ id: 'hard-disk', dirty: true }),
+  ]);
+  act(() => result.current.nvram?.save('local'));
+  expect(save).not.toHaveBeenCalled();
+  act(() => result.current.start());
+  await waitFor(() => expect(result.current.state).toBe('Running'));
+  expect(initialize.mock.lastCall?.[0]?.disk).toBe(dirty);
+  expect(initialize.mock.lastCall?.[0]?.nvram).toEqual(nvram);
+  act(() => result.current.stop());
+  await waitFor(() => expect(result.current.nvram?.copy?.value).toEqual(rawRecord));
+  expect(save).not.toHaveBeenCalled();
+  act(() => result.current.nvram?.save('local'));
+  await waitFor(() =>
+    expect(result.current.nvram?.copy?.sources.local).toMatchObject({
+      state: 'verified',
+      current: { target: rawTarget, record: rawRecord },
+    }),
+  );
+
+  const confirmed = vi.spyOn(window, 'confirm').mockReturnValue(true);
+  try {
+    act(() => result.current.nvram?.reset());
+    act(() => result.current.nvram?.save('local'));
+    await waitFor(() =>
+      expect(result.current.nvram?.copy?.sources.local).toMatchObject({
+        state: 'verified',
+        current: { target: rawTarget, record: null },
+      }),
+    );
+    const reopened = renderHook(() => useWorkbenchSession(vm, launch, frame, library, repo));
+    act(() => reopened.result.current.start());
+    await waitFor(() => expect(reopened.result.current.state).toBe('Running'));
+    expect(initialize.mock.lastCall?.[0]?.nvram).toBeUndefined();
+    expect(await repo.discoverNvram(target)).toEqual(legacy);
+    expect(mocks.saveNvram).not.toHaveBeenCalled();
+
+    mocks.discoverNvram.mockImplementation(async (_vm, _id, _signal, raw: boolean) => ({
+      current: raw
+        ? { target: rawTarget, record: rawRecord, revision: webcrypto.randomUUID() }
+        : null,
+    }));
+    const divergent = renderHook(() => useWorkbenchSession(vm, launch, frame, library, repo));
+    act(() => divergent.result.current.start());
+    await waitFor(() =>
+      expect(divergent.result.current.message).toMatch(/Review the verified NVRAM sources/),
+    );
+    act(() => divergent.result.current.nvram?.choose('server'));
+    await waitFor(() => expect(divergent.result.current.state).toBe('Running'));
+    expect(initialize.mock.lastCall?.[0]?.nvram).toEqual(rawRecord);
+    expect(save).toHaveBeenCalledTimes(2);
+  } finally {
+    confirmed.mockRestore();
+  }
+});
 
 it('retains mounted media on controller refusal and installs only verified read-only floppies', async () => {
   const reference = member('reference', 360);

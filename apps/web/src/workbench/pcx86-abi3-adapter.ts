@@ -1,15 +1,18 @@
 import {
   BROWSER_SCREENSHOT_MAX_BYTES,
+  browserActiveNvramTarget,
   browserNvramSchema,
   browserNvramTarget,
+  browserRawNvramSchema,
   canonicalPcx86Json,
   pcx86GeometrySchema,
   validatePcx86Abi3Initialization,
   verifyPcx86Construction,
   verifyGeneratedConstruction,
-  verifyBrowserNvram,
+  verifyWorkbenchNvram,
   validBrowserOpticalRead,
   PCX86_NVRAM_CODEC,
+  PCX86_RAW_NVRAM_CODEC,
   type AnyConstructionBrowserLaunch,
   type Pcx86GeneratedComponent,
 } from '@emucat/contracts';
@@ -160,7 +163,11 @@ export class PCx86Abi3Adapter implements WorkbenchAdapter {
       container,
       { ...runtime, profileSha256: runtime.profile.sha256 },
       onFault,
-      { audio: this.hasSound, onClose: () => this.optical?.close() },
+      {
+        audio: this.hasSound,
+        onClose: () => this.optical?.close(),
+        rawNvram: browserActiveNvramTarget(launch)?.codec === PCX86_RAW_NVRAM_CODEC,
+      },
     );
   }
 
@@ -311,10 +318,15 @@ export class PCx86Abi3Adapter implements WorkbenchAdapter {
 
   async initialize(input: ConstructionMachineInput) {
     const { definition, firmware, media } = this.launch;
-    const target = browserNvramTarget(this.launch);
+    const target = browserActiveNvramTarget(this.launch);
+    const rawMode = target?.codec === PCX86_RAW_NVRAM_CODEC;
     if (input.nvram) {
-      if (!target) throw unexpected('NVRAM capability');
-      await verifyBrowserNvram(target, input.nvram);
+      const seedTarget =
+        rawMode && input.nvram.codec === PCX86_NVRAM_CODEC
+          ? browserNvramTarget(this.launch)
+          : target;
+      if (!seedTarget) throw unexpected('NVRAM capability');
+      await verifyWorkbenchNvram(seedTarget, input.nvram);
     }
     if (
       input.construction !== this.launch ||
@@ -363,11 +375,12 @@ export class PCx86Abi3Adapter implements WorkbenchAdapter {
           return { ...use, buffer: bytes.slice(0) };
         }),
         media: { floppies, hardDisks },
+        ...(rawMode ? { nvramMode: PCX86_RAW_NVRAM_CODEC } : {}),
         ...(input.nvram ? { nvram: input.nvram } : {}),
       },
       (raw) => {
         const { nvramCodec } = z
-          .object({ nvramCodec: z.literal(PCX86_NVRAM_CODEC).optional() })
+          .object({ nvramCodec: z.enum([PCX86_NVRAM_CODEC, PCX86_RAW_NVRAM_CODEC]).optional() })
           .parse(raw);
         if (nvramCodec !== target?.codec) throw unexpected('NVRAM capability');
         validatePcx86Abi3Initialization(raw, {
@@ -562,18 +575,15 @@ export class PCx86Abi3Adapter implements WorkbenchAdapter {
     const paused = await this.command('stop', null, 'paused');
     try {
       return await this.transport.request('capture', null, async (raw) => {
-        const { exports, nvram } = z
+        const { exports, nvram, nvramError } = z
           .object({
             state: z.literal('disposed'),
             exports: z.array(captureExport).max(5),
-            nvram: browserNvramSchema.nullable().optional(),
+            nvram: z.unknown().optional(),
+            nvramError: z.unknown().optional(),
           })
           .parse(raw);
-        const target = browserNvramTarget(this.launch);
-        if (target) {
-          if (nvram === undefined) throw unexpected('complete NVRAM capture');
-          await verifyBrowserNvram(target, nvram);
-        } else if (nvram !== undefined) throw unexpected('NVRAM capability');
+        const target = browserActiveNvramTarget(this.launch);
         const disk = this.launch.media.hardDisk;
         const selected = disk?.slots[0]?.selected;
         const row = selected ? exports.at(-1) : undefined;
@@ -603,12 +613,49 @@ export class PCx86Abi3Adapter implements WorkbenchAdapter {
             this.launch.budgets.captureBytes
         )
           throw unexpected('complete captured media');
-        return {
+        const media = {
           busy: false as const,
           floppies,
           ...(row ? { image: row.bytes } : {}),
-          ...(nvram !== undefined ? { nvram } : {}),
         };
+        if (target?.codec === PCX86_RAW_NVRAM_CODEC) {
+          if (nvram === undefined) {
+            const reason = {
+              'nvram-checksum': 'The guest BIOS checksum is invalid.',
+              'nvram-topology': 'The guest NVRAM no longer matches the powered hardware.',
+              'nvram-invalid': 'The guest NVRAM bytes are invalid.',
+            };
+            const code = z
+              .enum(['nvram-checksum', 'nvram-topology', 'nvram-invalid'])
+              .safeParse(nvramError);
+            return {
+              ...media,
+              nvramError: code.success
+                ? reason[code.data]
+                : 'The runtime did not report a valid NVRAM capture.',
+            };
+          }
+          try {
+            if (nvramError !== undefined) throw unexpected('NVRAM capture and error');
+            const record = browserRawNvramSchema.parse(nvram);
+            await verifyWorkbenchNvram(target, record);
+            return { ...media, nvram: record };
+          } catch {
+            return { ...media, nvramError: 'The captured NVRAM could not be verified.' };
+          }
+        }
+        if (target) {
+          try {
+            if (nvramError !== undefined) throw unexpected('NVRAM capability');
+            const record = browserNvramSchema.nullable().parse(nvram);
+            await verifyWorkbenchNvram(target, record);
+            return { ...media, nvram: record };
+          } catch {
+            return { ...media, nvramError: 'The captured NVRAM could not be verified.' };
+          }
+        }
+        if (nvram !== undefined || nvramError !== undefined) throw unexpected('NVRAM capability');
+        return media;
       });
     } catch (error) {
       if (

@@ -2,7 +2,11 @@ import { z } from 'zod';
 import { sha256HexSchema } from './version.js';
 import { browserVmIdentitySchema, type BrowserVmIdentity } from './catalog.js';
 import { API_PREFIX } from './api.js';
-import { generatedNvramVideoSchema, PCX86_NVRAM_CODEC } from './browser-nvram.js';
+import {
+  generatedNvramVideoSchema,
+  generatedRawNvramSchema,
+  PCX86_NVRAM_CODEC,
+} from './browser-nvram.js';
 import { firmwareAssetId } from './firmware-library.js';
 import { generatedConstruction, hardwareRecipeReference } from './hardware-configuration.js';
 import {
@@ -226,6 +230,7 @@ const constructionBrowserLaunchBody = z.strictObject({
     nvramCodec: z.literal(PCX86_NVRAM_CODEC).optional(),
     generatedNvram: z.literal(true).optional(),
     generatedNvramVideo: generatedNvramVideoSchema.optional(),
+    generatedRawNvram: generatedRawNvramSchema.optional(),
     profile: z.strictObject({
       id: z.literal('pcx86-2.30-construction-abi3'),
       version: z.literal(1),

@@ -4,6 +4,7 @@ import effective from '../../../deploy/test/fixtures/pcx86-abi3/effective.exampl
 import definition from '../fixtures/pcx86-construction/ibm-pc-5150.json' with { type: 'json' };
 import protocol from '../src/pcx86-abi3-protocol.schema.json' with { type: 'json' };
 import { generatedConstruction } from '../src/hardware-configuration.js';
+import { PCX86_NVRAM_CODEC, PCX86_RAW_NVRAM_CODEC } from '../src/browser-nvram.js';
 import {
   pcx86Abi3Connection,
   preparePcx86Abi3Request,
@@ -15,6 +16,23 @@ import {
 const { session, release, profileSha256 } = wire.pairing;
 const identity = { session, release, profileSha256 };
 const reply = (result: unknown) => ({ id: 1, session, ok: true, result });
+const legacyRecord = {
+  codec: PCX86_NVRAM_CODEC,
+  biosSha256: 'a'.repeat(64),
+  definitionDigest: definition.digest,
+  value: 1,
+  sha256: 'b'.repeat(64),
+};
+const rawRecord = {
+  codec: PCX86_RAW_NVRAM_CODEC,
+  definitionDigest: definition.digest,
+  deviceModel: '5170',
+  biosSha256: legacyRecord.biosSha256,
+  definitionVersion: 2,
+  byteLength: 47,
+  payloadHex: '00'.repeat(47),
+  sha256: 'c'.repeat(64),
+};
 type PostInitializeCommand = Exclude<Pcx86Abi3Command, 'initialize'>;
 const postInitializePayloads: Record<PostInitializeCommand, unknown> = wire.postInitializePayloads;
 
@@ -70,6 +88,34 @@ describe('pinned ABI 3 wire validation', () => {
       ...old,
       buffer: new ArrayBuffer(bufferFixture ? old.decoded.bytes : 1),
     }));
+    for (const seed of [undefined, legacyRecord, rawRecord]) {
+      const payload = {
+        definition: generated,
+        firmware: raw,
+        media,
+        nvramMode: PCX86_RAW_NVRAM_CODEC,
+        ...(seed ? { nvram: seed } : {}),
+      };
+      expect(preparePcx86Abi3Request('initialize', 1, session, payload).data.payload).toEqual(
+        payload,
+      );
+    }
+    expect(() =>
+      preparePcx86Abi3Request('initialize', 1, session, {
+        definition: generated,
+        firmware: raw,
+        media,
+        nvram: rawRecord,
+      }),
+    ).toThrow(/initialize request/);
+    expect(() =>
+      preparePcx86Abi3Request('initialize', 1, session, {
+        definition,
+        firmware: v1Uses,
+        media,
+        nvramMode: PCX86_RAW_NVRAM_CODEC,
+      }),
+    ).toThrow(/initialize request/);
     expect(() =>
       preparePcx86Abi3Request('initialize', 1, session, {
         definition: generated,
@@ -77,6 +123,50 @@ describe('pinned ABI 3 wire validation', () => {
         media,
       }),
     ).toThrow(/initialize request/);
+  });
+
+  it('accepts raw capture and isolates an NVRAM refusal from verified terminal exports', () => {
+    const exports = [
+      {
+        controller: 'hdc',
+        id: 'disk',
+        chs: [1, 1, 1, 512],
+        slot: 0,
+        bytes: new ArrayBuffer(512),
+      },
+    ];
+    const media = { state: 'disposed', exports };
+    for (const payload of [
+      { ...media, nvram: null },
+      { ...media, nvram: rawRecord },
+      { ...media, nvramError: 'nvram-checksum' },
+    ])
+      expect(validatePcx86Abi3Reply('capture', 1, session, reply(payload))).toEqual({
+        ok: true,
+        result: payload,
+      });
+    const malformedResult = { ...media, nvram: { ...rawRecord, payloadHex: 'a5' } };
+    const malformed = reply(malformedResult);
+    expect(() => validatePcx86Abi3Reply('capture', 1, session, malformed)).toThrow(/capture reply/);
+    expect(validatePcx86Abi3Reply('capture', 1, session, malformed, true)).toEqual({
+      ok: true,
+      result: { ...media, nvramError: 'nvram-invalid' },
+    });
+    expect(() =>
+      validatePcx86Abi3Reply(
+        'capture',
+        1,
+        session,
+        reply({
+          ...malformedResult,
+          exports: [{ ...exports[0], bytes: [] }],
+        }),
+        true,
+      ),
+    ).toThrow(/capture reply/);
+    expect(() => validatePcx86Abi3Reply('capture', 2, session, malformed, true)).toThrow(
+      /Uncorrelated/,
+    );
   });
   it('accepts the exact connection, published request fixtures, and matching replies', () => {
     expect(pcx86Abi3Connection(identity)).toEqual(wire.pairing);

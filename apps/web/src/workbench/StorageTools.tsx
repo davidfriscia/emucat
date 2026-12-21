@@ -7,7 +7,7 @@ import { useAsync } from '../useAsync';
 import { driveLabels, geometryBytes, type DriveIndex } from './adapter';
 import type { CollectionMember, WorkbenchLibrary } from './library-media';
 import { mediaDigest, type LocalMediaRepository } from './local-media';
-import { nvramDigest, summarizeNvram } from './nvram';
+import { nvramChanged, resolveNvram, summarizeNvram } from './nvram';
 import {
   personalFormats,
   personalMember,
@@ -40,7 +40,7 @@ function NvramStorage({ guest }: { guest: Guest }) {
         <div className="wb-note">{nvramCapabilityLabel[guest.nvramCapability]}</div>
       </div>
     );
-  const { copy, sources } = nvram;
+  const { copy, sources, legacySources } = nvram;
   const ready = guest.state === 'Ready' && !guest.pending;
   const stopped = guest.state === 'Stopped' && !guest.pending;
   const labels = { local: 'Local', server: 'Server' } as const;
@@ -48,20 +48,30 @@ function NvramStorage({ guest }: { guest: Guest }) {
     const source = sources?.[key];
     return (
       !!copy &&
+      !copy.captureError &&
       source?.state !== 'disabled' &&
       (!!copy.attempts[key] ||
         (source?.state === 'verified' &&
-          (nvramDigest(source.current?.record) !== nvramDigest(copy.value) ||
-            !!copy.failures[key])))
+          (nvramChanged(source, copy.value, copy.reset) || !!copy.failures[key])))
     );
   }
   return (
     <div role="group" aria-label="NVRAM settings">
       <strong>NVRAM</strong>
       {nvram.dirty && <span> · Modified or save incomplete</span>}
+      {copy?.captureError && (
+        <div className="wb-note" role="status">
+          Not captured: {copy.captureError} Stored copies are unchanged. Restart to retry with the
+          previous seed, or explicitly Reset NVRAM.
+        </div>
+      )}
+      {!copy && sources && resolveNvram(sources, legacySources) === 'choose' && (
+        <div className="wb-note">Choose a verified source or Initial.</div>
+      )}
       {(['local', 'server'] as const).map((key) => {
         const source = sources?.[key];
         const summary = source && summarizeNvram(source);
+        const legacy = legacySources && summarizeNvram(legacySources[key]);
         return (
           <div className="wb-note" key={key}>
             {labels[key]}:{' '}
@@ -78,6 +88,20 @@ function NvramStorage({ guest }: { guest: Guest }) {
                     : sourceText(summary)}
             {copy?.conflicts[key] && ' · Divergent'}
             {copy?.failures[key] && ` · ${copy.failures[key]}`}
+            {legacy?.state === 'available' && (
+              <div>
+                Legacy seed · Revision {legacy.revision}
+                {summary?.state === 'absent' &&
+                  summary.revision &&
+                  ' · Not used automatically after saved Reset'}
+              </div>
+            )}
+            {legacy?.state === 'unavailable' && <div>Legacy seed · {sourceText(legacy)}</div>}
+            {legacy &&
+              copy?.legacyOrigin?.source === key &&
+              (legacy.state !== 'available' || legacy.revision !== copy.legacyOrigin.revision) && (
+                <div>The legacy seed changed or became unavailable after selection.</div>
+              )}
           </div>
         );
       })}
@@ -110,6 +134,15 @@ function NvramStorage({ guest }: { guest: Guest }) {
                   </button>
                 ),
             )}
+            {legacySources &&
+              (['local', 'server'] as const).map(
+                (key) =>
+                  summarizeNvram(legacySources[key]).state === 'available' && (
+                    <button key={`legacy-${key}`} onClick={() => nvram.choose(`legacy-${key}`)}>
+                      Start with {labels[key]} Legacy NVRAM
+                    </button>
+                  ),
+              )}
             <button
               onClick={() => {
                 if (window.confirm('Start with Initial NVRAM without replacing any stored copy?'))
@@ -143,7 +176,11 @@ function NvramStorage({ guest }: { guest: Guest }) {
               </button>
             )}
             <button
-              disabled={!stopped || !copy.value || Object.keys(copy.attempts).length > 0}
+              disabled={
+                !stopped ||
+                (!copy.value && !nvram.raw && !copy.captureError) ||
+                Object.keys(copy.attempts).length > 0
+              }
               onClick={nvram.reset}
             >
               Reset NVRAM

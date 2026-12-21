@@ -1,6 +1,9 @@
 import {
   browserNvramReceiptSchema,
   browserNvramSourceSchema,
+  browserRawNvramReceiptSchema,
+  browserRawNvramSourceSchema,
+  PCX86_RAW_NVRAM_CODEC,
   persistentReceiptSchema,
   persistentSaveReceiptSchema,
   persistentSourceSchema,
@@ -8,7 +11,7 @@ import {
   type PersistentMedia,
   type PersistentRevision,
   type PersistentSave,
-  type BrowserNvramSave,
+  type WorkbenchNvramSave,
 } from '@emucat/contracts';
 import {
   BROWSER_SCREENSHOT_MAX_BYTES,
@@ -522,15 +525,32 @@ function serverNvramPath(vm: BrowserVmIdentity, id: string) {
   return `${relative(browserVmApiPath(vm))}/nvram/${encodeURIComponent(id)}`;
 }
 
-export function discoverBrowserServerNvram(vm: BrowserVmIdentity, id: string, signal: AbortSignal) {
+export function discoverBrowserServerNvram(
+  vm: BrowserVmIdentity,
+  id: string,
+  signal: AbortSignal,
+  raw = false,
+) {
+  if (raw)
+    return requestJson(`${serverNvramPath(vm, id)}/raw`, browserRawNvramSourceSchema, { signal });
   return requestJson(serverNvramPath(vm, id), browserNvramSourceSchema, { signal });
 }
 
 export function saveBrowserServerNvram(
   vm: BrowserVmIdentity,
-  save: BrowserNvramSave,
+  save: WorkbenchNvramSave,
   signal: AbortSignal,
 ) {
+  if (save.target.codec === PCX86_RAW_NVRAM_CODEC)
+    return requestJson(
+      `${serverNvramPath(vm, save.target.vmId)}/raw`,
+      browserRawNvramReceiptSchema,
+      {
+        method: 'PUT',
+        body: save,
+        signal,
+      },
+    );
   return requestJson(serverNvramPath(vm, save.target.vmId), browserNvramReceiptSchema, {
     method: 'PUT',
     body: save,

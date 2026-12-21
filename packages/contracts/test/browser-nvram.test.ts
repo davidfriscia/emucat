@@ -2,8 +2,16 @@ import { expect, it } from 'vitest';
 import {
   browserNvramCapability,
   browserNvramTarget,
+  browserActiveNvramTarget,
+  browserRawNvramSchema,
+  browserRawNvramTarget,
+  generatedRawNvramSchema,
   generatedNvramVideoSchema,
   PCX86_NVRAM_CODEC,
+  PCX86_RAW_NVRAM_CODEC,
+  verifyWorkbenchNvram,
+  type BrowserRawNvram,
+  type BrowserRawNvramTarget,
 } from '../src/browser-nvram.js';
 
 const ibmBios = '872febf7d7034bfadf72ed1936e06600eca72456b9ded41d15b7a284de20337d';
@@ -131,4 +139,130 @@ it('refuses ambiguous manifest advertisements for one video model', () => {
       { model: 'ega', optionRomSha256: digest },
     ]).success,
   ).toBe(false);
+});
+
+it('requires a verified v2 identity and an exact effective primary disk or no HDC', () => {
+  const hardware = machine('ega');
+  const binding = { definitionDigest: digest, biosSha256: ibmBios, deviceModel: '5170' } as const;
+  const launch = {
+    ...hardware,
+    media: { hardDisk: null },
+    runtime: {
+      ...hardware.runtime,
+      generatedRawNvram: generatedRawNvramSchema.parse({
+        codec: PCX86_RAW_NVRAM_CODEC,
+        bindings: [binding],
+      }),
+    },
+  };
+  expect(browserRawNvramTarget(launch)).toEqual({
+    diskAttached: false,
+    target: { vmId, ...binding, definitionVersion: 2, codec: PCX86_RAW_NVRAM_CODEC },
+  });
+  expect(
+    browserActiveNvramTarget({ ...launch, definition: { ...launch.definition, digest: romHash } })
+      ?.codec,
+  ).toBe(PCX86_NVRAM_CODEC);
+  expect(
+    browserRawNvramTarget({ ...launch, definition: { ...launch.definition, version: 1 } }),
+  ).toBeNull();
+  expect(
+    browserRawNvramTarget({
+      ...launch,
+      firmware: launch.firmware.map((part) =>
+        part.role === 'bios' ? { ...part, consumer: 'wrong-rom' } : part,
+      ),
+    }),
+  ).toBeNull();
+  const chs: [number, number, number, 512] = [615, 4, 17, 512];
+  const hdc: Extract<Hardware['definition']['components'][number], { type: 'hdc' }> = {
+    id: 'hdc',
+    type: 'hdc',
+    model: 'AT',
+    table: 'AT',
+    interface: 'at-pio',
+    slots: [
+      {
+        index: 0,
+        selection: 'vm-specific',
+        empty: 'no-medium',
+        constraint: { type: 2, chs },
+      },
+    ],
+  };
+  const withHdc = {
+    ...launch,
+    definition: {
+      ...launch.definition,
+      components: [...launch.definition.components, hdc],
+    },
+  };
+  const selected = { driveType: 2, chs, readOnly: false };
+  const hardDisk = { controller: 'hdc', model: 'AT', table: 'AT', interface: 'at-pio' };
+  expect(browserRawNvramTarget(withHdc)).toBeNull();
+  for (const slots of [
+    [{ index: 0, selected: null }],
+    [{ index: 1, selected }],
+    [
+      { index: 0, selected },
+      { index: 1, selected },
+    ],
+    [{ index: 0, selected: { ...selected, chs: [614, 4, 17, 512] } }],
+  ])
+    expect(
+      browserRawNvramTarget({ ...withHdc, media: { hardDisk: { ...hardDisk, slots } } }),
+    ).toBeNull();
+  expect(
+    browserRawNvramTarget({
+      ...withHdc,
+      media: { hardDisk: { ...hardDisk, slots: [{ index: 0, selected }] } },
+    })?.diskAttached,
+  ).toBe(true);
+
+  expect(
+    generatedRawNvramSchema.safeParse({
+      ...launch.runtime.generatedRawNvram,
+      bindings: [binding, binding],
+    }).success,
+  ).toBe(false);
+  expect(
+    generatedRawNvramSchema.safeParse({ ...launch.runtime.generatedRawNvram, bindings: [] })
+      .success,
+  ).toBe(false);
+});
+
+it('verifies the cross-platform 47-byte record and rejects malformed, mismatched and bad-checksum records', async () => {
+  const identity = {
+    definitionVersion: 2,
+    definitionDigest: digest,
+    biosSha256: '834ce0ae3865e1be69c81eaedf32e7d663b4927c29dcea38748659bf15da4d43',
+    deviceModel: 'deskpro386',
+    codec: PCX86_RAW_NVRAM_CODEC,
+  } as const;
+  const target: BrowserRawNvramTarget = { ...identity, vmId };
+  const record: BrowserRawNvram = {
+    ...identity,
+    byteLength: 47,
+    payloadHex: '00'.repeat(46) + 'a5',
+    sha256: 'ab9a94055014e135176a0750ed4299184faef2c1e75e945f179714729e5570ee',
+  };
+  await expect(verifyWorkbenchNvram(target, record)).resolves.toBeUndefined();
+  for (const invalid of [
+    { ...record, payloadHex: record.payloadHex.toUpperCase() },
+    { ...record, payloadHex: `${record.payloadHex}\n` },
+    { ...record, payloadHex: record.payloadHex.slice(2) },
+    { ...record, byteLength: 48 },
+    { ...record, offsets: [] },
+    { ...record, definitionVersion: 1 },
+  ])
+    expect(browserRawNvramSchema.safeParse(invalid).success).toBe(false);
+  await expect(
+    verifyWorkbenchNvram(target, { ...record, payloadHex: `01${record.payloadHex.slice(2)}` }),
+  ).rejects.toThrow('BIOS checksum');
+  await expect(
+    verifyWorkbenchNvram(target, { ...record, payloadHex: `00${record.payloadHex.slice(0, -2)}` }),
+  ).rejects.toThrow('SHA-256');
+  await expect(
+    verifyWorkbenchNvram(target, { ...record, definitionDigest: romHash }),
+  ).rejects.toThrow('device, definition and BIOS');
 });

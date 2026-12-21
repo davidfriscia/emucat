@@ -27,6 +27,7 @@ function matches(value, schema) {
           'items',
           'minItems',
           'maxItems',
+          'uniqueItems',
           'minimum',
           'maximum',
           'pattern',
@@ -73,7 +74,8 @@ function matches(value, schema) {
         Array.isArray(value) &&
         value.length >= schema.minItems &&
         value.length <= schema.maxItems &&
-        value.every((entry) => matches(entry, schema.items))
+        value.every((entry) => matches(entry, schema.items)) &&
+        (!schema.uniqueItems || new Set(value.map(canonical)).size === value.length)
       );
     case 'integer':
       return Number.isSafeInteger(value) && value >= schema.minimum && value <= schema.maximum;
@@ -135,6 +137,9 @@ export function abi3ManifestIdentity(manifest, pin, preview) {
     !isDeepStrictEqual(manifest.constructionVersions, pin.constructionVersions) ||
     (manifest.generatedNvram === true &&
       (!manifest.nvramCodec || !pin.constructionVersions.includes(2))) ||
+    (manifest.generatedRawNvram &&
+      new Set(manifest.generatedRawNvram.bindings.map(({ definitionDigest }) => definitionDigest))
+        .size !== manifest.generatedRawNvram.bindings.length) ||
     manifest.buildMode !== (preview ? 'integration-preview' : 'production') ||
     manifest.toolchain.platform !== (preview ? 'linux-x64' : 'win32-x64')
   )

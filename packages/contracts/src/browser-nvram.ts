@@ -39,6 +39,73 @@ export type BrowserNvramSave = z.infer<typeof browserNvramSaveSchema>;
 export type BrowserNvramReceipt = z.infer<typeof browserNvramReceiptSchema>;
 export type BrowserNvramRevision = z.infer<typeof browserNvramRevisionSchema>;
 
+export const PCX86_RAW_NVRAM_CODEC = 'pcx86-at-cmos-ram-v1';
+export const PCX86_RAW_NVRAM_BYTES = 47;
+const rawBinding = {
+  deviceModel: z.enum(['5170', 'deskpro386']),
+  definitionDigest: digest.length(64),
+  biosSha256: digest.length(64),
+};
+const rawIdentity = {
+  codec: z.literal(PCX86_RAW_NVRAM_CODEC),
+  ...rawBinding,
+  definitionVersion: z.literal(2),
+};
+export const generatedRawNvramSchema = z.strictObject({
+  codec: rawIdentity.codec,
+  bindings: z
+    .array(z.strictObject(rawBinding))
+    .min(1)
+    .max(32)
+    .refine(
+      (bindings) => new Set(bindings.map((item) => item.definitionDigest)).size === bindings.length,
+    ),
+});
+export const browserRawNvramSchema = z.strictObject({
+  ...rawIdentity,
+  byteLength: z.literal(PCX86_RAW_NVRAM_BYTES),
+  payloadHex: z
+    .string()
+    .length(94)
+    .regex(/^[0-9a-f]{94}$/),
+  sha256: digest.length(64),
+});
+export const browserRawNvramTargetSchema = z.strictObject({ ...rawIdentity, vmId: z.uuid() });
+export const browserRawNvramRevisionSchema = browserNvramRevisionSchema.extend({
+  target: browserRawNvramTargetSchema,
+  record: browserRawNvramSchema.nullable(),
+});
+export const browserRawNvramSaveSchema = browserNvramSaveSchema.extend({
+  target: browserRawNvramTargetSchema,
+  record: browserRawNvramSchema.nullable(),
+});
+export const browserRawNvramReceiptSchema = browserRawNvramRevisionSchema.extend({
+  attempt: z.uuid(),
+});
+export const browserRawNvramSourceSchema = z.strictObject({
+  current: browserRawNvramRevisionSchema.nullable(),
+});
+export const workbenchNvramSaveSchema = z.union([
+  browserNvramSaveSchema,
+  browserRawNvramSaveSchema,
+]);
+export const workbenchNvramRevisionSchema = z.union([
+  browserNvramRevisionSchema,
+  browserRawNvramRevisionSchema,
+]);
+export const workbenchNvramReceiptSchema = z.union([
+  browserNvramReceiptSchema,
+  browserRawNvramReceiptSchema,
+]);
+export type BrowserRawNvram = z.infer<typeof browserRawNvramSchema>;
+export type BrowserRawNvramTarget = z.infer<typeof browserRawNvramTargetSchema>;
+export type BrowserRawNvramSave = z.infer<typeof browserRawNvramSaveSchema>;
+export type WorkbenchNvram = BrowserNvram | BrowserRawNvram;
+export type WorkbenchNvramTarget = BrowserNvramTarget | BrowserRawNvramTarget;
+export type WorkbenchNvramSave = z.infer<typeof workbenchNvramSaveSchema>;
+export type WorkbenchNvramRevision = z.infer<typeof workbenchNvramRevisionSchema>;
+export type WorkbenchNvramReceipt = z.infer<typeof workbenchNvramReceiptSchema>;
+
 const reviewed = {
   b9dab88ea3768d788dbac6feaa95b29f1610291742b0fc7e8fdcab99cdb46b2f: {
     chipset: 'deskpro386',
@@ -80,6 +147,7 @@ type NvramHardware = {
     nvramCodec?: typeof PCX86_NVRAM_CODEC | undefined;
     generatedNvram?: true | undefined;
     generatedNvramVideo?: z.infer<typeof generatedNvramVideoSchema> | undefined;
+    generatedRawNvram?: z.infer<typeof generatedRawNvramSchema> | undefined;
   };
   definition: { version: 1 | 2; digest: string; components: Pcx86Graph['components'] };
   firmware: readonly ({
@@ -88,6 +156,105 @@ type NvramHardware = {
     decoded: { sha256: string };
   } & ({ id: string } | { use: string }))[];
 };
+
+type NvramLaunch = NvramHardware & {
+  storageIdentity?: { vmId: string } | undefined;
+  media?: {
+    hardDisk: {
+      controller: string;
+      model: string;
+      table: string;
+      interface: string;
+      slots: readonly {
+        index: number;
+        selected: { chs: readonly number[]; driveType: number; readOnly: boolean } | null;
+      }[];
+    } | null;
+  };
+};
+
+function rawNvramBinding({ runtime, definition, firmware, media }: NvramLaunch) {
+  if (
+    definition.version !== 2 ||
+    !media ||
+    runtime.generatedRawNvram?.codec !== PCX86_RAW_NVRAM_CODEC
+  )
+    return null;
+  const { components } = definition;
+  const chipsets = components.filter(({ type }) => type === 'chipset');
+  const bios = firmware.filter(({ role }) => role === 'bios');
+  const system = components.filter((part) => part.type === 'rom' && part.role === 'bios');
+  const [chipset] = chipsets;
+  const [descriptor] = bios;
+  const [rom] = system;
+  if (
+    chipsets.length !== 1 ||
+    chipset?.type !== 'chipset' ||
+    bios.length !== 1 ||
+    !descriptor ||
+    system.length !== 1 ||
+    rom?.type !== 'rom' ||
+    descriptor.consumer !== rom.id ||
+    ('use' in descriptor ? descriptor.use : descriptor.id) !== rom.firmware ||
+    components.some(({ type }) => type === 'atapi')
+  )
+    return null;
+  const binding = runtime.generatedRawNvram.bindings.find(
+    (route) =>
+      route.definitionDigest === definition.digest &&
+      route.deviceModel === chipset.model &&
+      route.biosSha256 === descriptor.decoded.sha256,
+  );
+  if (!binding) return null;
+  const controllers = components.filter((part) => part.type === 'hdc');
+  const disk = media.hardDisk;
+  if (!controllers.length && disk === null) return { binding, diskAttached: false };
+  const [controller] = controllers;
+  if (
+    controllers.length !== 1 ||
+    !controller ||
+    !disk ||
+    controller.model !== 'AT' ||
+    controller.interface !== 'at-pio' ||
+    controller.slots.some(({ index, constraint }) => index !== 0 && constraint !== null) ||
+    disk.controller !== controller.id ||
+    disk.model !== controller.model ||
+    disk.table !== controller.table ||
+    disk.interface !== controller.interface
+  )
+    return null;
+  const primary = controller.slots.find(({ index }) => index === 0)?.constraint;
+  const selected = disk.slots.filter((slot) => slot.selected !== null);
+  const [slot] = selected;
+  if (
+    !primary ||
+    selected.length !== 1 ||
+    slot?.index !== 0 ||
+    !slot.selected ||
+    slot.selected.readOnly ||
+    slot.selected.driveType !== primary.type ||
+    !primary.chs.every((part, index) => part === slot.selected?.chs[index]) ||
+    slot.selected.chs.length !== primary.chs.length
+  )
+    return null;
+  return { binding, diskAttached: true };
+}
+
+export function browserRawNvramTarget(launch: NvramLaunch) {
+  const match = rawNvramBinding(launch);
+  if (!match || !launch.storageIdentity) return null;
+  const target: BrowserRawNvramTarget = {
+    ...match.binding,
+    definitionVersion: 2,
+    codec: PCX86_RAW_NVRAM_CODEC,
+    vmId: launch.storageIdentity.vmId,
+  };
+  return { target, diskAttached: match.diskAttached };
+}
+
+export function browserActiveNvramTarget(launch: NvramLaunch) {
+  return browserRawNvramTarget(launch)?.target ?? browserNvramTarget(launch);
+}
 
 function admitsIbmOptionRom({ definition, firmware, runtime }: NvramHardware) {
   const displays = definition.components.filter((part) => part.type === 'video');
@@ -158,9 +325,9 @@ function nvramBios({ runtime, definition, firmware }: NvramHardware) {
   return null;
 }
 
-export function browserNvramCapability(hardware: NvramHardware | null): NvramCapability {
+export function browserNvramCapability(hardware: NvramLaunch | null): NvramCapability {
   if (!hardware) return 'unresolved';
-  if (nvramBios(hardware)) return 'supported';
+  if (rawNvramBinding(hardware) || nvramBios(hardware)) return 'supported';
   const { definition, firmware, runtime } = hardware;
   const chipset = definition.components.find((part) => part.type === 'chipset');
   if (!chipset) return 'unresolved';
@@ -192,13 +359,15 @@ export function browserNvramTarget(
   };
 }
 
-export function sameNvramTarget(a: BrowserNvramTarget, b: BrowserNvramTarget) {
+export function sameNvramTarget(a: WorkbenchNvramTarget, b: WorkbenchNvramTarget) {
   return (
     a.vmId === b.vmId &&
     a.codec === b.codec &&
     a.definitionDigest === b.definitionDigest &&
     a.definitionVersion === b.definitionVersion &&
-    a.biosSha256 === b.biosSha256
+    a.biosSha256 === b.biosSha256 &&
+    (a.codec !== PCX86_RAW_NVRAM_CODEC ||
+      (b.codec === PCX86_RAW_NVRAM_CODEC && a.deviceModel === b.deviceModel))
   );
 }
 
@@ -220,8 +389,46 @@ export function nvramDigestInput(target: BrowserNvramTarget, record: BrowserNvra
 }
 
 export async function verifyBrowserNvram(target: BrowserNvramTarget, record: BrowserNvram | null) {
+  return verifyWorkbenchNvram(target, record);
+}
+
+export function rawNvramDigestInput(target: BrowserRawNvramTarget, record: BrowserRawNvram) {
+  const parsed = browserRawNvramSchema.parse(record);
+  if (!sameNvramTarget(target, { ...parsed, vmId: target.vmId }))
+    throw new Error('Raw NVRAM does not match the device, definition and BIOS.');
+  return JSON.stringify([
+    parsed.codec,
+    parsed.deviceModel,
+    parsed.definitionVersion,
+    parsed.definitionDigest,
+    parsed.biosSha256,
+    parsed.byteLength,
+    parsed.payloadHex,
+  ]);
+}
+
+export function workbenchNvramDigestInput(target: WorkbenchNvramTarget, record: WorkbenchNvram) {
+  if (target.codec === PCX86_NVRAM_CODEC && record.codec === PCX86_NVRAM_CODEC)
+    return nvramDigestInput(target, record);
+  if (target.codec === PCX86_RAW_NVRAM_CODEC && record.codec === PCX86_RAW_NVRAM_CODEC) {
+    const input = rawNvramDigestInput(target, record);
+    // Both reviewed BIOSes store the sum of indices 0x10..0x2d in bytes 0x2e/0x2f.
+    let sum = 0;
+    for (let i = 0; i < 30; i++)
+      sum += Number.parseInt(record.payloadHex.slice(i * 2, i * 2 + 2), 16);
+    if (sum !== Number.parseInt(record.payloadHex.slice(60, 64), 16))
+      throw new Error('Raw NVRAM did not pass the BIOS checksum.');
+    return input;
+  }
+  throw new Error('NVRAM does not match the target codec.');
+}
+
+export async function verifyWorkbenchNvram(
+  target: WorkbenchNvramTarget,
+  record: WorkbenchNvram | null,
+) {
   if (!record) return;
-  const bytes = new TextEncoder().encode(nvramDigestInput(target, record));
+  const bytes = new TextEncoder().encode(workbenchNvramDigestInput(target, record));
   const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
   const actual = Array.from(hash, (byte) => byte.toString(16).padStart(2, '0')).join('');
   if (actual !== record.sha256) throw new Error('NVRAM did not pass SHA-256 verification.');

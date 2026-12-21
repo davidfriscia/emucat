@@ -7,6 +7,8 @@ import {
   browserAssetSchema,
   browserNvramSaveSchema,
   browserNvramTarget,
+  browserRawNvramSaveSchema,
+  browserRawNvramTarget,
   constructionBrowserLaunchSchema,
   dynamicBrowserAssetSchema,
   dynamicBrowserLaunchSchema,
@@ -17,7 +19,7 @@ import {
   browserVmIdentitySchema,
   sha256HexSchema,
   type BrowserVmIdentity,
-  type BrowserNvramSave,
+  type WorkbenchNvramSave,
   type BrowserWorkbenchLaunch,
   type ConstructionBrowserLaunch,
   type MediaUploadResponse,
@@ -437,37 +439,56 @@ export function registerBrowserWorkbenchRoutes(
         const params = browserVmIdentitySchema.extend({ id: z.uuid() });
         type Params = z.infer<typeof params>;
         const path = '/vms/:emulatorType/:vmName/nvram/:id';
-        const authorizeNvram = async (request: FastifyRequest<{ Params: Params }>) => {
+        const authorizeNvram = async (
+          request: FastifyRequest<{ Params: Params }>,
+          raw: boolean,
+        ) => {
           const launch = await buildLaunch(request, request.params, false);
-          const target = 'kind' in launch ? browserNvramTarget(launch) : null;
-          if (!target || target.vmId !== request.params.id)
-            throw new ApiError(404, 'persistent_media_not_found', 'Server NVRAM was not found');
-          return target;
+          if ('kind' in launch) {
+            const authorized = raw
+              ? browserRawNvramTarget(launch)
+              : {
+                  target: browserNvramTarget(launch),
+                  diskAttached:
+                    launch.definition.version === 2
+                      ? Boolean(
+                          launch.media.hardDisk?.slots.find((slot) => slot.index === 0)?.selected,
+                        )
+                      : undefined,
+                };
+            if (authorized?.target?.vmId === request.params.id)
+              return { target: authorized.target, diskAttached: authorized.diskAttached };
+          }
+          throw new ApiError(404, 'persistent_media_not_found', 'Server NVRAM was not found');
         };
-        api.get<{ Params: Params }>(
-          path,
-          { onRequest: privateRead, schema: { params } },
-          (request) => {
-            const owner = sessionOf(request).user.id;
-            return store.bounded(owner, async () => ({
-              current: await nvram.current(owner, await authorizeNvram(request)),
-            }));
-          },
-        );
-        api.put<{ Params: Params; Body: BrowserNvramSave }>(
-          path,
-          {
-            bodyLimit: 1024,
-            onRequest: privateRead,
-            schema: { params, body: browserNvramSaveSchema },
-          },
-          (request) => {
-            const owner = sessionOf(request).user.id;
-            return store.bounded(owner, async () =>
-              nvram.save(owner, await authorizeNvram(request), request.body),
-            );
-          },
-        );
+        for (const raw of [false, true]) {
+          const url = raw ? `${path}/raw` : path;
+          api.get<{ Params: Params }>(
+            url,
+            { onRequest: privateRead, schema: { params } },
+            (request) => {
+              const owner = sessionOf(request).user.id;
+              return store.bounded(owner, async () => ({
+                current: await nvram.current(owner, (await authorizeNvram(request, raw)).target),
+              }));
+            },
+          );
+          api.put<{ Params: Params; Body: WorkbenchNvramSave }>(
+            url,
+            {
+              bodyLimit: 1024,
+              onRequest: privateRead,
+              schema: { params, body: raw ? browserRawNvramSaveSchema : browserNvramSaveSchema },
+            },
+            (request) => {
+              const owner = sessionOf(request).user.id;
+              return store.bounded(owner, async () => {
+                const { target, diskAttached } = await authorizeNvram(request, raw);
+                return nvram.save(owner, request.params, target, request.body, diskAttached);
+              });
+            },
+          );
+        }
       }
       api.get<{ Params: BrowserVmIdentity }>(
         '/vms/:emulatorType/:vmName/launch',

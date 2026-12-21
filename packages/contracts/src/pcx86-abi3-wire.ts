@@ -183,12 +183,28 @@ export function validatePcx86Abi3Reply(
   id: number,
   session: string,
   value: unknown,
+  acceptMediaOnRawNvramError = false,
 ): { ok: true; result: unknown } | { ok: false; error: Pcx86Abi3Refusal } {
   if (!isPcx86Abi3Record(value) || value.id !== id || value.session !== session)
     throw new Error('Uncorrelated ABI 3 reply');
   if (value.ok === true && matches(value, commands[command].response)) {
     binaries(value.result, new Set());
     return { ok: true, result: value.result };
+  }
+  if (
+    command === 'capture' &&
+    acceptMediaOnRawNvramError &&
+    value.ok === true &&
+    isPcx86Abi3Record(value.result)
+  ) {
+    // Validate the same envelope and media after removing only the failed NVRAM fields.
+    const result = { ...value.result };
+    delete result.nvram;
+    delete result.nvramError;
+    if (matches({ ...value, result }, commands.capture.response)) {
+      binaries(result, new Set());
+      return { ok: true, result: { ...result, nvramError: 'nvram-invalid' } };
+    }
   }
   const error = value.error;
   if (

@@ -1,5 +1,5 @@
 import type {
-  BrowserNvram,
+  WorkbenchNvram,
   BrowserFloppyCapacity,
   AnyConstructionBrowserLaunch,
   Pcx86FirmwareRole,
@@ -105,7 +105,7 @@ export type ConstructionMachineInput = {
   construction: AnyConstructionBrowserLaunch;
   firmware: ReadonlyMap<string, ArrayBuffer>;
   disk?: ArrayBuffer;
-  nvram?: BrowserNvram;
+  nvram?: WorkbenchNvram;
   bays: readonly (Floppy | null)[];
 };
 export type MachineInput = LegacyMachineInput | ConstructionMachineInput;
@@ -138,7 +138,8 @@ export interface WorkbenchAdapter {
         busy: false;
         image?: ArrayBuffer;
         floppies?: readonly FloppyExport[];
-        nvram?: BrowserNvram | null;
+        nvram?: WorkbenchNvram | null;
+        nvramError?: string;
       }
   >;
   selectDisplay?(id: string): Promise<WorkbenchStatus>;

@@ -8,9 +8,13 @@ import {
   BROWSER_PERSISTENT_IMAGE_BYTES,
   browserFloppyShapes,
   PCX86_NVRAM_CODEC,
+  PCX86_RAW_NVRAM_CODEC,
   nvramDigestInput,
+  rawNvramDigestInput,
   type BrowserNvram,
   type BrowserNvramTarget,
+  type BrowserRawNvram,
+  type BrowserRawNvramTarget,
   canonicalPcx86Json,
   persistentHardDiskBinding,
   browserWorkbenchLaunchSchema,
@@ -118,26 +122,33 @@ it('keeps only the current battery record, arbitrates saves and prevents reset r
   const record: BrowserNvram = { codec, definitionDigest, biosSha256, value: 1, sha256: '' };
   record.sha256 = sha256(nvramDigestInput(target, record));
   const store = new BrowserNvramStore(context.pool);
+  const identity = { emulatorType: 'pcjs', vmName: BROWSER_FIXTURE_NAME } as const;
   expect(await store.current(vm.owner, target)).toBeNull();
   expect((await owner.get(`${browserVm}/nvram/${vm.id}`)).statusCode).toBe(404);
   expect((await other.get(`${browserVm}/nvram/${vm.id}`)).statusCode).toBe(404);
+  expect((await anonymous.get(`${browserVm}/nvram/${vm.id}/raw`)).statusCode).toBe(401);
+  expect((await other.get(`${browserVm}/nvram/${vm.id}/raw`)).statusCode).toBe(404);
   const first = { target, attempt: randomUUID(), expected: null, record };
   const alternatives = await Promise.allSettled([
-    store.save(vm.owner, target, first),
-    store.save(vm.owner, target, { ...first, attempt: randomUUID() }),
+    store.save(vm.owner, identity, target, first),
+    store.save(vm.owner, identity, target, { ...first, attempt: randomUUID() }),
   ]);
   expect(alternatives.filter(({ status }) => status === 'fulfilled')).toHaveLength(1);
   const winner = alternatives.find((entry) => entry.status === 'fulfilled')!.value;
-  expect(await store.save(vm.owner, target, { ...first, attempt: winner.attempt })).toEqual(winner);
+  expect(
+    await store.save(vm.owner, identity, target, { ...first, attempt: winner.attempt }),
+  ).toEqual(winner);
   expect(await store.current(randomUUID(), target)).toBeNull();
-  await expect(store.save(randomUUID(), target, first)).rejects.toMatchObject({ statusCode: 404 });
+  await expect(store.save(randomUUID(), identity, target, first)).rejects.toMatchObject({
+    statusCode: 404,
+  });
   await expect(
-    store.save(vm.owner, target, {
+    store.save(vm.owner, identity, target, {
       ...first,
       target: { ...target, vmId: randomUUID() },
     }),
   ).rejects.toMatchObject({ statusCode: 422 });
-  const reset = await store.save(vm.owner, target, {
+  const reset = await store.save(vm.owner, identity, target, {
     target,
     attempt: randomUUID(),
     expected: winner.revision,
@@ -149,57 +160,183 @@ it('keeps only the current battery record, arbitrates saves and prevents reset r
     record: null,
   });
   await expect(
-    store.save(vm.owner, target, {
+    store.save(vm.owner, identity, target, {
       ...first,
       attempt: randomUUID(),
       expected: winner.revision,
     }),
   ).rejects.toMatchObject({ statusCode: 412 });
-  const restored = await store.save(vm.owner, target, {
+  const restored = await store.save(vm.owner, identity, target, {
     ...first,
     attempt: randomUUID(),
     expected: reset.revision,
   });
-  const generated: BrowserNvramTarget = {
-    ...target,
-    definitionVersion: 2,
-    definitionDigest: 'a'.repeat(64),
-  };
-  const secondDefinition: BrowserNvramTarget = {
-    ...generated,
-    definitionDigest: 'b'.repeat(64),
-  };
-  const generatedRecord = { ...record, definitionDigest: generated.definitionDigest };
-  generatedRecord.sha256 = sha256(nvramDigestInput(generated, generatedRecord));
-  const saved = await store.save(vm.owner, generated, {
-    target: generated,
-    attempt: winner.attempt,
-    expected: null,
-    record: generatedRecord,
-  });
-  expect((await store.current(vm.owner, target))?.revision).toBe(restored.revision);
-  expect(await store.current(vm.owner, secondDefinition)).toBeNull();
-  await expect(
-    store.save(vm.owner, secondDefinition, {
-      target: secondDefinition,
-      attempt: randomUUID(),
-      expected: null,
-      record: generatedRecord,
-    }),
-  ).rejects.toMatchObject({ statusCode: 422 });
-  expect((await store.current(vm.owner, generated))?.revision).toBe(saved.revision);
   await context.pool.execute(
     'UPDATE browser_nvram SET record = JSON_SET(record, "$.sha256", ?) WHERE vm_id = ? AND definition_digest = UNHEX(?)',
     ['0'.repeat(64), vm.id, target.definitionDigest],
   );
   await expect(store.current(vm.owner, target)).rejects.toMatchObject({ statusCode: 503 });
   await expect(
-    store.save(vm.owner, target, {
+    store.save(vm.owner, identity, target, {
       ...first,
       attempt: randomUUID(),
       expected: restored.revision,
     }),
   ).rejects.toMatchObject({ statusCode: 503 });
+});
+
+it('keeps populated v2 codecs independent and locks the active attachment before replay or CAS', async () => {
+  const [[ownerRow]] = await context.pool.execute<(RowDataPacket & { owner: string })[]>(
+    'SELECT owner_user_id AS owner FROM browser_vms WHERE vm_name = ?',
+    [BROWSER_FIXTURE_NAME],
+  );
+  if (!ownerRow) throw new Error('Browser VM fixture is missing');
+  const { owner: ownerId } = ownerRow;
+  const vmName = 'Generated NVRAM lock fixture';
+  const vm = { emulatorType: 'pcjs', vmName } as const;
+  const vmId = randomUUID();
+  const definitionDigest = sha256('generated definition');
+  const replacement = sha256('different generated definition');
+  const biosSha256 = '834ce0ae3865e1be69c81eaedf32e7d663b4927c29dcea38748659bf15da4d43';
+  await context.pool.execute(
+    "INSERT INTO virtual_machines (emulator_type, vm_name, execution_model) VALUES ('pcjs', ?, 'browser')",
+    [vmName],
+  );
+  await context.pool.execute(
+    "INSERT INTO browser_vms (emulator_type, vm_name, storage_id, owner_user_id) VALUES ('pcjs', ?, ?, ?)",
+    [vmName, vmId, ownerId],
+  );
+  await context.pool.execute(
+    "INSERT INTO browser_generated_definitions VALUES (?, '{}'), (?, '{}')",
+    [definitionDigest, replacement],
+  );
+  await context.pool.execute(
+    `INSERT INTO browser_generated_vm_bindings
+       (emulator_type, vm_name, definition_digest, title, blank_disk, creation_sha256)
+       VALUES ('pcjs', ?, ?, ?, TRUE, ?)`,
+    [vmName, definitionDigest, vmName, sha256(vmName)],
+  );
+  const store = new BrowserNvramStore(context.pool);
+  const attempt = randomUUID();
+  const legacy: BrowserNvramTarget = {
+    vmId,
+    codec: PCX86_NVRAM_CODEC,
+    definitionDigest,
+    biosSha256,
+    definitionVersion: 2,
+  };
+  const old: BrowserNvram = {
+    codec: legacy.codec,
+    definitionDigest,
+    biosSha256,
+    value: 1,
+    sha256: '',
+  };
+  old.sha256 = sha256(nvramDigestInput(legacy, old));
+  const legacySave = { target: legacy, expected: null, attempt, record: old };
+  const legacyReceipt = await store.save(ownerId, vm, legacy, legacySave, true);
+
+  const identity = {
+    codec: PCX86_RAW_NVRAM_CODEC,
+    deviceModel: 'deskpro386',
+    definitionVersion: 2,
+    definitionDigest,
+    biosSha256,
+  } as const;
+  const target: BrowserRawNvramTarget = { ...identity, vmId };
+  const record: BrowserRawNvram = {
+    ...identity,
+    byteLength: 47,
+    payloadHex: '00'.repeat(46) + 'a5',
+    sha256: '0'.repeat(64),
+  };
+  record.sha256 = sha256(rawNvramDigestInput(target, record));
+  const input = { target, record, attempt, expected: null };
+  const first = await store.save(ownerId, vm, target, input, true);
+  expect(await store.save(ownerId, vm, target, input, true)).toEqual(first);
+  expect(await store.current(randomUUID(), target)).toBeNull();
+  const [[lengths]] = await context.pool.execute<
+    (RowDataPacket & { targetBytes: number; recordBytes: number; receiptBytes: number })[]
+  >(
+    `SELECT OCTET_LENGTH(n.target) AS targetBytes, OCTET_LENGTH(n.record) AS recordBytes,
+            OCTET_LENGTH(r.receipt) AS receiptBytes
+       FROM browser_nvram n JOIN browser_nvram_receipts r USING (vm_id, definition_digest, codec)
+       WHERE n.vm_id = ? AND n.codec = ?`,
+    [vmId, target.codec],
+  );
+  expect(lengths).toMatchObject({ targetBytes: 293, recordBytes: 449, receiptBytes: 862 });
+
+  const db = await context.pool.getConnection();
+  try {
+    await db.beginTransaction();
+    await db.execute(
+      'SELECT storage_id AS id FROM browser_vms WHERE emulator_type = ? AND vm_name = ? AND owner_user_id = ? FOR UPDATE',
+      [vm.emulatorType, vm.vmName, ownerId],
+    );
+    const reset = { ...input, expected: first.revision, attempt: randomUUID(), record: null };
+    const replay = store.save(ownerId, vm, target, input, true).catch((error: unknown) => error);
+    await expect
+      .poll(
+        async () => {
+          const [threads] =
+            await db.query<(RowDataPacket & { db: string; Info: string | null })[]>(
+              'SHOW FULL PROCESSLIST',
+            );
+          return threads.some(
+            ({ db: database, Info }) =>
+              database === context.database.options.database &&
+              Info?.startsWith('SELECT storage_id AS id FROM browser_vms') &&
+              Info.endsWith('FOR UPDATE'),
+          );
+        },
+        { timeout: 10_000 },
+      )
+      .toBe(true);
+    await db.execute(
+      `INSERT INTO browser_generated_hardware_revisions
+         (vm_id, revision, definition_digest, title, intent, disk_attached)
+       VALUES (?, 2, ?, ?, '{}', FALSE)`,
+      [vmId, definitionDigest, vmName],
+    );
+    await db.commit();
+    await expect(replay).resolves.toMatchObject({ statusCode: 412 });
+    await expect(store.save(ownerId, vm, target, reset, true)).rejects.toMatchObject({
+      statusCode: 412,
+    });
+    expect(await store.current(ownerId, target)).toMatchObject({
+      revision: first.revision,
+      record,
+    });
+
+    await db.execute(
+      `INSERT INTO browser_generated_hardware_revisions
+         (vm_id, revision, definition_digest, title, intent, disk_attached)
+       VALUES (?, 3, ?, ?, '{}', TRUE), (?, 4, ?, ?, '{}', TRUE)`,
+      [vmId, replacement, vmName, vmId, definitionDigest, vmName],
+    );
+    const savedReset = await store.save(ownerId, vm, target, reset, true);
+    expect(await store.current(ownerId, target)).toMatchObject({
+      revision: savedReset.revision,
+      record: null,
+    });
+    expect(await store.save(ownerId, vm, legacy, legacySave, true)).toEqual(legacyReceipt);
+    expect(await store.current(ownerId, legacy)).toMatchObject({
+      revision: legacyReceipt.revision,
+      record: old,
+    });
+    await db.execute(
+      `INSERT INTO browser_generated_hardware_revisions
+         (vm_id, revision, definition_digest, title, intent, disk_attached)
+       VALUES (?, 5, ?, ?, '{}', TRUE)`,
+      [vmId, replacement, vmName],
+    );
+    await expect(store.save(ownerId, vm, target, input, true)).rejects.toMatchObject({
+      statusCode: 412,
+    });
+  } finally {
+    await db.rollback();
+    db.release();
+  }
 });
 
 it('publishes a bounded RAW HDD and masks private metadata, receipts and downloads', async () => {

@@ -1,13 +1,22 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import type {
   BrowserNvram,
-  BrowserNvramSave,
   BrowserWorkbenchLaunch,
   BrowserVmIdentity,
   PersistentSave,
   Pcx86FirmwareRole,
+  WorkbenchNvram,
+  WorkbenchNvramSave,
+  WorkbenchNvramTarget,
 } from '@emucat/contracts';
-import { browserNvramCapability, browserNvramTarget } from '@emucat/contracts';
+import {
+  browserActiveNvramTarget,
+  browserNvramCapability,
+  browserNvramTarget,
+  PCX86_NVRAM_CODEC,
+  PCX86_RAW_NVRAM_CODEC,
+  workbenchNvramSaveSchema,
+} from '@emucat/contracts';
 import {
   ApiRequestError,
   fetchBrowserAsset,
@@ -51,6 +60,7 @@ import {
 } from './server-media';
 import {
   discoverNvram,
+  nvramChanged,
   nvramDigest,
   nvramError,
   resolveNvram,
@@ -123,13 +133,17 @@ type DiskSource =
   | { state: 'volatile'; reason: string };
 type NvramCopy = {
   sources: NvramSources;
-  selected: NvramSelection;
   baseline: string | null;
-  value: BrowserNvram | null;
-  attempts: Partial<Record<SourceName, BrowserNvramSave>>;
+  value: WorkbenchNvram | null;
+  legacySeed: BrowserNvram | null;
+  legacyOrigin: { source: SourceName; revision: string } | null;
+  captureError: string | null;
+  reset: boolean;
+  attempts: Partial<Record<SourceName, WorkbenchNvramSave>>;
   failures: Partial<Record<SourceName, string>>;
   conflicts: Partial<Record<SourceName, boolean>>;
 };
+type NvramReview = { sources: NvramSources; legacy?: NvramSources };
 const MAX_PERSONAL_COPIES = 16;
 const HDD = 'hard-disk';
 
@@ -181,16 +195,33 @@ export function useWorkbenchSession(
   const [storageSource, setStorageSource] = useState<DiskSource | null>(null);
   const [sourceReview, setSourceReview] = useState<SourceReview | null>(null);
   const [storageEpoch, setStorageEpoch] = useState(0);
-  const nvramTarget = 'kind' in launch ? browserNvramTarget(launch) : null;
-  const [nvramSources, setNvramSources] = useState<NvramSources | null>(null);
+  const nvramTarget = 'kind' in launch ? browserActiveNvramTarget(launch) : null;
+  const rawNvram = nvramTarget?.codec === PCX86_RAW_NVRAM_CODEC;
+  const legacyNvramTarget = rawNvram && 'kind' in launch ? browserNvramTarget(launch) : null;
+  const [nvramReview, setNvramReview] = useState<NvramReview | null>(null);
   const [nvramCopy, setNvramCopy] = useState<NvramCopy | null>(null);
 
-  async function findNvram(signal: AbortSignal) {
+  async function findNvram(signal: AbortSignal): Promise<NvramReview> {
     if (!nvramTarget) throw new Error('NVRAM is unavailable for this machine.');
-    const check = (source: SourceName) =>
-      discoverNvram(vm, nvramTarget, storage, !!launch.serverPersistence, signal, source);
-    const [local, server] = await Promise.all([check('local'), check('server')]);
-    return { local, server };
+    const check = async (target: WorkbenchNvramTarget, reconcilePending: boolean) => {
+      const read = (source: SourceName) =>
+        discoverNvram(
+          vm,
+          target,
+          storage,
+          !!launch.serverPersistence,
+          signal,
+          source,
+          reconcilePending,
+        );
+      const [local, server] = await Promise.all([read('local'), read('server')]);
+      return { local, server };
+    };
+    const [sources, legacy] = await Promise.all([
+      check(nvramTarget, true),
+      legacyNvramTarget && check(legacyNvramTarget, false),
+    ]);
+    return { sources, ...(legacy ? { legacy } : {}) };
   }
 
   async function loadNvram(signal: AbortSignal, selection?: NvramSelection) {
@@ -200,18 +231,38 @@ export function useWorkbenchSession(
         throw new WorkbenchRefusal('Reconcile pending NVRAM saves before restarting the guest.');
       return nvramCopy;
     }
-    const sources = selection && nvramSources ? nvramSources : await findNvram(signal);
+    const review = selection && nvramReview ? nvramReview : await findNvram(signal);
+    const { sources, legacy } = review;
     signal.throwIfAborted();
-    setNvramSources(sources);
-    const selected = selection ?? resolveNvram(sources);
+    setNvramReview(review);
+    const selected = selection ?? resolveNvram(sources, legacy);
     if (selected === 'choose' || selected === 'blocked') {
       openStorageReview?.();
       throw new WorkbenchRefusal('Review the verified NVRAM sources before starting.');
     }
-    const source = selected === 'initial' ? null : sources[selected];
-    if (source && (source.state !== 'verified' || !source.current?.record))
+    const legacyChoice = selected === 'legacy-local' || selected === 'legacy-server';
+    const source = legacyChoice
+      ? legacy?.[selected === 'legacy-local' ? 'local' : 'server']
+      : selected === 'initial'
+        ? null
+        : sources[selected];
+    const selectedRecord = source?.state === 'verified' ? source.current?.record : null;
+    if (
+      selected !== 'initial' &&
+      (!selectedRecord ||
+        selectedRecord.codec !== (legacyChoice ? PCX86_NVRAM_CODEC : nvramTarget.codec))
+    )
       throw new WorkbenchRefusal('The requested NVRAM source is unavailable.');
-    const value = source?.current?.record ?? null;
+    const legacySeed =
+      legacyChoice && selectedRecord?.codec === PCX86_NVRAM_CODEC ? selectedRecord : null;
+    const legacyOrigin =
+      legacySeed && source?.state === 'verified' && source.current
+        ? {
+            source: selected === 'legacy-local' ? ('local' as const) : ('server' as const),
+            revision: source.current.revision,
+          }
+        : null;
+    const value = legacyChoice ? null : (selectedRecord ?? null);
     const baseline = nvramDigest(value);
     const conflicts: NvramCopy['conflicts'] = {};
     for (const key of ['local', 'server'] as const) {
@@ -223,18 +274,36 @@ export function useWorkbenchSession(
       )
         conflicts[key] = true;
     }
-    const next = { sources, selected, value, baseline, conflicts, attempts: {}, failures: {} };
+    const next = {
+      sources,
+      value,
+      legacySeed,
+      legacyOrigin,
+      baseline,
+      conflicts,
+      attempts: {},
+      failures: {},
+      reset: false,
+      captureError: null,
+    };
     setNvramCopy(next);
     return next;
   }
 
   function saveNvram(destination: SourceName | 'both') {
-    if (state !== 'Stopped' || operation.current || !nvramCopy || !nvramTarget) return;
+    if (
+      state !== 'Stopped' ||
+      operation.current ||
+      !nvramCopy ||
+      !nvramTarget ||
+      nvramCopy.captureError
+    )
+      return;
     const value = nvramCopy.value;
     const targets: SourceName[] = destination === 'both' ? ['local', 'server'] : [destination];
     if (
       targets.some((key) => nvramCopy.conflicts[key]) &&
-      !window.confirm('Replace the divergent NVRAM copy with this stopped session’s settings?')
+      !window.confirm('Replace the divergent NVRAM copy with this stopped session’s NVRAM?')
     )
       return;
     asynchronous(async (signal) => {
@@ -250,7 +319,7 @@ export function useWorkbenchSession(
         if (source.state === 'disabled') continue;
         if (
           source.state === 'verified' &&
-          nvramDigest(source.current?.record) === nvramDigest(value) &&
+          !nvramChanged(source, value, next.reset) &&
           !next.attempts[key] &&
           !next.failures[key]
         )
@@ -265,12 +334,14 @@ export function useWorkbenchSession(
           next.failures.local = 'This browser cannot safely write Local NVRAM.';
           continue;
         }
-        const save: BrowserNvramSave = prior ?? {
-          target: nvramTarget,
-          expected: source.state === 'verified' ? (source.current?.revision ?? null) : null,
-          attempt: crypto.randomUUID(),
-          record: value,
-        };
+        const save =
+          prior ??
+          workbenchNvramSaveSchema.parse({
+            target: nvramTarget,
+            expected: source.state === 'verified' ? (source.current?.revision ?? null) : null,
+            attempt: crypto.randomUUID(),
+            record: value,
+          });
         next.attempts[key] = save;
         try {
           const deadline = AbortSignal.any([signal, AbortSignal.timeout(15_000)]);
@@ -333,7 +404,7 @@ export function useWorkbenchSession(
       }
       signal.throwIfAborted();
       setNvramCopy(next);
-      setNvramSources(next.sources);
+      setNvramReview({ ...nvramReview, sources: next.sources });
     });
   }
 
@@ -351,14 +422,21 @@ export function useWorkbenchSession(
       )
     )
       return;
-    setNvramCopy({ ...nvramCopy, value: null });
+    setNvramCopy({
+      ...nvramCopy,
+      value: null,
+      legacySeed: null,
+      legacyOrigin: null,
+      captureError: null,
+      reset: rawNvram,
+    });
   }
 
   function reviewNvram(recover = false) {
     if (!nvramTarget || (state !== 'Ready' && state !== 'Stopped')) return;
     asynchronous(async (signal) => {
       if (recover) {
-        const local = nvramSources?.local;
+        const local = nvramReview?.sources.local;
         if (
           !storage ||
           nvramCopy?.attempts.local ||
@@ -372,9 +450,10 @@ export function useWorkbenchSession(
           throw new WorkbenchRefusal(nvramError(cause), { cause });
         }
       }
-      const sources = await findNvram(AbortSignal.any([signal, AbortSignal.timeout(15_000)]));
+      const review = await findNvram(AbortSignal.any([signal, AbortSignal.timeout(15_000)]));
+      const { sources } = review;
       signal.throwIfAborted();
-      setNvramSources(sources);
+      setNvramReview(review);
       if (!nvramCopy) return;
       const conflicts = { ...nvramCopy.conflicts };
       for (const key of ['local', 'server'] as const) {
@@ -878,10 +957,11 @@ export function useWorkbenchSession(
         if ('construction' in image) {
           const constructed = new PCx86Abi3Adapter(frame.current, image.construction, faulted);
           adapter.current = constructed;
+          const seed = nvram?.legacySeed ?? nvram?.value;
           await constructed.initialize({
             ...image,
             bays: floppies,
-            ...(nvram?.value ? { nvram: nvram.value } : {}),
+            ...(seed ? { nvram: seed } : {}),
           });
           current = constructed;
         } else {
@@ -1021,8 +1101,17 @@ export function useWorkbenchSession(
       for (const floppy of result.floppies ?? []) await update(floppy.id, floppy.bytes);
       if (result.image && next.has(HDD)) await update(HDD, result.image);
       if (signal.aborted) return;
-      if (nvramCopy && result.nvram !== undefined)
-        setNvramCopy({ ...nvramCopy, value: result.nvram });
+      if (nvramCopy) {
+        if (result.nvramError) setNvramCopy({ ...nvramCopy, captureError: result.nvramError });
+        else if (result.nvram !== undefined)
+          setNvramCopy({
+            ...nvramCopy,
+            value: result.nvram,
+            legacySeed: null,
+            captureError: null,
+            reset: false,
+          });
+      }
       if (result.image) {
         if ('machine' in media.current || 'construction' in media.current)
           media.current.disk = result.image;
@@ -1040,7 +1129,9 @@ export function useWorkbenchSession(
       setStatus(null);
       setState('Stopped');
       setMessage(
-        'Captured changes remain in memory until explicitly saved. Start performs a cold boot.',
+        result.nvramError
+          ? `NVRAM was not captured: ${result.nvramError} Stored copies are unchanged. Other captured changes remain in memory until explicitly saved.`
+          : 'Captured changes remain in memory until explicitly saved. Start performs a cold boot.',
       );
     }, state);
   }
@@ -1604,12 +1695,14 @@ export function useWorkbenchSession(
     nvramCapability:
       'kind' in launch ? browserNvramCapability(launch) : ('not-applicable' as const),
     nvram: nvramTarget && {
-      sources: nvramSources,
+      sources: nvramReview?.sources ?? null,
+      legacySources: nvramReview?.legacy,
+      raw: rawNvram,
       copy: nvramCopy,
       dirty:
         !!nvramCopy &&
         (Object.keys(nvramCopy.failures).length > 0 ||
-          (nvramDigest(nvramCopy.value) !== nvramCopy.baseline &&
+          ((nvramDigest(nvramCopy.value) !== nvramCopy.baseline || nvramCopy.reset) &&
             !Object.values(nvramCopy.sources).some(
               (source) =>
                 source.state === 'verified' &&

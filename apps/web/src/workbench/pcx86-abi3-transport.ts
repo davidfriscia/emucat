@@ -44,7 +44,7 @@ export class Abi3Transport {
     container: HTMLElement,
     runtime: Abi3RuntimeIdentity,
     private readonly onFault: (error: Error) => void,
-    private readonly options: { audio?: boolean; onClose?: () => void } = {},
+    private readonly options: { audio?: boolean; onClose?: () => void; rawNvram?: boolean } = {},
   ) {
     const url = new URL(browserRuntimeUrlSchema.parse(runtime.url));
     if (
@@ -202,7 +202,13 @@ export class Abi3Transport {
             pcx86Abi3Deadlines[command === 'initialize' ? 'initialize' : 'command'],
           );
           this.receive = (message) => {
-            const reply = validatePcx86Abi3Reply(command, id, this.session, message);
+            const reply = validatePcx86Abi3Reply(
+              command,
+              id,
+              this.session,
+              message,
+              this.options.rawNvram,
+            );
             if (!reply.ok) {
               const error = new Abi3RuntimeRefusal(reply.error);
               if (reply.error.terminal) this.fail(error);
