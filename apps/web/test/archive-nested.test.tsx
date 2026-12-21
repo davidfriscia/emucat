@@ -368,7 +368,7 @@ describe('Nested archives in Archive Explorer', () => {
     expect(crumbs.getByRole('button', { name: 'docs' })).toBeTruthy();
     panel = await select('setup.png');
     const image = await panel.findByRole('img', { name: 'Preview of docs/setup.png' });
-    expect(image.getAttribute('src')).toMatch(/^blob:test\//);
+    await waitFor(() => expect(image.getAttribute('src')).toMatch(/^blob:test\//));
     expect(panel.getByText(/PNG, 1 × 1 pixels/)).toBeTruthy();
 
     // Nothing of this reached the server.

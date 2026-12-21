@@ -36,6 +36,14 @@ Use the existing HTTPS tooling checkout. Do not overwrite local edits or use a d
 tip. Check the installed release/origins and verify the matched backup/rehearsal disposition
 before refreshing tooling or deploying.
 
+For the test-only follow-up after the failed `web:verify` operation
+`02f218cc-aa09-41ec-aba0-ea0cb865cf5a`, use the new exact `develop` SHA and start a
+fresh update, not `--resume` for the old SHA. If the R1b tooling bootstrap was
+already installed for that attempt, do not reinstall it: the deployment tooling
+and runtime pins are unchanged. Reuse the package already on MARS if its checksum
+matches; otherwise transfer the original R1b package from Windows. The failed
+verify did not activate a new application release (`rollback: not_needed`).
+
 ```bash
 set -euo pipefail
 cd "$HOME/src/emucat-tooling"
@@ -48,7 +56,8 @@ sudo "$ctl" status --json
 package="$HOME/b5g5b1-r1b-qualification-review.json"
 printf '%s  %s\n' "$PACKAGE_SHA256" "$package" | sha256sum --check
 chmod 600 "$package"
-sudo bash deploy/bin/emucatctl install
+# Run install only if the R1b tooling bootstrap has not already been installed.
+# sudo bash deploy/bin/emucatctl install
 sudo "$ctl" update --expect "$APPROVED" --qualification-package "$package" --admin "$ADMIN"
 sudo "$ctl" status --json
 ```
