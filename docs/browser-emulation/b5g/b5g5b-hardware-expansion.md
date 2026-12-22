@@ -8,6 +8,10 @@ The attached PCjs checkout was read only. Its `master` is
 not part of the production runtime. The test archive matched SHA-256
 `c0786cc3333b10fbb2d10d599cd952272dafcf67c5f786386fa01310d830048c`.
 
+The M24/6300 entries below describe the original CGA-compatible recipes. See
+[B5g.5b.2a-B](b5g5b2a-m24-implementation.md) for the later, explicitly selected
+native controller; it does not change these recipes or inherit their qualification.
+
 ## Catalog cover
 
 The public listing already projected a candidate Browser VM cover. The authenticated owner's

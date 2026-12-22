@@ -128,6 +128,10 @@ The release requires fresh exact-archive qualification, but not a schema or reco
 [R1b device-level NVRAM work](browser-emulation/b5g/b5g5b1-r1b-device-nvram-implementation.md).
 The original semantic record remains supported; hardware eligibility and release readiness
 must be established separately in the [R1b validation record](browser-emulation/b5g/b5g5b1-r1b-validation.md).
+The [B5g.5b.2a-B native Olivetti graphics implementation](browser-emulation/b5g/b5g5b2a-m24-implementation.md)
+adds a distinct PCx86 device and explicit generated-v2 recipes. Existing CGA definitions
+are unchanged. Native launch requires the exact private GO380 character ROM and an
+ABI 3 runtime that advertises the device.
 The intended B5c.2 rollout from B5c.1 uses the [B5c.3 bootstrap and owner runbook](browser-emulation/b5c/b5c3-mars-runbook.md).
 [ADR 0074](decisions/0074-approved-operator-deployments.md) describes `emucatctl`'s exact-commit
 CLI refresh, quiescent backup, audited qualification and recovery. The policy and disposable

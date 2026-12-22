@@ -58,5 +58,8 @@ qualification evidence and the current v1 package requirements are not changed b
 - **B5g.5b.1:** [Selective NVRAM candidate, evidence, and release boundary](b5g/b5g5b1-nvram-compatibility.md).
 - **B5g.5b.1-R1b:** [Device-level NVRAM design and status](b5g/b5g5b1-r1b-device-nvram-implementation.md),
   [validation](b5g/b5g5b1-r1b-validation.md), and [rollout gates](b5g/b5g5b1-r1b-rollout.md).
+- **B5g.5b.2a-B:** [Native Olivetti M24 / AT&T PC 6300 display](b5g/b5g5b2a-m24-implementation.md),
+  [validation](b5g/b5g5b2a-m24-validation.md) and [rollout](b5g/b5g5b2a-m24-rollout.md).
+  The existing CGA configurations are unchanged.
 
 Accepted ADRs: [0067 dual execution](../decisions/0067-dual-vm-execution-model.md), [0068 private first](../decisions/0068-private-first-browser-execution.md), [0069 explicit persistence](../decisions/0069-explicit-browser-media-persistence.md). **S** inspected source/artifact; **R** prior report/test (not rerun); **O** owner-verified; **P** approved design direction or proposed implementation detail, not an implemented result; **A** assumption; **U** unverified or missing. Historical paths are provenance, not runtime dependencies.

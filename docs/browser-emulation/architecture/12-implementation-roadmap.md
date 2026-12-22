@@ -33,6 +33,13 @@ CMOS RAM persistence under [ADR 0079](../../decisions/0079-pcx86-device-level-nv
 The mandatory IBM and COMPAQ anchor guest lanes, COMPAQ expansion trials and
 exact-archive replay are separate from implementation and must precede publication.
 
+[B5g.5b.2a-B](../b5g/b5g5b2a-m24-implementation.md) adds one explicit native
+M24/6300 display model and its generated presets. The
+[validation](../b5g/b5g5b2a-m24-validation.md) and
+[rollout](../b5g/b5g5b2a-m24-rollout.md) keep local evidence, exact publication gates,
+and owner acceptance separate. This does not open a program of general PCjs hardware
+development or authorize B5g.5b.2b/2c.
+
 ## Current delivery priority
 
 1. [Production Readiness](../production/README.md): technical closure records the accepted B5b.1 behavior, confirmed MOON inventory, disposable MariaDB 10.11.14 pass and reproduced baseline Linux CI failures. No database upgrade.
