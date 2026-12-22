@@ -87,11 +87,25 @@ at the normal prompt, not in shell history. Keep the matched prior app/runtime a
 qualification records. Verify readiness and the reported active app and runtime against
 the delivery record. On the existing ABI 3 runtime origin, fetch
 `$RUNTIME_ORIGIN/$ARCHIVE_SHA256/manifest.json` and compare `sha256sum` to
-`$MANIFEST_SHA256`; keep the ABI 2 pin unchanged. If and only if a reverse proxy has an
+`$MANIFEST_SHA256`. With the default deployment root, verify both the private cache and
+the public static manifest without acquiring a new artifact:
+
+```bash
+cache=/opt/emucat/state/browser-runtimes
+sudo node /opt/emucat/tooling/bin/browser-runtime.mjs verify \
+  "$PWD/deploy/browser-construction-runtime-pin.json" "$cache"
+printf '%s  %s\n' "$ARCHIVE_SHA256" "$cache/$ARCHIVE_SHA256/artifact.tar" | sudo sha256sum --check
+curl --silent --show-error --fail --max-time 15 \
+  "$RUNTIME_ORIGIN/$ARCHIVE_SHA256/manifest.json" |
+  sha256sum | grep -Fx "$MANIFEST_SHA256  -"
+```
+
+Keep the ABI 2 pin unchanged. If and only if a reverse proxy has an
 explicit ABI 3 digest allowlist, follow the
 [existing additive edge procedure](../production-consolidation/03-production-infrastructure-changes.md#runtime-and-doubu1-nginx):
 add the exact new digest alongside the old, keep the same six-file match, run `nginx -t`,
-then reload and verify the new and previous manifest paths. No other proxy change is needed.
+then reload. Verify the previous manifest before activation and the new one afterward;
+the previous path becomes active again upon rollback. No other proxy change is needed.
 
 ## Owner acceptance on MARS
 

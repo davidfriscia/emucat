@@ -41,6 +41,7 @@ import {
   cmosProbeMarkers,
   graphicsDiagnostic,
   hasGraphicsPattern,
+  m24TextDiagnostic,
   readCmosDiagnostic,
 } from './diagnostic-floppy.js';
 import { displayGlyphs } from './firmware-observation.js';
@@ -73,6 +74,7 @@ const ogcFont = process.env.EMUCAT_M24_OGC_FONT;
 const ogcBootProbe = process.env.EMUCAT_M24_OGC_BOOT_PROBE;
 const ogcBasicDisk = process.env.EMUCAT_M24_OGC_BASIC_DISK;
 const ogcProbeName = 'M24 native graphics probe';
+const ogcTextName = 'M24 native text attribute probe';
 const ogcBasicName = 'Olivetti OEM DOS supplemental';
 const hardware = '/admin/hardware-configuration';
 const floppyName = 'Generated DOS';
@@ -233,7 +235,10 @@ it.skipIf(!archivePath || !pinPath || !bundlePath || !frontend)(
         if (expansionCases)
           for (const mode of [0x06, 0x10, 0x13] as const)
             images.push(floppy(`Graphics probe ${mode}`, graphicsDiagnostic(mode)));
-        if (ogcBootProbe) images.push(floppy(ogcProbeName, await readFile(ogcBootProbe)));
+        if (ogcBootProbe) {
+          images.push(floppy(ogcProbeName, await readFile(ogcBootProbe)));
+          images.push(floppy(ogcTextName, m24TextDiagnostic()));
+        }
         if (ogcBasicDisk) {
           const bytes = await readFile(ogcBasicDisk);
           expect(sha256(bytes)).toBe(
@@ -1077,6 +1082,61 @@ it.skipIf(!archivePath || !pinPath || !bundlePath || !frontend)(
           await target.getByRole('button', { name: 'Close Session', exact: true }).last().click();
           await target.waitForURL((url) => url.pathname === path, { timeout: 15_000 });
         }
+        async function ogcPng(target: Page) {
+          const screen = target.frameLocator('iframe').locator('#guest canvas');
+          const png = await screen.evaluate(
+            (canvas) =>
+              String(Reflect.apply(Reflect.get(canvas, 'toDataURL'), canvas, ['image/png'])).split(
+                ',',
+              )[1]!,
+          );
+          return Buffer.from(png, 'base64');
+        }
+        async function verifyOgcAttributes(target: Page, path: string) {
+          await boot(target, path, false, ogcTextName);
+          const observed = new Set<boolean>();
+          const raster = async () => {
+            const data = await sharp(await ogcPng(target))
+              .extract({ left: 0, top: 0, width: 32, height: 16 })
+              .removeAlpha()
+              .raw()
+              .toBuffer();
+            return {
+              high: data[(2 * 32 + 4) * 3]!,
+              low: data[(2 * 32 + 12) * 3]!,
+              blink: data[(2 * 32 + 20) * 3]!,
+              background: data[24 * 3 + 2]!,
+            };
+          };
+          await vi.waitFor(
+            async () => {
+              const sample = await raster();
+              expect(sample.high).toBeGreaterThan(sample.low);
+              expect(sample.low).toBeGreaterThan(0);
+              observed.add(sample.blink !== 0);
+              expect(
+                observed.size,
+                `Blink phases ${[...observed]}, last sample ${JSON.stringify(sample)}`,
+              ).toBe(2);
+            },
+            { timeout: 45_000, interval: 100 },
+          );
+          const darkBlue = (await raster()).background;
+          await target.getByRole('application', { name: 'Guest display' }).focus();
+          await target.keyboard.press('KeyI', { delay: 75 });
+          await vi.waitFor(
+            async () => {
+              const sample = await raster();
+              expect(sample.blink).toBe(sample.high);
+              expect(sample.background).toBeGreaterThan(darkBlue);
+            },
+            { timeout: 3_000, interval: 100 },
+          );
+          await closeGuest(target, path);
+          console.log(
+            'Native OGC foreground intensity, blink phases, and background intensity passed.',
+          );
+        }
         async function applyOgcRevision(target: Page, operation: string) {
           const apply = target.getByRole('button', {
             name: 'Apply hardware revision',
@@ -1097,17 +1157,7 @@ it.skipIf(!archivePath || !pinPath || !bundlePath || !frontend)(
         }
         async function verifyOgcBasic(target: Page, vm: Awaited<ReturnType<typeof create>>) {
           await boot(target, vm.path, false, ogcBasicName);
-          const screen = target.frameLocator('iframe').locator('#guest canvas');
-          const framePng = async () =>
-            Buffer.from(
-              await screen.evaluate(
-                (canvas) =>
-                  String(
-                    Reflect.apply(Reflect.get(canvas, 'toDataURL'), canvas, ['image/png']),
-                  ).split(',')[1]!,
-              ),
-              'base64',
-            );
+          const framePng = () => ogcPng(target);
           const font = vm.layouts?.[0];
           expect(font?.height).toBe(16);
           const text = async () => decodeTextScreen(await framePng(), vm.font, 80, font);
@@ -1423,13 +1473,11 @@ it.skipIf(!archivePath || !pinPath || !bundlePath || !frontend)(
               expect(thumb.status()).toBe(200);
               const thumbnail = await sharp(await thumb.body()).metadata();
               expect([thumbnail.width, thumbnail.height]).toEqual([400, 250]);
-              if (id === 'olivetti-m24-ogc' && rollbackBaseline) {
+              if (id === 'olivetti-m24-ogc') {
                 await closeGuest(target, vm.path);
-                await verifyOgcRollback(vm, nativeMedia);
-              }
-              if (id === 'olivetti-m24-ogc' && ogcBasicDisk) {
-                if (!rollbackBaseline) await closeGuest(target, vm.path);
-                await verifyOgcBasic(target, vm);
+                await verifyOgcAttributes(target, vm.path);
+                if (rollbackBaseline) await verifyOgcRollback(vm, nativeMedia);
+                if (ogcBasicDisk) await verifyOgcBasic(target, vm);
               }
               continue;
             }

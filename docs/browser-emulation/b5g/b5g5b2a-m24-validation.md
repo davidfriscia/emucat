@@ -16,10 +16,10 @@ R1b archive against the old pin.
 
 | Candidate field  | Identity                                                           |
 | ---------------- | ------------------------------------------------------------------ |
-| PCjs source      | `f06e45fcf193dabc2f172dbab5c8cfdcf6187c4d`                         |
+| PCjs source      | `d66b926cb8682b29ca10ccfeb702807e88d8cb42`                         |
 | ABI 3 artifact   | `pcx86-emucat-abi3-b5g5b2a.tar`, 741,888 bytes                     |
-| Archive SHA-256  | `2b5b0902c6297a902cdab69886d0526f35b5ecb76179d48b6523f33796807f2b` |
-| Manifest SHA-256 | `3d84febb0dc5bfc39cdd9d57beb8e13cd79307930283d46fb29f1b455899cfda` |
+| Archive SHA-256  | `e7a1cb937dc02205035f6f0eb8204b06c5104a2d753593b72d9945131867852d` |
+| Manifest SHA-256 | `c68b0663fa9e8de313d6ba18d4036dd61b7db5fd14f67c01416d2f504ccd253c` |
 | Profile SHA-256  | `fa72a32e4c3eec37d05feedd61676efbdf42d3d0ceb8076f3b5e2918743ba874` |
 
 Two independent Windows builds from the clean PCjs candidate produced byte-identical
@@ -27,7 +27,10 @@ archives, verified by the fork verifier and EmuCat's production verifier. They u
 Node 22.22.3, npm 10.9.8, Java 21.0.11, and pinned Closure ADVANCED. Closure reported
 one nonfatal type warning on the optional profile parameter `shortFloppies`. The
 archive contains exactly the six engine, bootstrap, style, manifest, and notice files.
-No firmware, diagnostic or operating system image is included.
+No firmware, diagnostic or operating system image is included. This candidate corrects
+an unpublished draft's VGA hybrid wrap base. The focused wrap tests check both the
+legacy VGA base and the OGC display page independently. The earlier archive and its
+review are not used for publication.
 
 The owner OEM distribution had three 368,640-byte raw FAT12 images, each with
 40 cylinders, two heads, nine 512-byte sectors. `COMMAND.COM` identifies Microsoft
@@ -62,7 +65,7 @@ then disposal and fresh construction did not retain the active mapping or output
 The retained R1b runtime rejected the native definition before creating a guest canvas.
 
 The combined PCjs construction, package, NVRAM and compiled ABI 2 and ABI 3 test command
-reported 177 passes and five private/inventory skips. The standalone compiled
+reported 179 passes and five private/inventory skips. The standalone compiled
 construction-v1 harness passed 47 tests, including the IBM PC, XT, AT, IBM EGA,
 COMPAQ DeskPro and VDU controls. Shared EmuCat contracts passed 486. Configurator,
 generated VM revision/persistence and migration tests with the private firmware bundle
@@ -83,6 +86,11 @@ The Workbench created both native presets and booted real PC-DOS. It checked the
 4:3, a 480-pixel display preference, fullscreen, and Gallery full/thumbnail sizes.
 The existing CGA M24 explicitly switched to OGC with the selected GO380 route and
 restored its exact prior definition without changing VM identity or Gallery.
+The original Workbench text probe separately measured bright and normal foregrounds,
+both emulated blink phases, and the same attribute's brighter background after a
+deliberate guest key disabled blink. An unpackaged observer diagnosed the initial
+test fixture advancing early; the final attribute assertions used the uninstrumented
+production bundle.
 
 In the disposable application rollback, the native VM and its Gallery already
 existed when the exact R1b application and runtime were re-opened on the same
@@ -99,7 +107,7 @@ This confirms the workload for this distribution and native color configuration.
 The Windows runs used the pinned Node executable and existing private fixture variables:
 
 ```powershell
-node --test --test-reporter=spec tools\emucat-runtime\construction\definition.test.mjs tools\emucat-runtime\construction\prepare.test.mjs tools\emucat-runtime\abi3\contract.test.mjs tools\emucat-runtime\abi3\nvram.test.mjs tools\emucat-runtime\abi3\browser.test.mjs tools\emucat-runtime\runtime.test.mjs
+node --test --test-reporter=spec tools\emucat-runtime\construction\video.test.mjs tools\emucat-runtime\construction\definition.test.mjs tools\emucat-runtime\construction\prepare.test.mjs tools\emucat-runtime\abi3\contract.test.mjs tools\emucat-runtime\abi3\nvram.test.mjs tools\emucat-runtime\abi3\browser.test.mjs tools\emucat-runtime\runtime.test.mjs
 node --test --test-reporter=spec tools\emucat-runtime\construction\browser.test.mjs
 pnpm --filter @emucat/contracts test --reporter=dot
 pnpm --filter @emucat/api exec vitest run test/hardware-configuration.test.ts test/generated-machine.test.ts test/migrations.test.ts --reporter=dot
@@ -117,15 +125,15 @@ use `EMUCAT_B5G5B1_R1B_EXPECT_RAW=1` and the diagnostic inputs documented in
 
 ## Fresh historical qualification
 
-The existing Windows campaign ran against the exact 741,888-byte archive using three
+The existing Windows campaign ran against the exact 741,888-byte archive using four
 workers and independently verified 44 scopes: eight firmware, eight bootstrap, and
 28 L3 guests. The review retains 16 Experimental and 28 Validated scopes. It does
 not inherit evidence or enroll native OGC as a historical Validated tuple.
 The source snapshot, frontend inventory, individual guest results and exact input
 verification are retained in the private campaign output.
 
-The new review package SHA-256 is
-`fc3e1f942621b878bc29fcaf072249581ab26158983c31b348dd0ada63414b2a`.
+The new review package is 46,516 bytes. Its SHA-256 is
+`6d28b5998134cde89618a10343648fdcddaf8ae1a96cccbfa6ede2cb7bbda702`.
 The disposable review rehearsal found no membership additions; its revision
 impact SHA-256 is `edbd550661a3bf66d50e16b4b67e58e44c5e805c8350f18e63cf2ff6f4eeb1e3`.
 The checked-in release descriptor names this new package, not the R1b review.
@@ -148,7 +156,7 @@ The checked-in release descriptor names this new package, not the R1b review.
 | AC12 | 8×16 glyph oracle, including unequal adjacent rows; verified                                         |
 | AC13 | 40×25 and 80×25 text; verified                                                                       |
 | AC14 | Text, compatible and native transitions; verified                                                    |
-| AC15 | Cursor scanlines and guest text/foreground behavior observed; detailed physical timing not claimed   |
+| AC15 | Cursor pixels, both blink phases, foreground and background intensity verified                       |
 | AC16 | Color/no expansion monitor ID and display; verified within the reference tuple                       |
 | AC17 | Real DOS keyboard commands; verified                                                                 |
 | AC18 | Guest floppy copy and exact exported file; verified                                                  |

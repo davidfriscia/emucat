@@ -4,8 +4,8 @@
   "release": "pcx86-emucat-abi3-b5g5b2a",
   "asset": "pcx86-emucat-abi3-b5g5b2a.tar",
   "archiveSize": 741888,
-  "archiveSha256": "2b5b0902c6297a902cdab69886d0526f35b5ecb76179d48b6523f33796807f2b",
-  "sourceCommit": "f06e45fcf193dabc2f172dbab5c8cfdcf6187c4d",
+  "archiveSha256": "e7a1cb937dc02205035f6f0eb8204b06c5104a2d753593b72d9945131867852d",
+  "sourceCommit": "d66b926cb8682b29ca10ccfeb702807e88d8cb42",
   "bridgeProtocol": 3,
   "adapterCompatibility": 3,
   "engineBaseline": "3f4b8fb08c8552256623b9ab93916beda1fa375c",
@@ -15,5 +15,5 @@
     "version": 1,
     "sha256": "fa72a32e4c3eec37d05feedd61676efbdf42d3d0ceb8076f3b5e2918743ba874"
   },
-  "manifestSha256": "3d84febb0dc5bfc39cdd9d57beb8e13cd79307930283d46fb29f1b455899cfda"
+  "manifestSha256": "c68b0663fa9e8de313d6ba18d4036dd61b7db5fd14f67c01416d2f504ccd253c"
 }

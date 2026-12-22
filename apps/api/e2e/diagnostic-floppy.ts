@@ -329,6 +329,96 @@ export function graphicsDiagnostic(mode: 0x06 | 0x10 | 0x13) {
   return image;
 }
 
+/** Original 8086 guest probe. Wait for an explicit I before selecting background intensity. */
+export function m24TextDiagnostic() {
+  const image = Buffer.alloc(360 * 1024);
+  image.set([
+    0xfa,
+    0x31,
+    0xc0,
+    0x8e,
+    0xd0,
+    0xbc,
+    0,
+    0x7c,
+    0xfb, // SS:SP = 0000:7C00
+    0xb8,
+    3,
+    0,
+    0xcd,
+    0x10,
+    0xba,
+    0xd4,
+    3,
+    0xb0,
+    0x0a,
+    0xee,
+    0x42,
+    0xb0,
+    0x20,
+    0xee, // Disable the cursor.
+    0xba,
+    0xd8,
+    3,
+    0xb0,
+    0x29,
+    0xee, // Enable text blink.
+    0xb8,
+    0,
+    0xb8,
+    0x8e,
+    0xc0,
+    0x26,
+    0xc7,
+    0x06,
+    0,
+    0,
+    0x41,
+    0x0f, // Intense A.
+    0x26,
+    0xc7,
+    0x06,
+    2,
+    0,
+    0x41,
+    0x07, // Normal A.
+    0x26,
+    0xc7,
+    0x06,
+    4,
+    0,
+    0x41,
+    0x8f, // Blinking A.
+    0x26,
+    0xc7,
+    0x06,
+    6,
+    0,
+    0x20,
+    0x97, // Blue background.
+    0x31,
+    0xc0,
+    0xcd,
+    0x16,
+    0x3c,
+    0x69,
+    0x75,
+    0xf8,
+    0xba,
+    0xd8,
+    3,
+    0xb0,
+    9,
+    0xee, // The high attribute bit now brightens the background.
+    0xfb,
+    0xf4,
+    0xeb,
+    0xfd,
+  ]);
+  image.set([0x55, 0xaa], 510);
+  return image;
+}
+
 export async function hasGraphicsPattern(png: Buffer, mode: 0x06 | 0x10 | 0x13) {
   const { data, info } = await sharp(png)
     .greyscale()
