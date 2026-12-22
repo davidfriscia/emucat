@@ -66,6 +66,16 @@ export async function approveHardwareFirmware(
       'firmware_length_mismatch',
       'Decoded size does not match the reviewed firmware mapping',
     );
+  if (
+    route.component.type === 'video' &&
+    route.component.model === 'm24-ogc' &&
+    route.asset.use.decoded.sha256 !== normalized.sha256
+  )
+    throw new ApiError(
+      422,
+      'firmware_mapping_unverified',
+      'The native Olivetti Graphics Controller requires the exact GO380 character ROM',
+    );
   await pool.execute(
     `INSERT INTO hardware_firmware_associations (emulator, route_digest, asset_id, original_sha256, format, approved_by)
      VALUES ('pcx86', ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE emulator = emulator`,
@@ -377,6 +387,7 @@ export async function previewHardware(
   const firmware: BoundUse['use'][] = [];
   const bindings: (FirmwareSelection & { use: string })[] = [];
   const structurallyValid = !issues.length;
+  const nativeOgc = part(graph, 'video')?.model === 'm24-ogc';
   if (structurallyValid)
     for (const { asset, origin } of assets) {
       const selected = chosen.get(asset.use.id) ?? asset;
@@ -396,6 +407,17 @@ export async function previewHardware(
           problem(
             'firmware_length_mismatch',
             'Decoded byte length differs from this firmware mapping',
+          );
+          continue;
+        }
+        if (
+          nativeOgc &&
+          (asset.use.role === 'bios' || asset.use.role === 'video-font') &&
+          normalized.sha256 !== asset.use.decoded.sha256
+        ) {
+          problem(
+            'firmware_mapping_unverified',
+            'Native Olivetti graphics requires the exact BIOS 1.43 and GO380 character ROM',
           );
           continue;
         }

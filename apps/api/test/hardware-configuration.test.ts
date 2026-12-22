@@ -8,6 +8,9 @@ import {
   hardwarePreview,
   hardwarePresetDetail,
   hardwareSystemPresets,
+  pcx86M24OgcFirmware,
+  pcx86RequiredCapabilities,
+  validatePcx86Graph,
   verifyGeneratedConstruction,
   type HardwareIntent,
 } from '@emucat/contracts';
@@ -18,6 +21,7 @@ import { ingestFirmware, verifyFirmwareRepresentation } from '../src/firmware/li
 import { restoreBrowserFixture } from '../e2e/browser-persistence-restore.js';
 import {
   availableRoutes,
+  compatibleDisplaySeeds,
   eligibleFirmwareAlternatives,
   part,
   resolveSeed,
@@ -44,6 +48,47 @@ describe('hardware configuration API', () => {
       sourcePath: 'machines/pcx86/olivetti/m24/rom/BIOS-143.json5',
     });
     expect(bios(att).sourcePath).toBe('machines/pcx86/att/6300/rom/BIOS-143.json5');
+  });
+
+  it('offers opt-in native OGC only on the reviewed M24 and 6300 recipes', () => {
+    for (const id of ['att-6300', 'olivetti-m24']) {
+      const base = resolveSeed({ id, revision: 1 })!;
+      const native = resolveSeed({ id: `${id}-ogc`, revision: 1 })!;
+      expect(part(base.components, 'video')).toMatchObject({ model: 'cga', memoryBytes: 16384 });
+      expect(part(native.components, 'video')).toMatchObject({
+        model: 'm24-ogc',
+        memoryBytes: 32768,
+        screenWidth: 640,
+        screenHeight: 400,
+        font: { kind: 'asset', layout: 'm24-ogc-4k' },
+      });
+      expect(compatibleDisplaySeeds(base).map(({ id }) => id)).toEqual([id, `${id}-ogc`]);
+      const bios = native.firmware.find(({ use }) => use.role === 'bios')!;
+      expect(bios).toMatchObject(base.firmware.find(({ use }) => use.role === 'bios')!);
+      const firmware = native.firmware.map(({ use }) => use);
+      expect(firmware.find(({ role }) => role === 'video-font')?.decoded).toEqual({
+        bytes: 4096,
+        sha256: pcx86M24OgcFirmware.characterRom,
+      });
+      const graph = {
+        components: native.components,
+        firmware,
+        capabilities: pcx86RequiredCapabilities(native.components),
+      };
+      expect(validatePcx86Graph(graph)).toEqual([]);
+      const invalid = structuredClone(graph);
+      part(invalid.components, 'chipset')!.monitor = 'mono';
+      invalid.firmware.find(({ role }) => role === 'video-font')!.decoded.sha256 = 'a'.repeat(64);
+      expect(validatePcx86Graph(invalid).map(({ code }) => code)).toEqual(
+        expect.arrayContaining(['video_topology', 'video_rom_route']),
+      );
+    }
+    expect(compatibleDisplaySeeds(resolveSeed(at)!).map(({ id }) => id)).not.toContain(
+      'att-6300-ogc',
+    );
+  });
+
+  it('restricts alternative firmware to its reviewed board and video route', () => {
     const lte = resolveSeed({ id: 'compaq-lte286', revision: 1 })!;
     const labels = (seed: typeof lte) => availableRoutes(seed).map(({ asset }) => asset.label);
     expect(labels(lte)).not.toContain('COMPAQ DeskPro 386 Rev K.2');

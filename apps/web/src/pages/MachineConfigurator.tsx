@@ -102,7 +102,11 @@ const identitySchema = createGeneratedBrowserVmSchema.pick({
   description: true,
 });
 const displayLabel = (display: string) =>
-  display === 'cga-mda' ? 'CGA + MDA' : display.toUpperCase();
+  display === 'cga-mda'
+    ? 'CGA + MDA'
+    : display === 'm24-ogc'
+      ? 'Olivetti Graphics Controller'
+      : display.toUpperCase();
 const physicalKeyboardLabel = {
   us62: 'IBM PCjr · 62-key',
   us83: 'IBM PC/XT · 83-key',
@@ -1806,7 +1810,9 @@ function MachineConfigurator({ edit, reloadEdit }: { edit?: Edit; reloadEdit?: (
         <Facts
           items={displays.map((display) => [
             displayLabel(display.model),
-            `${display.memoryBytes / 1024} KiB · ${display.screenWidth} × ${display.screenHeight}`,
+            display.model === 'm24-ogc'
+              ? '32 KiB · Color monitor · 40/80-column 8×16 text · 320×200 and 640×200 CGA · 640×400 native graphics'
+              : `${display.memoryBytes / 1024} KiB · ${display.screenWidth} × ${display.screenHeight}`,
           ])}
         />
         {firmwareFields(activeRoutes.filter((route) => roleGroup(route.role) === 'display'))}

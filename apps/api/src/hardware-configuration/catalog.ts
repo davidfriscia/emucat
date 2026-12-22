@@ -1,7 +1,12 @@
 import {
+  canonicalGeneratedConstruction,
   canonicalPcx86Json,
   hardwareCatalogResponse,
   hardwareSystemPresets,
+  PCX86_CONSTRUCTION_SCHEMA,
+  PCX86_ENGINE_REVISION,
+  pcx86M24OgcFirmware,
+  pcx86RequiredCapabilities,
   type HardwareIntent,
   type Pcx86GeneratedComponent,
 } from '@emucat/contracts';
@@ -32,7 +37,7 @@ rev3.sourcePath = 'machines/pcx86/ibm/5150/rom/bios/1982-10-27/PCBIOS-REV3.json5
 rev3.originalSha256 = 'aad00585e732b93939c73f5950d618daa4e203386e39ed7a13e152ce32d3f055';
 rev3.use.decoded.sha256 = '9f97e95febfcb1374d04dba55fcbd53a51bf6f6fdbdda184ae5e76fa24663643';
 rev3.assetId = `fw-${sha256(`raw:${rev3.use.decoded.sha256}`)}`;
-export const seeds = [
+const baseSeeds = [
   ...catalog.seeds.map((seed) =>
     seed.family === 'ibm-pc' ? { ...seed, name: `${seed.name} · Legacy recipe` } : seed,
   ),
@@ -62,6 +67,64 @@ export const seeds = [
 ];
 export const hardwareRecipeRevision = catalog.revision;
 
+const nativeOgcSeeds = baseSeeds
+  .filter(({ id }) => id === 'att-6300' || id === 'olivetti-m24')
+  .map((base) => {
+    const seed = structuredClone(base);
+    seed.id = `${base.id}-ogc`;
+    seed.name = `${base.id === 'att-6300' ? 'AT&T PC 6300' : 'Olivetti M24'} · Native Olivetti Graphics Controller`;
+    seed.sourceHardware = true;
+    const display = part(seed.components, 'video')!;
+    const sha = pcx86M24OgcFirmware.characterRom;
+    Object.assign(display, {
+      id: 'videoOGC',
+      model: 'm24-ogc',
+      memoryBytes: 32 * 1024,
+      screenWidth: 640,
+      screenHeight: 400,
+      font: { kind: 'asset', firmware: 'fw-videoOGC', layout: 'm24-ogc-4k' },
+    });
+    seed.firmware = [
+      ...seed.firmware.filter(({ use }) => use.role !== 'video-font'),
+      {
+        assetId: `fw-${sha256(`raw:${sha}`)}`,
+        originalSha256: sha,
+        format: 'bin',
+        use: {
+          id: 'fw-videoOGC',
+          consumer: display.id,
+          role: 'video-font',
+          required: true,
+          encoding: 'raw',
+          decoded: { bytes: 4096, sha256: sha },
+        },
+        sourcePath: 'Olivetti GO380 258 PQBQ.bin',
+        label: 'Olivetti GO380 258 PQBQ (8×16 character ROM)',
+      },
+    ];
+    seed.evidence = {
+      revision: 'B5g.5b.2a-B',
+      root: 'docs/browser-emulation/b5g/b5g5b2a-m24-implementation.md',
+      definitionDigest: sha256(
+        canonicalGeneratedConstruction({
+          schema: PCX86_CONSTRUCTION_SCHEMA,
+          version: 2,
+          engine: { id: 'pcx86', version: '2.30', revision: PCX86_ENGINE_REVISION },
+          generation: {
+            kind: 'board-recipe',
+            recipe: { id: seed.id, revision: hardwareRecipeRevision },
+          },
+          components: seed.components,
+          firmware: seed.firmware.map(({ use }) => use),
+          capabilities: pcx86RequiredCapabilities(seed.components),
+          digest: '0'.repeat(64),
+        }),
+      ),
+    };
+    return seedSchema.parse(seed);
+  });
+export const seeds = [...baseSeeds, ...nativeOgcSeeds];
+
 export function resolveSeed({ id, revision }: HardwareIntent['recipe']) {
   return revision === hardwareRecipeRevision ? seeds.find((seed) => seed.id === id) : undefined;
 }
@@ -89,9 +152,9 @@ export const isDisplayComponent = (component: Pcx86GeneratedComponent) =>
 
 export function compatibleDisplaySeeds(seed: HardwareSeed) {
   // Early boards encode display type, memory and floppy settings in DIP switches. Do not mix
-  // their video cards independently: select a complete preset with the correct switch bank.
+  // their video cards independently except for the exact CGA/OGC alternatives sharing the att6300 switch bank.
   const board = part(seed.components, 'chipset');
-  return board?.sw1
+  return board?.sw1 && board.model !== 'att6300'
     ? [seed]
     : [seed, ...seeds.filter((item) => item !== seed && item.family === seed.family)];
 }
@@ -206,6 +269,7 @@ export function hardwareCatalog(runtime: ConstructionRuntime | undefined) {
       const floppy = part(seed.components, 'fdc')!;
       const checked = profile?.chipsets[board.model];
       const source = seed.sourceHardware ? sourceHardwareChoices(seed) : null;
+      const nativeOgc = displayOf(seed.components) === 'm24-ogc';
       return {
         recipe: ref(seed),
         family: seed.family,
@@ -238,7 +302,9 @@ export function hardwareCatalog(runtime: ConstructionRuntime | undefined) {
                 : [],
           extendedMemory: !source && bus.addressBits !== 20,
           conventionalMemory: !source && !board.sw1,
-          soundBlaster: runtime?.profile.capabilities.includes('audio.soundblaster.sb2') ?? false,
+          soundBlaster:
+            !nativeOgc &&
+            (runtime?.profile.capabilities.includes('audio.soundblaster.sb2') ?? false),
           cdRom:
             bus.addressBits > 20 &&
             Boolean(runtime?.profile.capabilities.includes('optical.atapi.secondary-pio')),

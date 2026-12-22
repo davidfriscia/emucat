@@ -21,7 +21,7 @@ export function displayGlyphs(
     layouts =
       display.model === 'mda' || display.model === 'vdu'
         ? [{ offset: offsets[1] ?? 0, height: 14, cellWidth: 9, split: 0x0800 }]
-        : [{ offset: offsets[0], height: 8 }];
+        : [{ offset: offsets[0], height: font.layout === 'm24-ogc-4k' ? 16 : 8 }];
   } else {
     key = firmware.find(({ consumer }) => consumer === font.rom)?.use;
     const model = display.model;

@@ -33,6 +33,11 @@ const chassis = z.enum([
 ]);
 const ramRole = z.enum(['conventional', 'extended', 'sparse', 'compaq-high']);
 const videoModel = z.enum(['mda', 'cga', 'ega', 'vga', 'vdu']);
+const fontLayout = z.enum(['ibm-cga-mda-8k', 'cga-2k']);
+export const pcx86M24OgcFirmware = {
+  bios: '708e321b6638ae26918d85ea2156af56b3aa098db41b723a5e2eb4b5d856982b',
+  characterRom: '2e0388c9e5c53432679a4a87fbe7705f55585420a55d2004ad2c1ea78119fda8',
+} as const;
 const floppySize = z.union([z.literal(360), z.literal(1200), z.literal(1440)]);
 const diskTable = z.enum(['XT', 'AT', 'COMPAQ']);
 export const pcx86GeometrySchema = z.tuple([
@@ -60,10 +65,12 @@ const romRole = z.enum(['bios', 'basic', 'disk-option', 'video-option', 'expansi
 const firmwareRole = z.enum([...romRole.options, 'video-font']);
 export const pcx86KeyboardModels = ['us62', 'us83', 'us84', 'us101', 'iso102'] as const;
 
-function componentSchemaFor<T extends z.ZodRawShape, F extends z.ZodType>(
-  provenance: T,
-  capacities: F,
-) {
+function componentSchemaFor<
+  T extends z.ZodRawShape,
+  F extends z.ZodType,
+  V extends z.ZodType,
+  L extends z.ZodType,
+>(provenance: T, capacities: F, models: V, layouts: L) {
   const component = { id, ...provenance };
   return z.discriminatedUnion('type', [
     z.strictObject({
@@ -114,7 +121,7 @@ function componentSchemaFor<T extends z.ZodRawShape, F extends z.ZodType>(
     z.strictObject({
       ...component,
       type: z.literal('video'),
-      model: videoModel,
+      model: models,
       memoryBytes: size.max(256 * 1024),
       screenWidth: size.max(4096),
       screenHeight: size.max(4096),
@@ -127,7 +134,7 @@ function componentSchemaFor<T extends z.ZodRawShape, F extends z.ZodType>(
         z.strictObject({
           kind: z.literal('asset'),
           firmware: id,
-          layout: z.enum(['ibm-cga-mda-8k', 'cga-2k']),
+          layout: layouts,
         }),
         z.strictObject({ kind: z.literal('option-rom'), rom: id }),
       ]),
@@ -180,9 +187,19 @@ function componentSchemaFor<T extends z.ZodRawShape, F extends z.ZodType>(
     z.strictObject({ ...component, type: z.literal('mouse'), serial: id }),
   ]);
 }
-const componentSchema = componentSchemaFor({ sourcePath: pcx86XmlPath }, floppySize);
+const componentSchema = componentSchemaFor(
+  { sourcePath: pcx86XmlPath },
+  floppySize,
+  videoModel,
+  fontLayout,
+);
 export const pcx86FloppyDriveCapacity = z.literal([180, 360, 1200, 1440]);
-export const pcx86GeneratedComponentSchema = componentSchemaFor({}, pcx86FloppyDriveCapacity);
+export const pcx86GeneratedComponentSchema = componentSchemaFor(
+  {},
+  pcx86FloppyDriveCapacity,
+  z.enum([...videoModel.options, 'm24-ogc']),
+  z.enum([...fontLayout.options, 'm24-ogc-4k']),
+);
 
 const firmwareSchema = z.strictObject({
   id,
@@ -247,6 +264,11 @@ export const pcx86CapabilitySchema = z.enum([
   'peripheral.parallel',
   'peripheral.mouse',
 ]);
+export const pcx86GeneratedCapabilitySchema = z.enum([
+  ...pcx86CapabilitySchema.options,
+  'video.m24-ogc',
+  'video.font.m24-ogc-4k',
+]);
 
 export const pcx86ExcludedDirectiveSchema = z.enum([
   'site-style',
@@ -310,7 +332,7 @@ export type Pcx86ConstructionDefinition = z.infer<typeof pcx86ConstructionSchema
 export type Pcx86Component = z.infer<typeof componentSchema>;
 export type Pcx86GeneratedComponent = z.infer<typeof pcx86GeneratedComponentSchema>;
 export type Pcx86FirmwareBinding = z.infer<typeof firmwareSchema>;
-export type Pcx86Capability = z.infer<typeof pcx86CapabilitySchema>;
+export type Pcx86Capability = z.infer<typeof pcx86GeneratedCapabilitySchema>;
 export type Pcx86ExcludedDirective = z.infer<typeof pcx86ExcludedDirectiveSchema>;
 export const pcx86NormalizedFirmwareUse = firmwareSchema
   .pick({ id: true, consumer: true, role: true, required: true })
@@ -367,6 +389,12 @@ export function canonicalPcx86Construction(definition: Pcx86ConstructionDefiniti
   return canonicalPcx86Json(body);
 }
 
+export function pcx86RequiredCapabilities(
+  components: readonly Pcx86Component[],
+): z.infer<typeof pcx86CapabilitySchema>[];
+export function pcx86RequiredCapabilities(
+  components: readonly Pcx86GeneratedComponent[],
+): Pcx86Capability[];
 export function pcx86RequiredCapabilities(
   components: readonly Pcx86GeneratedComponent[],
 ): Pcx86Capability[] {
@@ -484,6 +512,7 @@ export function pcx86FloppyLimits(capacityKiB: 360 | 1200 | 1440) {
 export const pcx86FontRoutes = {
   'ibm-cga-mda-8k': { bytes: 8192, offsets: [0x1800, 0] },
   'cga-2k': { bytes: 2048, offsets: [0] },
+  'm24-ogc-4k': { bytes: 4096, offsets: [0] },
   ega: { offsets: [0x3160, 0x2230], lengths: [0x800, 0xe00] },
   vga: { offsets: [0x378d, 0x3f8d, 0x4eba], lengths: [0x800, 0xe00, 0x1000] },
 } as const;

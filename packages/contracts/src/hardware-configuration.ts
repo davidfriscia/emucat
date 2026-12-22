@@ -9,7 +9,7 @@ import {
 import {
   canonicalPcx86Json,
   PCX86_CONSTRUCTION_SCHEMA,
-  pcx86CapabilitySchema,
+  pcx86GeneratedCapabilitySchema,
   pcx86ConstructionSchema,
   PCX86_DEFINITION_MAX_BYTES,
   pcx86FloppyDriveCapacity,
@@ -38,7 +38,7 @@ export const firmwareSelection = z.strictObject({
   format: firmwareStoredFormat.exclude(['archival']),
 });
 const firmwareChoice = firmwareSelection.extend({ use: hardwareSlotId });
-export const hardwareDisplay = z.enum(['mda', 'cga', 'ega', 'vga', 'vdu', 'cga-mda']);
+export const hardwareDisplay = z.enum(['mda', 'cga', 'ega', 'vga', 'vdu', 'cga-mda', 'm24-ogc']);
 const cpuModel = z.union([
   z.literal(8088),
   z.literal(8086),
@@ -92,7 +92,7 @@ export const generatedConstruction = z.strictObject({
   generation: z.strictObject({ kind: z.literal('board-recipe'), recipe }),
   components: pcx86GeneratedComponentSchema.array().min(1).max(48),
   firmware: pcx86NormalizedFirmwareUse.array().min(1).max(14),
-  capabilities: pcx86CapabilitySchema.array().min(1).max(48),
+  capabilities: pcx86GeneratedCapabilitySchema.array().min(1).max(48),
   digest: pcx86Sha256,
 });
 export type GeneratedConstruction = z.infer<typeof generatedConstruction>;

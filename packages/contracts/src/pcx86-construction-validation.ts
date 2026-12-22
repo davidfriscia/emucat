@@ -8,6 +8,7 @@ import {
   pcx86DiskGeometry,
   pcx86FloppySwitches,
   pcx86FontRoutes,
+  pcx86M24OgcFirmware,
   pcx86RequiredCapabilities,
   pcx86SwitchMemory,
   pcx86XmlPath,
@@ -383,6 +384,7 @@ export function validatePcx86Graph(
     const legalMemory = {
       mda: [4096],
       cga: [16384],
+      'm24-ogc': [32768],
       ega: [65536, 131072, 262144],
       vga: [262144],
       vdu: [4096, 16384],
@@ -397,11 +399,45 @@ export function validatePcx86Graph(
         'Video memory, switches, or IRQ are incompatible with the adapter.',
         part,
       );
+    if (part.model === 'm24-ogc') {
+      const bios = roms.find(({ role }) => role === 'bios');
+      const { font } = part;
+      if (
+        chipset?.model !== 'att6300' ||
+        chipset.monitor !== 'color' ||
+        rams.length !== 1 ||
+        rams[0]?.length !== 640 * 1024 ||
+        rams[0].allocation !== 'fixed' ||
+        selected('fdc')[0]?.slots.length !== 2 ||
+        selected('hdc').length ||
+        selected('atapi').length ||
+        selected('soundblaster').length ||
+        part.screenWidth !== 640 ||
+        part.screenHeight !== 400 ||
+        bios?.address !== 0xfc000 ||
+        bios.aliases.length
+      )
+        error('video_topology', 'M24 OGC requires the reviewed color att6300 configuration.', part);
+      if (
+        font.kind !== 'asset' ||
+        font.layout !== 'm24-ogc-4k' ||
+        firmware.find(({ id }) => id === font.firmware)?.decoded?.sha256 !==
+          pcx86M24OgcFirmware.characterRom ||
+        firmware.find(({ id }) => id === bios?.firmware)?.decoded?.sha256 !==
+          pcx86M24OgcFirmware.bios
+      )
+        error(
+          'video_rom_route',
+          'M24 OGC requires the exact BIOS 1.43 and GO380 character ROM.',
+          part,
+        );
+    }
     if (part.font.kind === 'asset') {
       if (
         part.model === 'ega' ||
         part.model === 'vga' ||
-        (part.font.layout === 'cga-2k' && part.model !== 'cga')
+        (part.font.layout === 'cga-2k' && part.model !== 'cga') ||
+        (part.font.layout === 'm24-ogc-4k' && part.model !== 'm24-ogc')
       )
         error('video_rom_route', 'Character ROM layout is incompatible with this adapter.', part);
       bind(part.font.firmware, part, 'video-font', pcx86FontRoutes[part.font.layout].bytes);
@@ -413,6 +449,7 @@ export function validatePcx86Graph(
     const apertures = {
       mda: [[0xb0000, 0xb1000]],
       cga: [[0xb8000, 0xbc000]],
+      'm24-ogc': [[0xb8000, 0xc0000]],
       vdu: [
         [0xb0000, 0xb1000],
         [0xb8000, 0xbc000],

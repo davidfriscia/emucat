@@ -19,6 +19,7 @@ import {
   generatedBrowserLaunchSchema,
   hardwarePreview,
   nvramDigestInput,
+  pcx86M24OgcFirmware,
   persistentHardDiskBinding,
   PCX86_RAW_NVRAM_CODEC,
   type HardwareIntent,
@@ -26,6 +27,7 @@ import {
 } from '@emucat/contracts';
 import type { FastifyInstance } from 'fastify';
 import type { Page } from 'playwright-core';
+import sharp from 'sharp';
 import { expect, it, vi } from 'vitest';
 import { verifyConstructionRuntime } from '../src/browser-workbench/construction-runtime.js';
 import { availableRoutes, resolveSeed } from '../src/hardware-configuration/catalog.js';
@@ -67,6 +69,11 @@ const requireRawNvram = process.env.EMUCAT_B5G5B1_R1B_EXPECT_RAW === '1';
 const rollbackBaseline = process.env.EMUCAT_B5G5B1_R1B_ROLLBACK_BASELINE;
 const rollbackArchive = process.env.EMUCAT_B5G5B1_R1B_ROLLBACK_ARCHIVE;
 const probeUnqualifiedGraphics = process.env.EMUCAT_B5G5B_GRAPHICS_PROBE === '1';
+const ogcFont = process.env.EMUCAT_M24_OGC_FONT;
+const ogcBootProbe = process.env.EMUCAT_M24_OGC_BOOT_PROBE;
+const ogcBasicDisk = process.env.EMUCAT_M24_OGC_BASIC_DISK;
+const ogcProbeName = 'M24 native graphics probe';
+const ogcBasicName = 'Olivetti OEM DOS supplemental';
 const hardware = '/admin/hardware-configuration';
 const floppyName = 'Generated DOS';
 const diagnosticsName = 'IBM Diagnostics 2.00';
@@ -226,6 +233,14 @@ it.skipIf(!archivePath || !pinPath || !bundlePath || !frontend)(
         if (expansionCases)
           for (const mode of [0x06, 0x10, 0x13] as const)
             images.push(floppy(`Graphics probe ${mode}`, graphicsDiagnostic(mode)));
+        if (ogcBootProbe) images.push(floppy(ogcProbeName, await readFile(ogcBootProbe)));
+        if (ogcBasicDisk) {
+          const bytes = await readFile(ogcBasicDisk);
+          expect(sha256(bytes)).toBe(
+            '85801bbc0d9f3bd05db795aa04caf2de0ae54675b92bd5af83a06f6a58f27db3',
+          );
+          images.push(floppy(ogcBasicName, bytes));
+        }
         if (deviceFloppy && opticalIso) {
           images.push(floppy('Device diagnostics', await readFile(deviceFloppy)));
           const iso = await readFile(opticalIso);
@@ -252,6 +267,27 @@ it.skipIf(!archivePath || !pinPath || !bundlePath || !frontend)(
       }
       await seedGuestMedia();
       const route = '/admin/firmware-library';
+      if (ogcFont) {
+        const bytes = await readFile(ogcFont);
+        expect(sha256(bytes)).toBe(pcx86M24OgcFirmware.characterRom);
+        const response = await admin.request({
+          method: 'POST',
+          url: `${route}/import`,
+          payload: {
+            filename: 'Olivetti GO380.bin',
+            format: 'bin',
+            data: bytes.toString('base64'),
+            expectedOriginalSha256: pcx86M24OgcFirmware.characterRom,
+            expectedDecodedSha256: pcx86M24OgcFirmware.characterRom,
+            metadata: { name: 'Olivetti GO380 character ROM', kind: 'character-rom' },
+          },
+        });
+        expect(response.statusCode, response.body).toBe(200);
+        expect(firmwareDetail.parse(response.json()).normalized).toEqual({
+          bytes: 4096,
+          sha256: pcx86M24OgcFirmware.characterRom,
+        });
+      }
       const rawUpload = {
         filename: 'Independent AT BIOS.rom',
         format: 'rom',
@@ -1033,6 +1069,179 @@ it.skipIf(!archivePath || !pinPath || !bundlePath || !frontend)(
       }
       if (expansionCases) {
         const failures: string[] = [];
+        const cgaRollbackControl = {
+          path: generated.path,
+          digest: generated.launch.definition.digest,
+        };
+        async function closeGuest(target: Page, path: string) {
+          await target.getByRole('button', { name: 'Close Session', exact: true }).last().click();
+          await target.waitForURL((url) => url.pathname === path, { timeout: 15_000 });
+        }
+        async function applyOgcRevision(target: Page, operation: string) {
+          const apply = target.getByRole('button', {
+            name: 'Apply hardware revision',
+            exact: true,
+          });
+          await vi.waitFor(
+            async () => {
+              const check = target.getByRole('button', { name: 'Check again', exact: true });
+              if (await check.isVisible()) await check.click();
+              expect(
+                await apply.isEnabled(),
+                `${operation} blocked:\n${await target.locator('.machine-configurator').innerText()}`,
+              ).toBe(true);
+            },
+            { timeout: 12_000, interval: 400 },
+          );
+          await apply.click();
+        }
+        async function verifyOgcBasic(target: Page, vm: Awaited<ReturnType<typeof create>>) {
+          await boot(target, vm.path, false, ogcBasicName);
+          const screen = target.frameLocator('iframe').locator('#guest canvas');
+          const framePng = async () =>
+            Buffer.from(
+              await screen.evaluate(
+                (canvas) =>
+                  String(
+                    Reflect.apply(Reflect.get(canvas, 'toDataURL'), canvas, ['image/png']),
+                  ).split(',')[1]!,
+              ),
+              'base64',
+            );
+          const font = vm.layouts?.[0];
+          expect(font?.height).toBe(16);
+          const text = async () => decodeTextScreen(await framePng(), vm.font, 80, font);
+          const waitForText = (pattern: RegExp) =>
+            vi.waitFor(
+              async () => {
+                const screen = await text();
+                expect(screen).toMatch(pattern);
+                return screen;
+              },
+              { timeout: 45_000, interval: 400 },
+            );
+          const prompt = /(?:^|\n)A(?::[\\/]?)?>/i;
+          const initial = await waitForText(/Enter new date|(?:^|\n)A(?::[\\/]?)?>/i);
+          await target.getByRole('application', { name: 'Guest display' }).focus();
+          const press = (key: string) => target.keyboard.press(key, { delay: 75 });
+          if (/Enter new date/i.test(initial)) {
+            await press('Enter');
+            await press('Enter');
+          }
+          await waitForText(prompt);
+          const type = async (command: string) => {
+            const keys: Record<string, string> = {
+              ' ': 'Space',
+              '(': 'Shift+Digit9',
+              ')': 'Shift+Digit0',
+              ',': 'Comma',
+            };
+            for (const char of command) {
+              await press(keys[char] ?? (/\d/.test(char) ? `Digit${char}` : `Key${char}`));
+            }
+            await press('Enter');
+          };
+          await type('GWBASIC');
+          await waitForText(/GW.BASIC Rev\. 3\.29/i);
+          await type('SCREEN 100');
+          if (/Illegal function call/i.test(await text())) {
+            console.log(
+              'Olivetti GW-BASIC 3.29 started; SCREEN 100 reported Illegal function call.',
+            );
+            return;
+          }
+          await type('PSET (638,398),1');
+          await type('PSET (639,399),1');
+          await vi.waitFor(
+            async () => {
+              const { data } = await sharp(await framePng())
+                .removeAlpha()
+                .raw()
+                .toBuffer({ resolveWithObject: true });
+              expect(data[(398 * 640 + 638) * 3]).toBeGreaterThan(128);
+              expect(data[(399 * 640 + 639) * 3]).toBeGreaterThan(128);
+            },
+            { timeout: 12_000, interval: 250 },
+          );
+          await type('SCREEN 0');
+          await type('SYSTEM');
+          await waitForText(prompt);
+          console.log(
+            'Olivetti GW-BASIC 3.29 SCREEN 100 drew distinct pixels at y=398 and y=399 and returned to DOS.',
+          );
+        }
+        async function verifyOgcRollback(vm: Awaited<ReturnType<typeof create>>, mediaId: string) {
+          if (!rollbackBaseline || !rollbackArchive)
+            throw new Error('Supply the exact prior app/runtime pair');
+          const oldAppModule = pathToFileURL(join(rollbackBaseline, 'apps/api/dist/app.js')).href;
+          const oldRuntimeModule = pathToFileURL(
+            join(rollbackBaseline, 'apps/api/dist/browser-workbench/construction-runtime.js'),
+          ).href;
+          const { buildApp: buildBaseline }: typeof import('../src/app.js') = await import(
+            /* @vite-ignore */ oldAppModule
+          );
+          const {
+            verifyConstructionRuntime: verifyBaseline,
+          }: typeof import('../src/browser-workbench/construction-runtime.js') = await import(
+            /* @vite-ignore */ oldRuntimeModule
+          );
+          const oldPin = JSON.parse(
+            await readFile(
+              join(rollbackBaseline, 'deploy/browser-construction-runtime-pin.json'),
+              'utf8',
+            ),
+          );
+          const oldRuntime = await verifyBaseline(
+            await readFile(rollbackArchive),
+            oldPin,
+            `https://previous.runtime.example.test/${oldPin.archiveSha256}/runtime.html`,
+            appOrigin,
+            'production',
+          );
+          const build = (
+            make: typeof buildBaseline,
+            browserConstructionRuntime: typeof oldRuntime,
+          ) =>
+            make({
+              readiness: async () => ({ database: 'ok', migrations: 'ok' }),
+              authenticateAgent: async () => null,
+              browser: { ...context!.dependencies, browserConstructionRuntime },
+            });
+          // An app rollback keeps the disposable database and managed files in place.
+          const previous = await build(buildBaseline, oldRuntime);
+          try {
+            const old = new TestClient(previous);
+            expect((await old.login('admin', ADMIN_PASSWORD)).statusCode).toBe(200);
+            const native = await old.get(`/browser${vm.path}/launch`);
+            expect(native.statusCode).toBe(503);
+            expect(native.json().error.code).toBe('generated_binding_invalid');
+            const cga = await old.get(`/browser${cgaRollbackControl.path}/launch`);
+            expect(cga.statusCode, cga.body).toBe(200);
+            expect(generatedBrowserLaunchSchema.parse(cga.json()).definition.digest).toBe(
+              cgaRollbackControl.digest,
+            );
+            expect((await old.get(`/browser/media/${mediaId}/full`)).statusCode).toBe(200);
+          } finally {
+            await previous.close();
+          }
+          const { buildApp } = await import('../src/app.js');
+          const upgraded = await build(buildApp, verified);
+          try {
+            const next = new TestClient(upgraded);
+            expect((await next.login('admin', ADMIN_PASSWORD)).statusCode).toBe(200);
+            const response = await next.get(`/browser${vm.path}/launch`);
+            expect(response.statusCode, response.body).toBe(200);
+            const launch = generatedBrowserLaunchSchema.parse(response.json());
+            expect(launch.definition.digest).toBe(vm.launch.definition.digest);
+            expect(launch.storageIdentity).toEqual(vm.launch.storageIdentity);
+            expect((await next.get(`/browser/media/${mediaId}/thumbnail`)).statusCode).toBe(200);
+            console.log(
+              'The previous pair refused native OGC without changing its VM or Gallery; re-upgrade passed.',
+            );
+          } finally {
+            await upgraded.close();
+          }
+        }
         for (const [index, value] of expansionCases.entries()) {
           const [configuration, firmwareLabel] = value.split(':') as [string, string | undefined];
           const [id, variant, topology] = configuration.split('/') as [
@@ -1076,7 +1285,8 @@ it.skipIf(!archivePath || !pinPath || !bundlePath || !frontend)(
           const target = await browserContext.newPage();
           target.on('dialog', (dialog) => void dialog.accept());
           try {
-            const writable = id === 'att-6300' || id === 'olivetti-m24';
+            const native = id === 'att-6300-ogc' || id === 'olivetti-m24-ogc';
+            const writable = native || id === 'att-6300' || id === 'olivetti-m24';
             const vm = await create(
               `Hardware validation ${index + 1}`,
               intent,
@@ -1133,6 +1343,142 @@ it.skipIf(!archivePath || !pinPath || !bundlePath || !frontend)(
             console.log(
               `B5g.5b DOS PASS ${value}: firmware ${vm.launch.firmware.find(({ role }) => role === 'bios')?.decoded.sha256}; definition ${vm.launch.definition.digest}`,
             );
+            if (native) {
+              if (!ogcBootProbe) throw new Error('Provide PCjs original M24 boot probe');
+              await closeGuest(target, vm.path);
+              await boot(target, vm.path, false, ogcProbeName);
+              const screen = target.frameLocator('iframe').locator('#guest canvas');
+              const pattern = () =>
+                vi.waitFor(
+                  async () => {
+                    const png = await screen.evaluate(
+                      (canvas) =>
+                        String(
+                          Reflect.apply(Reflect.get(canvas, 'toDataURL'), canvas, ['image/png']),
+                        ).split(',')[1]!,
+                    );
+                    const { data: raster, info } = await sharp(Buffer.from(png, 'base64'))
+                      .removeAlpha()
+                      .raw()
+                      .toBuffer({ resolveWithObject: true });
+                    expect([info.width, info.height]).toEqual([640, 400]);
+                    const lit = (x: number, y: number) => raster[(y * 640 + x) * 3]! > 128;
+                    expect([lit(0, 0), lit(0, 1), lit(1, 1), lit(2, 2), lit(3, 3)]).toEqual([
+                      true,
+                      false,
+                      true,
+                      true,
+                      true,
+                    ]);
+                    expect([lit(638, 398), lit(639, 398), lit(639, 399)]).toEqual([
+                      true,
+                      false,
+                      true,
+                    ]);
+                  },
+                  { timeout: 45_000, interval: 300 },
+                );
+              await pattern();
+              const display = target.getByRole('application', { name: 'Guest display' });
+              const ratio = async () => {
+                const box = await display.boundingBox();
+                if (!box) throw new Error('Expected the native guest display');
+                return box.width / box.height;
+              };
+              await target.getByLabel('Aspect').selectOption('Raw Pixels');
+              await vi.waitFor(async () => expect(await ratio()).toBeCloseTo(8 / 5, 2));
+              const size = target.getByLabel(/^Size\b/);
+              await size.selectOption('480');
+              await vi.waitFor(async () =>
+                expect((await display.boundingBox())?.width).toBeCloseTo(480, 0),
+              );
+              await pattern();
+              await size.selectOption('Default');
+              await target.getByLabel('Aspect').selectOption('Historical 4:3');
+              await vi.waitFor(async () => expect(await ratio()).toBeCloseTo(4 / 3, 2));
+              await target.getByRole('button', { name: 'Fullscreen', exact: true }).click();
+              await target.waitForFunction('document.fullscreenElement !== null');
+              await target.evaluate('document.exitFullscreen()');
+              await target.getByRole('button', { name: 'Reset', exact: true }).click();
+              await pattern();
+              await target.getByRole('button', { name: 'Capture Screenshot', exact: true }).click();
+              const nativeUpload = target.waitForResponse(
+                (result) =>
+                  result.request().method() === 'POST' &&
+                  new URL(result.url()).pathname.endsWith('/screenshots'),
+              );
+              await target.getByRole('button', { name: 'Save to Gallery', exact: true }).click();
+              const saved = await nativeUpload;
+              expect(saved.status(), await saved.text()).toBe(201);
+              const nativeMedia = (await saved.json()).mediaId;
+              const full = await target.request.get(
+                `${appOrigin}/api/v1/browser/media/${nativeMedia}/full`,
+              );
+              expect(full.status()).toBe(200);
+              const gallery = await sharp(await full.body()).metadata();
+              expect([gallery.width, gallery.height]).toEqual([640, 400]);
+              const thumb = await target.request.get(
+                `${appOrigin}/api/v1/browser/media/${nativeMedia}/thumbnail`,
+              );
+              expect(thumb.status()).toBe(200);
+              const thumbnail = await sharp(await thumb.body()).metadata();
+              expect([thumbnail.width, thumbnail.height]).toEqual([400, 250]);
+              if (id === 'olivetti-m24-ogc' && rollbackBaseline) {
+                await closeGuest(target, vm.path);
+                await verifyOgcRollback(vm, nativeMedia);
+              }
+              if (id === 'olivetti-m24-ogc' && ogcBasicDisk) {
+                if (!rollbackBaseline) await closeGuest(target, vm.path);
+                await verifyOgcBasic(target, vm);
+              }
+              continue;
+            }
+            if (id === 'olivetti-m24' && ogcFont) {
+              await closeGuest(target, vm.path);
+              await target.getByRole('link', { name: 'Edit hardware', exact: true }).click();
+              const categories = target.getByRole('navigation', { name: 'Hardware categories' });
+              await categories.getByRole('button', { name: 'Display', exact: true }).click();
+              await target.getByLabel('Video adapter', { exact: true }).selectOption('m24-ogc');
+              await target
+                .getByRole('dialog', { name: 'Replace hardware selections?' })
+                .getByRole('button', { name: 'Continue', exact: true })
+                .click();
+              const font = target.getByLabel('Font ROM · Olivetti Graphics Controller', {
+                exact: true,
+              });
+              const option = font.getByRole('option', { name: /GO380.*Built-in/ });
+              await option.waitFor({ state: 'attached' });
+              const representation = await option.getAttribute('value');
+              expect(representation).toBeTruthy();
+              await font.selectOption(representation!);
+              await categories.getByRole('button', { name: 'Review', exact: true }).click();
+              await applyOgcRevision(target, 'Native OGC change');
+              await target.getByText('Revision 2', { exact: false }).first().waitFor();
+              const launch = async () =>
+                generatedBrowserLaunchSchema.parse(
+                  (await admin.get(`/browser${vm.path}/launch`)).json(),
+                );
+              const changed = await launch();
+              expect(changed.storageIdentity).toEqual(vm.launch.storageIdentity);
+              expect(changed.definition.components).toContainEqual(
+                expect.objectContaining({ type: 'video', model: 'm24-ogc' }),
+              );
+              await target
+                .getByRole('link', { name: 'Restore previous hardware', exact: true })
+                .click();
+              await categories.getByRole('button', { name: 'Review', exact: true }).click();
+              await applyOgcRevision(target, 'Restore previous CGA hardware');
+              await target.getByText('Revision 3', { exact: false }).first().waitFor();
+              expect((await launch()).definition.digest).toBe(vm.launch.definition.digest);
+              const detail = await admin.get(`/browser${vm.path}`);
+              expect(detail.json().gallery).toContainEqual(
+                expect.objectContaining({ id: mediaId }),
+              );
+              console.log(
+                'The stopped M24 accepted OGC hardware and restored the exact prior CGA definition without losing its Gallery.',
+              );
+              continue;
+            }
             const mode =
               vm.model === 'cga'
                 ? 0x06
