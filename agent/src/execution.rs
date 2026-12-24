@@ -387,6 +387,10 @@ impl ExecutionManager {
                             || journal.state == AgentExecutionState::Starting
                         {
                             journal.state = if managed_ready { AgentExecutionState::Running } else { AgentExecutionState::Unknown };
+                            if journal.package_id.is_some() {
+                                journal.code = (!managed_ready).then(|| "managed_start_unconfirmed".into());
+                                journal.message = (!managed_ready).then(|| "The managed process exists, but its VM window is not confirmed.".into());
+                            }
                         }
                         if journal.graceful == Some(Graceful::QmpPowerdown) {
                             journal.code = Some("graceful_stop_unavailable".to_owned());
@@ -407,10 +411,6 @@ impl ExecutionManager {
                         } else {
                             AgentExecutionState::Exited
                         };
-                        if journal.package_id.is_some() && managed_ready {
-                            journal.code = None;
-                            journal.message = None;
-                        }
                         journal.ended_at = Some(OffsetDateTime::now_utc());
                         journal.exit_code = None;
                         journal.code = Some("exited_while_agent_away".to_owned());
