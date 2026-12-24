@@ -54,6 +54,26 @@ export class RelayAuthorization {
     private readonly packagesEnabled = false,
   ) {}
 
+  async download(agentId: string, repositoryId: string, key: string): Promise<ReadGrant> {
+    if (!key.startsWith('emulator-packages/')) return this.read(agentId, repositoryId, key);
+    const identity = packageArchiveIdentity(key);
+    if (!this.packagesEnabled || !identity) throw notAllowed();
+    const [rows] = await this.pool.execute<RowDataPacket[]>(
+      `SELECT p.archive_size_bytes, p.archive_sha256
+       FROM vm_sessions s JOIN virtual_machines v ON v.emulator_type = s.emulator_type AND v.vm_name = s.vm_name
+       JOIN emulator_packages p ON p.package_id = s.emulator_package_id AND p.package_id = v.emulator_package_id
+       WHERE s.agent_id = ? AND s.emulator_type = '86box' AND s.execution_state IN ('requested', 'starting')
+         AND p.package_id = ? AND p.repository_id = ? AND p.state = 'ready' AND p.verification = 'verified'
+       LIMIT 1`,
+      [agentId, identity, repositoryId],
+    );
+    if (!rows[0]) throw notAllowed();
+    return {
+      expectedSizeBytes: Number(rows[0].archive_size_bytes),
+      expectedSha256: String(rows[0].archive_sha256),
+    };
+  }
+
   private async packageGrant(
     agentId: string,
     repositoryId: string,

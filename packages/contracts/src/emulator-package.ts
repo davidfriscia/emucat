@@ -297,3 +297,33 @@ export const packageOperationsResponseSchema = z.strictObject({
   operations: z.array(packageOperationSchema),
 });
 export const packageAgentsSchema = z.strictObject({ agentIds: z.array(z.uuid()) });
+
+export const box86BindingSchema = z.strictObject({ packageId: packageDigestSchema.nullable() });
+export const box86AssociationSchema = z.strictObject({
+  packageId: packageDigestSchema,
+  confirmed: z.literal(true),
+});
+export const box86ModeResponseSchema = z.strictObject({
+  mode: z.enum(['managed', 'external']).nullable(),
+});
+export const packageReferencesSchema = z.strictObject({
+  vms: z.array(z.string().max(64)),
+  truncated: z.boolean(),
+});
+export const localPackageStatusSchema = z.enum([
+  'verified',
+  'missing',
+  'invalid',
+  'preparing',
+  'unknown',
+]);
+export const localPackageResponseSchema = z.strictObject({ status: localPackageStatusSchema });
+export type LocalPackageStatus = z.infer<typeof localPackageStatusSchema>;
+export const localPackageProbeSchema = z.strictObject({
+  requestId: z.uuid(),
+  package: packageMetadataSchema,
+});
+export const localPackageReportSchema = z.strictObject({
+  requestId: z.uuid(),
+  status: localPackageStatusSchema,
+});

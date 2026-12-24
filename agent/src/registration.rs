@@ -229,6 +229,7 @@ impl AgentOperations {
             outbound.clone(),
             stopping.clone(),
         )?;
+        execution.set_package_repositories(Arc::clone(&config.repositories));
         let captures = crate::capture::CaptureManager::load(
             config.state_dir.clone(),
             execution.clone(),
@@ -532,6 +533,8 @@ impl AgentOperations {
             | Message::ServerLocalCopyRemoveAck(_)) => self.restores.handle(message),
             Message::ServerArchiveDelete(request) => self.delete_archive(request),
             message @ (Message::ServerVmLaunch(_)
+            | Message::ServerVmLaunchManaged(_)
+            | Message::ServerManagedPackageCheck(_)
             | Message::ServerVmStop(_)
             | Message::ServerVmExecutionAck(_)) => self.execution.handle(message),
             Message::ServerWorkspaceDiscard(discard) => self.discard_workspace(discard),

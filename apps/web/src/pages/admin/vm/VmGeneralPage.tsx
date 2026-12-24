@@ -21,6 +21,8 @@ import { useId, useState, type FormEvent } from 'react';
 import { Navigate, useLocation } from 'react-router';
 import { updateVmMetadata, updateVmVisibility } from '../../../api';
 import { ClonedFrom } from '../../../components/Clone';
+import { Box86Binding } from '../../../components/Box86Package';
+import { useAuth } from '../../../auth';
 import { VirtualBoxExecutionSection, VmExecutionSection } from '../../../components/Execution';
 import {
   OperationNotices,
@@ -293,6 +295,7 @@ function VmInfo({ vm }: { vm: AdminVmDetail }) {
  */
 export function VmGeneralPage() {
   const { identity, vm, title, setVm, preselect } = useVmManage();
+  const { emulatorLibraryEnabled } = useAuth();
   const { hash } = useLocation();
   const [visibilityError, setVisibilityError] = useState<unknown>(null);
   // Links to a version used to point at this page; the versions are now in their own section.
@@ -358,6 +361,9 @@ export function VmGeneralPage() {
         </div>
       </section>
       <div className="vm-admin-panels">
+        {emulatorLibraryEnabled && identity.emulatorType === '86box' && (
+          <Box86Binding key={identity.vmName} name={identity.vmName} />
+        )}
         {identity.emulatorType === 'virtualbox' ? (
           // Run in place only: never restored, and no remote mode (decision 0045).
           <VirtualBoxExecutionSection vm={identity} />

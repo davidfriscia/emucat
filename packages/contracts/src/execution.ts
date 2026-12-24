@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { packageMetadataSchema } from './emulator-package.js';
 import { emulatorTypeSchema, filesystemEmulatorTypeSchema } from './emulator.js';
 import { sha256HexSchema, timestampSchema } from './version.js';
 import { virtualBoxSourceSchema } from './virtualbox.js';
@@ -54,6 +55,11 @@ export const vmLaunchPayloadSchema = z.strictObject({
   workspaceId: z.uuid().optional(),
 });
 export type VmLaunchPayload = z.infer<typeof vmLaunchPayloadSchema>;
+export const managedVmLaunchPayloadSchema = z.strictObject({
+  launch: vmLaunchPayloadSchema.extend({ emulatorType: z.literal('86box') }),
+  repositoryId: z.uuid(),
+  package: packageMetadataSchema,
+});
 
 /** `force` ends the process at once. The server only sends it after an explicit confirmation. */
 export const vmStopPayloadSchema = z.strictObject({
@@ -379,6 +385,8 @@ export const vmSessionSchema = z.object({
   vmName: z.string(),
   mode: executionModeSchema,
   state: vmSessionStateSchema,
+  emulatorPackageId: packageMetadataSchema.shape.packageId.optional(),
+  preparation: z.string().max(120).optional(),
   versionId: z.uuid().nullable(),
   /** The working copy a remote session runs. */
   workspaceId: z.uuid().nullable(),

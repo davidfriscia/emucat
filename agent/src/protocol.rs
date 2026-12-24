@@ -125,6 +125,12 @@ pub enum Message {
     AgentVmVerifyResult(VmVerifyResult),
     #[serde(rename = "server.vm_launch")]
     ServerVmLaunch(VmLaunchRequest),
+    #[serde(rename = "server.vm_launch_managed")]
+    ServerVmLaunchManaged(ManagedVmLaunchRequest),
+    #[serde(rename = "server.managed_package_check")]
+    ServerManagedPackageCheck(ManagedPackageCheck),
+    #[serde(rename = "agent.managed_package_checked")]
+    AgentManagedPackageChecked(ManagedPackageChecked),
     #[serde(rename = "server.qemu_capture")]
     ServerQemuCapture(crate::capture::CaptureCommand),
     #[serde(rename = "server.qemu_capture_ack")]
@@ -198,6 +204,8 @@ pub struct AgentHello {
     pub architecture: Architecture,
     #[serde(default, skip_serializing_if = "crate::protocol::is_false")]
     pub emulator_packages: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub box86_mode: Option<crate::config::Box86Mode>,
 }
 
 fn is_false(value: &bool) -> bool {
@@ -994,6 +1002,28 @@ pub struct VmLaunchRequest {
     /// For the remote modes only: which working copy to run. The agent finds its directory itself.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workspace_id: Option<Uuid>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ManagedVmLaunchRequest {
+    pub launch: VmLaunchRequest,
+    pub repository_id: Uuid,
+    pub package: crate::emulator_package::PackageMetadata,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ManagedPackageCheck {
+    pub request_id: Uuid,
+    pub package: crate::emulator_package::PackageMetadata,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ManagedPackageChecked {
+    pub request_id: Uuid,
+    pub status: String,
 }
 
 /// Asks a session's emulator to stop. `force` ends the process at once, and the server only sends it after

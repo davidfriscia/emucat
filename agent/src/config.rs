@@ -476,6 +476,20 @@ struct EmulatorsSection {
 struct EmulatorSection {
     base_path: Option<PathBuf>,
     executable: Option<PathBuf>,
+    mode: Option<Box86Mode>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Box86Mode {
+    External,
+    Managed,
+}
+
+impl EmulatorConfig {
+    pub fn managed_86box(&self, emulator: EmulatorType) -> bool {
+        emulator == EmulatorType::Box86 && self.executable.as_os_str().is_empty()
+    }
 }
 
 /// Platforms that keep their own list of machines, so that no base path is involved.
@@ -607,6 +621,33 @@ fn resolve_emulator(
     let executable = env(&format!("{prefix}_EXECUTABLE"))
         .map(PathBuf::from)
         .or(section.executable);
+    let invalid = |message: &str| ConfigError::Invalid {
+        field,
+        message: message.to_owned(),
+    };
+    if section.mode.is_some() && field != "emulators.86box" {
+        return Err(invalid("mode is supported only for 86Box"));
+    }
+    if section.mode == Some(Box86Mode::Managed) {
+        if executable.is_some() {
+            return Err(invalid(
+                "managed 86Box must not configure an external executable",
+            ));
+        }
+        let base_path = base_path.ok_or_else(|| invalid("managed 86Box requires base_path"))?;
+        // Existing VM operations use the same base path. An empty executable is never launchable
+        // through the external launcher and is recognized only for the managed 86Box entry.
+        return Ok(Some(EmulatorConfig {
+            base_path,
+            executable: PathBuf::new(),
+        }));
+    }
+    if executable
+        .as_ref()
+        .is_some_and(|path| path.as_os_str().is_empty())
+    {
+        return Err(invalid("external executable must not be empty"));
+    }
     match (base_path, executable) {
         (None, None) => Ok(None),
         (Some(base_path), Some(executable)) => Ok(Some(EmulatorConfig {
@@ -891,7 +932,11 @@ pub fn validate(config: &Config) -> Vec<ValidationIssue> {
                 paths.base_path.display()
             ));
         }
-        if !paths.executable.is_absolute() {
+        if paths.managed_86box(*emulator) {
+            if !cfg!(all(windows, target_arch = "x86_64")) {
+                error("managed 86Box requires Windows x64".into());
+            }
+        } else if !paths.executable.is_absolute() {
             error(format!(
                 "{emulator} executable path must be absolute: {}",
                 paths.executable.display()

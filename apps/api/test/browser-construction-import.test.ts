@@ -232,9 +232,16 @@ it('preserves populated B4 through the current schema and enforces immutable con
       'browser_firmware_assets',
       'browser_hardware_tuple_firmware',
     ];
-    const snapshot = () =>
+    const snapshot = (beforeBinding = false) =>
       Promise.all([
-        ...tables.map(async (table) => (await pool.query(`SELECT * FROM ${table}`))[0]),
+        ...tables.map(
+          async (table) =>
+            (
+              await pool.query(
+                `SELECT t.*${beforeBinding && table === 'virtual_machines' ? ', NULL AS emulator_package_id' : ''} FROM ${table} AS t`,
+              )
+            )[0],
+        ),
         pool
           .query(
             `SELECT emulator_type, vm_name, execution_model, owner_user_id
@@ -242,7 +249,7 @@ it('preserves populated B4 through the current schema and enforces immutable con
           )
           .then(([rows]) => rows),
       ]);
-    const before = await snapshot();
+    const before = await snapshot(true);
     const readiness = databaseReadiness(pool, migrations, () => undefined);
     expect(await readiness()).toEqual({ database: 'ok', migrations: 'failed' });
     expect((await migrate(database.options)).applied).toEqual([
@@ -261,6 +268,7 @@ it('preserves populated B4 through the current schema and enforces immutable con
       '0041_browser_vm_publication',
       '0042_emulator_packages',
       '0043_emulator_package_workflow',
+      '0044_managed_86box_execution',
     ]);
     expect(await snapshot()).toEqual(before);
     const storageIdentities = async () => {

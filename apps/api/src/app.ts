@@ -78,6 +78,7 @@ export async function buildApp(dependencies: AppDependencies): Promise<FastifyIn
           {
             isOnline: (agentId) => hub.isOnline(agentId),
             isRegistrationCapable: (agentId) => hub.isRegistrationCapable(agentId),
+            box86Mode: (agentId) => hub.box86Mode(agentId),
             isSnapshotCapable: (agentId) => hub.isSnapshotCapable(agentId),
             isVirtualBoxCapable: (agentId) => hub.isVirtualBoxCapable(agentId),
             isCloneCapable: (agentId) => hub.isCloneCapable(agentId),
@@ -141,6 +142,7 @@ export async function buildApp(dependencies: AppDependencies): Promise<FastifyIn
           {
             isOnline: (agentId) => hub.isOnline(agentId),
             executionCapabilities: (agentId) => hub.executionCapabilities(agentId),
+            box86Mode: (agentId) => hub.box86Mode(agentId),
             workspacesSupported: (agentId) => hub.workspacesSupported(agentId),
             restoreCapabilities: (agentId) => hub.restoreCapabilities(agentId),
             isVirtualBoxCapable: (agentId) => hub.isVirtualBoxCapable(agentId),

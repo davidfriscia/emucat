@@ -174,6 +174,16 @@ function runOutcome(session: VmSession | null): RunOutcome {
   if (session.processStartedAt === null && session.pid === null && session.state === 'failed') {
     return 'never_started';
   }
+  if (
+    session.emulatorPackageId &&
+    session.state === 'failed' &&
+    (session.error?.code === 'managed_start_unconfirmed' ||
+      session.error?.code === 'launch_exited_early')
+  ) {
+    // A real process existed but never established managed startup. Hold the VM state for review
+    // instead of treating process creation as a successful run and automatically publishing it.
+    return 'unaccounted';
+  }
   if (session.state === 'interrupted') return 'unaccounted';
   return 'ended';
 }
@@ -703,7 +713,9 @@ export class WorkspaceCoordinator {
         : this.move(row, 'running', 'held', {
             code: session?.error?.code ?? 'agent_lost_session',
             message:
-              'The session ended without the agent accounting for the emulator. Nothing was published or removed.',
+              session?.emulatorPackageId && session.state === 'failed'
+                ? 'Managed startup was not confirmed. Inspect this VM; nothing was published or removed.'
+                : 'The session ended without the agent accounting for the emulator. Nothing was published or removed.',
           });
     }
     return this.move(

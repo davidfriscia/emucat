@@ -210,6 +210,38 @@ describe('relayed uploads', () => {
       ).statusCode,
     ).toBe(200);
     expect((await call(w, 'POST', '/stat', { key: finalKey })).statusCode).toBe(403);
+    await insertVm(w.context.pool, { emulatorType: '86box', vmName: 'Bound PC' });
+    await w.context.pool.execute(
+      "UPDATE virtual_machines SET emulator_package_id = ? WHERE emulator_type = '86box' AND vm_name = 'Bound PC'",
+      [packageId],
+    );
+    const managedSession = randomUUID();
+    await w.context.pool.execute(
+      `INSERT INTO vm_sessions (id, agent_id, emulator_type, vm_name, mode, emulator_package_id)
+       VALUES (?, ?, '86box', 'Bound PC', 'local', ?)`,
+      [managedSession, w.paired.agentId, packageId],
+    );
+    expect(
+      (
+        await call(w, 'POST', '/downloads', {
+          key: 'emulator-packages/86box/' + 'c'.repeat(64) + '.zip',
+        })
+      ).statusCode,
+    ).toBe(403);
+    const download = await call(w, 'POST', '/downloads', { key: finalKey });
+    expect(download.statusCode, download.body).toBe(200);
+    const { transferId } = transferStatusSchema.parse(download.json());
+    await waitForState(w, `/downloads/${transferId}`, ['ready']);
+    const content = await call(w, 'GET', `/downloads/${transferId}/content`, undefined, {
+      range: 'bytes=0-31',
+    });
+    expect(content.statusCode).toBe(206);
+    expect(content.rawPayload).toEqual(data.subarray(0, 32));
+    await w.context.pool.execute('DELETE FROM vm_sessions WHERE id = ?', [managedSession]);
+    expect((await call(w, 'GET', `/downloads/${transferId}/content`)).statusCode).toBe(403);
+    await w.context.pool.execute(
+      "DELETE FROM virtual_machines WHERE emulator_type = '86box' AND vm_name = 'Bound PC'",
+    );
     const deletionId = randomUUID();
     const deletion = await w.admin.request({
       method: 'POST',

@@ -155,6 +155,10 @@ export class CloneCoordinator {
       // Before any row a deletion reads (decision 0041): either the deletion sees this clone, or this sees it.
       await lockUsableVersion(connection, versionId);
       const source = await this.sourceVersion(connection, vm, versionId, true);
+      const [sourceVms] = await connection.execute<RowDataPacket[]>(
+        'SELECT emulator_package_id FROM virtual_machines WHERE emulator_type = ? AND vm_name = ? LOCK IN SHARE MODE',
+        [vm.emulatorType, source.vmName],
+      );
       if (source.deleted) throw refuse('version_deleted');
       if (!source.repositoryEnabled) throw refuse('repository_disabled');
 
@@ -179,8 +183,8 @@ export class CloneCoordinator {
              (id, agent_id, repository_id, requested_by_user_id, request_id, emulator_type, vm_name, mode,
               version_id, archive_key, clone_source_vm_name, clone_source_version_id,
               clone_source_archive_key, clone_source_archive_sha256, clone_source_archive_size_bytes,
-              clone_source_manifest_sha256)
-           VALUES (?, NULL, ?, ?, ?, ?, ?, 'clone', ?, ?, ?, ?, ?, ?, ?, ?)`,
+              clone_source_manifest_sha256, emulator_package_id)
+           VALUES (?, NULL, ?, ?, ?, ?, ?, 'clone', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
             operationId,
             source.repositoryId,
@@ -196,6 +200,7 @@ export class CloneCoordinator {
             source.archiveSha256,
             source.archiveSizeBytes,
             source.manifestSha256,
+            sourceVms[0]?.emulator_package_id ?? null,
           ],
         );
       } catch (error) {

@@ -7,7 +7,7 @@
 //! for it. A session ends only when the process is seen to end. Reports of an end repeat until the server
 //! acknowledges them. See decisions 0028 to 0031.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -73,6 +73,8 @@ impl From<GracefulStop> for Graceful {
 #[serde(rename_all = "camelCase")]
 struct Journal {
     request: VmLaunchRequest,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    package_id: Option<String>,
     state: AgentExecutionState,
     process: Option<ProcessIdentity>,
     graceful: Option<Graceful>,
@@ -117,8 +119,22 @@ pub struct ExecutionManager {
     live: Mutex<HashMap<Uuid, Live>>,
     /// Says whether a registration, restore or verification is working on a VM.
     busy: OnceLock<ActivityProbe>,
+    package_repositories: OnceLock<Arc<dyn crate::registration::RepositoryProvider>>,
+    package_preparation: tokio::sync::Mutex<()>,
+    managed_starts: Mutex<HashSet<Uuid>>,
     captures: Mutex<HashMap<Uuid, VmIdentity>>,
     stopping: CancelFlag,
+}
+
+struct ManagedStart<'a>(&'a ExecutionManager, Uuid);
+impl Drop for ManagedStart<'_> {
+    fn drop(&mut self) {
+        self.0
+            .managed_starts
+            .lock()
+            .expect("poisoned")
+            .remove(&self.1);
+    }
 }
 
 fn bounded(message: &str) -> String {
@@ -174,6 +190,9 @@ impl ExecutionManager {
             journals: Mutex::new(journals),
             live: Mutex::new(HashMap::new()),
             busy: OnceLock::new(),
+            package_repositories: OnceLock::new(),
+            package_preparation: tokio::sync::Mutex::new(()),
+            managed_starts: Mutex::default(),
             captures: Mutex::default(),
             stopping,
         });
@@ -182,6 +201,15 @@ impl ExecutionManager {
     }
 
     /// Lets launching refuse a VM that other work is using.
+    pub fn set_package_repositories(
+        &self,
+        repositories: Arc<dyn crate::registration::RepositoryProvider>,
+    ) {
+        if self.package_repositories.set(repositories).is_err() {
+            tracing::error!("The package repository provider was set twice");
+        }
+    }
+
     pub fn set_busy_probe(&self, probe: ActivityProbe) {
         let _ = self.busy.set(probe);
     }
@@ -292,6 +320,14 @@ impl ExecutionManager {
         for journal in journals {
             let session_id = journal.request.session_id;
             if self
+                .managed_starts
+                .lock()
+                .expect("poisoned")
+                .contains(&session_id)
+            {
+                continue;
+            }
+            if self
                 .live
                 .lock()
                 .expect("poisoned")
@@ -300,6 +336,28 @@ impl ExecutionManager {
                 continue;
             }
             let Some(identity) = journal.process.clone() else {
+                if journal.package_id.is_some()
+                    && journal.code.as_deref().is_some_and(|code| {
+                        matches!(
+                            code,
+                            "preparing_emulator"
+                                | "downloading_emulator"
+                                | "verifying_emulator"
+                                | "installing_emulator"
+                        )
+                    })
+                {
+                    self.update(session_id, |journal| {
+                        journal.state = AgentExecutionState::Failed;
+                        journal.code = Some("emulator_preparation_interrupted".into());
+                        journal.message = Some(
+                            "Package preparation was interrupted. Start the VM again to retry."
+                                .into(),
+                        );
+                        journal.ended_at = Some(OffsetDateTime::now_utc());
+                    });
+                    continue;
+                }
                 // Stopped between recording the session and recording its process. It may be running.
                 self.update(session_id, |journal| {
                     journal.state = AgentExecutionState::Unknown;
@@ -315,6 +373,8 @@ impl ExecutionManager {
             match process::reattach(&identity) {
                 Reattached::Running(handle) => {
                     tracing::info!(%session_id, pid = identity.pid, "Found a running emulator again");
+                    let managed_ready = journal.package_id.is_none()
+                        || process::managed_window_ready(&handle, journal.request.vm_name.as_str());
                     self.live.lock().expect("poisoned").insert(
                         session_id,
                         Live {
@@ -326,7 +386,7 @@ impl ExecutionManager {
                         if journal.state == AgentExecutionState::Unknown
                             || journal.state == AgentExecutionState::Starting
                         {
-                            journal.state = AgentExecutionState::Running;
+                            journal.state = if managed_ready { AgentExecutionState::Running } else { AgentExecutionState::Unknown };
                         }
                         if journal.graceful == Some(Graceful::QmpPowerdown) {
                             journal.code = Some("graceful_stop_unavailable".to_owned());
@@ -347,6 +407,10 @@ impl ExecutionManager {
                         } else {
                             AgentExecutionState::Exited
                         };
+                        if journal.package_id.is_some() && managed_ready {
+                            journal.code = None;
+                            journal.message = None;
+                        }
                         journal.ended_at = Some(OffsetDateTime::now_utc());
                         journal.exit_code = None;
                         journal.code = Some("exited_while_agent_away".to_owned());
@@ -376,20 +440,23 @@ impl ExecutionManager {
                 .config
                 .emulators
                 .iter()
-                .map(
-                    |(emulator, config)| match check_executable(*emulator, &config.executable) {
-                        Ok(_) => ExecutionEmulator {
+                .map(|(emulator, config)| {
+                    match (
+                        config.managed_86box(*emulator),
+                        check_executable(*emulator, &config.executable),
+                    ) {
+                        (true, _) | (false, Ok(_)) => ExecutionEmulator {
                             emulator_type: *emulator,
                             launchable: true,
                             problem: None,
                         },
-                        Err(error) => ExecutionEmulator {
+                        (false, Err(error)) => ExecutionEmulator {
                             emulator_type: *emulator,
                             launchable: false,
                             problem: Some(bounded(&error.message)),
                         },
-                    },
-                )
+                    }
+                })
                 .collect(),
             modes: vec![
                 ExecutionMode::Local,
@@ -435,7 +502,33 @@ impl ExecutionManager {
 
     pub fn handle(self: &Arc<Self>, message: Message) {
         match message {
-            Message::ServerVmLaunch(request) => self.launch(request),
+            Message::ServerVmLaunch(request) => self.launch(request, None),
+            Message::ServerManagedPackageCheck(request) => {
+                let manager = Arc::clone(self);
+                tokio::spawn(async move {
+                    let status = match manager.package_preparation.try_lock() {
+                        Ok(_guard) => {
+                            let state = manager.config.state_dir.clone();
+                            blocking(move || {
+                                crate::managed_package::local_status(&state, &request.package)
+                            })
+                            .await
+                            .unwrap_or("unknown")
+                        }
+                        Err(_) => "preparing",
+                    };
+                    manager.send(Message::AgentManagedPackageChecked(
+                        crate::protocol::ManagedPackageChecked {
+                            request_id: request.request_id,
+                            status: status.into(),
+                        },
+                    ));
+                });
+            }
+            Message::ServerVmLaunchManaged(request) => self.launch(
+                request.launch,
+                Some((request.repository_id, request.package)),
+            ),
             Message::ServerVmStop(request) => self.stop(request),
             Message::ServerVmExecutionAck(ack) => self.acknowledged(&ack),
             _ => {}
@@ -580,6 +673,7 @@ impl ExecutionManager {
         tracing::warn!(%session_id, %code, %message, "Launch refused");
         let journal = Journal {
             request,
+            package_id: None,
             state: AgentExecutionState::Failed,
             process: None,
             graceful: None,
@@ -596,10 +690,17 @@ impl ExecutionManager {
         self.send(Message::AgentVmExecutionStatus(self.status(&journal)));
     }
 
-    fn launch(self: &Arc<Self>, request: VmLaunchRequest) {
+    fn launch(
+        self: &Arc<Self>,
+        request: VmLaunchRequest,
+        package: Option<(Uuid, crate::emulator_package::PackageMetadata)>,
+    ) {
         let session_id = request.session_id;
+        let package_id = package
+            .as_ref()
+            .map(|(_, package)| package.package_id.clone());
         if let Some(existing) = self.journal(session_id) {
-            if existing.request == request {
+            if existing.request == request && existing.package_id == package_id {
                 tracing::debug!(%session_id, "A repeated launch request; repeating the state");
                 self.send(Message::AgentVmExecutionStatus(self.status(&existing)));
             } else {
@@ -667,8 +768,16 @@ impl ExecutionManager {
                 format!("{} is not configured on this agent", vm.emulator_type),
             );
         };
+        if emulator.managed_86box(request.emulator_type) != package.is_some() {
+            return self.fail_new(
+                request,
+                "emulator_package_mode",
+                "This 86Box operation needs a matching Agent mode. No fallback is allowed.".into(),
+            );
+        }
         let journal = Journal {
             request,
+            package_id: package_id.clone(),
             state: AgentExecutionState::Starting,
             process: None,
             graceful: None,
@@ -676,8 +785,10 @@ impl ExecutionManager {
             ended_at: None,
             exit_code: None,
             stop_requested_at: None,
-            code: None,
-            message: None,
+            code: package_id.as_ref().map(|_| "preparing_emulator".into()),
+            message: package_id
+                .as_ref()
+                .map(|_| "Preparing emulator package".into()),
         };
         if let Err(error) = self.persist(&journal) {
             tracing::error!(%error, %session_id, "Cannot create a session journal");
@@ -693,16 +804,120 @@ impl ExecutionManager {
         self.send(Message::AgentVmExecutionStatus(self.status(&journal)));
 
         let this = Arc::clone(self);
+        if package.is_some() {
+            this.managed_starts
+                .lock()
+                .expect("poisoned")
+                .insert(session_id);
+        }
         tokio::spawn(async move {
             let vm_name = vm.vm_name.clone();
             let base_path = workspace_base.unwrap_or_else(|| emulator.base_path.clone());
+            let managed = package.is_some();
+            let _managed_start = managed.then_some(ManagedStart(&this, session_id));
+            let payload = if let Some((repository, expected)) = package {
+                let stage = |phase: &'static str| {
+                    this.update(session_id, |journal| {
+                        journal.code = Some(phase.into());
+                        journal.message = Some(
+                            match phase {
+                                "downloading_emulator" => "Downloading emulator package",
+                                "installing_emulator" => "Installing emulator package",
+                                _ => "Verifying emulator package",
+                            }
+                            .into(),
+                        );
+                    })
+                };
+                let _guard = this.package_preparation.lock().await;
+                let result = match this.package_repositories.get() {
+                    Some(provider) => {
+                        crate::managed_package::prepare(
+                            &this.config.state_dir,
+                            &expected,
+                            repository,
+                            provider.as_ref(),
+                            &this.stopping,
+                            stage,
+                            || {
+                                !this
+                                    .journals
+                                    .lock()
+                                    .expect("poisoned")
+                                    .values()
+                                    .any(|journal| {
+                                        journal.request.session_id != session_id
+                                            && journal.is_active()
+                                            && journal.package_id.as_deref()
+                                                == Some(expected.package_id.as_str())
+                                            && (journal.process.is_some()
+                                                || !journal.code.as_deref().is_some_and(|code| {
+                                                    matches!(
+                                                        code,
+                                                        "preparing_emulator"
+                                                            | "downloading_emulator"
+                                                            | "installing_emulator"
+                                                            | "verifying_emulator"
+                                                    )
+                                                }))
+                                    })
+                            },
+                        )
+                        .await
+                    }
+                    None => Err("Managed repository provider is not available".into()),
+                };
+                match result {
+                    Ok(payload) => {
+                        let Some(mut spawn_boundary) = this.journal(session_id) else {
+                            return;
+                        };
+                        if spawn_boundary.state != AgentExecutionState::Starting {
+                            return;
+                        }
+                        spawn_boundary.code = Some("starting_managed_vm".into());
+                        spawn_boundary.message = Some("Starting VM".into());
+                        if let Err(error) = this.persist(&spawn_boundary) {
+                            tracing::error!(%session_id, %error, "Cannot record managed spawn boundary");
+                            this.update(session_id, |journal| {
+                                journal.state = AgentExecutionState::Failed;
+                                journal.ended_at = Some(OffsetDateTime::now_utc());
+                                journal.code = Some("state_unwritable".into());
+                                journal.message = Some(
+                                    "Cannot record managed launch. No process was started.".into(),
+                                );
+                            });
+                            return;
+                        }
+                        this.send(Message::AgentVmExecutionStatus(
+                            this.status(&spawn_boundary),
+                        ));
+                        Some(payload)
+                    }
+                    Err(error) => {
+                        this.update(session_id, |journal| {
+                            journal.state = AgentExecutionState::Failed;
+                            journal.ended_at = Some(OffsetDateTime::now_utc());
+                            journal.code = Some("emulator_preparation_failed".into());
+                            journal.message = Some(bounded(&error));
+                        });
+                        return;
+                    }
+                }
+            } else {
+                None
+            };
             let planned = blocking(move || {
-                let plan = plan_launch(
-                    vm.emulator_type,
-                    &emulator.executable,
-                    &base_path,
-                    &vm.vm_name,
-                )?;
+                let plan = if let Some(payload) = payload {
+                    crate::launcher::plan_managed_box86(&payload, &base_path, &vm.vm_name)?
+                } else {
+                    plan_launch(
+                        vm.emulator_type,
+                        &emulator.executable,
+                        &base_path,
+                        &vm.vm_name,
+                    )?
+                };
                 tracing::info!(
                     %session_id,
                     program = %plan.spawn.program.display(),
@@ -711,7 +926,12 @@ impl ExecutionManager {
                     source = %plan.source,
                     "Starting an emulator"
                 );
-                let (handle, qmp) = process::spawn(&plan.spawn).map_err(|error| LaunchError {
+                let spawn = if managed {
+                    process::spawn_managed
+                } else {
+                    process::spawn
+                };
+                let (handle, qmp) = spawn(&plan.spawn).map_err(|error| LaunchError {
                     kind: crate::launcher::LaunchErrorKind::ExecutableInvalid,
                     message: error.to_string(),
                 })?;
@@ -802,9 +1022,53 @@ impl ExecutionManager {
                     });
                 }
                 _ => {
+                    if managed {
+                        let process = this.process(session_id);
+                        let ready = blocking(move || {
+                            let process = process?;
+                            let deadline = std::time::Instant::now() + Duration::from_secs(12);
+                            while std::time::Instant::now() < deadline {
+                                if process::managed_window_ready(&process, vm_name.as_str()) {
+                                    return Some(true);
+                                }
+                                if let Ok(WaitOutcome::Exited(_)) =
+                                    process.wait(Duration::from_millis(150))
+                                {
+                                    return Some(false);
+                                }
+                            }
+                            process.terminate(1).ok()?;
+                            matches!(
+                                process.wait(Duration::from_secs(5)),
+                                Ok(WaitOutcome::Exited(_))
+                            )
+                            .then_some(false)
+                        })
+                        .await
+                        .flatten();
+                        if ready != Some(true) {
+                            if ready == Some(false) {
+                                this.live.lock().expect("poisoned").remove(&session_id);
+                            }
+                            this.update(session_id, |journal| {
+                                journal.state = if ready == Some(false) { AgentExecutionState::Failed } else { AgentExecutionState::Unknown };
+                                journal.ended_at = (ready == Some(false)).then(OffsetDateTime::now_utc);
+                                journal.code = Some("managed_start_unconfirmed".into());
+                                journal.message = Some("86Box did not present a usable VM window. Check the configuration and required ROMs; guest boot was not confirmed.".into());
+                            });
+                            if ready.is_none() {
+                                this.watch(session_id);
+                            }
+                            return;
+                        }
+                    }
                     this.update(session_id, |journal| {
                         if journal.state == AgentExecutionState::Starting {
                             journal.state = AgentExecutionState::Running;
+                            if managed {
+                                journal.code = None;
+                                journal.message = None;
+                            }
                         }
                     });
                     this.watch(session_id);

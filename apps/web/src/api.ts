@@ -1,4 +1,8 @@
 import {
+  box86BindingSchema,
+  box86ModeResponseSchema,
+  packageReferencesSchema,
+  localPackageResponseSchema,
   packageAgentsSchema,
   packageCatalogItemSchema,
   packageCatalogResponseSchema,
@@ -421,6 +425,41 @@ function relative(path: string): string {
 
 const packagesPath = '/admin/emulator-packages';
 const packageOperationsPath = '/admin/emulator-package-operations';
+
+export function fetchBox86AgentMode(id: string, signal: AbortSignal) {
+  return requestJson(
+    `/admin/managed-86box/agents/${encodeURIComponent(id)}`,
+    box86ModeResponseSchema,
+    { signal },
+  );
+}
+
+export function fetchBox86Binding(name: string, signal: AbortSignal) {
+  return requestJson(`/admin/managed-86box/vms/${encodeURIComponent(name)}`, box86BindingSchema, {
+    signal,
+  });
+}
+
+export function associateBox86Package(name: string, packageId: string) {
+  return requestJson(`/admin/managed-86box/vms/${encodeURIComponent(name)}`, box86BindingSchema, {
+    method: 'POST',
+    body: { packageId, confirmed: true },
+  });
+}
+
+export function fetchPackageReferences(id: string, signal: AbortSignal) {
+  return requestJson(`${packagesPath}/${encodeURIComponent(id)}/vms`, packageReferencesSchema, {
+    signal,
+  });
+}
+
+export function fetchLocalPackageStatus(id: string, agentId: string, signal: AbortSignal) {
+  return requestJson(
+    `${packagesPath}/${encodeURIComponent(id)}/local/${encodeURIComponent(agentId)}`,
+    localPackageResponseSchema,
+    { signal },
+  );
+}
 
 export function fetchEmulatorPackages(after: string | undefined, signal: AbortSignal) {
   return requestJson(`${packagesPath}${queryString({ after })}`, packageCatalogResponseSchema, {

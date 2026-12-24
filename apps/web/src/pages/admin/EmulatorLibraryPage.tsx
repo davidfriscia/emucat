@@ -18,6 +18,8 @@ import {
   fetchEmulatorPackageOperations,
   fetchEmulatorPackages,
   fetchRepositories,
+  fetchPackageReferences,
+  fetchLocalPackageStatus,
   runEmulatorPackageOperation,
 } from '../../api';
 import { formatBytes, formatTime } from '../../components/Agents';
@@ -432,6 +434,7 @@ function PackageActions({
   create,
   busy,
   capable,
+  referenced = false,
 }: {
   item?: PackageCatalogItem;
   agents: AgentSummary[];
@@ -439,6 +442,7 @@ function PackageActions({
   create: (operation: OperationInput) => void;
   busy: boolean;
   capable: string[];
+  referenced?: boolean;
 }) {
   const [repositoryId, selectRepository] = useState(item?.repositoryId ?? '');
   const [agentId, selectAgent] = useState('');
@@ -558,6 +562,13 @@ function PackageActions({
       {!eligible.length && (
         <p>Choose an enabled repository with an associated Windows x64 Agent.</p>
       )}
+      {item && available && (
+        <LocalAvailability
+          key={`${item.packageId}/${agentId}`}
+          id={item.packageId}
+          agentId={agentId}
+        />
+      )}
       <button
         className="btn btn-primary"
         type="submit"
@@ -565,7 +576,7 @@ function PackageActions({
       >
         {item ? 'Verify integrity' : 'Inspect source'}
       </button>
-      {item && (
+      {item && !referenced && (
         <div className="mt-3">
           <label>
             <input
@@ -588,6 +599,29 @@ function PackageActions({
         </div>
       )}
     </form>
+  );
+}
+
+function LocalAvailability({ id, agentId }: { id: string; agentId: string }) {
+  const { state, reload } = useAsync(
+    useCallback((signal) => fetchLocalPackageStatus(id, agentId, signal), [id, agentId]),
+  );
+  const labels = {
+    verified: 'Local installation verified',
+    missing: 'Not installed. The Agent installs it when a bound VM starts.',
+    invalid: 'Local installation is invalid. Stop sessions using it and retry Start.',
+    preparing: 'The Agent is preparing an emulator package. Check again shortly.',
+    unknown: 'Local availability is unknown (requires an online managed Agent).',
+  };
+  return (
+    <div className="mb-3">
+      {state.status === 'loading' && <p>Checking local installation…</p>}
+      {state.status === 'success' && <p>{labels[state.data.status]}</p>}
+      {state.status === 'error' && <RequestError error={state.error} />}
+      <button className="btn btn-link" type="button" onClick={reload}>
+        Check local installation again
+      </button>
+    </div>
   );
 }
 
@@ -614,6 +648,10 @@ function Detail({
 }) {
   const load = useCallback((signal: AbortSignal) => fetchEmulatorPackage(id, signal), [id]);
   const { data, error, loading } = usePolledData(load, OPERATIONS_ACTIVE_POLL_MS);
+  const references = usePolledData(
+    useCallback((signal) => fetchPackageReferences(id, signal), [id]),
+    OPERATIONS_IDLE_POLL_MS,
+  );
   if (!data)
     return (
       <>
@@ -631,6 +669,17 @@ function Detail({
       </h2>
       <RequestError error={error} />
       <PackageStatus item={data} />
+      <h3 className="h6 mt-3">Referencing VMs</h3>
+      <RequestError error={references.error} />
+      {references.data?.vms.map((name) => (
+        <p key={name}>
+          <Link to={`/admin/vms/86box/${encodeURIComponent(name)}`}>{name}</Link>
+        </p>
+      ))}
+      {references.data?.truncated && <p>Showing the first 50 referencing VMs.</p>}
+      {Boolean(references.data?.vms.length) && (
+        <p>Deletion is blocked while any VM uses this package.</p>
+      )}
       <dl>
         <dt>Package ID</dt>
         <dd>
@@ -662,6 +711,7 @@ function Detail({
           create={create}
           busy={busy}
           capable={capable}
+          referenced={Boolean(references.data?.vms.length)}
         />
       )}
     </section>

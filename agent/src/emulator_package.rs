@@ -256,7 +256,7 @@ fn plain(path: &Path, directory: bool) -> Result<fs::Metadata> {
     Ok(metadata)
 }
 
-fn checked_directory(path: &Path) -> Result<PathBuf> {
+pub(crate) fn checked_directory(path: &Path) -> Result<PathBuf> {
     let absolute = std::path::absolute(path)?;
     for ancestor in absolute.ancestors() {
         plain(ancestor, true)?;
@@ -310,7 +310,7 @@ pub fn remove_staged_package(path: &Path) -> Result<()> {
         Err(error) => Err(error.into()),
     }
 }
-fn source_file(root: &Path, path: &str) -> Result<File> {
+pub(crate) fn source_file(root: &Path, path: &str) -> Result<File> {
     let path = root.join(path);
     for ancestor in path
         .ancestors()
@@ -324,7 +324,7 @@ fn source_file(root: &Path, path: &str) -> Result<File> {
     Ok(open_for_reading(&path)?)
 }
 
-fn read_payload(
+pub(crate) fn read_payload(
     input: impl Read,
     size: u64,
     check_pe: bool,

@@ -11,6 +11,10 @@ relay selection with native VM archives ([ADR 0081](decisions/0081-emulator-pack
 It does not bind VMs or change their launch, archive format or Browser Machines. The
 [MARS owner guide](native-emulation/c1/c1b-r1-mars-rollout.md) covers acceptance and the separate backup subtree.
 
+[C1c managed 86Box](native-emulation/c1/c1c-implementation.md) adds an immutable VM package binding,
+the persistent verified Windows package library and session-scoped relay downloads ([ADR 0082](decisions/0082-managed-86box-execution.md)).
+Legacy and managed Agent modes are separate. It does not change archive formats or authorize C1d.
+
 The native implementation assessment below remains distinct from the [approved B0.5 browser architecture](browser-emulation/README.md).
 The browser closeout was checked against `develop` at `4a3e81ca26007e26cf95299eee73949fc8ba8c2f`;
 it did not re-assess all implemented subsystems or authorize B1.

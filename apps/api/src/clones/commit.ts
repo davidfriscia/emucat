@@ -12,9 +12,9 @@ import type { PoolConnection, RowDataPacket } from 'mysql2/promise';
 export async function commitCloneIn(connection: PoolConnection, row: RowDataPacket): Promise<void> {
   await connection.execute(
     `INSERT INTO virtual_machines
-       (emulator_type, vm_name, registered_by_user_id, discovered_by_agent_id)
-     VALUES (?, ?, ?, NULL)`,
-    [row.emulator_type, row.vm_name, row.requested_by_user_id],
+       (emulator_type, vm_name, registered_by_user_id, discovered_by_agent_id, emulator_package_id)
+     VALUES (?, ?, ?, NULL, ?)`,
+    [row.emulator_type, row.vm_name, row.requested_by_user_id, row.emulator_package_id],
   );
   await connection.execute(
     `INSERT INTO vm_versions

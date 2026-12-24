@@ -260,6 +260,7 @@ export class EmulatorPackages {
             : await this.readPackage(connection, input.packageId, true);
         if (input.kind !== 'import' && pkg?.state !== 'ready')
           throw conflict('The package is not ready');
+        if (input.kind === 'delete') await this.requireUnreferenced(connection, input.packageId);
         const repositoryId = input.kind === 'import' ? input.repositoryId : pkg!.repository_id;
         await this.eligible(connection, input.agentId, repositoryId);
         const phase =
@@ -307,6 +308,19 @@ export class EmulatorPackages {
       [...runnable, ...online],
     );
     return rows;
+  }
+
+  private async requireUnreferenced(connection: PoolConnection, packageId: string) {
+    const [vms] = await connection.execute<RowDataPacket[]>(
+      'SELECT 1 FROM virtual_machines WHERE emulator_package_id = ? LIMIT 1 LOCK IN SHARE MODE',
+      [packageId],
+    );
+    const [registrations] = await connection.execute<RowDataPacket[]>(
+      'SELECT 1 FROM registration_operations WHERE emulator_package_id = ? AND active_marker = 1 LIMIT 1 LOCK IN SHARE MODE',
+      [packageId],
+    );
+    if (vms.length || registrations.length)
+      throw conflict('This package is required by a VM or pending registration.');
   }
 
   async run(id: string, input: PackageRunAction, capable: (agentId: string) => boolean) {
@@ -511,6 +525,10 @@ export class EmulatorPackages {
             ],
           );
         } else if (row.kind === 'delete') {
+          const packageId = row.package_id;
+          if (!packageId) throw missing();
+          await this.readPackage(connection, packageId, true);
+          await this.requireUnreferenced(connection, packageId);
           await connection.execute(
             "UPDATE emulator_packages SET state = 'deleting' WHERE package_id = ? AND state = 'ready'",
             [row.package_id],

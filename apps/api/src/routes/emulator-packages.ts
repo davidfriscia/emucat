@@ -1,6 +1,7 @@
 import {
   PACKAGE_API_PATH,
   PACKAGE_PROTOCOL_HEADER,
+  box86AssociationSchema,
   packageClaimSchema,
   packageCompleteSchema,
   packageDigestSchema,
@@ -12,6 +13,7 @@ import {
   type PackageOperationCreate,
   type PackageRunAction,
   type PackageRunReport,
+  vmNameSchema,
 } from '@emucat/contracts';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
@@ -26,6 +28,8 @@ import {
   sessionOf,
 } from '../auth/guards.js';
 import { EmulatorPackages } from '../emulator-packages.js';
+import { associate86BoxPackage, managedPackage } from '../managed-86box.js';
+import type { RowDataPacket } from 'mysql2/promise';
 import { ApiError } from '../errors.js';
 import type { BrowserDependencies } from './browser.js';
 
@@ -103,6 +107,59 @@ export function registerEmulatorPackageRoutes(
         },
       );
       api.get('/emulator-package-agents', async () => ({ agentIds: hub.packageAgents() }));
+      api.get(
+        '/emulator-packages/:id/local/:agentId',
+        {
+          schema: { params: z.object({ id: packageDigestSchema, agentId: z.uuid() }) },
+        },
+        async (request) => {
+          const { id, agentId } = request.params as { id: string; agentId: string };
+          const descriptor = await managedPackage(dependencies.pool, id, agentId);
+          return { status: await hub.checkLocalPackage(agentId, descriptor.package) };
+        },
+      );
+      api.get('/managed-86box/agents/:id', { schema: { params: operation } }, async (request) => ({
+        mode: hub.box86Mode((request.params as { id: string }).id) ?? null,
+      }));
+      const box86 = z.object({ vmName: vmNameSchema });
+      api.get('/managed-86box/vms/:vmName', { schema: { params: box86 } }, async (request) => {
+        const [rows] = await dependencies.pool.execute<RowDataPacket[]>(
+          "SELECT emulator_package_id FROM virtual_machines WHERE emulator_type = '86box' AND vm_name = ?",
+          [(request.params as { vmName: string }).vmName],
+        );
+        if (!rows[0]) throw new ApiError(404, 'vm_not_found', '86Box VM not found.');
+        return { packageId: (rows[0].emulator_package_id as string | null) ?? null };
+      });
+      api.post(
+        '/managed-86box/vms/:vmName',
+        { schema: { params: box86, body: box86AssociationSchema } },
+        async (request) => {
+          const vmName = (request.params as { vmName: string }).vmName;
+          const { packageId } = box86AssociationSchema.parse(request.body);
+          await associate86BoxPackage(dependencies.pool, vmName, packageId);
+          request.log.info(
+            { vmName, packageId, actor: sessionOf(request).user.id },
+            '86Box emulator package associated',
+          );
+          return { packageId };
+        },
+      );
+      api.get(
+        '/emulator-packages/:id/vms',
+        { schema: { params: z.object({ id: packageDigestSchema }) } },
+        async (request) => {
+          const id = (request.params as { id: string }).id;
+          await catalog.detail(id);
+          const [rows] = await dependencies.pool.execute<RowDataPacket[]>(
+            'SELECT vm_name FROM virtual_machines WHERE emulator_package_id = ? ORDER BY vm_name LIMIT 51',
+            [id],
+          );
+          return {
+            vms: rows.slice(0, 50).map((row) => String(row.vm_name)),
+            truncated: rows.length > 50,
+          };
+        },
+      );
       api.post(
         '/emulator-package-operations/:id/run',
         {

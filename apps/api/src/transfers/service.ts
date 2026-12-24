@@ -325,7 +325,13 @@ export class TransferService {
 
   async statObject(agentId: string, repositoryId: string, key: string) {
     await this.requireRelay(agentId, repositoryId);
-    await this.authorization.read(agentId, repositoryId, key);
+    try {
+      await this.authorization.read(agentId, repositoryId, key);
+    } catch (error) {
+      if (!packageArchiveIdentity(key) || !(error instanceof ApiError) || error.statusCode !== 403)
+        throw error;
+      await this.authorization.download(agentId, repositoryId, key);
+    }
     const object = await this.withSession(repositoryId, (session) => session.stat(key));
     return { exists: object !== null, sizeBytes: object?.sizeBytes ?? null };
   }
@@ -910,9 +916,8 @@ export class TransferService {
   /** Stages one object for download, or joins the copy already staged or staging. */
   async startDownload(agentId: string, repositoryId: string, key: string): Promise<TransferStatus> {
     await this.requireRelay(agentId, repositoryId);
-    const grant = await this.authorization.read(agentId, repositoryId, key);
-    if (grant.packageOperation)
-      throw new ApiError(403, 'repository_not_authorized', 'Package downloads are not enabled.');
+    const grant = await this.authorization.download(agentId, repositoryId, key);
+    const packageDownload = packageArchiveIdentity(key) !== null;
     const [existing] = await this.pool.execute<TransferRow[]>(
       `SELECT ${COLUMNS} FROM repository_transfers
        WHERE direction = 'download' AND repository_id = ? AND object_key = ? AND active_marker = 1`,
@@ -926,6 +931,8 @@ export class TransferService {
     const object = await this.withSession(repositoryId, (session) => session.stat(key));
     if (!object)
       throw new ApiError(404, 'remote_object_missing', 'The object is not in the repository.');
+    if (packageDownload && object.sizeBytes !== grant.expectedSizeBytes)
+      throw new ApiError(409, 'hash_mismatch', 'The emulator package has an unexpected length.');
     const id = randomUUID();
     try {
       await this.staging.reserve(id, object.sizeBytes);
@@ -936,9 +943,17 @@ export class TransferService {
       await this.staging.create('transfers', id);
       await this.pool.execute(
         `INSERT INTO repository_transfers
-           (id, direction, state, repository_id, object_key, agent_id, size_bytes, chunk_bytes, reserved_bytes)
-         VALUES (?, 'download', 'staging', ?, ?, NULL, ?, ?, ?)`,
-        [id, repositoryId, key, object.sizeBytes, this.policy.chunkBytes, object.sizeBytes],
+           (id, direction, state, repository_id, object_key, agent_id, size_bytes, chunk_bytes, reserved_bytes, sha256)
+         VALUES (?, 'download', 'staging', ?, ?, NULL, ?, ?, ?, ?)`,
+        [
+          id,
+          repositoryId,
+          key,
+          object.sizeBytes,
+          this.policy.chunkBytes,
+          object.sizeBytes,
+          packageDownload ? grant.expectedSha256 : null,
+        ],
       );
     } catch (error) {
       await this.staging.remove('transfers', id).catch(() => undefined);
@@ -985,7 +1000,9 @@ export class TransferService {
         },
         abort.signal,
       );
-      const expected = registered[0];
+      const expected = packageArchiveIdentity(row.object_key)
+        ? { archive_size_bytes: row.size_bytes, archive_sha256: row.sha256 }
+        : registered[0];
       if (
         expected &&
         (Number(expected.archive_size_bytes) !== received.sizeBytes ||
@@ -1027,7 +1044,7 @@ export class TransferService {
     const row = await this.row(id);
     if (!row || row.direction !== 'download' || row.repository_id !== repositoryId)
       throw notFound();
-    await this.authorization.read(agentId, repositoryId, row.object_key);
+    await this.authorization.download(agentId, repositoryId, row.object_key);
     return row;
   }
 

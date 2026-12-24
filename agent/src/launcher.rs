@@ -230,6 +230,200 @@ pub fn plan_launch(
     }
 }
 
+pub fn plan_managed_box86(
+    payload: &Path,
+    base: &Path,
+    name: &VmName,
+) -> Result<LaunchPlan, LaunchError> {
+    let mut plan = plan_launch(EmulatorType::Box86, &payload.join("86Box.exe"), base, name)?;
+    let vm = &plan.spawn.working_dir;
+    let unsafe_layout = |message| error(LaunchErrorKind::VmUnsafe, message);
+    for path in [vm.join("roms"), vm.join("data").join("86Box").join("roms")] {
+        require_absent(&path)?;
+    }
+    // Qt's ROM search adds these user and shared data locations even with --rompath.
+    for variable in ["LOCALAPPDATA", "APPDATA", "PROGRAMDATA"] {
+        if let Some(root) = std::env::var_os(variable) {
+            require_absent(&PathBuf::from(root).join("86Box").join("roms"))?;
+        }
+    }
+    for root in managed_windows_data_roots()? {
+        require_absent(&root.join("86Box").join("roms"))?;
+    }
+    for dir in [vm.join("nvr"), vm.join("screenshots")] {
+        match std::fs::symlink_metadata(&dir) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),
+            Ok(metadata) if metadata.is_dir() && !is_link_like(&metadata) => {
+                for (index, entry) in std::fs::read_dir(&dir)
+                    .map_err(|_| unsafe_layout("Cannot inspect the mutable VM directory"))?
+                    .enumerate()
+                {
+                    if index >= 10_000
+                        || entry
+                            .ok()
+                            .and_then(|entry| std::fs::symlink_metadata(entry.path()).ok())
+                            .is_none_or(|metadata| is_link_like(&metadata))
+                    {
+                        return Err(unsafe_layout(
+                            "Unbounded or unsafe entries in a mutable VM directory",
+                        ));
+                    }
+                }
+            }
+            _ => {
+                return Err(unsafe_layout(
+                    "A mutable VM directory is not a plain, accessible directory",
+                ));
+            }
+        }
+    }
+    for item in std::fs::read_dir(vm)
+        .map_err(|_| unsafe_layout("Cannot inspect the VM working directory"))?
+        .take(10_001)
+        .enumerate()
+    {
+        if item.0 == 10_000 {
+            return Err(unsafe_layout(
+                "Too many entries in the VM working directory",
+            ));
+        }
+        let entry = item
+            .1
+            .map_err(|_| unsafe_layout("Cannot inspect a VM file"))?;
+        let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+        if name.ends_with(".dll")
+            || matches!(
+                name.as_str(),
+                "qt.conf" | "qt6.conf" | "platforms" | "plugins"
+            )
+        {
+            return Err(unsafe_layout(
+                "The VM directory contains a competing DLL or Qt configuration",
+            ));
+        }
+    }
+    let config_file = crate::packaging::open_for_reading(&vm.join("86box.cfg"))
+        .map_err(|_| unsafe_layout("Cannot inspect 86box.cfg"))?;
+    let mut config = Vec::new();
+    use std::io::Read;
+    config_file
+        .take(1_048_577)
+        .read_to_end(&mut config)
+        .map_err(|_| unsafe_layout("Cannot read 86box.cfg"))?;
+    if config.len() > 1_048_576 {
+        return Err(unsafe_layout(
+            "86box.cfg exceeds the managed configuration limit",
+        ));
+    }
+    let config = std::str::from_utf8(&config)
+        .map_err(|_| unsafe_layout("Managed 86box.cfg must be UTF-8"))?;
+    for line in config.lines() {
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        let key = key.trim().to_ascii_lowercase();
+        if key.contains("_history") {
+            continue;
+        }
+        let value = value.trim().trim_matches('"');
+        if value.contains(":\\")
+            || value.contains(":/")
+            || value.starts_with(['/', '\\'])
+            || value.split(['/', '\\']).any(|segment| segment == "..")
+        {
+            return Err(unsafe_layout(
+                "Managed 86Box requires contained paths for active VM resources",
+            ));
+        }
+        if (key.starts_with("hdd_") && key.ends_with("_fn")
+            || key.ends_with("_image_path")
+            || key.ends_with("_image"))
+            && !value.is_empty()
+        {
+            let path = value.replace('\\', "/");
+            if crate::extraction::check_entry_path(&path).is_err()
+                || crate::emulator_package::source_file(vm, &path).is_err()
+            {
+                return Err(unsafe_layout(
+                    "An attached disk or image is not a plain file inside the VM directory",
+                ));
+            }
+        }
+    }
+    plan.spawn.args.splice(
+        0..0,
+        [
+            OsString::from("--rompath"),
+            payload.join("roms").into_os_string(),
+        ],
+    );
+    Ok(plan)
+}
+
+fn require_absent(path: &Path) -> Result<(), LaunchError> {
+    match std::fs::symlink_metadata(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        _ => Err(error(
+            LaunchErrorKind::VmUnsafe,
+            "A competing or inaccessible 86Box ROM directory prevents managed launch",
+        )),
+    }
+}
+
+#[cfg(windows)]
+fn managed_windows_data_roots() -> Result<Vec<PathBuf>, LaunchError> {
+    use std::os::windows::ffi::OsStringExt;
+    use windows_sys::Win32::System::Com::CoTaskMemFree;
+    use windows_sys::Win32::UI::Shell::{
+        FOLDERID_LocalAppData, FOLDERID_ProgramData, FOLDERID_RoamingAppData, SHGetKnownFolderPath,
+    };
+    [
+        FOLDERID_LocalAppData,
+        FOLDERID_RoamingAppData,
+        FOLDERID_ProgramData,
+    ]
+    .iter()
+    .map(|id| {
+        let mut path = std::ptr::null_mut();
+        // The shell allocates a terminated path buffer for the current Windows user.
+        let status =
+            unsafe { SHGetKnownFolderPath(id, 0x0000_4000, std::ptr::null_mut(), &mut path) };
+        if status < 0 || path.is_null() {
+            if !path.is_null() {
+                unsafe { CoTaskMemFree(path.cast()) };
+            }
+            return Err(error(
+                LaunchErrorKind::VmUnsafe,
+                "Cannot establish Windows data folders for ROM lookup",
+            ));
+        }
+        let mut length = 0;
+        // Windows paths are bounded at 32,767 UTF-16 code units.
+        while length < 32_767 && unsafe { *path.add(length) } != 0 {
+            length += 1;
+        }
+        let root = PathBuf::from(OsString::from_wide(unsafe {
+            std::slice::from_raw_parts(path, length)
+        }));
+        unsafe { CoTaskMemFree(path.cast()) };
+        if !root.is_absolute() || length == 32_767 {
+            return Err(error(
+                LaunchErrorKind::VmUnsafe,
+                "Unexpected Windows data folder",
+            ));
+        }
+        Ok(root)
+    })
+    .collect()
+}
+
+#[cfg(not(windows))]
+fn managed_windows_data_roots() -> Result<Vec<PathBuf>, LaunchError> {
+    Err(error(
+        LaunchErrorKind::Unsupported,
+        "Managed 86Box requires Windows",
+    ))
+}
 /// `86Box --vmpath ROOT --vmname NAME --noconfirm ROOT\86box.cfg`, from the VM's own directory. The
 /// configuration is named exactly, so that 86Box cannot pick up another VM's, and nothing is changed in it.
 /// `--noconfirm` lets a stop request close 86Box without a dialog that nobody may be there to answer.

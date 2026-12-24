@@ -252,7 +252,7 @@ export function SessionCard({ session, onChange }: { session: VmSession; onChang
       <div className="card-body">
         <div className="d-flex flex-wrap gap-1 mb-2">
           <span className={`badge ${sessionBadge(session.state)}`}>
-            {SESSION_STATE_TEXT[session.state]}
+            {session.preparation ?? SESSION_STATE_TEXT[session.state]}
           </span>
           <span className="badge text-bg-dark border">{MODE_TEXT[session.mode]}</span>
           <span className="badge text-bg-dark border">{session.agentName}</span>
@@ -301,6 +301,11 @@ export function SessionCard({ session, onChange }: { session: VmSession; onChang
             otherwise.
           </div>
         ) : null}
+        {session.emulatorPackageId && session.state === 'running' && (
+          <p className="small">
+            Emulator window is running. Guest boot is not independently confirmed.
+          </p>
+        )}
         {session.error ? (
           <div
             className={`alert small mb-2 ${session.state === 'failed' ? 'alert-danger' : 'alert-warning'}`}

@@ -55,6 +55,7 @@ pub mod filesystem;
 pub mod import_cli;
 pub mod launcher;
 pub mod logging;
+mod managed_package;
 pub mod media;
 pub mod media_queue;
 pub mod media_sync;

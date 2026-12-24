@@ -66,7 +66,9 @@ pub struct SpawnRequest {
 }
 
 pub use crate::qmp::QmpChannel;
-pub use platform::{ProcessHandle, close_windows, reattach, spawn};
+pub use platform::{
+    ProcessHandle, close_windows, managed_window_ready, reattach, spawn, spawn_managed,
+};
 
 /// Whether this build can launch emulators at all.
 pub const fn supported() -> bool {
@@ -219,7 +221,83 @@ mod platform {
     pub fn spawn(
         request: &SpawnRequest,
     ) -> Result<(ProcessHandle, Option<QmpChannel>), ProcessError> {
+        spawn_inner(request, false)
+    }
+
+    pub fn spawn_managed(
+        request: &SpawnRequest,
+    ) -> Result<(ProcessHandle, Option<QmpChannel>), ProcessError> {
+        spawn_inner(request, true)
+    }
+
+    pub fn managed_window_ready(process: &ProcessHandle, vm_name: &str) -> bool {
+        use windows_sys::Win32::Foundation::{HWND, LPARAM};
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            EnumWindows, GWL_STYLE, GetWindowLongW, GetWindowTextW, GetWindowThreadProcessId,
+            IsWindowVisible, WS_DISABLED,
+        };
+        use windows_sys::core::BOOL;
+        struct Find<'a> {
+            pid: u32,
+            name: &'a str,
+            found: bool,
+        }
+        unsafe extern "system" fn inspect(window: HWND, data: LPARAM) -> BOOL {
+            // EnumWindows calls synchronously, with the live Find value passed below.
+            let find = unsafe { &mut *(data as *mut Find<'_>) };
+            let mut pid = 0;
+            unsafe { GetWindowThreadProcessId(window, &mut pid) };
+            if pid == find.pid
+                && unsafe {
+                    IsWindowVisible(window) != 0
+                        && GetWindowLongW(window, GWL_STYLE) as u32 & WS_DISABLED == 0
+                }
+            {
+                let mut title = [0u16; 512];
+                let len = unsafe { GetWindowTextW(window, title.as_mut_ptr(), title.len() as i32) };
+                let title = String::from_utf16_lossy(&title[..len.max(0) as usize]);
+                find.found |= title
+                    .strip_prefix(find.name)
+                    .is_some_and(|suffix| suffix.starts_with(" - 86Box "));
+            }
+            1
+        }
+        let mut find = Find {
+            pid: process.identity().pid,
+            name: vm_name,
+            found: false,
+        };
+        unsafe { EnumWindows(Some(inspect), (&mut find as *mut Find<'_>) as LPARAM) };
+        find.found
+    }
+
+    fn spawn_inner(
+        request: &SpawnRequest,
+        managed: bool,
+    ) -> Result<(ProcessHandle, Option<QmpChannel>), ProcessError> {
         let mut command = Command::new(&request.program);
+        if managed {
+            let system = std::env::var_os("SystemRoot")
+                .map(std::path::PathBuf::from)
+                .filter(|root| root.is_absolute())
+                .ok_or_else(|| {
+                    ProcessError::Spawn(std::io::Error::other(
+                        "Windows system directory is unavailable",
+                    ))
+                })?;
+            let paths = std::env::join_paths([system.join("System32"), system])
+                .map_err(|e| ProcessError::Spawn(std::io::Error::other(e)))?;
+            command.env("PATH", paths);
+            for variable in [
+                "QT_PLUGIN_PATH",
+                "QT_QPA_PLATFORM_PLUGIN_PATH",
+                "QT_QPA_PLATFORMTHEME",
+                "QT_QPA_PLATFORM",
+                "QT_STYLE_OVERRIDE",
+            ] {
+                command.env_remove(variable);
+            }
+        }
         command
             .args(&request.args)
             .current_dir(&request.working_dir)
@@ -348,6 +426,15 @@ mod platform {
         _request: &SpawnRequest,
     ) -> Result<(ProcessHandle, Option<QmpChannel>), ProcessError> {
         Err(ProcessError::Unsupported)
+    }
+
+    pub fn spawn_managed(
+        request: &SpawnRequest,
+    ) -> Result<(ProcessHandle, Option<QmpChannel>), ProcessError> {
+        spawn(request)
+    }
+    pub fn managed_window_ready(_process: &ProcessHandle, _vm_name: &str) -> bool {
+        false
     }
 
     pub fn reattach(_identity: &ProcessIdentity) -> Reattached {

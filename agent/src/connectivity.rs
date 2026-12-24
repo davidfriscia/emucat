@@ -620,6 +620,8 @@ async fn run_session<F: Future<Output = ()>>(
                         | Message::ServerQemuCaptureAck(_)
                         | Message::ServerQemuCaptureRetry(_)
                         | Message::ServerVmLaunch(_)
+                        | Message::ServerVmLaunchManaged(_)
+                        | Message::ServerManagedPackageCheck(_)
                         | Message::ServerVmStop(_)
                         | Message::ServerVmExecutionAck(_)
                         | Message::ServerVmVerify(_)

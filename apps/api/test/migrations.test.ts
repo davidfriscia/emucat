@@ -283,14 +283,16 @@ describe('migration runner', () => {
           [owner],
         );
         await seedBrowserVm(db, owner);
-        const vmSnapshot = () =>
+        const vmSnapshot = (beforeBinding = false) =>
           Promise.all([
             db.query(
               'SELECT emulator_type, vm_name, execution_model, owner_user_id FROM browser_vms',
             ),
-            db.query('SELECT * FROM virtual_machines'),
+            db.query(
+              `SELECT v.*${beforeBinding ? ', NULL AS emulator_package_id' : ''} FROM virtual_machines AS v`,
+            ),
           ]).then((queries) => queries.map(([rows]) => rows));
-        const before = await vmSnapshot();
+        const before = await vmSnapshot(true);
         expect((await migrate(scratch.options)).applied).toEqual([
           '0023_browser_reference_workbench',
           '0024_browser_reference_optional_declaration',
@@ -313,6 +315,7 @@ describe('migration runner', () => {
           '0041_browser_vm_publication',
           '0042_emulator_packages',
           '0043_emulator_package_workflow',
+          '0044_managed_86box_execution',
         ]);
         expect(await vmSnapshot()).toEqual(before);
         const [identity] = await db.query(
@@ -356,15 +359,15 @@ describe('migration runner', () => {
           VALUES ('pcjs', ?, ?, ?, ?, ?, ?)`;
         const binding = [BROWSER_FIXTURE_NAME, hash('a'), hash('b'), hash('c'), hash('d')];
         await db.execute(insert, [...binding, 'Historical declaration']);
-        const snapshot = async () =>
+        const snapshot = async (beforeBinding = false) =>
           Promise.all(
             [
               'SELECT * FROM browser_reference_bindings',
               'SELECT emulator_type, vm_name, execution_model, owner_user_id FROM browser_vms',
-              'SELECT * FROM virtual_machines',
+              `SELECT v.*${beforeBinding ? ', NULL AS emulator_package_id' : ''} FROM virtual_machines AS v`,
             ].map(async (statement) => (await db.query(statement))[0]),
           );
-        const before = await snapshot();
+        const before = await snapshot(true);
         expect((await migrate(scratch.options)).applied).toEqual([
           '0024_browser_reference_optional_declaration',
           '0025_browser_hardware_library',
@@ -386,6 +389,7 @@ describe('migration runner', () => {
           '0041_browser_vm_publication',
           '0042_emulator_packages',
           '0043_emulator_package_workflow',
+          '0044_managed_86box_execution',
         ]);
         expect(await snapshot()).toEqual(before);
         await db.execute('DELETE FROM browser_reference_bindings WHERE vm_name = ?', [
@@ -488,11 +492,18 @@ describe('migration runner', () => {
           'browser_machine_construction_definitions',
           'vm_media',
         ];
-        const snapshot = () =>
+        const snapshot = (beforeBinding = false) =>
           Promise.all(
-            externalTables.map(async (table) => (await db.query(`SELECT * FROM ${table}`))[0]),
+            externalTables.map(
+              async (table) =>
+                (
+                  await db.query(
+                    `SELECT t.*${beforeBinding && table === 'virtual_machines' ? ', NULL AS emulator_package_id' : ''} FROM ${table} AS t`,
+                  )
+                )[0],
+            ),
           );
-        const before = await snapshot();
+        const before = await snapshot(true);
         expect((await migrate(scratch.options)).applied).toEqual([
           '0034_browser_software_filesystem',
           '0035_firmware_library',
@@ -504,6 +515,7 @@ describe('migration runner', () => {
           '0041_browser_vm_publication',
           '0042_emulator_packages',
           '0043_emulator_package_workflow',
+          '0044_managed_86box_execution',
         ]);
         expect(await snapshot()).toEqual(before);
         const [[legacyNvram]] = await db.query<RowDataPacket[]>(

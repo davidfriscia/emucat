@@ -28,6 +28,7 @@ import {
   type VirtualBoxSource,
 } from '@emucat/contracts';
 import { randomUUID } from 'node:crypto';
+import { managedPackage } from '../managed-86box.js';
 import type { FastifyBaseLogger } from 'fastify';
 import type { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { lockUsableVersion, NOT_DELETED } from '../cleanup/version-deletions.js';
@@ -37,6 +38,7 @@ import { filesystemOnly } from '../virtualbox/policy.js';
 
 /** What the coordinator needs from the hub, which owns the sockets. */
 export interface ExecutionLink {
+  box86Mode?(agentId: string): 'managed' | 'external' | undefined;
   isOnline(agentId: string): boolean;
   /** What `agent.execution_sync` said on this connection. `null` for an agent that cannot launch. */
   executionCapabilities(agentId: string): ExecutionSyncPayload['capabilities'] | null;
@@ -70,6 +72,7 @@ interface SessionRow extends RowDataPacket {
   source_version_id: string | null;
   workspace_id: string | null;
   mode: VmSession['mode'];
+  emulator_package_id: string | null;
   execution_state: VmSessionState;
   pid: number | null;
   process_started_at: Date | null;
@@ -87,7 +90,7 @@ interface SessionRow extends RowDataPacket {
 
 const SESSION_QUERY = `
   SELECT s.id, s.agent_id, a.name AS agent_name, u.display_name AS requested_by_display_name,
-         s.emulator_type, s.vm_name, s.source_version_id, s.workspace_id, s.mode,
+         s.emulator_type, s.vm_name, s.source_version_id, s.workspace_id, s.mode, s.emulator_package_id,
          s.execution_state, s.pid,
          s.process_started_at, s.started_at, s.ended_at, s.exit_code, s.stop_requested_at,
          s.force_requested_at, s.graceful_stop_available, s.error_code, s.error_message,
@@ -139,10 +142,19 @@ const toDate = (value: string | null): Date | null => (value === null ? null : n
 
 /** Codes that describe how a session ended rather than a failure. */
 const INFORMATIONAL_CODES = new Set(['forced']);
+const PREPARATION_CODES = new Set([
+  'preparing_emulator',
+  'downloading_emulator',
+  'verifying_emulator',
+  'installing_emulator',
+  'starting_managed_vm',
+]);
 
 function toSession(row: SessionRow, online: boolean): VmSession {
   const error =
-    row.error_code && !INFORMATIONAL_CODES.has(row.error_code)
+    row.error_code &&
+    !INFORMATIONAL_CODES.has(row.error_code) &&
+    !(row.execution_state === 'starting' && PREPARATION_CODES.has(row.error_code))
       ? { code: row.error_code, message: row.error_message ?? '' }
       : null;
   return {
@@ -154,6 +166,13 @@ function toSession(row: SessionRow, online: boolean): VmSession {
     vmName: row.vm_name,
     mode: row.mode,
     state: row.execution_state,
+    ...(row.emulator_package_id ? { emulatorPackageId: row.emulator_package_id } : {}),
+    ...(row.execution_state === 'starting' &&
+    row.error_code &&
+    PREPARATION_CODES.has(row.error_code) &&
+    row.error_message
+      ? { preparation: row.error_message.slice(0, 120) }
+      : {}),
     versionId: row.source_version_id,
     workspaceId: row.workspace_id,
     pid: row.pid,
@@ -378,6 +397,21 @@ export class ExecutionCoordinator {
           : (refused.problem ?? REMOTE_TEXT[refused.reason]);
       throw new ApiError(409, code, `${text} Nothing was prepared.`);
     }
+    if (vm.emulatorType === '86box') {
+      const [rows] = await this.pool.execute<RowDataPacket[]>(
+        "SELECT emulator_package_id FROM virtual_machines WHERE emulator_type = '86box' AND vm_name = ?",
+        [vm.vmName],
+      );
+      const bound = (rows[0]?.emulator_package_id as string | null | undefined) ?? null;
+      if ((bound !== null) !== (this.link.box86Mode?.(agentId) === 'managed')) {
+        throw new ApiError(
+          409,
+          'emulator_not_launchable',
+          'This VM and Agent need the same 86Box management mode. Nothing was prepared.',
+        );
+      }
+      if (bound) await managedPackage(this.pool, bound, agentId);
+    }
   }
 
   private async remoteFacts(agentId: string, vm: VmIdentity): Promise<RemoteFacts> {
@@ -424,6 +458,7 @@ export class ExecutionCoordinator {
     emulatorType: VmIdentity['emulatorType'],
     facts: AgentFacts,
     source: VirtualBoxSource | null = null,
+    managed = false,
   ): { reason: LaunchIneligibleReason; problem: string | null } | null {
     if (facts.revoked) return { reason: 'agent_revoked', problem: null };
     if (!this.link.isOnline(agentId)) return { reason: 'agent_offline', problem: null };
@@ -459,6 +494,14 @@ export class ExecutionCoordinator {
     }
     const capabilities = this.link.executionCapabilities(agentId);
     if (!capabilities) return { reason: 'agent_cannot_launch', problem: null };
+    if (emulatorType === '86box' && managed !== (this.link.box86Mode?.(agentId) === 'managed')) {
+      return {
+        reason: 'emulator_not_launchable',
+        problem: managed
+          ? 'Select an updated Windows x64 Agent configured for managed 86Box.'
+          : 'Associate an emulator package or use an external 86Box Agent.',
+      };
+    }
     const emulator = capabilities.emulators.find((item) => item.emulatorType === emulatorType);
     if (!emulator?.launchable) {
       return { reason: 'emulator_not_launchable', problem: emulator?.problem ?? null };
@@ -542,6 +585,14 @@ export class ExecutionCoordinator {
     );
     const hasMaster = masters.length > 0;
     const source = await this.virtualBoxSource(vm);
+    const [bindings] =
+      vm.emulatorType === '86box'
+        ? await this.pool.execute<RowDataPacket[]>(
+            "SELECT emulator_package_id FROM virtual_machines WHERE emulator_type = '86box' AND vm_name = ?",
+            [vm.vmName],
+          )
+        : [[]];
+    const boundId = (bindings[0]?.emulator_package_id as string | null | undefined) ?? null;
     const [agents] = await this.pool.execute<RowDataPacket[]>(
       `SELECT a.id, a.name, s.local_source_version_id, s.execution_state, s.content_status,
               s.last_verified_at
@@ -555,7 +606,28 @@ export class ExecutionCoordinator {
     for (const agent of agents) {
       const agentId = agent.id as string;
       const facts: AgentFacts = { revoked: false, ...(await this.facts(this.pool, agentId, vm)) };
-      const launch = this.launchIneligible(agentId, vm.emulatorType, facts, source);
+      let packageProblem: { reason: 'emulator_not_launchable'; problem: string } | null = null;
+      if (vm.emulatorType === '86box') {
+        const managed = this.link.box86Mode?.(agentId) === 'managed';
+        if (managed !== (boundId !== null))
+          packageProblem = {
+            reason: 'emulator_not_launchable',
+            problem: boundId
+              ? 'Select an updated Agent in managed mode.'
+              : 'Associate an emulator package or select an external Agent.',
+          };
+        else if (boundId) {
+          try {
+            await managedPackage(this.pool, boundId, agentId);
+          } catch (error) {
+            if (!(error instanceof ApiError)) throw error;
+            packageProblem = { reason: 'emulator_not_launchable', problem: error.message };
+          }
+        }
+      }
+      const launch =
+        packageProblem ??
+        this.launchIneligible(agentId, vm.emulatorType, facts, source, boundId !== null);
       const verify = this.verifyIneligible(agentId, vm.emulatorType, hasMaster, facts);
       const state = (agent.execution_state as string | null) ?? null;
       const [active] = await this.pool.execute<SessionRow[]>(
@@ -571,7 +643,9 @@ export class ExecutionCoordinator {
       const latest = active[0] ? toSession(active[0], this.link.isOnline(agentId)) : null;
       const remoteFacts = await this.remoteFacts(agentId, vm);
       const remote = (mode: RemoteSessionMode) => {
-        const refused = this.remoteIneligible(agentId, vm.emulatorType, mode, facts, remoteFacts);
+        const refused =
+          packageProblem ??
+          this.remoteIneligible(agentId, vm.emulatorType, mode, facts, remoteFacts);
         return {
           eligible: refused === null,
           reason: refused?.reason ?? null,
@@ -671,6 +745,7 @@ export class ExecutionCoordinator {
     const sessionId = randomUUID();
     let canonicalName: string;
     let versionId: string | null;
+    let requiredPackage: Awaited<ReturnType<typeof managedPackage>> | undefined;
     const connection = await this.pool.getConnection();
     try {
       await connection.beginTransaction();
@@ -682,11 +757,12 @@ export class ExecutionCoordinator {
       const agent = agents[0];
       if (!agent || !agent.paired_at) throw new ApiError(404, 'agent_not_found', 'Agent not found');
       const [vms] = await connection.execute<RowDataPacket[]>(
-        "SELECT vm_name FROM virtual_machines WHERE execution_model = 'native' AND emulator_type = ? AND vm_name = ?",
+        "SELECT vm_name, emulator_package_id FROM virtual_machines WHERE execution_model = 'native' AND emulator_type = ? AND vm_name = ? FOR UPDATE",
         [emulatorType, vmName],
       );
       if (!vms[0]) throw new ApiError(404, 'vm_not_found', 'Virtual machine not found');
       canonicalName = vms[0].vm_name as string;
+      const packageId = (vms[0].emulator_package_id as string | null) ?? null;
       const vm = { emulatorType, vmName: canonicalName };
       const facts = await this.facts(connection, agentId, vm);
       let workspace: RowDataPacket | undefined;
@@ -726,10 +802,12 @@ export class ExecutionCoordinator {
           localPresent: workspace ? true : facts.localPresent,
         },
         source,
+        packageId !== null,
       );
       if (refused) {
         throw new ApiError(409, refused.reason, refused.problem ?? LAUNCH_TEXT[refused.reason]);
       }
+      if (packageId) requiredPackage = await managedPackage(connection, packageId, agentId);
       if (workspace) {
         // A remote session runs exactly the version that was chosen for it.
         versionId = (
@@ -747,8 +825,8 @@ export class ExecutionCoordinator {
         await connection.execute(
           `INSERT INTO vm_sessions
              (id, agent_id, user_id, request_id, emulator_type, vm_name, source_version_id,
-              workspace_id, mode)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+              workspace_id, mode, emulator_package_id)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
             sessionId,
             agentId,
@@ -759,6 +837,7 @@ export class ExecutionCoordinator {
             versionId,
             workspaceId,
             mode,
+            packageId,
           ],
         );
         if (workspaceId) {
@@ -800,17 +879,23 @@ export class ExecutionCoordinator {
       this.virtualbox?.control(agentId, sessionId, source.machineUuid, 'start');
       return this.requireSession(sessionId);
     }
-    this.link.send(agentId, {
-      type: 'server.vm_launch',
-      payload: {
-        sessionId,
-        emulatorType: filesystemOnly(emulatorType, 'Launching'),
-        vmName: canonicalName,
-        mode,
-        versionId,
-        ...(workspaceId ? { workspaceId } : {}),
-      },
-    });
+    const launch = {
+      sessionId,
+      emulatorType: filesystemOnly(emulatorType, 'Launching'),
+      vmName: canonicalName,
+      mode,
+      versionId,
+      ...(workspaceId ? { workspaceId } : {}),
+    };
+    if (requiredPackage) {
+      if (this.link.box86Mode?.(agentId) === 'managed')
+        this.link.send(agentId, {
+          type: 'server.vm_launch_managed',
+          payload: { launch: { ...launch, emulatorType: '86box' }, ...requiredPackage },
+        });
+    } else {
+      this.link.send(agentId, { type: 'server.vm_launch', payload: launch });
+    }
     return this.requireSession(sessionId);
   }
 
@@ -1084,7 +1169,7 @@ export class ExecutionCoordinator {
     }
     const listed = new Set(payload.sessions.map((session) => session.sessionId));
     const [active] = await this.pool.execute<RowDataPacket[]>(
-      `SELECT id, emulator_type, vm_name, source_version_id, workspace_id, mode, execution_state,
+      `SELECT id, emulator_type, vm_name, source_version_id, workspace_id, mode, execution_state, emulator_package_id,
               created_at
        FROM vm_sessions
        WHERE agent_id = ? AND active_marker = 1 AND emulator_type <> 'virtualbox'`,
@@ -1096,17 +1181,33 @@ export class ExecutionCoordinator {
       if (listed.has(sessionId)) continue;
       if (row.execution_state === 'requested' && (row.created_at as Date).getTime() > stale) {
         // Never delivered. The agent answers a repeated launch with the session's state.
-        this.link.send(agentId, {
-          type: 'server.vm_launch',
-          payload: {
-            sessionId,
-            emulatorType: filesystemOnly(row.emulator_type as string),
-            vmName: row.vm_name as string,
-            mode: row.mode as LaunchRequest['mode'],
-            versionId: (row.source_version_id as string | null) ?? null,
-            ...(row.workspace_id ? { workspaceId: row.workspace_id as string } : {}),
-          },
-        });
+        const launch = {
+          sessionId,
+          emulatorType: filesystemOnly(row.emulator_type as string),
+          vmName: row.vm_name as string,
+          mode: row.mode as LaunchRequest['mode'],
+          versionId: (row.source_version_id as string | null) ?? null,
+          ...(row.workspace_id ? { workspaceId: row.workspace_id as string } : {}),
+        };
+        if (row.emulator_package_id) {
+          if (this.link.box86Mode?.(agentId) !== 'managed') continue;
+          try {
+            const required = await managedPackage(
+              this.pool,
+              String(row.emulator_package_id),
+              agentId,
+            );
+            this.link.send(agentId, {
+              type: 'server.vm_launch_managed',
+              payload: { launch: { ...launch, emulatorType: '86box' }, ...required },
+            });
+          } catch (error) {
+            if (!(error instanceof ApiError)) throw error;
+            await this.endWithoutAgent(sessionId, 'failed', error.code);
+          }
+        } else {
+          this.link.send(agentId, { type: 'server.vm_launch', payload: launch });
+        }
       } else if (row.execution_state === 'requested') {
         await this.endWithoutAgent(sessionId, 'failed', 'launch_not_acknowledged');
       } else {

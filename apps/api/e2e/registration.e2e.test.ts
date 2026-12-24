@@ -10,7 +10,7 @@ import { spawn, execFile, execFileSync, type ChildProcess } from 'node:child_pro
 import { promisify } from 'node:util';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, open, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import type { AddressInfo, Socket } from 'node:net';
 import { createConnection, createServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -23,6 +23,8 @@ import {
   packageOperationSchema,
   pairingRequestReviewSchema,
   registrationOperationSchema,
+  remoteSessionSchema,
+  vmSessionSchema,
   repositoryListResponseSchema,
   repositorySummarySchema,
   type RegistrationOperation,
@@ -53,6 +55,39 @@ function docker(...args: string[]): string {
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'pipe'],
   }).trim();
+}
+
+async function dosBootReceipt(path: string): Promise<string | null> {
+  const file = await open(path, 'r');
+  try {
+    const read = async (position: number, length: number) => {
+      const buffer = Buffer.alloc(length);
+      const { bytesRead } = await file.read(buffer, 0, length, position);
+      if (bytesRead !== length) throw new Error('Incomplete disposable DOS test disk');
+      return buffer;
+    };
+    const mbr = await read(0, 512);
+    const slot = [446, 462, 478, 494].find((offset) => mbr[offset + 4] === 6);
+    if (slot === undefined) throw new Error('Expected the disposable FAT16 test partition');
+    const partition = mbr.readUInt32LE(slot + 8) * 512;
+    const bpb = await read(partition, 512);
+    const entries = bpb.readUInt16LE(17);
+    if (bpb.readUInt16LE(11) !== 512 || entries === 0 || entries > 4096)
+      throw new Error('Invalid DOS fixture geometry');
+    const root = partition + (bpb.readUInt16LE(14) + bpb[16]! * bpb.readUInt16LE(22)) * 512;
+    const directory = await read(root, entries * 32);
+    for (let offset = 0; offset < directory.length; offset += 32) {
+      if (directory.subarray(offset, offset + 11).toString('ascii') !== 'EMUVER  TXT') continue;
+      const cluster = directory.readUInt16LE(offset + 26);
+      const size = directory.readUInt32LE(offset + 28);
+      if (cluster < 2 || !size || size > 512 || !bpb[13]) return null;
+      const start = root + Math.ceil((entries * 32) / 512) * 512 + (cluster - 2) * bpb[13] * 512;
+      return (await read(start, size)).toString('ascii');
+    }
+    return null;
+  } finally {
+    await file.close();
+  }
 }
 
 function generateKey(path: string): void {
@@ -298,7 +333,7 @@ describe.runIf(process.platform === 'win32')('registration with nothing simulate
     admin = moved;
   }
 
-  function writeConfig(): Promise<void> {
+  function writeConfig(managed = false): Promise<void> {
     const executable = join(directory, 'emulator.exe');
     return writeFile(
       configPath,
@@ -309,7 +344,7 @@ describe.runIf(process.platform === 'win32')('registration with nothing simulate
         'name = "E2E registrar"',
         '[emulators.86box]',
         `base_path = ${JSON.stringify(box86)}`,
-        `executable = ${JSON.stringify(executable)}`,
+        managed ? 'mode = "managed"' : `executable = ${JSON.stringify(executable)}`,
         '[emulators.qemu]',
         `base_path = ${JSON.stringify(qemu)}`,
         `executable = ${JSON.stringify(executable)}`,
@@ -373,6 +408,7 @@ describe.runIf(process.platform === 'win32')('registration with nothing simulate
     vmName: string,
     emulatorType: 'qemu' | '86box',
     mode: 'copy' | 'transfer',
+    emulatorPackageId?: string,
   ): Promise<RegistrationOperation> {
     const discovery = await discover(vmName);
     const response = await admin.request({
@@ -385,6 +421,7 @@ describe.runIf(process.platform === 'win32')('registration with nothing simulate
         vmName,
         mode,
         discoveryOperationId: discovery.id,
+        ...(emulatorPackageId ? { emulatorPackageId } : {}),
         ...(mode === 'transfer' ? { confirmDestructive: true } : {}),
       },
     });
@@ -565,6 +602,287 @@ describe.runIf(process.platform === 'win32')('registration with nothing simulate
   }, LONG);
 
   const packageOps = '/admin/emulator-package-operations';
+
+  it.runIf(Boolean(process.env.EMUCAT_C1B_REAL_SOURCE && process.env.EMUCAT_C1C_DOS_TEMPLATE))(
+    'C1c boots two isolated guests using the exact same managed 86Box package',
+    async () => {
+      const source = process.env.EMUCAT_C1B_REAL_SOURCE!;
+      const expectedId = '1d9ca3fc8167d21bcfe8ad102b754fa721482337608029120cdb579585c85857';
+      const before = await fingerprint(source);
+      const op = await authorizePackage('import');
+      const packaged = registerPackage(source, op.id, expectedId);
+      expect(await packaged.exited, packaged.output().slice(-3000)).toBe(0);
+      await killAgent();
+      await writeConfig(true);
+      await startDaemon();
+      const template = process.env.EMUCAT_C1C_DOS_TEMPLATE!;
+      const names = ['C1c First Guest', 'C1c Second Guest'];
+      const masterIds = new Map<string, string>();
+      for (const name of names) {
+        const vm = join(box86, name);
+        await cp(template, vm, { recursive: true, dereference: false });
+        expect(await dosBootReceipt(join(vm, 'dos.img'))).toBeNull();
+        const registration = await register(name, '86box', 'copy', expectedId);
+        expect((await finished(registration.id)).state).toBe('succeeded');
+        masterIds.set(name, registration.versionId);
+        expect(
+          (await admin.get(`/admin/managed-86box/vms/${encodeURIComponent(name)}`)).json(),
+        ).toEqual({ packageId: expectedId });
+      }
+      const sessions: { id: string; name: string }[] = [];
+      const library = join(directory, 'state', 'emulator-packages', '86box');
+      const interrupted = join(library, '.preparing', 'install');
+      await mkdir(interrupted, { recursive: true });
+      await writeFile(join(interrupted, 'partial'), 'simulated interrupted extraction');
+      await writeFile(join(library, '.preparing', 'archive.zip'), 'simulated interrupted download');
+      async function readSession(id: string) {
+        return vmSessionSchema.parse((await admin.get(`/admin/sessions/${id}`)).json());
+      }
+      async function start(name: string) {
+        const response = await admin.request({
+          method: 'POST',
+          url: '/admin/sessions',
+          payload: {
+            agentId,
+            emulatorType: '86box',
+            vmName: name,
+            mode: 'local',
+            requestId: randomUUID(),
+          },
+        });
+        expect(response.statusCode, response.body).toBe(202);
+        const { id } = vmSessionSchema.parse(response.json());
+        sessions.push({ id, name });
+        return id;
+      }
+      try {
+        const apiBefore = apiSockets.reduce((sum, socket) => sum + socket.bytesWritten, 0);
+        for (const name of names) await start(name);
+        for (const { id } of sessions) {
+          const session = await waitFor(
+            async () => {
+              const current = await readSession(id);
+              if (current.state === 'failed') throw new Error(JSON.stringify(current.error));
+              return current.state === 'running' ? current : null;
+            },
+            'managed 86Box window',
+            120_000,
+          );
+          expect(session.emulatorPackageId).toBe(expectedId);
+          const pid = session.pid!;
+          const image = execFileSync(
+            'powershell.exe',
+            ['-NoProfile', '-Command', `(Get-Process -Id ${pid}).Path`],
+            { encoding: 'utf8' },
+          ).trim();
+          expect(image.toLowerCase()).toBe(
+            join(
+              directory,
+              'state',
+              'emulator-packages',
+              '86box',
+              expectedId,
+              'payload',
+              '86Box.exe',
+            ).toLowerCase(),
+          );
+          const modules = execFileSync(
+            'powershell.exe',
+            ['-NoProfile', '-Command', `(Get-Process -Id ${pid}).Modules.FileName`],
+            { encoding: 'utf8' },
+          )
+            .trim()
+            .toLowerCase();
+          expect(modules).toContain(
+            join(
+              directory,
+              'state',
+              'emulator-packages',
+              '86box',
+              expectedId,
+              'payload',
+              'discord_game_sdk.dll',
+            ).toLowerCase(),
+          );
+          expect(modules).not.toContain(source.toLowerCase());
+        }
+        for (const name of names) {
+          const receipt = await waitFor(
+            async () => {
+              const text = await dosBootReceipt(join(box86, name, 'dos.img'));
+              return text &&
+                /(?:MS-DOS|PC DOS|FreeDOS|DOS).*(?:Version|ver|[345678]\.\d+)/i.test(text)
+                ? text
+                : null;
+            },
+            'the actual DOS shell to run VER and write its result',
+            45_000,
+          );
+          expect(receipt).toMatch(/(?:MS-DOS|PC DOS|FreeDOS|DOS).*(?:Version|ver|[345678]\.\d+)/i);
+        }
+        const relayBytes =
+          apiSockets.reduce((sum, socket) => sum + socket.bytesWritten, 0) - apiBefore;
+        if (outsideLan) {
+          expect(relayBytes).toBeGreaterThan(84_841_691);
+          expect(relayBytes).toBeLessThan(84_841_691 + 1024 * 1024);
+        } else expect(relayBytes).toBeLessThan(512 * 1024);
+        expect(
+          (await readdir(join(directory, 'state', 'emulator-packages', '86box'))).filter((entry) =>
+            /^[0-9a-f]{64}$/.test(entry),
+          ),
+        ).toEqual([expectedId]);
+      } finally {
+        for (const { id, name } of sessions) {
+          const current = await readSession(id);
+          if (['starting', 'running', 'stopping'].includes(current.state)) {
+            await admin.request({
+              method: 'POST',
+              url: `/admin/sessions/${id}/stop`,
+              payload: { force: false },
+            });
+            await waitFor(
+              async () =>
+                !['starting', 'running', 'stopping'].includes((await readSession(id)).state),
+              name,
+              25_000,
+            );
+          }
+        }
+      }
+      for (const name of names) {
+        expect((await readdir(join(box86, name, 'nvr'))).length).toBeGreaterThan(0);
+      }
+      expect(existsSync(interrupted)).toBe(false);
+      expect(existsSync(join(library, '.preparing', 'archive.zip'))).toBe(false);
+      {
+        const name = names[0]!;
+        const apiBefore = apiSockets.reduce((sum, socket) => sum + socket.bytesWritten, 0);
+        const id = await start(name);
+        try {
+          await waitFor(
+            async () => {
+              const session = await readSession(id);
+              if (session.state === 'failed') throw new Error(JSON.stringify(session.error));
+              return session.state === 'running';
+            },
+            'DOS emulator window',
+            120_000,
+          );
+          expect(
+            apiSockets.reduce((sum, socket) => sum + socket.bytesWritten, 0) - apiBefore,
+          ).toBeLessThan(512 * 1024);
+        } finally {
+          await admin.request({
+            method: 'POST',
+            url: `/admin/sessions/${id}/stop`,
+            payload: { force: false },
+          });
+          await waitFor(
+            async () =>
+              !['starting', 'running', 'stopping'].includes((await readSession(id)).state),
+            name,
+            25_000,
+          );
+        }
+      }
+      const remoteName = names[0]!;
+      const vmPath = `/admin/vms/86box/${encodeURIComponent(remoteName)}`;
+      const master = masterIds.get(remoteName)!;
+      const snapshot = await admin.request({
+        method: 'POST',
+        url: `${vmPath}/snapshots`,
+        payload: {
+          agentId,
+          parentVersionId: master,
+          requestId: randomUUID(),
+        },
+      });
+      expect(snapshot.statusCode, snapshot.body).toBe(202);
+      const snapshotResult = await finished(registrationOperationSchema.parse(snapshot.json()).id);
+      expect(snapshotResult.state).toBe('succeeded');
+      for (const [mode, versionId] of [
+        ['remote_volatile', master],
+        ['remote_snapshot', snapshotResult.versionId],
+      ] as const) {
+        const response = await admin.request({
+          method: 'POST',
+          url: `${vmPath}/workspaces`,
+          payload: {
+            agentId,
+            versionId,
+            requestId: randomUUID(),
+            mode,
+          },
+        });
+        expect(response.statusCode, response.body).toBe(202);
+        const { id } = remoteSessionSchema.parse(response.json());
+        const workspace = async () =>
+          remoteSessionSchema.parse((await admin.get(`/admin/workspaces/${id}`)).json());
+        const started = await waitFor(
+          async () => {
+            const current = await workspace();
+            if (current.session?.state === 'failed' || current.state === 'failed')
+              throw new Error(JSON.stringify(current.error ?? current.session?.error));
+            return current.session?.state === 'running' ? current.session : null;
+          },
+          `managed ${mode} window`,
+          120_000,
+        );
+        try {
+          expect(started.emulatorPackageId).toBe(expectedId);
+          expect(started.versionId).toBe(versionId);
+        } finally {
+          await admin.request({
+            method: 'POST',
+            url: `/admin/sessions/${started.id}/stop`,
+            payload: { force: false },
+          });
+        }
+        await waitFor(
+          async () => (await workspace()).state === 'discarded',
+          'existing remote workspace finalization',
+          120_000,
+        );
+        if (mode === 'remote_snapshot') {
+          const publication = (await workspace()).snapshot;
+          expect(publication?.state).toBe('succeeded');
+          expect(publication?.parentVersionId).toBe(versionId);
+        }
+      }
+      const installedDll = join(library, expectedId, 'payload', 'discord_game_sdk.dll');
+      await rm(installedDll);
+      const repaired = await start(remoteName);
+      try {
+        await waitFor(
+          async () => {
+            const current = await readSession(repaired);
+            if (current.state === 'failed') throw new Error(JSON.stringify(current.error));
+            return current.state === 'running';
+          },
+          'managed restart after controlled repair',
+          120_000,
+        );
+        expect(existsSync(installedDll)).toBe(true);
+        expect(existsSync(join(library, `.damaged-${expectedId}`, 'emulator-package.json'))).toBe(
+          true,
+        );
+      } finally {
+        await admin.request({
+          method: 'POST',
+          url: `/admin/sessions/${repaired}/stop`,
+          payload: { force: false },
+        });
+        await waitFor(
+          async () =>
+            !['starting', 'running', 'stopping'].includes((await readSession(repaired)).state),
+          remoteName,
+          25_000,
+        );
+      }
+      expect(await fingerprint(source)).toEqual(before);
+    },
+    480_000,
+  );
 
   it.runIf(Boolean(process.env.EMUCAT_C1B_REAL_SOURCE))(
     'C1b-R1 registers and verifies the real 86Box directory through the browser',

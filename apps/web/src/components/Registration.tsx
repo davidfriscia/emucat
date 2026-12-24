@@ -24,6 +24,9 @@ import {
 import { formatBytes, formatTime } from './Agents';
 import { InfoDialog } from './Dialogs';
 import { FormError } from './States';
+import { Box86PackagePicker } from './Box86Package';
+import { useAuth } from '../auth';
+import { fetchBox86AgentMode } from '../api';
 
 const EMULATOR_NAMES = { '86box': '86Box', qemu: 'QEMU', virtualbox: 'VirtualBox' } as const;
 
@@ -503,8 +506,25 @@ export function RegistrationDialog({
   onClose: () => void;
   onStarted: (operation: RegistrationOperation) => void;
 }) {
+  const { emulatorLibraryEnabled } = useAuth();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  const [box86Mode, setBox86Mode] = useState<'managed' | 'external' | null>();
+  const [emulatorPackageId, selectPackage] = useState('');
+  const checkMode = emulatorLibraryEnabled && target.emulatorType === '86box';
+  useEffect(() => {
+    if (!checkMode) return;
+    const controller = new AbortController();
+    void fetchBox86AgentMode(target.agentId, controller.signal).then(
+      (mode) => {
+        if (!controller.signal.aborted) setBox86Mode(mode.mode);
+      },
+      (failure: unknown) => {
+        if (!controller.signal.aborted) setError(failure);
+      },
+    );
+    return () => controller.abort();
+  }, [checkMode, target.agentId]);
   const [understood, setUnderstood] = useState(false);
   const cancel = useRef<HTMLButtonElement>(null);
   const isTransfer = mode === 'transfer';
@@ -535,6 +555,7 @@ export function RegistrationDialog({
           mode,
           discoveryOperationId: target.discoveryOperationId,
           ...(isTransfer ? { confirmDestructive: understood } : {}),
+          ...(box86Mode === 'managed' ? { emulatorPackageId } : {}),
         }),
       );
     } catch (failure) {
@@ -575,6 +596,17 @@ export function RegistrationDialog({
                 </dd>
               </dl>
               <p>{isTransfer ? TRANSFER_EXPLANATION : COPY_EXPLANATION}</p>
+              {checkMode && box86Mode === undefined && <p>Checking the 86Box Agent mode…</p>}
+              {box86Mode === 'managed' && (
+                <>
+                  <Box86PackagePicker
+                    id="registration-box86-package"
+                    value={emulatorPackageId}
+                    onChange={selectPackage}
+                  />
+                  <p>The selected package is permanent and applies to all snapshots.</p>
+                </>
+              )}
               <p className="small text-body-secondary">
                 The archive goes straight from the agent to the repository, and never through this
                 server. The new catalog entry is private until you publish it. Stop the VM first: an
@@ -614,7 +646,12 @@ export function RegistrationDialog({
               <button
                 type="button"
                 className={`btn ${isTransfer ? 'btn-danger' : 'btn-primary'}`}
-                disabled={busy || (isTransfer && !understood)}
+                disabled={
+                  busy ||
+                  (isTransfer && !understood) ||
+                  (checkMode && box86Mode === undefined) ||
+                  (box86Mode === 'managed' && !emulatorPackageId)
+                }
                 onClick={() => void start()}
               >
                 {isTransfer ? 'Transfer and delete locally' : 'Start the copy'}

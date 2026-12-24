@@ -10,6 +10,8 @@ import {
   type AdminMediaSyncResponse,
   type Envelope,
   type MediaSyncStatusPayload,
+  type LocalPackageStatus,
+  type PackageMetadata,
   type Platform,
   type ServerMessage,
   type VmIdentity,
@@ -328,6 +330,41 @@ export class AgentHub {
     return [...this.active.keys()].filter((id) => this.isPackageCapable(id));
   }
 
+  box86Mode(agentId: string): 'managed' | 'external' | undefined {
+    const hello = this.active.get(agentId)?.hello;
+    return hello?.platform === 'windows' && hello.architecture === 'x86_64'
+      ? hello.box86Mode
+      : undefined;
+  }
+
+  private readonly packageChecks = new Map<
+    string,
+    { connection: string; id: string; finish: (status: LocalPackageStatus) => void }
+  >();
+
+  async checkLocalPackage(agentId: string, pkg: PackageMetadata): Promise<LocalPackageStatus> {
+    const connection = this.active.get(agentId);
+    if (!connection || this.box86Mode(agentId) !== 'managed') return 'unknown';
+    if (this.packageChecks.has(agentId) || this.packageChecks.size >= 32) return 'preparing';
+    const id = randomUUID();
+    return new Promise((resolve) => {
+      const finish = (status: LocalPackageStatus) => {
+        clearTimeout(deadline);
+        this.packageChecks.delete(agentId);
+        resolve(status);
+      };
+      const deadline = setTimeout(() => finish('unknown'), 12_000);
+      this.packageChecks.set(agentId, { connection: connection.id, id, finish });
+      if (
+        !this.send(connection, {
+          type: 'server.managed_package_check',
+          payload: { requestId: id, package: pkg },
+        })
+      )
+        finish('unknown');
+    });
+  }
+
   activeConnectionId(agentId: string): string | null {
     return this.active.get(agentId)?.id ?? null;
   }
@@ -545,6 +582,16 @@ export class AgentHub {
   private async handleMessage(connection: Connection, message: AgentMessage): Promise<void> {
     const { agentId, log } = connection;
     switch (message.type) {
+      case 'agent.managed_package_checked': {
+        const check = this.packageChecks.get(agentId);
+        if (
+          check?.connection === connection.id &&
+          this.active.get(agentId) === connection &&
+          check.id === message.payload.requestId
+        )
+          check.finish(message.payload.status);
+        break;
+      }
       case 'agent.hello':
         await this.handleHello(connection, message.payload, message.id);
         break;

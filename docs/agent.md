@@ -1,5 +1,8 @@
 # Running the agent
 
+For managed 86Box, use the [C1c configuration and lifecycle guide](native-emulation/c1/c1c-implementation.md#windows-configuration).
+An installed package is separate from VM state and is acquired at Start; a bound VM never uses an external installation.
+
 Use [Admin → Emulator Library](native-emulation/c1/c1b-r1-mars-rollout.md) for ordinary package operations.
 The updated Windows x64 Agent supports the same repository `auto`, `sftp` and `relay` settings as for native VM
 archives, with its own operation scope for packages. `emucat-agent emulator-package` remains available for

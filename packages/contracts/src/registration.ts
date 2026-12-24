@@ -564,12 +564,20 @@ export const createRegistrationRequestSchema = z
     vmName: vmNameSchema,
     mode: z.enum(MASTER_REGISTRATION_MODES),
     discoveryOperationId: z.uuid(),
+    emulatorPackageId: z
+      .string()
+      .regex(/^[0-9a-f]{64}$/u)
+      .optional(),
     confirmDestructive: z.boolean().optional(),
     /**
      * The VirtualBox machine to export, for a `virtualbox` registration and only for one. `vmName` is then the
      * catalog name chosen for it, which need not resemble its VirtualBox name.
      */
     virtualboxUuid: virtualBoxUuidSchema.optional(),
+  })
+  .refine((request) => !request.emulatorPackageId || request.emulatorType === '86box', {
+    message: 'A managed emulator package is valid only for 86Box',
+    path: ['emulatorPackageId'],
   })
   .refine((request) => request.mode !== 'transfer' || request.confirmDestructive === true, {
     message: 'A transfer deletes the local VM, and has to be confirmed',

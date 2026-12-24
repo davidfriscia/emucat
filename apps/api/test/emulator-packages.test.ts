@@ -15,6 +15,7 @@ import {
 } from './agent-helpers.js';
 import {
   signedInAdmin,
+  insertVm,
   startBrowserApp,
   TestClient,
   type BrowserTestContext,
@@ -106,6 +107,41 @@ async function world() {
 }
 
 describe('private Emulator Library', () => {
+  it('associates an existing VM once and prevents deletion of its exact package', async () => {
+    const w = await world();
+    const op = await w.authorize();
+    expect((await w.call(op.id, 'claim', { repository, package: metadata })).statusCode).toBe(200);
+    expect((await w.call(op.id, 'complete', verified)).statusCode).toBe(200);
+    await insertVm(w.instance.pool, { emulatorType: '86box', vmName: 'Legacy PC' });
+    const url = '/admin/managed-86box/vms/Legacy%20PC';
+    const bind = (packageId: string) =>
+      w.admin.request({ method: 'POST', url, payload: { packageId, confirmed: true } });
+    expect((await w.admin.get(url)).json()).toEqual({ packageId: null });
+    expect((await bind('c'.repeat(64))).statusCode).toBe(409);
+    const first = await bind(metadata.packageId);
+    expect(first.statusCode, first.body).toBe(200);
+    expect((await bind(metadata.packageId)).statusCode).toBe(200);
+    expect((await bind('c'.repeat(64))).statusCode).toBe(409);
+    await expect(
+      w.instance.pool.execute(
+        "UPDATE virtual_machines SET emulator_package_id = NULL WHERE emulator_type = '86box' AND vm_name = 'Legacy PC'",
+      ),
+    ).rejects.toThrow('immutable');
+    expect(
+      (
+        await w.admin.request({
+          method: 'POST',
+          url: endpoint,
+          payload: {
+            kind: 'delete',
+            requestId: randomUUID(),
+            agentId: w.first.agentId,
+            packageId: metadata.packageId,
+          },
+        })
+      ).statusCode,
+    ).toBe(409);
+  });
   it('resumes a pre-R1 prepared import without changing its identity, and only wakes capable Agents', async () => {
     const w = await world();
     const op = await w.authorize();

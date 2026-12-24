@@ -369,6 +369,16 @@ fn run(cli: &Cli) -> Result<(), String> {
             platform: host,
             architecture,
             emulator_packages: cfg!(all(windows, target_arch = "x86_64")),
+            box86_mode: config
+                .emulators
+                .get(&emucat_agent::emulators::EmulatorType::Box86)
+                .map(|config| {
+                    if config.managed_86box(emucat_agent::emulators::EmulatorType::Box86) {
+                        emucat_agent::config::Box86Mode::Managed
+                    } else {
+                        emucat_agent::config::Box86Mode::External
+                    }
+                }),
         },
         host,
         config.emulators.clone(),
@@ -393,6 +403,9 @@ fn run(cli: &Cli) -> Result<(), String> {
                 config
                     .emulators
                     .get(&emucat_agent::emulators::EmulatorType::Box86)
+                    .filter(|config| {
+                        !config.managed_86box(emucat_agent::emulators::EmulatorType::Box86)
+                    })
                     .map(|config| config.executable.clone()),
             ),
         ));

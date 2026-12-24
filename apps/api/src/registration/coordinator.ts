@@ -39,11 +39,13 @@ import type { DiscoveryRecord } from '../agents/discovery.js';
 import { lockUsableVersion } from '../cleanup/version-deletions.js';
 import { ApiError } from '../errors.js';
 import { commitCloneIn } from '../clones/commit.js';
+import { managedPackage } from '../managed-86box.js';
 import { filesystemOnly } from '../virtualbox/policy.js';
 import { recordHealthResult } from './repositories.js';
 
 /** What the coordinator needs from the hub, which owns the sockets. */
 export interface AgentLink {
+  box86Mode?(agentId: string): 'managed' | 'external' | undefined;
   isOnline(agentId: string): boolean;
   isRegistrationCapable(agentId: string): boolean;
   /** Whether this connection's agent said it can create snapshots. */
@@ -69,6 +71,7 @@ export const DEFAULT_REGISTRATION_POLICY: RegistrationPolicy = {
 };
 
 interface OperationRow extends RowDataPacket {
+  emulator_package_id: string | null;
   id: string;
   /** Null for a clone the server performs itself (decision 0055). */
   agent_id: string | null;
@@ -124,7 +127,7 @@ const OPERATION_QUERY = `
   SELECT op.id, op.agent_id, a.name AS agent_name, a.revoked_at AS agent_revoked_at,
          op.repository_id, r.name AS repository_name,
          op.requested_by_user_id, u.display_name AS requested_by_display_name,
-         op.emulator_type, op.vm_name, op.virtualbox_uuid, op.mode, op.state, op.version_id,
+         op.emulator_type, op.vm_name, op.virtualbox_uuid, op.mode, op.state, op.version_id, op.emulator_package_id,
          op.archive_key,
          op.parent_version_id, op.snapshot_name, op.workspace_id, op.request_id,
          op.import_size_bytes, op.import_sha256, op.import_source_name,
@@ -516,6 +519,17 @@ export class RegistrationCoordinator {
   async create(input: CreateRegistrationRequest, userId: string): Promise<RegistrationOperation> {
     const { agentId, repositoryId, emulatorType, vmName, mode } = input;
     const machineUuid = input.virtualboxUuid ?? null;
+    const packageId = input.emulatorPackageId ?? null;
+    if (
+      emulatorType === '86box' &&
+      (this.link.box86Mode?.(agentId) === 'managed') !== (packageId !== null)
+    ) {
+      throw new ApiError(
+        409,
+        'emulator_package_mode',
+        'Managed 86Box registration requires a selected package and a managed Agent.',
+      );
+    }
     this.requireFreshDiscovery(input);
 
     const operationId = randomUUID();
@@ -576,6 +590,7 @@ export class RegistrationCoordinator {
       if (existing[0]) {
         throw new ApiError(409, 'vm_already_registered', 'This VM is already registered.');
       }
+      if (packageId) await managedPackage(connection, packageId, agentId, true);
       if (machineUuid) {
         // One master per machine: the unique key on virtualbox_sources makes the commit fail too.
         const [sources] = await connection.execute<RowDataPacket[]>(
@@ -594,8 +609,8 @@ export class RegistrationCoordinator {
         await connection.execute(
           `INSERT INTO registration_operations
              (id, agent_id, repository_id, requested_by_user_id, emulator_type, vm_name,
-              virtualbox_uuid, mode, version_id, archive_key)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+              virtualbox_uuid, mode, version_id, archive_key, emulator_package_id)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
             operationId,
             agentId,
@@ -607,6 +622,7 @@ export class RegistrationCoordinator {
             mode,
             versionId,
             archiveKey,
+            packageId,
           ],
         );
       } catch (error) {
@@ -1691,9 +1707,15 @@ export class RegistrationCoordinator {
 
     await connection.execute(
       `INSERT INTO virtual_machines
-         (emulator_type, vm_name, registered_by_user_id, discovered_by_agent_id)
-       VALUES (?, ?, ?, ?)`,
-      [row.emulator_type, row.vm_name, row.requested_by_user_id, row.agent_id],
+         (emulator_type, vm_name, registered_by_user_id, discovered_by_agent_id, emulator_package_id)
+       VALUES (?, ?, ?, ?, ?)`,
+      [
+        row.emulator_type,
+        row.vm_name,
+        row.requested_by_user_id,
+        row.agent_id,
+        row.emulator_package_id,
+      ],
     );
     await connection.execute(
       `INSERT INTO vm_versions

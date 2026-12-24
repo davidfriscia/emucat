@@ -5,6 +5,7 @@ import {
   captureRetrySchema,
 } from './capture.js';
 import { z } from 'zod';
+import { localPackageProbeSchema, localPackageReportSchema } from './emulator-package.js';
 import { agentVersionSchema } from './agents.js';
 import {
   archiveDeletePayloadSchema,
@@ -24,6 +25,7 @@ import {
   vmExecutionAckPayloadSchema,
   vmExecutionStatusPayloadSchema,
   vmLaunchPayloadSchema,
+  managedVmLaunchPayloadSchema,
   vmStopPayloadSchema,
   vmVerifyAckPayloadSchema,
   vmVerifyPayloadSchema,
@@ -115,6 +117,7 @@ export const agentHelloPayloadSchema = z.object({
   platform: platformSchema,
   architecture: architectureSchema,
   emulatorPackages: z.literal(true).optional(),
+  box86Mode: z.enum(['managed', 'external']).optional(),
 });
 export type AgentHelloPayload = z.infer<typeof agentHelloPayloadSchema>;
 
@@ -137,6 +140,10 @@ const emptyPayloadSchema = z.object({}).strict();
  * a registration result only counts for an operation the server itself created for this agent.
  */
 export const agentMessageSchema = z.discriminatedUnion('type', [
+  envelopeSchema.extend({
+    type: z.literal('agent.managed_package_checked'),
+    payload: localPackageReportSchema,
+  }),
   envelopeSchema.extend({ type: z.literal('agent.hello'), payload: agentHelloPayloadSchema }),
   envelopeSchema.extend({ type: z.literal('agent.heartbeat'), payload: emptyPayloadSchema }),
   envelopeSchema.extend({ type: z.literal('agent.qemu_capture'), payload: captureReportSchema }),
@@ -248,6 +255,14 @@ export type AgentMessage = z.infer<typeof agentMessageSchema>;
  * validates each one against its own configuration.
  */
 export const serverMessageSchema = z.discriminatedUnion('type', [
+  envelopeSchema.extend({
+    type: z.literal('server.managed_package_check'),
+    payload: localPackageProbeSchema,
+  }),
+  envelopeSchema.extend({
+    type: z.literal('server.vm_launch_managed'),
+    payload: managedVmLaunchPayloadSchema,
+  }),
   envelopeSchema.extend({
     type: z.literal('server.emulator_package_work'),
     payload: z.strictObject({ operationId: z.uuid() }),
