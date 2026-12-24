@@ -92,6 +92,7 @@ export const sessionStateResponseSchema = z.object({
   session: authenticatedSessionSchema.nullable(),
   browserEmulationEnabled: z.literal(true).optional(),
   firmwareLibraryEnabled: z.literal(true).optional(),
+  emulatorLibraryEnabled: z.literal(true).optional(),
   hardwareConfigurationEnabled: z.literal(true).optional(),
 });
 export type SessionStateResponse = z.infer<typeof sessionStateResponseSchema>;

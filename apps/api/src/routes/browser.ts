@@ -46,6 +46,7 @@ import { registerAdminExecutionRoutes } from './admin-execution.js';
 import { registerAdminRegistrationRoutes } from './admin-registrations.js';
 import { registerAdminRestoreRoutes } from './admin-restores.js';
 import { registerAdminSystemRoutes, type DeploymentDependencies } from './admin-system.js';
+import { registerEmulatorPackageRoutes } from './emulator-packages.js';
 import { registerAdminVersionRoutes } from './admin-versions.js';
 import { registerAdminVirtualBoxRoutes } from './admin-virtualbox.js';
 import type { VirtualBoxManagement } from '../virtualbox/management.js';
@@ -70,6 +71,7 @@ export interface BrowserDependencies {
   browserConstructionRuntime?: ConstructionRuntime | undefined;
   browserLibraryMediaRoot?: string | undefined;
   firmwareLibraryEnabled?: boolean;
+  emulatorLibraryEnabled?: boolean;
   hardwareConfigurationEnabled?: boolean;
   generatedBrowserExecutionEnabled?: boolean;
   firmwareStagingPath?: string | undefined;
@@ -144,6 +146,9 @@ export async function registerBrowserRoutes(
   });
   registerAuthRoutes(api, dependencies);
   registerPublicCatalogRoutes(api, dependencies);
+  if (dependencies.emulatorLibraryEnabled) {
+    registerEmulatorPackageRoutes(api, dependencies, authenticateAgent);
+  }
   if (dependencies.firmwareLibraryEnabled && dependencies.browserLibraryMediaRoot) {
     registerFirmwareLibrary(
       api,

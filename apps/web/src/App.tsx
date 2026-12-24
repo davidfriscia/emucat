@@ -23,6 +23,7 @@ import { CatalogPage } from './pages/CatalogPage';
 import { BrowserVmCreatorPage } from './pages/BrowserVmCreatorPage';
 import { BrowserSoftwareLibraryPage } from './pages/BrowserSoftwareLibrary';
 import { FirmwareLibraryPage } from './pages/FirmwareLibrary';
+import { EmulatorLibraryPage } from './pages/admin/EmulatorLibraryPage';
 import {
   BrowserHardwareHistoryPage,
   EditBrowserHardwarePage,
@@ -59,6 +60,10 @@ function FirmwareLibrary() {
   ) : (
     <NotFoundPage />
   );
+}
+
+function EmulatorLibrary() {
+  return useAuth().emulatorLibraryEnabled ? <EmulatorLibraryPage /> : <NotFoundPage />;
 }
 
 /**
@@ -120,6 +125,8 @@ export function App() {
                   <Route path="appearance" element={<AppearancePage />} />
                   <Route path="updates" element={<ApplicationUpdatesPage />} />
                   <Route path="firmware-library" element={<FirmwareLibrary />} />
+                  <Route path="emulator-library" element={<EmulatorLibrary />} />
+                  <Route path="emulator-library/:packageId" element={<EmulatorLibrary />} />
                   <Route
                     path="browser-hardware"
                     element={

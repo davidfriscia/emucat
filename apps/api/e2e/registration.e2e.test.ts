@@ -18,6 +18,7 @@ import {
   discoveryOperationSchema,
   discoveryStateResponseSchema,
   isRegistrationTerminal,
+  packageOperationSchema,
   pairingRequestReviewSchema,
   registrationOperationSchema,
   repositoryListResponseSchema,
@@ -36,10 +37,9 @@ import {
 } from '../test/browser-app.js';
 
 const profile = process.env.EMUCAT_AGENT_E2E_PROFILE ?? 'debug';
-const AGENT_BINARY = resolve(
-  import.meta.dirname,
-  `../../../agent/target/${profile}/emucat-agent.exe`,
-);
+const AGENT_BINARY =
+  process.env.EMUCAT_AGENT_E2E_BINARY ??
+  resolve(import.meta.dirname, `../../../agent/target/${profile}/emucat-agent.exe`);
 const IMAGE = 'emucat-sftp-test:local';
 const IMAGE_CONTEXT = resolve(import.meta.dirname, '../../../infra/docker/sftp-test');
 const LONG = 180_000;
@@ -127,7 +127,7 @@ class SftpServer {
    * upload is certainly under way instead of hoping to poll at the right moment. Call it before the upload
    * starts; it resolves once the upload is held. `releaseUploads` lets the sessions go on.
    */
-  async holdUploads(): Promise<void> {
+  async holdUploads(scope: 'archives' | 'emulator-packages' = 'archives'): Promise<void> {
     await promisify(execFile)('docker', [
       'exec',
       this.container,
@@ -135,7 +135,7 @@ class SftpServer {
       '120',
       'sh',
       '-c',
-      'until [ -n "$(find /srv/sftp/repo/archives/.staging -type f -size +0c 2>/dev/null | head -n 1)" ]; do sleep 0.01; done; pkill -STOP -f \'sshd.*emucat\'',
+      `until [ -n "$(find /srv/sftp/repo/${scope}/.staging -type f -size +0c 2>/dev/null | head -n 1)" ]; do sleep 0.01; done; pkill -STOP -f 'sshd.*emucat'`,
     ]);
   }
 
@@ -472,7 +472,10 @@ describe.runIf(process.platform === 'win32')('registration with nothing simulate
     sftp = new SftpServer(clientKey, hostKey);
     await sftp.start();
 
-    context = await startBrowserApp({ pairingRateLimits: GENEROUS_RATE_LIMITS });
+    context = await startBrowserApp({
+      pairingRateLimits: GENEROUS_RATE_LIMITS,
+      emulatorLibraryEnabled: true,
+    });
     admin = await signedInAdmin(context);
     server = context.app;
     trackSockets(server);
@@ -531,6 +534,211 @@ describe.runIf(process.platform === 'win32')('registration with nothing simulate
     }
   }, LONG);
 
+  const packageOps = '/admin/emulator-package-operations';
+  async function authorizePackage(kind: 'import' | 'verify' | 'delete', packageId?: string) {
+    const associated = await admin.request({
+      method: 'PUT',
+      url: `/admin/repositories/${repositoryId}/agents/${agentId}`,
+    });
+    expect(associated.statusCode).toBe(200);
+    const response = await admin.request({
+      method: 'POST',
+      url: packageOps,
+      payload: {
+        requestId: randomUUID(),
+        agentId,
+        kind,
+        ...(kind === 'import' ? { repositoryId, variant: 'C1b qualification' } : { packageId }),
+      },
+    });
+    expect(response.statusCode, response.body).toBe(202);
+    return packageOperationSchema.parse(response.json());
+  }
+  async function readPackageOperation(id: string) {
+    return packageOperationSchema.parse((await admin.get(`${packageOps}/${id}`)).json());
+  }
+  async function inspectPackageSource(root: string, version?: string) {
+    const dryRun = startAgent(
+      'emulator-package',
+      'inspect-source',
+      '--directory',
+      root,
+      ...(version ? ['--version', version] : []),
+    );
+    expect(await dryRun.exited, dryRun.output()).toBe(0);
+    return JSON.parse(dryRun.output()) as {
+      packageId: string;
+      manifest: { emulatorVersion: string; files: { path: string }[] };
+    };
+  }
+  function registerPackage(root: string, operation: string, manifest: string, version?: string) {
+    return startAgent(
+      'emulator-package',
+      'register',
+      '--directory',
+      root,
+      '--operation',
+      operation,
+      '--confirm-package',
+      manifest,
+      ...(version ? ['--version', version] : []),
+    );
+  }
+  async function operatePackage(operation: string) {
+    const child = startAgent('emulator-package', 'operate', '--operation', operation);
+    expect(await child.exited, child.output()).toBe(0);
+    const state = await readPackageOperation(operation);
+    expect(state.state).toBe('succeeded');
+    return state;
+  }
+
+  it(
+    'C1b recovers real direct SFTP and lost commit, supports duplicates and variants, and restores a paired checkpoint',
+    async () => {
+      const root = join(directory, 'synthetic 86box runtime');
+      await mkdir(join(root, 'roms'), { recursive: true });
+      const exe = Buffer.alloc(1024);
+      exe.write('MZ');
+      exe.writeUInt32LE(128, 60);
+      exe.write('PE\0\0', 128, 'ascii');
+      for (const [offset, value] of [
+        [132, 0x8664],
+        [134, 1],
+        [148, 240],
+        [150, 0x22],
+        [152, 0x20b],
+        [220, 3],
+      ] as const) {
+        exe.writeUInt16LE(value, offset);
+      }
+      for (const [offset, value] of [
+        [184, 0x1000],
+        [188, 512],
+        [208, 0x2000],
+        [212, 512],
+        [260, 16],
+      ] as const) {
+        exe.writeUInt32LE(value, offset);
+      }
+      exe.write('.text', 392);
+      await writeFile(join(root, '86Box.exe'), exe);
+      const rom = join(root, 'roms', 'synthetic.bin');
+      await writeFile(rom, randomBytes(24 * 1024 * 1024));
+      const before = await fingerprint(root);
+      const initialFiles = sftp.files();
+      const preview = await inspectPackageSource(root, '4.2.1');
+      expect(sftp.files()).toEqual(initialFiles);
+      const operation = await authorizePackage('import');
+      const staging = `emulator-packages/.staging/${operation.id}.part`;
+      const key = `emulator-packages/86box/${preview.packageId}.zip`;
+      const hash = () => sftp.exec(`sha256sum '/srv/sftp/repo/${key}' | cut -d' ' -f1`);
+      const received = () => apiSockets.reduce((sum, socket) => sum + socket.bytesRead, 0);
+      const bytesBefore = received();
+      const held = sftp.holdUploads('emulator-packages');
+      const uploading = registerPackage(root, operation.id, preview.packageId, '4.2.1');
+      await held;
+      expect(sftp.files()).toContain(staging);
+      sftp.killSessions();
+      expect(await uploading.exited).not.toBe(0);
+      expect(await readPackageOperation(operation.id)).toMatchObject({
+        state: 'prepared',
+        lastError: 'sftp_unavailable',
+      });
+      expect(sftp.files()).not.toContain(key);
+
+      await context.pool
+        .query(`CREATE TRIGGER c1b_fail_publication BEFORE UPDATE ON emulator_packages
+        FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'disposable publication failure'`);
+      try {
+        const failedCommit = startAgent('emulator-package', 'operate', '--operation', operation.id);
+        expect(await failedCommit.exited, failedCommit.output()).not.toBe(0);
+        expect(sftp.files()).toContain(key);
+        expect(await readPackageOperation(operation.id)).toMatchObject({ state: 'prepared' });
+      } finally {
+        await context.pool.query('DROP TRIGGER c1b_fail_publication');
+      }
+      const publishedHash = hash();
+      const receipt = await operatePackage(operation.id);
+      expect(receipt.package?.archiveSha256).toBe(publishedHash);
+      expect(received() - bytesBefore).toBeLessThan(128 * 1024);
+      expect(await fingerprint(root)).toEqual(before);
+
+      const duplicate = await authorizePackage('import');
+      const reimport = registerPackage(root, duplicate.id, preview.packageId, '4.2.1');
+      expect(await reimport.exited, reimport.output()).toBe(0);
+      expect((await readPackageOperation(duplicate.id)).package).toEqual(receipt.package);
+      expect(hash()).toBe(publishedHash);
+      await writeFile(rom, 'a different synthetic ROM for the same emulator version');
+      const variant = await inspectPackageSource(root, '4.2.1');
+      expect(variant.packageId).not.toBe(preview.packageId);
+      const variantOp = await authorizePackage('import');
+      const other = registerPackage(root, variantOp.id, variant.packageId, '4.2.1');
+      expect(await other.exited, other.output()).toBe(0);
+      expect(sftp.files()).toContain(`emulator-packages/86box/${variant.packageId}.zip`);
+
+      // A matched logical checkpoint of the two new tables and the exact package subtree, only in this test world.
+      sftp.exec('tar -C /srv/sftp/repo -cf /tmp/c1b-checkpoint.tar emulator-packages');
+      const db = await context.pool.getConnection();
+      try {
+        await db.query(
+          'CREATE TEMPORARY TABLE package_state_backup SELECT * FROM emulator_packages',
+        );
+        await db.query(
+          'CREATE TEMPORARY TABLE package_ops_backup SELECT * FROM emulator_package_operations',
+        );
+        await db.query('DELETE FROM emulator_package_operations');
+        await db.query('DELETE FROM emulator_packages');
+        sftp.exec('mv /srv/sftp/repo/emulator-packages /tmp/old-emulator-packages');
+        expect(sftp.files()).not.toContain(key);
+        sftp.exec('tar -C /srv/sftp/repo -xf /tmp/c1b-checkpoint.tar');
+        await db.query('INSERT INTO emulator_packages SELECT * FROM package_state_backup');
+        await db.query(`INSERT INTO emulator_package_operations
+          (id, kind, state, agent_id, repository_id, requested_by_user_id, package_id, variant, last_error, created_at)
+          SELECT id, kind, state, agent_id, repository_id, requested_by_user_id, package_id, variant, last_error, created_at
+          FROM package_ops_backup`);
+      } finally {
+        db.release();
+      }
+      expect(hash()).toBe(publishedHash);
+      await operatePackage((await authorizePackage('verify', preview.packageId)).id);
+      await operatePackage((await authorizePackage('delete', preview.packageId)).id);
+      await operatePackage((await authorizePackage('delete', variant.packageId)).id);
+      expect(sftp.files()).toEqual(initialFiles);
+    },
+    LONG,
+  );
+
+  it.runIf(Boolean(process.env.EMUCAT_C1B_REAL_SOURCE))(
+    'C1b qualifies the private 4.2.1 directory on disposable SFTP',
+    async () => {
+      const root = process.env.EMUCAT_C1B_REAL_SOURCE!;
+      const before = await fingerprint(root);
+      const preview = await inspectPackageSource(root);
+      expect(preview.manifest.emulatorVersion).toBe('4.2.1');
+      expect(preview.manifest.files).toHaveLength(1003);
+      expect(preview.manifest.files.map((file) => file.path)).toEqual(
+        expect.arrayContaining([
+          '86Box.exe',
+          'discord_game_sdk.dll',
+          'gsdll64.dll',
+          'roms/LICENSE',
+        ]),
+      );
+      const operation = await authorizePackage('import');
+      const child = registerPackage(root, operation.id, preview.packageId);
+      expect(await child.exited).toBe(0);
+      const receipt = await readPackageOperation(operation.id);
+      expect(receipt.state).toBe('succeeded');
+      expect(receipt.package?.expandedSizeBytes).toBe(158_214_160);
+      const key = `/srv/sftp/repo/emulator-packages/86box/${preview.packageId}.zip`;
+      expect(sftp.exec(`sha256sum '${key}' | cut -d' ' -f1`)).toBe(receipt.package?.archiveSha256);
+      await operatePackage((await authorizePackage('verify', preview.packageId)).id);
+      await operatePackage((await authorizePackage('delete', preview.packageId)).id);
+      expect(await fingerprint(root)).toEqual(before);
+      console.info('C1b real 4.2.1 qualified package metadata', JSON.stringify(receipt.package));
+    },
+    480_000,
+  );
   it('tests the repository through the agent, and records the trusted key', async () => {
     const associated = await admin.request({
       method: 'PUT',

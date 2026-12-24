@@ -41,6 +41,7 @@ const envSchema = z.object({
   BROWSER_CONSTRUCTION_ARCHIVE_PATH: emptyAsUndefined(z.string().min(1).optional()),
   BROWSER_MEDIA_PATH: z.string().min(1).default('var/browser-media'),
   FIRMWARE_LIBRARY_ENABLED: emptyAsUndefined(booleanFlag.default(false)),
+  EMULATOR_LIBRARY_ENABLED: emptyAsUndefined(booleanFlag.default(false)),
   HARDWARE_CONFIGURATION_ENABLED: emptyAsUndefined(booleanFlag.default(false)),
   GENERATED_BROWSER_EXECUTION_ENABLED: emptyAsUndefined(booleanFlag.default(false)),
   FIRMWARE_STAGING_PATH: emptyAsUndefined(z.string().min(1).optional()),
@@ -209,6 +210,7 @@ export interface Config {
   browserConstructionRuntime: { url: string; pinPath: string; archivePath: string } | undefined;
   browserMediaPath: string;
   firmwareLibraryEnabled: boolean;
+  emulatorLibraryEnabled: boolean;
   hardwareConfigurationEnabled: boolean;
   generatedBrowserExecutionEnabled: boolean;
   firmwareStagingPath: string | undefined;
@@ -325,6 +327,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
         : undefined,
     browserMediaPath: absolute(values.BROWSER_MEDIA_PATH),
     firmwareLibraryEnabled: values.FIRMWARE_LIBRARY_ENABLED,
+    emulatorLibraryEnabled: values.EMULATOR_LIBRARY_ENABLED,
     hardwareConfigurationEnabled: values.HARDWARE_CONFIGURATION_ENABLED,
     generatedBrowserExecutionEnabled: values.GENERATED_BROWSER_EXECUTION_ENABLED,
     firmwareStagingPath: values.FIRMWARE_STAGING_PATH

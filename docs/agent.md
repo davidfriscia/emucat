@@ -1,5 +1,9 @@
 # Running the agent
 
+For private Windows x64 86Box **package** registration (not VM registration, installation or execution),
+see the [C1b implementation and command workflow](native-emulation/c1/c1b-implementation.md)
+and [owner guide](native-emulation/c1/c1b-mars-rollout.md).
+
 The agent runs on a computer that holds virtual machines. It connects out to your EmuCat server, and never
 listens on any port. It reports the VMs it finds when asked, and registers one when an administrator asks. It does not
 launch emulators. It changes a VM directory in one case only: a transfer an administrator confirmed, after a verified master

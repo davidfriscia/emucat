@@ -48,3 +48,4 @@ export * from './browser-software-library.js';
 export * from './browser-optical.js';
 export * from './firmware-library.js';
 export * from './hardware-configuration.js';
+export * from './emulator-package.js';

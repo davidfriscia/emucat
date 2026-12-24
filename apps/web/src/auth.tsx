@@ -26,6 +26,7 @@ interface AuthContextValue {
   state: AuthState;
   browserEmulationEnabled: boolean;
   firmwareLibraryEnabled: boolean;
+  emulatorLibraryEnabled: boolean;
   hardwareConfigurationEnabled: boolean;
   /** Adopts the session returned by signing in or by setup. */
   signedIn: (session: AuthenticatedSession) => void;
@@ -39,6 +40,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<AuthState>({ status: 'loading' });
   const [browserEmulationEnabled, setBrowserEmulationEnabled] = useState(false);
   const [firmwareLibraryEnabled, setFirmwareLibraryEnabled] = useState(false);
+  const [emulatorLibraryEnabled, setEmulatorLibraryEnabled] = useState(false);
   const [hardwareConfigurationEnabled, setHardwareConfigurationEnabled] = useState(false);
   const [attempt, setAttempt] = useState(0);
 
@@ -64,11 +66,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         session,
         browserEmulationEnabled,
         firmwareLibraryEnabled,
+        emulatorLibraryEnabled,
         hardwareConfigurationEnabled,
       }) => {
         if (controller.signal.aborted) return;
         setBrowserEmulationEnabled(browserEmulationEnabled === true);
         setFirmwareLibraryEnabled(firmwareLibraryEnabled === true);
+        setEmulatorLibraryEnabled(emulatorLibraryEnabled === true);
         setHardwareConfigurationEnabled(hardwareConfigurationEnabled === true);
         if (session) signedIn(session);
         else applyAnonymous();
@@ -85,6 +89,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       state,
       browserEmulationEnabled,
       firmwareLibraryEnabled,
+      emulatorLibraryEnabled,
       hardwareConfigurationEnabled,
       signedIn,
       signOut: async () => {
@@ -101,6 +106,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       state,
       browserEmulationEnabled,
       firmwareLibraryEnabled,
+      emulatorLibraryEnabled,
       hardwareConfigurationEnabled,
       signedIn,
       applyAnonymous,

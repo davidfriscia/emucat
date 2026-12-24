@@ -1,5 +1,8 @@
 # REST API
 
+The optional, admin-only [C1b Emulator Library](native-emulation/c1/c1b-implementation.md#api-under-apiv1)
+uses bounded JSON control endpoints; its Agent transfers package ZIPs directly over SFTP.
+
 Everything is under `/api/v1` and speaks JSON, apart from image files. Request and response shapes are
 Zod schemas in [`packages/contracts`](../packages/contracts): [`auth.ts`](../packages/contracts/src/auth.ts),
 [`catalog.ts`](../packages/contracts/src/catalog.ts) and [`registration.ts`](../packages/contracts/src/registration.ts). The agent's WebSocket is described in the

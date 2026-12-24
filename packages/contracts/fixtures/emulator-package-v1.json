@@ -1,0 +1,24 @@
+{
+  "manifest": {
+    "formatVersion": 1,
+    "emulator": "86box",
+    "architecture": "x64",
+    "emulatorVersion": "4.2.1",
+    "executablePath": "86Box.exe",
+    "romsPath": "roms",
+    "files": [
+      {
+        "path": "86Box.exe",
+        "sizeBytes": 512,
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      {
+        "path": "roms/machines/Example%$.ROM",
+        "sizeBytes": 32,
+        "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      }
+    ]
+  },
+  "canonical": "{\"formatVersion\":1,\"emulator\":\"86box\",\"architecture\":\"x64\",\"emulatorVersion\":\"4.2.1\",\"executablePath\":\"86Box.exe\",\"romsPath\":\"roms\",\"files\":[{\"path\":\"86Box.exe\",\"sizeBytes\":512,\"sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},{\"path\":\"roms/machines/Example%$.ROM\",\"sizeBytes\":32,\"sha256\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"}]}",
+  "packageId": "6c29a28f6164324c5e68423b26fa9e24b6ed0adda7f2d09ed996047dadb9687a"
+}

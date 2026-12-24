@@ -566,3 +566,21 @@ fn an_sftp_repository_still_needs_its_key() {
     let error = parse_repository(&body).unwrap_err();
     assert!(error.to_string().contains("private_key_path"), "{error}");
 }
+
+#[test]
+fn emulator_packages_refuse_relay_only_configuration() {
+    let config = parse_repository("transport = \"relay\"\n").unwrap();
+    let scratch = tempfile::tempdir().unwrap();
+    let repositories = emucat_agent::sftp::ConfiguredRepositories::new(
+        config.repositories,
+        scratch.path().to_owned(),
+    );
+    let failure = repositories
+        .open_package(REPOSITORY_ID.parse().unwrap())
+        .err()
+        .unwrap();
+    assert_eq!(
+        failure.kind,
+        emucat_agent::repository::RepositoryErrorKind::NotConfigured
+    );
+}

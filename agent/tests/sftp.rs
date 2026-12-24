@@ -104,6 +104,57 @@ struct Server {
     host_key: PathBuf,
 }
 
+#[tokio::test]
+#[ignore = "needs disposable Docker OpenSSH and ssh-keygen"]
+async fn emulator_package_staging_retry_never_truncates_a_published_hardlink() {
+    let server = Server::start();
+    let repository = server.repository();
+    let cancel = CancelFlag::new();
+    let tmp = TempDir::new().unwrap();
+    let original = tmp.path().join("original.zip");
+    let other = tmp.path().join("other.zip");
+    fs::write(&original, b"immutable original").unwrap();
+    fs::write(&other, b"retry bytes").unwrap();
+    let staging = RepositoryKey::package_staging(Uuid::new_v4());
+    let final_key = RepositoryKey::package_archive(&"a".repeat(64)).unwrap();
+    repository
+        .upload(&staging, &original, no_progress(), &cancel)
+        .await
+        .unwrap();
+    repository.publish(&staging, &final_key).await.unwrap();
+    server.exec(&format!(
+        "ln /srv/sftp/repo/{} /srv/sftp/repo/{}",
+        final_key.as_str(),
+        staging.as_str()
+    ));
+    repository
+        .upload(&staging, &other, no_progress(), &cancel)
+        .await
+        .unwrap();
+    let refused = repository.publish(&staging, &final_key).await.unwrap_err();
+    assert_eq!(refused.kind, Kind::AlreadyExists);
+    assert_eq!(
+        server.exec(&format!("cat /srv/sftp/repo/{}", final_key.as_str())),
+        "immutable original"
+    );
+    let wrong = RepositoryKey::new("emulator-packages/.staging/not-an-operation.part").unwrap();
+    assert!(
+        repository
+            .upload(&wrong, &other, no_progress(), &cancel)
+            .await
+            .is_err()
+    );
+    assert!(
+        repository
+            .publish(&staging, &RepositoryKey::staging(Uuid::new_v4()))
+            .await
+            .is_err()
+    );
+    repository.delete(&staging).await.unwrap();
+    repository.delete(&final_key).await.unwrap();
+    assert!(server.remote_files().is_empty());
+}
+
 impl Server {
     fn start() -> Self {
         Self::start_with(&[], &[])

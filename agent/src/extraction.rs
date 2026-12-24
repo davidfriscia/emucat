@@ -205,7 +205,7 @@ pub fn check_entry_path(path: &str) -> Result<(), ArchiveError> {
 }
 
 /// Refuses anything that is not a plain file or a plain directory, by what the entry says about itself.
-fn check_entry_kind(entry: &RawEntry) -> Result<(), ArchiveError> {
+pub(crate) fn check_entry_kind(entry: &RawEntry) -> Result<(), ArchiveError> {
     if entry.flags & FLAGS_REFUSED != 0 {
         return Err(unsafe_entry(&entry.name, "is encrypted"));
     }

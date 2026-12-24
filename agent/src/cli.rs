@@ -131,10 +131,64 @@ pub enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// Inspect, build or register a private Windows x64 86Box package.
+    EmulatorPackage {
+        #[command(subcommand)]
+        command: PackageCommand,
+    },
     /// Validate the configuration and exit
     CheckConfig,
     /// Print version, protocol, platform and default paths
     Info,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum PackageCommand {
+    /// Dry run: print the exact manifest, identity and exclusions; do not write or connect.
+    InspectSource {
+        #[command(flatten)]
+        source: PackageSource,
+    },
+    /// Build and fully validate the reviewed package locally, without connecting.
+    Build {
+        #[command(flatten)]
+        source: PackageSource,
+        #[arg(long)]
+        confirm_package: String,
+        #[arg(long)]
+        output: PathBuf,
+    },
+    /// Build and publish the reviewed directory for an import authorized in Emulator Library.
+    Register {
+        #[command(flatten)]
+        source: PackageSource,
+        #[arg(long)]
+        confirm_package: String,
+        #[arg(long)]
+        operation: Uuid,
+    },
+    /// Verify, delete, or reconcile a prepared import using an authorized operation ID.
+    Operate {
+        #[arg(long)]
+        operation: Uuid,
+    },
+    /// Fully check a local package ZIP without importing it.
+    InspectArchive {
+        #[arg(long)]
+        file: PathBuf,
+    },
+}
+
+#[derive(Debug, clap::Args)]
+pub struct PackageSource {
+    #[arg(long)]
+    pub directory: PathBuf,
+    /// Required only when the executable has no Windows product version resource.
+    #[arg(long)]
+    pub version: Option<String>,
+    /// Exclude an exact relative payload file; may be repeated.
+    #[arg(long = "exclude")]
+    pub exclusions: Vec<String>,
 }
 
 /// Values given on the command line, which take precedence over everything else.

@@ -387,6 +387,29 @@ impl SftpArchiveRepository {
         connection: &Connection,
         key: &RepositoryKey,
     ) -> RepositoryResult<Option<ObjectMetadata>> {
+        if key.in_package_namespace() {
+            if !key.is_package_staging() && !key.is_package_archive() {
+                return Err(RepositoryError::new(
+                    Kind::Protocol,
+                    "Invalid package object key",
+                ));
+            }
+            for parent in key.parents() {
+                match connection.sftp.lstat(self.remote_path(parent)).await {
+                    Ok(found) if found.attrs.is_dir() => (),
+                    Ok(_) => {
+                        return Err(RepositoryError::new(
+                            Kind::Protocol,
+                            "Package parent is not a plain directory",
+                        ));
+                    }
+                    Err(error) if is_no_such_file(&error) => return Ok(None),
+                    Err(error) => {
+                        return Err(sftp_error(error, "Cannot inspect a package directory"));
+                    }
+                }
+            }
+        }
         match connection.sftp.lstat(self.remote_path(key.as_str())).await {
             Ok(found) if found.attrs.is_regular() => Ok(Some(ObjectMetadata {
                 size_bytes: found.attrs.size.unwrap_or(0),
@@ -625,7 +648,7 @@ impl ArchiveRepository for SftpArchiveRepository {
         cancel: &'a CancelFlag,
     ) -> BoxFuture<'a, RepositoryResult<ObjectMetadata>> {
         async move {
-            if !key.is_staging() {
+            if !key.is_staging() && !key.is_package_staging() {
                 return Err(RepositoryError::new(
                     Kind::Protocol,
                     "Uploads may only write to a staging key",
@@ -648,10 +671,24 @@ impl ArchiveRepository for SftpArchiveRepository {
             let connection = self.connect().await?;
             let sftp = &connection.sftp;
             self.ensure_parents(&connection, key).await?;
+            let flags = if key.is_package_staging() {
+                // A failed post-publication unlink can leave a hard link to the immutable object.
+                // Unlink that name; never truncate through it.
+                if self.stat_on(&connection, key).await?.is_some() {
+                    sftp.remove(self.remote_path(key.as_str()))
+                        .await
+                        .map_err(|error| {
+                            sftp_error(error, "Cannot unlink the previous package staging object")
+                        })?;
+                }
+                OpenFlags::WRITE | OpenFlags::CREATE | OpenFlags::EXCLUDE
+            } else {
+                OpenFlags::WRITE | OpenFlags::CREATE | OpenFlags::TRUNCATE
+            };
             let handle = sftp
                 .open(
                     self.remote_path(key.as_str()),
-                    OpenFlags::WRITE | OpenFlags::CREATE | OpenFlags::TRUNCATE,
+                    flags,
                     FileAttributes::default(),
                 )
                 .await
@@ -811,6 +848,14 @@ impl ArchiveRepository for SftpArchiveRepository {
         final_key: &'a RepositoryKey,
     ) -> BoxFuture<'a, RepositoryResult<()>> {
         async move {
+            if (staging.in_package_namespace() || final_key.in_package_namespace())
+                && !(staging.is_package_staging() && final_key.is_package_archive())
+            {
+                return Err(RepositoryError::new(
+                    Kind::Protocol,
+                    "Invalid package publication keys",
+                ));
+            }
             let connection = self.connect().await?;
             let sftp = &connection.sftp;
             if !connection.extensions.contains_key(HARDLINK_EXTENSION) {
@@ -818,6 +863,12 @@ impl ArchiveRepository for SftpArchiveRepository {
                     Kind::PublicationUnsupported,
                     "This server has no hardlink@openssh.com extension, so an archive cannot be \
                      published with a guarantee against overwriting",
+                ));
+            }
+            if staging.is_package_staging() && self.stat_on(&connection, staging).await?.is_none() {
+                return Err(RepositoryError::new(
+                    Kind::NotFound,
+                    "Package staging object not found",
                 ));
             }
             self.ensure_parents(&connection, final_key).await?;
@@ -858,7 +909,17 @@ impl ArchiveRepository for SftpArchiveRepository {
 
     fn delete<'a>(&'a self, key: &'a RepositoryKey) -> BoxFuture<'a, RepositoryResult<()>> {
         async move {
+            if key.in_package_namespace() && !key.is_package_staging() && !key.is_package_archive()
+            {
+                return Err(RepositoryError::new(
+                    Kind::Protocol,
+                    "Invalid package deletion key",
+                ));
+            }
             let connection = self.connect().await?;
+            if key.in_package_namespace() && self.stat_on(&connection, key).await?.is_none() {
+                return Ok(());
+            }
             match connection.sftp.remove(self.remote_path(key.as_str())).await {
                 Ok(_) => Ok(()),
                 Err(error) if is_no_such_file(&error) => Ok(()),
@@ -878,6 +939,20 @@ pub struct ConfiguredRepositories {
 }
 
 impl ConfiguredRepositories {
+    /// Package transfers must never construct or invoke a relay provider, including in auto mode.
+    pub fn open_package(&self, repository_id: Uuid) -> RepositoryResult<SftpArchiveRepository> {
+        if !self
+            .repositories
+            .get(&repository_id)
+            .is_some_and(|config| config.transport.uses_sftp())
+        {
+            return Err(RepositoryError::new(
+                Kind::NotConfigured,
+                "An emulator package requires a directly configured SFTP repository",
+            ));
+        }
+        SftpArchiveRepository::new(self.settings(repository_id)?)
+    }
     pub fn new(repositories: BTreeMap<Uuid, RepositoryConfig>, state_dir: PathBuf) -> Self {
         Self {
             repositories,

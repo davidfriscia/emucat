@@ -179,6 +179,7 @@ function registerAnonymousRoutes(api: FastifyInstance, dependencies: BrowserDepe
       session: resolved ? describeSession(resolved) : null,
       ...(dependencies.browserEmulationEnabled ? { browserEmulationEnabled: true } : {}),
       ...(dependencies.firmwareLibraryEnabled ? { firmwareLibraryEnabled: true } : {}),
+      ...(dependencies.emulatorLibraryEnabled ? { emulatorLibraryEnabled: true } : {}),
       ...(dependencies.browserEmulationEnabled && dependencies.hardwareConfigurationEnabled
         ? { hardwareConfigurationEnabled: true }
         : {}),

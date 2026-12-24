@@ -19,6 +19,8 @@ use crate::archives::{VersionId, archive_object_key};
 use crate::emulators::VmIdentity;
 
 pub const REPOSITORY_STAGING_PREFIX: &str = "archives/.staging";
+const PACKAGE_STAGING_PREFIX: &str = "emulator-packages/.staging/";
+const PACKAGE_FINAL_PREFIX: &str = "emulator-packages/86box/";
 
 /// A validated, repository-relative object key. It can never name something outside the repository
 /// root, because it holds only plain segments of a conservative alphabet.
@@ -59,6 +61,40 @@ impl RepositoryKey {
     pub fn staging(operation_id: Uuid) -> Self {
         Self::new(format!("{REPOSITORY_STAGING_PREFIX}/{operation_id}.part"))
             .expect("a UUID only produces a valid key")
+    }
+
+    pub fn package_staging(operation_id: Uuid) -> Self {
+        Self(format!("{PACKAGE_STAGING_PREFIX}{operation_id}.part"))
+    }
+
+    pub fn package_archive(package_id: &str) -> Result<Self, InvalidRepositoryKey> {
+        if !crate::emulator_package::is_digest(package_id) {
+            return Err(InvalidRepositoryKey);
+        }
+        Ok(Self(format!("{PACKAGE_FINAL_PREFIX}{package_id}.zip")))
+    }
+
+    pub(crate) fn is_package_staging(&self) -> bool {
+        self.0
+            .strip_prefix(PACKAGE_STAGING_PREFIX)
+            .and_then(|part| part.strip_suffix(".part"))
+            .and_then(|value| {
+                Uuid::parse_str(value)
+                    .ok()
+                    .filter(|id| id.to_string() == value)
+            })
+            .is_some()
+    }
+
+    pub(crate) fn is_package_archive(&self) -> bool {
+        self.0
+            .strip_prefix(PACKAGE_FINAL_PREFIX)
+            .and_then(|name| name.strip_suffix(".zip"))
+            .is_some_and(crate::emulator_package::is_digest)
+    }
+
+    pub(crate) fn in_package_namespace(&self) -> bool {
+        self.0.starts_with("emulator-packages/")
     }
 
     pub fn as_str(&self) -> &str {

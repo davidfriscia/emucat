@@ -58,6 +58,7 @@ fn main() -> ExitCode {
         Command::CacheStatus => cache_status(&cli),
         Command::RepositoryCheck { repository } => repository_check(&cli, *repository),
         Command::RepositoryPassphrase { repository } => repository_passphrase(&cli, *repository),
+        Command::EmulatorPackage { command } => emulator_package_command(&cli, command),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -66,6 +67,191 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+fn emulator_package_command(
+    cli: &Cli,
+    command: &emucat_agent::cli::PackageCommand,
+) -> Result<(), String> {
+    use emucat_agent::cli::PackageCommand;
+    use emucat_agent::emulator_package as package;
+    use emucat_agent::package_operation::{Kind, PackageApi, State};
+    use std::io::ErrorKind;
+
+    fn print_json(data: impl serde::Serialize) -> Result<(), String> {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&data).map_err(|error| error.to_string())?
+        );
+        Ok(())
+    }
+
+    let (id, build_request) = match command {
+        PackageCommand::InspectSource { source } => {
+            return print_json(
+                package::preview(
+                    &source.directory,
+                    source.version.as_deref(),
+                    &source.exclusions,
+                )
+                .map_err(|error| error.to_string())?,
+            );
+        }
+        PackageCommand::InspectArchive { file } => {
+            let (metadata, manifest) = package::inspect(file).map_err(|error| error.to_string())?;
+            return print_json(serde_json::json!({ "package": metadata, "manifest": manifest }));
+        }
+        PackageCommand::Build {
+            source,
+            confirm_package,
+            output,
+        } => {
+            let inventory = package_review(source, confirm_package)?;
+            return print_json(
+                package::build(&source.directory, &inventory, output, &source.exclusions)
+                    .map_err(|error| error.to_string())?,
+            );
+        }
+        PackageCommand::Register {
+            source,
+            confirm_package,
+            operation,
+        } => (*operation, Some((source, confirm_package))),
+        PackageCommand::Operate { operation } => (*operation, None),
+    };
+    if !cfg!(all(windows, target_arch = "x86_64")) {
+        return Err("Package repository operations require a Windows x64 Agent".into());
+    }
+    let config = load(cli).map_err(|error| error.to_string())?;
+    check_transport(&config.api_url).map_err(|error| error.to_string())?;
+    let stored = credential_store(&config)?
+        .load()
+        .map_err(|error| error.to_string())?
+        .ok_or("This Agent is not paired")?;
+    if !stored.belongs_to(&config.api_url) {
+        return Err("The paired credential belongs to a different server".into());
+    }
+    let state_dir = config
+        .state_dir
+        .as_ref()
+        .ok_or("Missing Agent state directory")?;
+    if let Some((source, _)) = build_request {
+        package::require_separate_staging(&source.directory, state_dir)
+            .map_err(|error| error.to_string())?;
+    }
+    let (_lock, staged) =
+        package::operation_staging(state_dir, id).map_err(|error| error.to_string())?;
+    let api = PackageApi::new(config.api_url.clone(), &stored.credential, stored.agent_id)?;
+    let repositories = ConfiguredRepositories::new(config.repositories, state_dir.clone());
+    runtime()?.block_on(async {
+        let plan = api.get(id).await?;
+        if plan.state == State::Cancelled {
+            package::remove_staged_package(&staged).map_err(|error| error.to_string())?;
+            return Err("This package operation was cancelled".into());
+        }
+        if plan.state == State::Succeeded {
+            package::remove_staged_package(&staged).map_err(|error| error.to_string())?;
+            return print_json(plan);
+        }
+        let repository = repositories
+            .open_package(plan.repository_id)
+            .map_err(|error| error.to_string())?;
+        let configuration = repositories
+            .summary(plan.repository_id)
+            .ok_or("Missing direct repository configuration")?;
+        let mut archive = None;
+        if plan.kind == Kind::Import {
+            if let Some((source, confirmed)) = build_request {
+                let approved = package_review(source, confirmed)?;
+                match std::fs::symlink_metadata(&staged) {
+                    Ok(_) => {
+                        let (metadata, _) =
+                            package::inspect(&staged).map_err(|error| error.to_string())?;
+                        if metadata.package_id != approved.package_id {
+                            return Err("The staged ZIP differs from the reviewed content".into());
+                        }
+                        archive = Some(metadata);
+                    }
+                    Err(error) if error.kind() == ErrorKind::NotFound => {
+                        eprintln!("Building and validating the reviewed package...");
+                        archive = Some(
+                            package::build(
+                                &source.directory,
+                                &approved,
+                                &staged,
+                                &source.exclusions,
+                            )
+                            .map_err(|error| error.to_string())?,
+                        );
+                    }
+                    Err(error) => return Err(error.to_string()),
+                }
+            } else {
+                if plan.state == State::Pending {
+                    return Err(
+                        "Run register with the source directory and confirmed manifest ID first"
+                            .into(),
+                    );
+                }
+                match std::fs::symlink_metadata(&staged) {
+                    Ok(_) => {
+                        archive = Some(
+                            package::inspect(&staged)
+                                .map_err(|error| error.to_string())?
+                                .0,
+                        )
+                    }
+                    Err(error) if error.kind() == ErrorKind::NotFound => (),
+                    Err(error) => return Err(error.to_string()),
+                }
+            }
+        } else if build_request.is_some() {
+            return Err("This operation is not an import; use operate".into());
+        }
+        let cancel = CancelFlag::new();
+        let signal = cancel.clone();
+        let handler = tokio::spawn(async move {
+            if tokio::signal::ctrl_c().await.is_ok() {
+                signal.cancel();
+            }
+        });
+        let result = api
+            .execute(
+                &plan,
+                &repository,
+                configuration,
+                archive
+                    .as_ref()
+                    .map(|metadata| (staged.as_path(), metadata)),
+                &cancel,
+            )
+            .await;
+        handler.abort();
+        let result = result?;
+        package::remove_staged_package(&staged).map_err(|error| {
+            format!("Operation committed; local staging cleanup failed: {error}")
+        })?;
+        print_json(result)
+    })
+}
+
+fn package_review(
+    source: &emucat_agent::cli::PackageSource,
+    confirmed: &str,
+) -> Result<emucat_agent::emulator_package::Preview, String> {
+    let reviewed = emucat_agent::emulator_package::preview(
+        &source.directory,
+        source.version.as_deref(),
+        &source.exclusions,
+    )
+    .map_err(|error| error.to_string())?;
+    if reviewed.package_id != confirmed {
+        return Err(
+            "Source does not match the confirmed manifest. Run inspect-source and review it again"
+                .into(),
+        );
+    }
+    Ok(reviewed)
 }
 
 fn load(cli: &Cli) -> Result<Config, ConfigError> {

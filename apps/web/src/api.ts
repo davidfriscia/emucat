@@ -1,4 +1,11 @@
 import {
+  packageCatalogItemSchema,
+  packageCatalogResponseSchema,
+  packageOperationSchema,
+  packageOperationsResponseSchema,
+  type PackageOperationCreate,
+} from '@emucat/contracts';
+import {
   browserNvramReceiptSchema,
   browserNvramSourceSchema,
   browserRawNvramReceiptSchema,
@@ -408,6 +415,40 @@ function queryString(query: Record<string, string | number | undefined>): string
 /** Drops the API prefix, since the helpers in contracts return complete paths. */
 function relative(path: string): string {
   return path.slice(API_PREFIX.length);
+}
+
+const packagesPath = '/admin/emulator-packages';
+const packageOperationsPath = '/admin/emulator-package-operations';
+
+export function fetchEmulatorPackages(after: string | undefined, signal: AbortSignal) {
+  return requestJson(`${packagesPath}${queryString({ after })}`, packageCatalogResponseSchema, {
+    signal,
+  });
+}
+
+export function fetchEmulatorPackage(id: string, signal: AbortSignal) {
+  return requestJson(`${packagesPath}/${encodeURIComponent(id)}`, packageCatalogItemSchema, {
+    signal,
+  });
+}
+
+export function fetchEmulatorPackageOperations(signal: AbortSignal) {
+  return requestJson(packageOperationsPath, packageOperationsResponseSchema, { signal });
+}
+
+export function createEmulatorPackageOperation(body: PackageOperationCreate) {
+  return requestJson(packageOperationsPath, packageOperationSchema, { method: 'POST', body });
+}
+
+export function cancelEmulatorPackageOperation(id: string) {
+  return requestJson(
+    `${packageOperationsPath}/${encodeURIComponent(id)}/cancel`,
+    packageOperationSchema,
+    {
+      method: 'POST',
+      body: {},
+    },
+  );
 }
 
 // Setup and authentication

@@ -6,9 +6,12 @@ import { ADMIN_NAV_ITEMS, BROWSER_LIBRARY_NAV_ITEMS } from '../../navigation';
 /** The Admin area: its sidebar, and the page chosen in it. Must be inside the administrator guard. */
 export function AdminLayout() {
   const { pathname } = useLocation();
-  const { browserEmulationEnabled, firmwareLibraryEnabled } = useAuth();
+  const { browserEmulationEnabled, firmwareLibraryEnabled, emulatorLibraryEnabled } = useAuth();
   const items = [
     ...ADMIN_NAV_ITEMS,
+    ...(emulatorLibraryEnabled
+      ? [{ label: 'Emulator Library', to: '/admin/emulator-library' }]
+      : []),
     ...(browserEmulationEnabled ? BROWSER_LIBRARY_NAV_ITEMS : []),
     ...(firmwareLibraryEnabled
       ? [{ label: 'Firmware Library', to: '/admin/firmware-library' }]
