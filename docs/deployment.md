@@ -1,5 +1,9 @@
 # Deploying EmuCat on a Linux server
 
+For the [C1b-R1 Emulator Library update](native-emulation/c1/c1b-r1-mars-rollout.md), the existing SSH key,
+`known_hosts`, transfer staging budget and relay ingress apply. Backups scoped to `archives/` will not cover
+`emulator-packages/`; retain a matched database and repository checkpoint for both namespaces.
+
 This guide prepares a Linux server to run EmuCat in Docker, with the server's existing MariaDB, and to
 update it on demand from a fixed Git branch. Two servers use the same mechanism:
 

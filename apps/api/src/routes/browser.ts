@@ -147,7 +147,7 @@ export async function registerBrowserRoutes(
   registerAuthRoutes(api, dependencies);
   registerPublicCatalogRoutes(api, dependencies);
   if (dependencies.emulatorLibraryEnabled) {
-    registerEmulatorPackageRoutes(api, dependencies, authenticateAgent);
+    registerEmulatorPackageRoutes(api, dependencies, authenticateAgent, hub);
   }
   if (dependencies.firmwareLibraryEnabled && dependencies.browserLibraryMediaRoot) {
     registerFirmwareLibrary(

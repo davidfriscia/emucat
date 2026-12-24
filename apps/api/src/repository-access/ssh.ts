@@ -2,7 +2,12 @@ import { createHash, randomUUID } from 'node:crypto';
 import { lookup } from 'node:dns/promises';
 import { open, readFile, type FileHandle } from 'node:fs/promises';
 import { isIP } from 'node:net';
-import { isRepositoryKey, isStagingKey } from '@emucat/contracts';
+import {
+  isRepositoryKey,
+  isStagingKey,
+  packageArchiveIdentity,
+  packageStagingOperation,
+} from '@emucat/contracts';
 import { Client, type ConnectConfig, type OpenMode, type SFTPWrapper } from 'ssh2';
 import {
   fingerprintOf,
@@ -516,10 +521,15 @@ class SshSession implements RepositorySession {
 
   async stat(key: string): Promise<{ sizeBytes: number; modifiedAt: number | null } | null> {
     try {
+      const scoped = key.startsWith('emulator-packages/');
+      if (scoped && !(await this.packageParentsExist(key))) return null;
       const stats = await this.request<{ size: number; mtime?: number; isFile(): boolean }>(
         'Checking',
-        (done) => this.sftp.stat(this.path(key), done),
+        (done) =>
+          scoped ? this.sftp.lstat(this.path(key), done) : this.sftp.stat(this.path(key), done),
       );
+      if (scoped && !stats.isFile())
+        throw new RepositoryAccessError('repository_error', 'Package object is not a plain file');
       return {
         sizeBytes: Number(stats.size),
         modifiedAt: Number.isFinite(Number(stats.mtime)) ? Number(stats.mtime) : null,
@@ -530,6 +540,28 @@ class SshSession implements RepositorySession {
     }
   }
 
+  private async packageParentsExist(key: string): Promise<boolean> {
+    let path = this.endpoint.remoteRoot.replace(/\/+$/, '');
+    for (const segment of key.split('/').slice(0, -1)) {
+      path += `/${segment}`;
+      const parent = path;
+      try {
+        const stats = await this.request<{ isDirectory(): boolean }>(
+          'Checking package directory',
+          (done) => this.sftp.lstat(parent, done),
+        );
+        if (!stats.isDirectory())
+          throw new RepositoryAccessError(
+            'repository_error',
+            'Package parent is not a plain directory',
+          );
+      } catch (error) {
+        if (sftpCode(error) === SFTP_NO_SUCH_FILE) return false;
+        throw error;
+      }
+    }
+    return true;
+  }
   /** Every directory above a key, created if missing. Concurrent creators are fine: an existing one is checked. */
   private async ensureParents(key: string): Promise<void> {
     const segments = key.split('/').slice(0, -1);
@@ -543,7 +575,9 @@ class SshSession implements RepositorySession {
         );
       } catch (error) {
         const exists = await this.request<{ isDirectory(): boolean }>('Checking', (done) =>
-          this.sftp.stat(directory, done),
+          key.startsWith('emulator-packages/')
+            ? this.sftp.lstat(directory, done)
+            : this.sftp.stat(directory, done),
         ).catch(() => null);
         if (!exists?.isDirectory()) throw mapSftpError(error, 'Cannot create a directory');
       }
@@ -556,7 +590,8 @@ class SshSession implements RepositorySession {
     progress?: Progress,
     signal?: AbortSignal,
   ): Promise<number> {
-    if (!isStagingKey(key)) {
+    const packageStaging = packageStagingOperation(key) !== null;
+    if (!isStagingKey(key) && !packageStaging) {
       throw new RepositoryAccessError('repository_error', 'Uploads go to a staging key only');
     }
     await this.ensureParents(key);
@@ -566,8 +601,13 @@ class SshSession implements RepositorySession {
       const size = (await local.stat()).size;
       let handle: Buffer;
       try {
-        // Truncating: an earlier attempt at this staging key is replaced, as the agent's provider does.
-        handle = await this.openHandle(remote, 'w', 'Cannot write to the repository');
+        if (packageStaging) await this.delete(key);
+        // A package staging name can be a leftover hard link; never open it with truncation.
+        handle = await this.openHandle(
+          remote,
+          packageStaging ? 'wx' : 'w',
+          'Cannot write to the repository',
+        );
       } catch (error) {
         throw mapSftpError(error, 'Cannot write to the repository');
       }
@@ -788,8 +828,17 @@ class SshSession implements RepositorySession {
   }
 
   async publish(stagingKey: string, finalKey: string): Promise<void> {
-    if (!isStagingKey(stagingKey) || isStagingKey(finalKey)) {
+    const packageScope =
+      stagingKey.startsWith('emulator-packages/') || finalKey.startsWith('emulator-packages/');
+    if (
+      packageScope
+        ? !packageStagingOperation(stagingKey) || !packageArchiveIdentity(finalKey)
+        : !isStagingKey(stagingKey) || isStagingKey(finalKey)
+    ) {
       throw new RepositoryAccessError('repository_error', 'Publication goes from staging to final');
+    }
+    if (packageScope && (await this.stat(stagingKey)) === null) {
+      throw new RepositoryAccessError('remote_object_missing', 'Missing package staging object');
     }
     await this.ensureParents(finalKey);
     const from = this.path(stagingKey);
@@ -815,6 +864,7 @@ class SshSession implements RepositorySession {
 
   async delete(key: string): Promise<void> {
     try {
+      if (key.startsWith('emulator-packages/') && (await this.stat(key)) === null) return;
       await this.request<void>('Deleting', (done) => this.sftp.unlink(this.path(key), done));
     } catch (error) {
       if (sftpCode(error) === SFTP_NO_SUCH_FILE) return;

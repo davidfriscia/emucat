@@ -10,10 +10,24 @@ const path = '/admin/emulator-package-operations';
 
 afterEach(resetApiState);
 
-it('authorizes a named directory import but does not upload content through the browser', async () => {
+it('inspects an Agent directory and registers only after reviewing the package', async () => {
+  const packageId = 'a'.repeat(64);
+  const source = 'C:\\Emulators\\86Box';
+  const operation = {
+    id,
+    kind: 'import',
+    state: 'pending',
+    repositoryId,
+    agentId,
+    package: null,
+    variant: 'Baseline',
+    lastError: null,
+    createdAt: when,
+  };
   const { calls } = mockApi({
     'GET /auth/session': { ...signedInAsAdmin['GET /auth/session'], emulatorLibraryEnabled: true },
     'GET /admin/emulator-packages': { packages: [], next: null },
+    'GET /admin/emulator-package-agents': { agentIds: [agentId] },
     'GET /admin/agents': {
       agents: [
         {
@@ -70,37 +84,40 @@ it('authorizes a named directory import but does not upload content through the 
       operations: calls.some((call) => call.method === 'POST' && call.path === path)
         ? [
             {
-              id,
-              kind: 'import',
-              state: 'pending',
-              repositoryId,
-              agentId,
-              package: null,
-              variant: 'Baseline',
-              lastError: null,
-              createdAt: when,
+              ...operation,
+              workflow: {
+                phase: 'review',
+                runId: id,
+                source,
+                duplicate: false,
+                error: null,
+                progress: null,
+                review: {
+                  packageId,
+                  sourcePath: source,
+                  emulatorVersion: '4.2.1',
+                  fileCount: 1003,
+                  excludedCount: 0,
+                  expandedSizeBytes: 158_214_160,
+                  dlls: ['gsdll64.dll'],
+                  dllCount: 1,
+                },
+              },
             },
           ]
         : [],
     }),
-    [`POST ${path}`]: {
-      id,
-      kind: 'import',
-      state: 'pending',
-      repositoryId,
-      agentId,
-      package: null,
-      variant: 'Baseline',
-      lastError: null,
-      createdAt: when,
-    },
+    [`POST ${path}`]: operation,
+    [`POST ${path}/${id}/run`]: operation,
   });
   renderAt('/admin/emulator-library');
   await screen.findByRole('option', { name: 'Private SFTP' });
-  fireEvent.change(screen.getByLabelText('SFTP repository'), { target: { value: repositoryId } });
-  fireEvent.change(screen.getByLabelText('Variant'), { target: { value: 'Baseline' } });
+  fireEvent.change(screen.getByLabelText('Target repository'), { target: { value: repositoryId } });
+  fireEvent.change(screen.getByLabelText('Variant (optional)'), { target: { value: 'Baseline' } });
   fireEvent.change(screen.getByLabelText('Windows x64 Agent'), { target: { value: agentId } });
-  fireEvent.click(screen.getByRole('button', { name: 'Authorize registration' }));
+  fireEvent.click(screen.getByLabelText(/Use the Agent/));
+  fireEvent.change(screen.getByLabelText('Local source directory'), { target: { value: source } });
+  fireEvent.click(screen.getByRole('button', { name: 'Inspect source' }));
   await waitFor(() =>
     expect(calls.find((call) => call.method === 'POST' && call.path === path)?.body).toEqual({
       requestId: expect.any(String),
@@ -108,11 +125,19 @@ it('authorizes a named directory import but does not upload content through the 
       agentId,
       kind: 'import',
       variant: 'Baseline',
+      source,
     }),
   );
-  expect((await screen.findByText(/emulator-package register --operation/)).textContent).toContain(
-    id,
+  await screen.findByRole('heading', { name: 'Review 86Box 4.2.1' });
+  expect(calls.some((call) => call.path.endsWith('/run'))).toBe(false);
+  fireEvent.click(screen.getByRole('button', { name: 'Register package' }));
+  await waitFor(() =>
+    expect(calls.find((call) => call.path.endsWith('/run'))?.body).toEqual({
+      action: 'confirm',
+      packageId,
+    }),
   );
+  expect(screen.queryByText(/emulator-package register --operation/)).toBeNull();
 });
 
 it('does not request the private catalog when the library is disabled', async () => {

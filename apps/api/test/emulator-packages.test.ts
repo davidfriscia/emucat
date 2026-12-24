@@ -5,7 +5,14 @@ import {
   type PackageMetadata,
 } from '@emucat/contracts';
 import { afterEach, describe, expect, it } from 'vitest';
-import { GENEROUS_RATE_LIMITS, pairAgent } from './agent-helpers.js';
+import {
+  GENEROUS_RATE_LIMITS,
+  HELLO,
+  TestAgent,
+  envelope,
+  pairAgent,
+  wsUrl,
+} from './agent-helpers.js';
 import {
   signedInAdmin,
   startBrowserApp,
@@ -80,7 +87,7 @@ async function world() {
   };
   const call = (
     id: string,
-    action?: 'claim' | 'complete',
+    action?: 'claim' | 'complete' | 'report',
     payload?: object,
     token = first.credential,
     capability = '1',
@@ -99,6 +106,72 @@ async function world() {
 }
 
 describe('private Emulator Library', () => {
+  it('resumes a pre-R1 prepared import without changing its identity, and only wakes capable Agents', async () => {
+    const w = await world();
+    const op = await w.authorize();
+    const claimed = await w.call(op.id, 'claim', { repository, package: metadata });
+    expect(claimed.statusCode).toBe(200);
+    await w.instance.app.listen({ host: '127.0.0.1', port: 0 });
+    const old = await TestAgent.connect(wsUrl(w.instance.app), w.first.credential);
+    await old.hello();
+    const run = (payload: object) =>
+      w.admin.request({ method: 'POST', url: `${endpoint}/${op.id}/run`, payload });
+    expect((await run({ action: 'retry' })).statusCode).toBe(409);
+    expect(old.received.some((msg) => msg.type === 'server.emulator_package_work')).toBe(false);
+    old.close();
+    const agent = await TestAgent.connect(wsUrl(w.instance.app), w.first.credential);
+    agent.send(envelope('agent.hello', { ...HELLO, emulatorPackages: true }));
+    await agent.next('server.welcome');
+    try {
+      const source = 'C:\\Emulators\\86Box';
+      const inspection = packageOperationSchema.parse(
+        (await run({ action: 'inspect', source })).json(),
+      );
+      expect((await agent.next('server.emulator_package_work')).payload.operationId).toBe(op.id);
+      const review = {
+        packageId: metadata.packageId,
+        emulatorVersion: metadata.emulatorVersion,
+        sourcePath: source,
+        fileCount: metadata.fileCount,
+        expandedSizeBytes: metadata.expandedSizeBytes,
+        excludedCount: 0,
+        dlls: [],
+        dllCount: 0,
+      };
+      const report = (runId: string | null | undefined, updated: object) =>
+        w.call(op.id, 'report', { runId, update: { type: 'review', review: updated } });
+      expect((await report(randomUUID(), review)).statusCode).toBe(409);
+      expect(
+        (await report(inspection.workflow?.runId, { ...review, packageId: 'e'.repeat(64) })).json(),
+      ).toMatchObject({
+        workflow: { phase: 'failed', error: 'source_changed' },
+        package: metadata,
+      });
+      const reinspection = packageOperationSchema.parse(
+        (await run({ action: 'inspect', source })).json(),
+      );
+      expect((await report(reinspection.workflow?.runId, review)).json()).toMatchObject({
+        workflow: { phase: 'review' },
+      });
+      expect((await run({ action: 'confirm', packageId: 'e'.repeat(64) })).statusCode).toBe(409);
+      expect(
+        (await run({ action: 'confirm', packageId: metadata.packageId })).json(),
+      ).toMatchObject({ workflow: { phase: 'queued' } });
+      expect(
+        (
+          await w.call(op.id, 'claim', {
+            repository,
+            package: { ...metadata, archiveSha256: 'e'.repeat(64) },
+          })
+        ).statusCode,
+      ).toBe(409);
+      expect(
+        (await w.call(op.id, 'complete', { ...verified, transport: 'sftp' })).json(),
+      ).toMatchObject({ id: op.id, state: 'succeeded', transport: 'sftp', package: metadata });
+    } finally {
+      agent.close();
+    }
+  });
   it('requires an administrator and a repository-associated Agent with the package protocol', async () => {
     const w = await world();
     const anonymous = new TestClient(w.instance.app);

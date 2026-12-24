@@ -1,6 +1,7 @@
 //! Control messages and direct SFTP for administrator-authorized emulator package operations.
 
 use std::path::Path;
+use std::sync::Arc;
 use std::time::Duration;
 
 use reqwest::{Client, Method, Url, header::HeaderValue};
@@ -13,7 +14,7 @@ use crate::emulator_package::{self, ARCHIVE_MAX, EXPANDED_MAX, FILES_MAX, Packag
 use crate::protocol::{PROTOCOL_VERSION, RepositoryConfigSummary};
 use crate::repository::{
     ArchiveRepository, CancelFlag, RepositoryError, RepositoryErrorKind, RepositoryKey,
-    RepositoryResult, no_progress,
+    RepositoryResult,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
@@ -42,7 +43,28 @@ pub struct Operation {
     pub agent_id: Uuid,
     pub repository_id: Uuid,
     pub package: Option<PackageMetadata>,
+    pub workflow: Option<Workflow>,
+    #[serde(default)]
+    pub transport_parity: bool,
 }
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Workflow {
+    pub phase: String,
+    pub run_id: Uuid,
+    pub source: Option<String>,
+    pub review: Option<Review>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Review {
+    pub package_id: String,
+}
+
+pub type Progress =
+    Arc<dyn Fn(&'static str, Option<&'static str>, Option<(u64, u64)>) + Send + Sync>;
 
 pub struct PackageApi {
     client: Client,
@@ -107,7 +129,7 @@ impl PackageApi {
             .await
             .map_err(|e| e.without_url().to_string())?
         {
-            if bytes.len() + chunk.len() > 8192 {
+            if bytes.len() + chunk.len() > 16_384 {
                 return Err("Package API response exceeded its limit".into());
             }
             bytes.extend_from_slice(&chunk);
@@ -138,13 +160,36 @@ impl PackageApi {
         self.send(id, None).await
     }
 
+    pub async fn report(&self, id: Uuid, run_id: Uuid, update: Value) -> Result<(), String> {
+        self.send(
+            id,
+            Some(("report", json!({ "runId": run_id, "update": update }))),
+        )
+        .await
+        .map(|_| ())
+    }
+
     pub async fn execute(
         &self,
         plan: &Operation,
         repository: &dyn ArchiveRepository,
-        configuration: RepositoryConfigSummary,
+        configuration: Option<RepositoryConfigSummary>,
         local: Option<(&Path, &PackageMetadata)>,
         cancel: &CancelFlag,
+    ) -> Result<Operation, String> {
+        let report: Progress = Arc::new(|_, _, _| {});
+        self.execute_reporting(plan, repository, configuration, local, cancel, &report)
+            .await
+    }
+
+    pub async fn execute_reporting(
+        &self,
+        plan: &Operation,
+        repository: &dyn ArchiveRepository,
+        configuration: Option<RepositoryConfigSummary>,
+        local: Option<(&Path, &PackageMetadata)>,
+        cancel: &CancelFlag,
+        progress: &Progress,
     ) -> Result<Operation, String> {
         let claimed = self
             .send(
@@ -174,8 +219,20 @@ impl PackageApi {
         {
             return Err("Locally verified ZIP does not match the reserved archive".into());
         }
-        match transfer(&claimed, repository, local.map(|(path, _)| path), cancel).await {
-            Ok(result) => {
+        match transfer(
+            &claimed,
+            repository,
+            local.map(|(path, _)| path),
+            cancel,
+            progress,
+        )
+        .await
+        {
+            Ok(mut result) => {
+                if claimed.transport_parity {
+                    result["transport"] = json!(transport_label(repository));
+                }
+                progress("registering", Some(transport_label(repository)), None);
                 let receipt = self.send(plan.id, Some(("complete", result))).await?;
                 if receipt.state != State::Succeeded {
                     return Err("No package commit receipt; retry this operation ID".into());
@@ -192,12 +249,11 @@ impl PackageApi {
                     }
                     _ => "sftp_unavailable",
                 };
-                let sent = self
-                    .send(
-                        plan.id,
-                        Some(("complete", json!({ "result": "failed", "code": code }))),
-                    )
-                    .await;
+                let mut failure = json!({ "result": "failed", "code": code });
+                if claimed.transport_parity {
+                    failure["diagnostic"] = json!(error.kind.code());
+                }
+                let sent = self.send(plan.id, Some(("complete", failure))).await;
                 let detail = sent
                     .err()
                     .map(|message| format!("; could not report status: {message}"))
@@ -211,22 +267,27 @@ impl PackageApi {
     }
 }
 
+fn transport_label(repository: &dyn ArchiveRepository) -> &'static str {
+    match repository.transport() {
+        crate::repository::RepositoryTransport::Sftp => "sftp",
+        crate::repository::RepositoryTransport::Relay => "relay",
+    }
+}
+
 /// Verify only the authorized object; a matching final ZIP is the upload receipt after an interruption.
 pub async fn transfer(
     plan: &Operation,
     repository: &dyn ArchiveRepository,
     local: Option<&Path>,
     cancel: &CancelFlag,
+    report: &Progress,
 ) -> RepositoryResult<Value> {
     use RepositoryErrorKind as Error;
     let invalid = |message| RepositoryError::new(Error::Protocol, message);
-    if plan.state != State::Prepared
-        || repository.transport() != crate::repository::RepositoryTransport::Sftp
-    {
-        return Err(invalid(
-            "Package work requires a prepared direct SFTP operation",
-        ));
+    if plan.state != State::Prepared {
+        return Err(invalid("Package work requires a prepared operation"));
     }
+
     if cancel.is_cancelled() {
         return Err(RepositoryError::cancelled());
     }
@@ -246,25 +307,50 @@ pub async fn transfer(
     let key = RepositoryKey::package_archive(&pkg.package_id)
         .map_err(|_| invalid("Invalid package ID"))?;
     let staging = RepositoryKey::package_staging(plan.id);
+    report("connecting", None, None);
+    let exists = repository.stat(&key).await?.is_some();
+    let transport = transport_label(repository);
+    let progress = |phase| {
+        let report = Arc::clone(report);
+        Arc::new(move |done, total| report(phase, Some(transport), Some((done, total))))
+            as crate::repository::ProgressFn
+    };
     let verify = |object| {
+        report("verifying", Some(transport), None);
         repository.verify(
             object,
             pkg.archive_size_bytes,
             &pkg.archive_sha256,
-            no_progress(),
+            progress("verifying"),
             cancel,
         )
     };
-    let exists = repository.stat(&key).await?.is_some();
     match plan.kind {
         Kind::Import => {
             if !exists {
-                let local = local.ok_or_else(|| invalid("The reserved local ZIP is missing"))?;
-                eprintln!("Uploading and verifying package staging object...");
-                repository
-                    .upload(&staging, local, no_progress(), cancel)
-                    .await?;
-                verify(&staging).await?;
+                let staged = if repository.stat(&staging).await?.is_some() {
+                    match verify(&staging).await {
+                        Ok(_) => true,
+                        Err(error)
+                            if matches!(error.kind, Error::HashMismatch | Error::NotFound) =>
+                        {
+                            false
+                        }
+                        Err(error) => return Err(error),
+                    }
+                } else {
+                    false
+                };
+                if !staged {
+                    let local =
+                        local.ok_or_else(|| invalid("The reserved local ZIP is missing"))?;
+                    eprintln!("Uploading and verifying package staging object...");
+                    report("uploading", Some(transport), None);
+                    repository
+                        .upload(&staging, local, progress("uploading"), cancel)
+                        .await?;
+                    verify(&staging).await?;
+                }
                 if cancel.is_cancelled() {
                     return Err(RepositoryError::cancelled());
                 }

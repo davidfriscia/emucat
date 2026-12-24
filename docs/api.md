@@ -1,7 +1,8 @@
 # REST API
 
-The optional, admin-only [C1b Emulator Library](native-emulation/c1/c1b-implementation.md#api-under-apiv1)
-uses bounded JSON control endpoints; its Agent transfers package ZIPs directly over SFTP.
+The optional, admin-only [Emulator Library](native-emulation/c1/c1b-r1-implementation.md)
+uses bounded JSON control endpoints. The Agent transfers ZIPs directly over SFTP or uses the existing
+authenticated chunk relay, scoped to the exact prepared package operation.
 
 Everything is under `/api/v1` and speaks JSON, apart from image files. Request and response shapes are
 Zod schemas in [`packages/contracts`](../packages/contracts): [`auth.ts`](../packages/contracts/src/auth.ts),

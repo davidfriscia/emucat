@@ -77,6 +77,8 @@ pub enum Message {
     ServerError(ServerError),
     #[serde(rename = "server.discovery_request")]
     ServerDiscoveryRequest(DiscoveryRequest),
+    #[serde(rename = "server.emulator_package_work")]
+    ServerEmulatorPackageWork(DiscoveryRequest),
     #[serde(rename = "agent.registration_sync")]
     AgentRegistrationSync(RegistrationSync),
     #[serde(rename = "agent.registration_progress")]
@@ -194,6 +196,12 @@ pub struct AgentHello {
     pub agent_version: String,
     pub platform: Platform,
     pub architecture: Architecture,
+    #[serde(default, skip_serializing_if = "crate::protocol::is_false")]
+    pub emulator_packages: bool,
+}
+
+fn is_false(value: &bool) -> bool {
+    !value
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

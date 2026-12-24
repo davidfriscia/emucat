@@ -3,6 +3,7 @@ import { createReadStream } from 'node:fs';
 import { open, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
+import { packageArchiveIdentity, packageStagingOperation } from '@emucat/contracts';
 import type {
   ChunkAck,
   RelayHealthResponse,
@@ -22,7 +23,7 @@ import {
   type RepositoryAccess,
   type RepositorySession,
 } from '../repository-access/ssh.js';
-import { RelayAuthorization } from './authorization.js';
+import { RelayAuthorization, type PackageGrant } from './authorization.js';
 import type { TransferPolicy } from './policy.js';
 import { StagingFullError, type StagingArea } from './staging.js';
 
@@ -124,8 +125,9 @@ export class TransferService {
     private readonly policy: TransferPolicy,
     private readonly log: FastifyBaseLogger,
     private readonly now: () => number = Date.now,
+    packagesEnabled = false,
   ) {
-    this.authorization = new RelayAuthorization(pool);
+    this.authorization = new RelayAuthorization(pool, packagesEnabled);
   }
 
   get enabled(): boolean {
@@ -349,14 +351,47 @@ export class TransferService {
 
   async publish(agentId: string, repositoryId: string, stagingKey: string, finalKey: string) {
     await this.requireRelay(agentId, repositoryId);
-    await this.authorization.publish(agentId, repositoryId, stagingKey, finalKey);
+    const grant = await this.authorization.publish(agentId, repositoryId, stagingKey, finalKey);
+    if (grant) this.requirePackageVerification(repositoryId, stagingKey, grant);
     await this.withSession(repositoryId, (session) => session.publish(stagingKey, finalKey));
   }
 
   async remove(agentId: string, repositoryId: string, key: string) {
     await this.requireRelay(agentId, repositoryId);
-    await this.authorization.remove(agentId, repositoryId, key);
-    await this.withSession(repositoryId, (session) => session.delete(key));
+    const grant = await this.authorization.remove(agentId, repositoryId, key);
+    await this.withSession(repositoryId, async (session) => {
+      if (grant && packageArchiveIdentity(key) && (await session.stat(key)) !== null) {
+        this.requirePackageVerification(repositoryId, key, grant);
+      }
+      await session.delete(key);
+    });
+  }
+
+  private verifyId(
+    repositoryId: string,
+    key: string,
+    size: number,
+    sha256: string,
+    operation?: string,
+  ) {
+    return `${repositoryId}|${key}|${size}|${sha256}${operation ? `|${operation}` : ''}`;
+  }
+
+  private requirePackageVerification(repositoryId: string, key: string, grant: PackageGrant) {
+    const id = this.verifyId(
+      repositoryId,
+      key,
+      grant.expectedSizeBytes,
+      grant.expectedSha256,
+      grant.packageVerificationScope,
+    );
+    if (this.verifications.get(id)?.status.state !== 'verified') {
+      throw new ApiError(
+        409,
+        'hash_mismatch',
+        'The package must be verified by the relay before this action.',
+      );
+    }
   }
 
   /**
@@ -369,8 +404,24 @@ export class TransferService {
     request: RelayVerifyRequest,
   ): Promise<RelayVerifyStatus> {
     await this.requireRelay(agentId, repositoryId);
-    await this.authorization.read(agentId, repositoryId, request.key);
-    const id = `${repositoryId}|${request.key}|${request.sizeBytes}|${request.sha256}`;
+    const grant = await this.authorization.read(agentId, repositoryId, request.key);
+    if (
+      grant.packageOperation &&
+      (request.sha256 !== grant.expectedSha256 || request.sizeBytes !== grant.expectedSizeBytes)
+    ) {
+      throw new ApiError(
+        403,
+        'repository_not_authorized',
+        'Verification must match the reserved package.',
+      );
+    }
+    const id = this.verifyId(
+      repositoryId,
+      request.key,
+      request.sizeBytes,
+      request.sha256,
+      grant.packageVerificationScope,
+    );
     const existing = this.verifications.get(id);
     if (existing && existing.status.state !== 'failed') {
       existing.touchedAt = this.now();
@@ -508,6 +559,15 @@ export class TransferService {
     ) {
       throw notFound();
     }
+    if (packageStagingOperation(row.object_key)) {
+      await this.authorization.write(
+        agentId,
+        repositoryId,
+        row.object_key,
+        Number(row.size_bytes),
+        row.sha256 ?? undefined,
+      );
+    }
     return row;
   }
 
@@ -539,7 +599,13 @@ export class TransferService {
     request: UploadInitRequest,
   ): Promise<TransferStatus> {
     await this.requireRelay(agentId, repositoryId);
-    await this.authorization.write(agentId, repositoryId, request.key);
+    await this.authorization.write(
+      agentId,
+      repositoryId,
+      request.key,
+      request.sizeBytes,
+      request.sha256,
+    );
     if (request.sizeBytes > this.policy.maxStagingBytes) {
       throw new ApiError(
         413,
@@ -757,6 +823,26 @@ export class TransferService {
     this.aborts.set(id, abort);
     let session: RepositorySession | null = null;
     try {
+      if (packageStagingOperation(row.object_key)) {
+        if (!row.agent_id || !row.sha256) throw new Error('Missing package upload identity');
+        await this.requireRelay(row.agent_id, row.repository_id);
+        const grant = await this.authorization.write(
+          row.agent_id,
+          row.repository_id,
+          row.object_key,
+          Number(row.size_bytes),
+          row.sha256,
+        );
+        if (!grant) throw new Error('Missing package upload authorization');
+        const verification = this.verifyId(
+          row.repository_id,
+          row.object_key,
+          Number(row.size_bytes),
+          row.sha256,
+          grant.packageVerificationScope,
+        );
+        this.verifications.delete(verification);
+      }
       const whole = await hashFile(path, abort.signal);
       if (whole.sizeBytes !== Number(row.size_bytes) || whole.sha256 !== row.sha256) {
         await this.failTransfer(
@@ -824,7 +910,9 @@ export class TransferService {
   /** Stages one object for download, or joins the copy already staged or staging. */
   async startDownload(agentId: string, repositoryId: string, key: string): Promise<TransferStatus> {
     await this.requireRelay(agentId, repositoryId);
-    await this.authorization.read(agentId, repositoryId, key);
+    const grant = await this.authorization.read(agentId, repositoryId, key);
+    if (grant.packageOperation)
+      throw new ApiError(403, 'repository_not_authorized', 'Package downloads are not enabled.');
     const [existing] = await this.pool.execute<TransferRow[]>(
       `SELECT ${COLUMNS} FROM repository_transfers
        WHERE direction = 'download' AND repository_id = ? AND object_key = ? AND active_marker = 1`,

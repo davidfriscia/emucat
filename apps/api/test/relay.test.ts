@@ -102,6 +102,143 @@ async function waitForState(
 }
 
 describe('relayed uploads', () => {
+  it('scopes package relay to one prepared operation and preserves the immutable final ZIP', async () => {
+    const w = await serverWorld({
+      overrides: { emulatorLibraryEnabled: true },
+      transfers: { chunkBytes: CHUNK },
+    });
+    const data = Buffer.alloc(CHUNK * 2 + 23, 42);
+    const packageId = 'a'.repeat(64);
+    const checksum = sha(data);
+    const operationId = randomUUID();
+    const stagingKey = `emulator-packages/.staging/${operationId}.part`;
+    const finalKey = `emulator-packages/86box/${packageId}.zip`;
+    const operation = await w.admin.request({
+      method: 'POST',
+      url: '/admin/emulator-package-operations',
+      payload: {
+        kind: 'import',
+        requestId: operationId,
+        repositoryId: w.repository.id,
+        agentId: w.paired.agentId,
+        variant: 'Test',
+      },
+    });
+    expect(operation.statusCode, operation.body).toBe(202);
+    const upload = { key: stagingKey, sha256: checksum, sizeBytes: data.length };
+    expect((await call(w, 'POST', '/uploads', upload)).statusCode).toBe(403);
+    const claim = await w.context.app.inject({
+      method: 'POST',
+      url: `/api/v1/agent/emulator-package-operations/${operationId}/claim`,
+      headers: agentHeaders(w, { 'x-emucat-package-version': '1' }),
+      payload: {
+        repository: null,
+        package: {
+          packageId,
+          archiveSha256: checksum,
+          archiveSizeBytes: data.length,
+          emulatorVersion: '4.2.1',
+          architecture: 'x64',
+          formatVersion: 1,
+          expandedSizeBytes: 2_000_000,
+          fileCount: 2,
+        },
+      },
+    });
+    expect(claim.statusCode, claim.body).toBe(200);
+    expect(
+      (await call(w, 'POST', '/uploads', { ...upload, sha256: 'b'.repeat(64) })).statusCode,
+    ).toBe(403);
+    expect((await call(w, 'POST', '/delete', { key: finalKey })).statusCode).toBe(403);
+    expect(
+      (await call(w, 'POST', '/stat', { key: 'emulator-packages/86box/other.zip' })).statusCode,
+    ).toBe(403);
+    expect((await call(w, 'POST', '/downloads', { key: finalKey })).statusCode).toBe(403);
+    expect((await call(w, 'POST', '/publish', { stagingKey, finalKey })).statusCode).toBe(409);
+    const started = await call(w, 'POST', '/uploads', upload);
+    expect(started.statusCode, started.body).toBe(200);
+    const init = transferStatusSchema.parse(started.json());
+    const put = async (index: number) => {
+      const bytes = data.subarray(index * CHUNK, (index + 1) * CHUNK);
+      expect(
+        (
+          await call(w, 'PUT', `/uploads/${init.transferId}/chunks/${index}`, bytes, {
+            'x-emucat-chunk-sha256': sha(bytes),
+          })
+        ).statusCode,
+      ).toBe(200);
+    };
+    await put(0);
+    const resumed = transferStatusSchema.parse((await call(w, 'POST', '/uploads', upload)).json());
+    expect(resumed).toMatchObject({ transferId: init.transferId, missingChunks: [[1, 2]] });
+    await put(1);
+    await put(2);
+    expect((await call(w, 'POST', `/uploads/${init.transferId}/complete`)).statusCode).toBe(200);
+    await waitForState(w, `/uploads/${init.transferId}`, ['published']);
+    await waitFor(
+      async () => (await call(w, 'POST', '/verify', { ...upload })).json().state === 'verified',
+      'package staging verification',
+    );
+    expect((await call(w, 'POST', '/publish', { stagingKey, finalKey })).statusCode).toBe(204);
+    expect((await call(w, 'POST', '/publish', { stagingKey, finalKey })).statusCode).toBe(409);
+    expect(await readFile(join(w.sftp.root, finalKey))).toEqual(data);
+    const finish = (id: string, payload: object) =>
+      w.context.app.inject({
+        method: 'POST',
+        url: `/api/v1/agent/emulator-package-operations/${id}/complete`,
+        headers: agentHeaders(w, { 'x-emucat-package-version': '1' }),
+        payload,
+      });
+    const check = () =>
+      call(w, 'POST', '/verify', {
+        key: finalKey,
+        sizeBytes: data.length,
+        sha256: checksum,
+      });
+    await waitFor(
+      async () => (await check()).json().state === 'verified',
+      'final package read-back',
+    );
+    expect(
+      (
+        await finish(operationId, {
+          result: 'verified',
+          archiveSha256: checksum,
+          archiveSizeBytes: data.length,
+          transport: 'relay',
+        })
+      ).statusCode,
+    ).toBe(200);
+    expect((await call(w, 'POST', '/stat', { key: finalKey })).statusCode).toBe(403);
+    const deletionId = randomUUID();
+    const deletion = await w.admin.request({
+      method: 'POST',
+      url: '/admin/emulator-package-operations',
+      payload: { kind: 'delete', requestId: deletionId, agentId: w.paired.agentId, packageId },
+    });
+    expect(deletion.statusCode, deletion.body).toBe(202);
+    expect(
+      (
+        await w.context.app.inject({
+          method: 'POST',
+          url: `/api/v1/agent/emulator-package-operations/${deletionId}/claim`,
+          headers: agentHeaders(w, { 'x-emucat-package-version': '1' }),
+          payload: { repository: null, package: null },
+        })
+      ).statusCode,
+    ).toBe(200);
+    expect((await call(w, 'POST', '/delete', { key: finalKey })).statusCode).toBe(409);
+    await waitFor(
+      async () => (await check()).json().state === 'verified',
+      'deletion verification under its own grant',
+    );
+    expect((await call(w, 'POST', '/delete', { key: finalKey })).statusCode).toBe(204);
+    expect((await call(w, 'POST', '/delete', { key: finalKey })).statusCode).toBe(204);
+    expect((await finish(deletionId, { result: 'deleted', transport: 'relay' })).statusCode).toBe(
+      200,
+    );
+    expect(existsSync(join(w.sftp.root, finalKey))).toBe(false);
+  });
   it('resumes by chunks, checks each and the whole, writes to staging, verifies and publishes', async () => {
     const w = await relayWorld();
     const info = relayInfoResponseSchema.parse((await call(w, 'GET', '/relay')).json());

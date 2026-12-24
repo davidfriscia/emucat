@@ -12,8 +12,10 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import type { AddressInfo, Socket } from 'node:net';
+import { createConnection, createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { chromium } from 'playwright-core';
 import {
   discoveryOperationSchema,
   discoveryStateResponseSchema,
@@ -28,9 +30,11 @@ import {
 import type { FastifyInstance } from 'fastify';
 import type { RowDataPacket } from 'mysql2/promise';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { SshRepositoryAccess } from '../src/repository-access/ssh.js';
 import { GENEROUS_RATE_LIMITS, waitFor } from '../test/agent-helpers.js';
 import {
   signedInAdmin,
+  ADMIN_PASSWORD,
   startBrowserApp,
   TestClient,
   type BrowserTestContext,
@@ -238,6 +242,8 @@ describe.runIf(process.platform === 'win32')('registration with nothing simulate
   let otherHostKey: string;
   let repositoryId: string;
   let agentId: string;
+  let agentSftpPort: number;
+  const outsideLan = process.env.EMUCAT_R1_RELAY === '1';
   const running: ChildProcess[] = [];
   const allOutput: string[] = [];
   const apiSockets: Socket[] = [];
@@ -314,7 +320,7 @@ describe.runIf(process.platform === 'win32')('registration with nothing simulate
         `[repositories."${repositoryId}"]`,
         'kind = "sftp"',
         'host = "127.0.0.1"',
-        `port = ${sftp.port}`,
+        `port = ${agentSftpPort}`,
         'username = "emucat"',
         'remote_root = "/repo"',
         `private_key_path = ${JSON.stringify(join(directory, 'keys', 'client'))}`,
@@ -471,10 +477,33 @@ describe.runIf(process.platform === 'win32')('registration with nothing simulate
     generateKey(otherHostKey);
     sftp = new SftpServer(clientKey, hostKey);
     await sftp.start();
+    agentSftpPort = sftp.port;
+    if (outsideLan) {
+      const closed = createServer().listen(0, '127.0.0.1');
+      await new Promise<void>((done) => closed.once('listening', done));
+      agentSftpPort = (closed.address() as AddressInfo).port;
+      await new Promise<void>((done, fail) =>
+        closed.close((error) => (error ? fail(error) : done())),
+      );
+    }
+    const knownHosts = join(directory, 'keys', 'known_hosts');
+    const hostPublic = (await readFile(`${hostKey}.pub`, 'utf8'))
+      .trim()
+      .split(/\s+/)
+      .slice(0, 2)
+      .join(' ');
+    await writeFile(knownHosts, `[127.0.0.1]:${sftp.port} ${hostPublic}\n`);
 
     context = await startBrowserApp({
       pairingRateLimits: GENEROUS_RATE_LIMITS,
       emulatorLibraryEnabled: true,
+      repositoryAccess: new SshRepositoryAccess({
+        privateKeyPath: clientKey,
+        knownHostsPath: knownHosts,
+        passphraseFile: undefined,
+        connectTimeoutMs: 5000,
+        requestTimeoutMs: 20_000,
+      }),
     });
     admin = await signedInAdmin(context);
     server = context.app;
@@ -488,9 +517,10 @@ describe.runIf(process.platform === 'win32')('registration with nothing simulate
       payload: {
         name: 'E2E repository',
         host: '127.0.0.1',
-        port: sftp.port,
+        port: agentSftpPort,
         username: 'emucat',
         remoteRoot: '/repo',
+        ...(outsideLan ? { serverHost: '127.0.0.1', serverPort: sftp.port } : {}),
       },
     });
     expect(created.statusCode, created.body).toBe(201);
@@ -535,6 +565,161 @@ describe.runIf(process.platform === 'win32')('registration with nothing simulate
   }, LONG);
 
   const packageOps = '/admin/emulator-package-operations';
+
+  it.runIf(Boolean(process.env.EMUCAT_C1B_REAL_SOURCE))(
+    'C1b-R1 registers and verifies the real 86Box directory through the browser',
+    async () => {
+      const source = process.env.EMUCAT_C1B_REAL_SOURCE!;
+      const before = await fingerprint(source);
+      const associated = await admin.request({
+        method: 'PUT',
+        url: `/admin/repositories/${repositoryId}/agents/${agentId}`,
+      });
+      expect(associated.statusCode).toBe(200);
+      const web = resolve(import.meta.dirname, '../../web');
+      const vite = spawn(
+        process.execPath,
+        [join(web, 'node_modules', 'vite', 'bin', 'vite.js'), '--host', '127.0.0.1', '--port', '0'],
+        {
+          cwd: web,
+          env: { ...process.env, NO_COLOR: '1', VITE_API_PROXY_TARGET: `http://127.0.0.1:${port}` },
+          stdio: ['ignore', 'pipe', 'pipe'],
+        },
+      );
+      let output = '';
+      vite.stdout.on('data', (data) => {
+        output += String(data);
+      });
+      vite.stderr.on('data', (data) => {
+        output += String(data);
+      });
+      try {
+        const url = await waitFor(
+          () => /Local:\s+(http:\/\/127\.0\.0\.1:\d+)/.exec(output)?.[1],
+          'Vite',
+          30_000,
+        );
+        const browser = process.env.EMUCAT_BROWSER_PATH
+          ? await chromium.launch({ executablePath: process.env.EMUCAT_BROWSER_PATH })
+          : await chromium
+              .launch({ channel: 'msedge' })
+              .catch(() => chromium.launch({ channel: 'chrome' }));
+        try {
+          const page = await browser.newPage();
+          await page.goto(`${url}/admin/emulator-library`);
+          await page.getByLabel('Username').fill('admin');
+          await page.getByLabel('Password').fill(ADMIN_PASSWORD);
+          await page.getByRole('button', { name: 'Sign in' }).click();
+          await page.getByLabel('Target repository').selectOption(repositoryId);
+          await page.getByLabel('Windows x64 Agent').selectOption(agentId);
+          await page.getByLabel(/Use the Agent/).uncheck();
+          await page.getByLabel('Local source directory', { exact: true }).fill(source);
+          await page.getByLabel('Variant (optional)').fill('R1 browser qualification');
+          await page.getByRole('button', { name: 'Inspect source' }).click();
+          const card = page.locator('article').filter({
+            has: page.getByRole('heading', { name: 'Register R1 browser qualification' }),
+          });
+          await card
+            .getByRole('heading', { name: 'Review 86Box 4.2.1' })
+            .waitFor({ timeout: 90_000 });
+          await card.getByText('1003', { exact: true }).waitFor();
+          await card.getByText(/discord_game_sdk\.dll.*gsdll64\.dll/).waitFor();
+          const packageId = '1d9ca3fc8167d21bcfe8ad102b754fa721482337608029120cdb579585c85857';
+          await card.getByText(packageId, { exact: true }).waitFor();
+          await card.getByRole('button', { name: 'Register package' }).click();
+          await page.goto(url); // Server and Agent own the operation, not this page.
+          const registered = await waitFor(
+            async () => {
+              const list = await admin.get(packageOps);
+              expect(list.statusCode, list.body).toBe(200);
+              return list
+                .json<{ operations: unknown[] }>()
+                .operations.map((operation) => packageOperationSchema.parse(operation))
+                .find(
+                  (operation) =>
+                    operation.variant === 'R1 browser qualification' &&
+                    operation.state === 'succeeded',
+                );
+            },
+            'the package to commit while the library is closed',
+            240_000,
+          );
+          expect(registered.transport).toBe(outsideLan ? 'relay' : 'sftp');
+          await page.goto(`${url}/admin/emulator-library`);
+          await card
+            .getByRole('link', { name: '86Box 4.2.1 package details' })
+            .waitFor({ timeout: 240_000 });
+          await card
+            .getByText(
+              outsideLan ? /Integrity verified · HTTPS relay/ : /Integrity verified · Direct SFTP/,
+            )
+            .waitFor();
+          await card.getByRole('link', { name: '86Box 4.2.1 package details' }).click();
+          await page.getByLabel('Windows x64 Agent').selectOption(agentId);
+          const verification = page
+            .locator('article')
+            .filter({ has: page.getByRole('heading', { name: 'Verify package' }) });
+          const verifiedLink = verification.getByRole('link', {
+            name: '86Box 4.2.1 package details',
+          });
+          if (outsideLan) {
+            // Refuse the database receipt after repository verification, then restore direct
+            // reachability on the same configured endpoint before retrying the same operation.
+            await context.pool
+              .query(`CREATE TRIGGER c1b_r1_fail_verify BEFORE UPDATE ON emulator_packages
+              FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'disposable verification failure'`);
+            try {
+              await page.getByRole('button', { name: 'Verify integrity' }).click();
+              await verification
+                .getByRole('button', { name: 'Retry or reconcile' })
+                .waitFor({ timeout: 120_000 });
+            } finally {
+              await context.pool.query('DROP TRIGGER c1b_r1_fail_verify');
+            }
+            const sockets = new Set<Socket>();
+            const bridge = createServer((inbound) => {
+              const outbound = createConnection(sftp.port, '127.0.0.1');
+              for (const socket of [inbound, outbound]) {
+                sockets.add(socket);
+                socket.on('error', () => {
+                  inbound.destroy();
+                  outbound.destroy();
+                });
+                socket.once('close', () => sockets.delete(socket));
+              }
+              inbound.pipe(outbound).pipe(inbound);
+            });
+            await new Promise<void>((ready, fail) => {
+              bridge.once('error', fail);
+              bridge.listen(agentSftpPort, '127.0.0.1', ready);
+            });
+            try {
+              await verification.getByRole('button', { name: 'Retry or reconcile' }).click();
+              await verifiedLink.waitFor({ timeout: 120_000 });
+              await verification.getByText(/Integrity verified · Direct SFTP/).waitFor();
+              expect(await verification.count()).toBe(1);
+            } finally {
+              for (const socket of sockets) socket.destroy();
+              await new Promise<void>((done) => bridge.close(() => done()));
+            }
+          } else {
+            await page.getByRole('button', { name: 'Verify integrity' }).click();
+            await verifiedLink.waitFor({ timeout: 120_000 });
+          }
+          const key = `emulator-packages/86box/${packageId}.zip`;
+          expect(sftp.exec(`sha256sum '/srv/sftp/repo/${key}' | cut -d' ' -f1`)).toBe(
+            '46dfc5513de16d374a53ee47d3f4d1b0a6e8f050368fcb4d9f6bc320c8cb0d5f',
+          );
+          expect(await fingerprint(source)).toEqual(before);
+        } finally {
+          await browser.close();
+        }
+      } finally {
+        vite.kill();
+      }
+    },
+    480_000,
+  );
   async function authorizePackage(kind: 'import' | 'verify' | 'delete', packageId?: string) {
     const associated = await admin.request({
       method: 'PUT',

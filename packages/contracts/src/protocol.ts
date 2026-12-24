@@ -114,6 +114,7 @@ export const agentHelloPayloadSchema = z.object({
   agentVersion: agentVersionSchema,
   platform: platformSchema,
   architecture: architectureSchema,
+  emulatorPackages: z.literal(true).optional(),
 });
 export type AgentHelloPayload = z.infer<typeof agentHelloPayloadSchema>;
 
@@ -247,6 +248,10 @@ export type AgentMessage = z.infer<typeof agentMessageSchema>;
  * validates each one against its own configuration.
  */
 export const serverMessageSchema = z.discriminatedUnion('type', [
+  envelopeSchema.extend({
+    type: z.literal('server.emulator_package_work'),
+    payload: z.strictObject({ operationId: z.uuid() }),
+  }),
   envelopeSchema.extend({ type: z.literal('server.welcome'), payload: serverWelcomePayloadSchema }),
   envelopeSchema.extend({ type: z.literal('server.heartbeat_ack'), payload: emptyPayloadSchema }),
   envelopeSchema.extend({ type: z.literal('server.qemu_capture'), payload: captureCommandSchema }),

@@ -61,6 +61,7 @@ pub mod media_sync;
 pub mod ova;
 pub mod ova_import;
 pub mod package_operation;
+pub mod package_workflow;
 pub mod packaging;
 pub mod pairing;
 pub mod platform;

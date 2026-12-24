@@ -138,7 +138,94 @@ export const packageFailureSchema = z.enum([
   'repository_conflict',
   'verification_failed',
 ]);
+const packageDiagnosticSchema = z.string().regex(/^[a-z][a-z0-9_]{0,63}$/u);
+export const packageSourceSchema = z.union([
+  z.literal('@configured'),
+  z
+    .string()
+    .max(512)
+    .regex(/^[A-Za-z]:\\[^\p{Cc}<>:"/|?*]+$/u)
+    .refine(
+      (path) =>
+        path
+          .slice(3)
+          .replace(/\\$/u, '')
+          .split('\\')
+          .every((part) => part.length > 0 && !/[. ]$/u.test(part)),
+      'Select an absolute local directory without traversal.',
+    ),
+]);
+export const packageReviewSchema = z.strictObject({
+  packageId: packageDigestSchema,
+  emulatorVersion: packageVersionSchema,
+  fileCount,
+  excludedCount: z.number().int().min(0).max(20_000),
+  expandedSizeBytes: expandedBytes,
+  dlls: z.array(z.string().max(PACKAGE_LIMITS.pathBytes)).max(32),
+  dllCount: z.number().int().min(0).max(PACKAGE_LIMITS.files),
+  sourcePath: packageSourceSchema,
+});
+export const packageTransportSchema = z.enum(['sftp', 'relay']);
+export const packagePhaseSchema = z.enum([
+  'inspecting',
+  'review',
+  'queued',
+  'building',
+  'validating',
+  'connecting',
+  'uploading',
+  'verifying',
+  'registering',
+  'failed',
+]);
+export const packageWorkflowErrorSchema = z.enum([
+  'source_unavailable',
+  'source_changed',
+  'local_archive_failed',
+  'repository_failed',
+  'commit_unconfirmed',
+  'local_archive_required',
+]);
+export const packageProgressSchema = z.strictObject({
+  phase: packagePhaseSchema.extract([
+    'building',
+    'validating',
+    'connecting',
+    'uploading',
+    'verifying',
+    'registering',
+  ]),
+  transport: packageTransportSchema.optional(),
+  bytes: archiveBytes.or(z.literal(0)).optional(),
+  total: archiveBytes.optional(),
+  fallback: z.boolean().optional(),
+});
+export const packageRunReportSchema = z.strictObject({
+  runId: z.uuid(),
+  update: z.discriminatedUnion('type', [
+    z.strictObject({ type: z.literal('review'), review: packageReviewSchema }),
+    z.strictObject({ type: z.literal('progress'), progress: packageProgressSchema }),
+    z.strictObject({ type: z.literal('failure'), code: packageWorkflowErrorSchema }),
+  ]),
+});
+export type PackageRunReport = z.infer<typeof packageRunReportSchema>;
+export const packageRunActionSchema = z.discriminatedUnion('action', [
+  z.strictObject({ action: z.literal('inspect'), source: packageSourceSchema }),
+  z.strictObject({ action: z.literal('confirm'), packageId: packageDigestSchema }),
+  z.strictObject({ action: z.literal('retry') }),
+]);
+export type PackageRunAction = z.infer<typeof packageRunActionSchema>;
+export const packageWorkflowSchema = z.strictObject({
+  phase: packagePhaseSchema.nullable(),
+  runId: z.uuid().nullable(),
+  source: packageSourceSchema.nullable(),
+  review: packageReviewSchema.nullable(),
+  duplicate: z.boolean(),
+  error: packageWorkflowErrorSchema.nullable(),
+  progress: packageProgressSchema.nullable(),
+});
 export const packageOperationSchema = z.strictObject({
+  transportParity: z.literal(true).optional(),
   id: z.uuid(),
   kind: z.enum(['import', 'verify', 'delete']),
   state: z.enum(['pending', 'prepared', 'succeeded', 'cancelled']),
@@ -148,6 +235,9 @@ export const packageOperationSchema = z.strictObject({
   variant: variantSchema.nullable(),
   lastError: packageFailureSchema.nullable(),
   createdAt: z.iso.datetime({ offset: true }),
+  workflow: packageWorkflowSchema.optional(),
+  transport: packageTransportSchema.optional(),
+  diagnostic: packageDiagnosticSchema.optional(),
 });
 export type PackageOperation = z.infer<typeof packageOperationSchema>;
 
@@ -158,24 +248,27 @@ export const packageOperationCreateSchema = z.discriminatedUnion('kind', [
     agentId: z.uuid(),
     repositoryId: z.uuid(),
     variant: variantSchema,
+    source: packageSourceSchema.optional(),
   }),
   z.strictObject({
     requestId: z.uuid(),
     kind: z.literal('verify'),
     agentId: z.uuid(),
     packageId: packageDigestSchema,
+    frontend: z.literal(true).optional(),
   }),
   z.strictObject({
     requestId: z.uuid(),
     kind: z.literal('delete'),
     agentId: z.uuid(),
     packageId: packageDigestSchema,
+    frontend: z.literal(true).optional(),
   }),
 ]);
 export type PackageOperationCreate = z.infer<typeof packageOperationCreateSchema>;
 
 export const packageClaimSchema = z.strictObject({
-  repository: repositoryConfigSchema.strict(),
+  repository: repositoryConfigSchema.strict().nullable(),
   package: packageMetadataSchema.nullable(),
 });
 export type PackageClaim = z.infer<typeof packageClaimSchema>;
@@ -185,9 +278,14 @@ export const packageCompleteSchema = z.discriminatedUnion('result', [
     result: z.literal('verified'),
     archiveSha256: packageDigestSchema,
     archiveSizeBytes: archiveBytes,
+    transport: packageTransportSchema.optional(),
   }),
-  z.strictObject({ result: z.literal('deleted') }),
-  z.strictObject({ result: z.literal('failed'), code: packageFailureSchema }),
+  z.strictObject({ result: z.literal('deleted'), transport: packageTransportSchema.optional() }),
+  z.strictObject({
+    result: z.literal('failed'),
+    code: packageFailureSchema,
+    diagnostic: packageDiagnosticSchema.optional(),
+  }),
 ]);
 export type PackageComplete = z.infer<typeof packageCompleteSchema>;
 
@@ -198,3 +296,4 @@ export const packageCatalogResponseSchema = z.strictObject({
 export const packageOperationsResponseSchema = z.strictObject({
   operations: z.array(packageOperationSchema),
 });
+export const packageAgentsSchema = z.strictObject({ agentIds: z.array(z.uuid()) });

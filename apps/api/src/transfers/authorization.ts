@@ -1,4 +1,10 @@
-import { isRepositoryKey, isStagingKey, REPOSITORY_STAGING_PREFIX } from '@emucat/contracts';
+import {
+  isRepositoryKey,
+  isStagingKey,
+  packageArchiveIdentity,
+  packageStagingOperation,
+  REPOSITORY_STAGING_PREFIX,
+} from '@emucat/contracts';
 import type { Pool, RowDataPacket } from 'mysql2/promise';
 import { ApiError } from '../errors.js';
 
@@ -31,10 +37,60 @@ export interface ReadGrant {
   /** What the server registered for this object, when it did: a download is checked against it. */
   expectedSizeBytes: number | null;
   expectedSha256: string | null;
+  packageOperation?: string;
+  packageVerificationScope?: string;
+}
+
+export interface PackageGrant extends ReadGrant {
+  packageOperation: string;
+  packageVerificationScope: string;
+  expectedSizeBytes: number;
+  expectedSha256: string;
 }
 
 export class RelayAuthorization {
-  constructor(private readonly pool: Pool) {}
+  constructor(
+    private readonly pool: Pool,
+    private readonly packagesEnabled = false,
+  ) {}
+
+  private async packageGrant(
+    agentId: string,
+    repositoryId: string,
+    key: string,
+    intent: 'read' | 'write' | 'remove',
+  ): Promise<PackageGrant> {
+    if (!this.packagesEnabled) throw notAllowed();
+    const staging = packageStagingOperation(key);
+    const identity = packageArchiveIdentity(key);
+    if (!staging && !identity) throw notAllowed();
+    if (identity && intent === 'write') throw notAllowed();
+    const [rows] = await this.pool.execute<RowDataPacket[]>(
+      `SELECT op.id, op.run_id, p.archive_size_bytes, p.archive_sha256
+       FROM emulator_package_operations AS op
+       JOIN emulator_packages AS p ON p.package_id = op.package_id
+       WHERE op.agent_id = ? AND op.repository_id = ? AND p.repository_id = ?
+         AND op.state = 'prepared' AND ${
+           staging
+             ? "op.id = ? AND op.kind = 'import' AND p.state = 'reserved'"
+             : `op.package_id = ? AND (${
+                 intent === 'remove'
+                   ? ''
+                   : "(op.kind = 'import' AND p.state = 'reserved') OR (op.kind = 'verify' AND p.state = 'ready') OR "
+               }
+               (op.kind = 'delete' AND p.state = 'deleting'))`
+         }`,
+      [agentId, repositoryId, repositoryId, staging ?? identity],
+    );
+    const row = rows[0];
+    if (!row) throw notAllowed();
+    return {
+      packageOperation: String(row.id),
+      packageVerificationScope: String(row.run_id ?? row.id),
+      expectedSizeBytes: Number(row.archive_size_bytes),
+      expectedSha256: String(row.archive_sha256),
+    };
+  }
 
   /** The agent is associated with an enabled repository. Everything else builds on this. */
   async requireRepository(agentId: string, repositoryId: string): Promise<void> {
@@ -60,6 +116,8 @@ export class RelayAuthorization {
   /** Stat, download and verify. */
   async read(agentId: string, repositoryId: string, key: string): Promise<ReadGrant> {
     if (!isRepositoryKey(key)) throw notAllowed();
+    if (key.startsWith('emulator-packages/'))
+      return this.packageGrant(agentId, repositoryId, key, 'read');
     const operationId = operationOfStagingKey(key);
     if (operationId) {
       const [own] = await this.pool.execute<RowDataPacket[]>(
@@ -101,7 +159,18 @@ export class RelayAuthorization {
   }
 
   /** An upload: only the staging key of one of this agent's own operations that is still running. */
-  async write(agentId: string, repositoryId: string, key: string): Promise<string> {
+  async write(
+    agentId: string,
+    repositoryId: string,
+    key: string,
+    size?: number,
+    sha256?: string,
+  ): Promise<PackageGrant | undefined> {
+    if (key.startsWith('emulator-packages/')) {
+      const grant = await this.packageGrant(agentId, repositoryId, key, 'write');
+      if (grant.expectedSizeBytes !== size || grant.expectedSha256 !== sha256) throw notAllowed();
+      return grant;
+    }
     const operationId = operationOfStagingKey(key);
     if (!operationId) throw notAllowed();
     const [rows] = await this.pool.execute<RowDataPacket[]>(
@@ -111,7 +180,6 @@ export class RelayAuthorization {
       [operationId, agentId, repositoryId],
     );
     if (!rows[0]) throw notAllowed();
-    return operationId;
   }
 
   /** A publication: that operation's staging key to that operation's own archive key, nothing else. */
@@ -120,7 +188,19 @@ export class RelayAuthorization {
     repositoryId: string,
     stagingKey: string,
     finalKey: string,
-  ): Promise<void> {
+  ): Promise<PackageGrant | undefined> {
+    if (stagingKey.startsWith('emulator-packages/') || finalKey.startsWith('emulator-packages/')) {
+      if (!packageStagingOperation(stagingKey) || !packageArchiveIdentity(finalKey))
+        throw notAllowed();
+      const source = await this.packageGrant(agentId, repositoryId, stagingKey, 'write');
+      const target = await this.packageGrant(agentId, repositoryId, finalKey, 'read');
+      if (
+        source.packageOperation !== target.packageOperation ||
+        source.packageVerificationScope !== target.packageVerificationScope
+      )
+        throw notAllowed();
+      return source;
+    }
     const operationId = operationOfStagingKey(stagingKey);
     if (!operationId) throw notAllowed();
     const [rows] = await this.pool.execute<RowDataPacket[]>(
@@ -135,8 +215,14 @@ export class RelayAuthorization {
    * A removal: what this agent's own operations wrote while they cannot have produced a version (their staging key
    * always; their archive only before a commit), or the archive of a version whose deletion was sent to this agent.
    */
-  async remove(agentId: string, repositoryId: string, key: string): Promise<void> {
+  async remove(
+    agentId: string,
+    repositoryId: string,
+    key: string,
+  ): Promise<PackageGrant | undefined> {
     if (!isRepositoryKey(key)) throw notAllowed();
+    if (key.startsWith('emulator-packages/'))
+      return this.packageGrant(agentId, repositoryId, key, 'remove');
     const operationId = operationOfStagingKey(key);
     if (operationId) {
       const [own] = await this.pool.execute<RowDataPacket[]>(

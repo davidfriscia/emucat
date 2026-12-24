@@ -4,11 +4,12 @@ A repository-grounded technical and functional guide to EmuCat, for human develo
 Copilot, Claude Code, Codex and others). It is the entry point: it summarizes, links and maps the repository, and
 leaves the detail to the guides, decision records and source it points to.
 
-The native [C1b Emulator Library](native-emulation/c1/c1b-implementation.md) adds private 86Box package
-registration, verification and deletion over direct Agent SFTP ([ADR 0080](decisions/0080-native-86box-emulator-packages.md)).
-It defaults off, uses migration `0042_emulator_packages` and the Windows command `emucat-agent emulator-package`,
-and does not bind VMs or change native launch, archive/relay semantics or Browser Machines. The
-[MARS owner guide](native-emulation/c1/c1b-mars-rollout.md) covers the separate package backup subtree.
+The native [C1b-R1 Emulator Library](native-emulation/c1/c1b-r1-implementation.md) orchestrates private 86Box
+package registration, verification and deletion through the web UI and Windows Agent. It defaults off, uses
+migrations `0042_emulator_packages` and `0043_emulator_package_workflow`, and shares direct SFTP and chunked
+relay selection with native VM archives ([ADR 0081](decisions/0081-emulator-package-transport-parity.md)).
+It does not bind VMs or change their launch, archive format or Browser Machines. The
+[MARS owner guide](native-emulation/c1/c1b-r1-mars-rollout.md) covers acceptance and the separate backup subtree.
 
 The native implementation assessment below remains distinct from the [approved B0.5 browser architecture](browser-emulation/README.md).
 The browser closeout was checked against `develop` at `4a3e81ca26007e26cf95299eee73949fc8ba8c2f`;

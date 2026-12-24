@@ -569,6 +569,16 @@ pub fn build(
     output: &Path,
     exclusions: &[String],
 ) -> Result<PackageMetadata> {
+    build_with_validation_notice(directory, previewed, output, exclusions, || {})
+}
+
+pub fn build_with_validation_notice(
+    directory: &Path,
+    previewed: &Preview,
+    output: &Path,
+    exclusions: &[String],
+    validating: impl FnOnce(),
+) -> Result<PackageMetadata> {
     let manifest_bytes = previewed.manifest.canonical_bytes()?;
     if previewed.package_id != hex(&Sha256::digest(&manifest_bytes)) {
         return Err(invalid("Reviewed package ID does not match the manifest"));
@@ -624,6 +634,7 @@ pub fn build(
         zip.write_data(&manifest_bytes)?;
         zip.finish_file()?;
         zip.finish()?.sync_all()?;
+        validating();
         let (metadata, manifest) = inspect(&staged)?;
         if manifest != previewed.manifest
             || preview(&root, Some(&manifest.emulator_version), exclusions)?.manifest != manifest

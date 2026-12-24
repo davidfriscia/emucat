@@ -896,7 +896,7 @@ impl ArchiveRepository for HttpRelayArchiveRepository {
         cancel: &'a CancelFlag,
     ) -> BoxFuture<'a, RepositoryResult<ObjectMetadata>> {
         async move {
-            if !key.is_staging() {
+            if !key.is_staging() && !key.is_package_staging() {
                 return Err(RepositoryError::new(
                     Kind::Protocol,
                     "Uploads may only write to a staging key",

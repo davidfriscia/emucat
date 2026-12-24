@@ -60,6 +60,7 @@ fn settings(api_url: &Url, base: Option<&Path>) -> ConnectionSettings {
         api_url,
         Secret::new(TOKEN),
         AgentHello {
+            emulator_packages: false,
             agent_version: "1.2.3".to_owned(),
             platform: Platform::Windows,
             architecture: Architecture::X86_64,

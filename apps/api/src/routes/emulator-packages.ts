@@ -5,13 +5,18 @@ import {
   packageCompleteSchema,
   packageDigestSchema,
   packageOperationCreateSchema,
+  packageRunActionSchema,
+  packageRunReportSchema,
   type PackageClaim,
   type PackageComplete,
   type PackageOperationCreate,
+  type PackageRunAction,
+  type PackageRunReport,
 } from '@emucat/contracts';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { AgentAuthenticator } from '../auth/agent-auth.js';
+import type { AgentHub } from '../agents/hub.js';
 import { agentHttpGuard, agentIdOf } from '../auth/agent-http.js';
 import {
   noStore,
@@ -30,8 +35,35 @@ export function registerEmulatorPackageRoutes(
   parent: FastifyInstance,
   dependencies: BrowserDependencies,
   authenticate: AgentAuthenticator,
+  hub: AgentHub,
 ) {
   const catalog = new EmulatorPackages(dependencies.pool);
+  const capable = (agentId: string) => hub.isPackageCapable(agentId);
+  const dispatch = (agentId: string, operationId: string) => {
+    if (capable(agentId))
+      hub.sendToAgent(agentId, {
+        type: 'server.emulator_package_work',
+        payload: { operationId },
+      });
+  };
+  let sweeping = false;
+  const timer = setInterval(() => {
+    if (sweeping) return;
+    sweeping = true;
+    void catalog
+      .dispatchable(hub.packageAgents())
+      .then((rows) => {
+        for (const row of rows) dispatch(row.agent_id, row.id);
+      })
+      .catch((error: unknown) =>
+        parent.log.warn({ err: error }, 'Cannot dispatch emulator package work'),
+      )
+      .finally(() => {
+        sweeping = false;
+      });
+  }, 5_000);
+  timer.unref();
+  parent.addHook('onClose', async () => clearInterval(timer));
   void parent.register(
     async (api) => {
       api.addHook('onRequest', noStore);
@@ -54,11 +86,37 @@ export function registerEmulatorPackageRoutes(
         '/emulator-package-operations',
         { bodyLimit: 4096, schema: { body: packageOperationCreateSchema } },
         async (request, reply) => {
-          const result = await catalog.create(
-            sessionOf(request).user.id,
-            request.body as PackageOperationCreate,
-          );
+          const input = request.body as PackageOperationCreate;
+          if (
+            (input.kind === 'import' ? input.source : input.frontend) &&
+            !capable(input.agentId)
+          ) {
+            throw new ApiError(
+              409,
+              'emulator_package_agent_unavailable',
+              'Connect an updated Windows x64 Agent to continue.',
+            );
+          }
+          const result = await catalog.create(sessionOf(request).user.id, input);
+          if (result.workflow) dispatch(result.agentId, result.id);
           return reply.code(202).send(result);
+        },
+      );
+      api.get('/emulator-package-agents', async () => ({ agentIds: hub.packageAgents() }));
+      api.post(
+        '/emulator-package-operations/:id/run',
+        {
+          bodyLimit: 4096,
+          schema: { params: operation, body: packageRunActionSchema },
+        },
+        async (request) => {
+          const result = await catalog.run(
+            (request.params as { id: string }).id,
+            request.body as PackageRunAction,
+            capable,
+          );
+          dispatch(result.agentId, result.id);
+          return result;
         },
       );
       api.get(
@@ -90,6 +148,16 @@ export function registerEmulatorPackageRoutes(
       });
       api.get('/:id', { schema: { params: operation } }, async (request) =>
         catalog.get((request.params as { id: string }).id, agentIdOf(request)),
+      );
+      api.post(
+        '/:id/report',
+        { bodyLimit: 12_288, schema: { params: operation, body: packageRunReportSchema } },
+        async (request) =>
+          catalog.report(
+            agentIdOf(request),
+            (request.params as { id: string }).id,
+            request.body as PackageRunReport,
+          ),
       );
       api.post(
         '/:id/claim',

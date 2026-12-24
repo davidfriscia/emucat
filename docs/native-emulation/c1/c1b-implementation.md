@@ -1,5 +1,7 @@
 # C1b — Emulator Library implementation
 
+This records the original C1b baseline. For ordinary registration, verification, deletion and recovery after C1b-R1, follow the [frontend workflow and transport update](c1b-r1-implementation.md) and [owner guide](c1b-r1-mars-rollout.md). CLI commands remain available for diagnostics and automation.
+
 The [owner-approved boundaries](../../decisions/0080-native-86box-emulator-packages.md) are implemented without modifying VM rows or ZIP formats. C1b exposes a private catalog and operations, not managed execution. See the [package specification](emulator-package-format.md), [validation report](c1b-validation-report.md), and [MARS rollout](c1b-mars-rollout.md).
 
 ## Components and trust boundary

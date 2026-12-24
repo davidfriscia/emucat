@@ -167,6 +167,7 @@ pub struct ConnectionSettings {
     pub backoff: Backoff,
     /// Registration and repository work. Without it, this agent only discovers.
     pub operations: Option<Arc<AgentOperations>>,
+    pub packages: Option<Arc<crate::package_workflow::PackageWorker>>,
     /// Screenshot synchronization, which only needs to hear about the connection and to report.
     pub media: Option<Arc<MediaSync>>,
 }
@@ -192,6 +193,7 @@ impl ConnectionSettings {
             welcome_timeout: Duration::from_secs(15),
             backoff: Backoff::default(),
             operations: None,
+            packages: None,
             media: None,
         }
     }
@@ -599,6 +601,11 @@ async fn run_session<F: Future<Output = ()>>(
                                 tracing::info!(%operation_id, "Discovery requested");
                                 scanning = true;
                                 start_scan(settings, operation_id, envelope.id, scan_sender.clone());
+                            }
+                        }
+                        Message::ServerEmulatorPackageWork(request) => {
+                            if let Some(packages) = &settings.packages && welcomed {
+                                packages.start(request.operation_id);
                             }
                         }
                         message @ (Message::ServerRegistrationRequest(_)

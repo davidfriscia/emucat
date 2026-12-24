@@ -1,9 +1,11 @@
 import {
+  packageAgentsSchema,
   packageCatalogItemSchema,
   packageCatalogResponseSchema,
   packageOperationSchema,
   packageOperationsResponseSchema,
   type PackageOperationCreate,
+  type PackageRunAction,
 } from '@emucat/contracts';
 import {
   browserNvramReceiptSchema,
@@ -448,6 +450,18 @@ export function cancelEmulatorPackageOperation(id: string) {
       method: 'POST',
       body: {},
     },
+  );
+}
+
+export function fetchEmulatorPackageAgents(signal: AbortSignal) {
+  return requestJson('/admin/emulator-package-agents', packageAgentsSchema, { signal });
+}
+
+export function runEmulatorPackageOperation(id: string, body: PackageRunAction) {
+  return requestJson(
+    `${packageOperationsPath}/${encodeURIComponent(id)}/run`,
+    packageOperationSchema,
+    { method: 'POST', body },
   );
 }
 

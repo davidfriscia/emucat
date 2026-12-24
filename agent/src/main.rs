@@ -142,7 +142,10 @@ fn emulator_package_command(
     let (_lock, staged) =
         package::operation_staging(state_dir, id).map_err(|error| error.to_string())?;
     let api = PackageApi::new(config.api_url.clone(), &stored.credential, stored.agent_id)?;
-    let repositories = ConfiguredRepositories::new(config.repositories, state_dir.clone());
+    let repositories =
+        ConfiguredRepositories::new(config.repositories, state_dir.clone()).with_relay(
+            RelayEndpoint::new(&config.api_url, stored.credential.clone()),
+        );
     runtime()?.block_on(async {
         let plan = api.get(id).await?;
         if plan.state == State::Cancelled {
@@ -154,11 +157,9 @@ fn emulator_package_command(
             return print_json(plan);
         }
         let repository = repositories
-            .open_package(plan.repository_id)
+            .open(plan.repository_id)
             .map_err(|error| error.to_string())?;
-        let configuration = repositories
-            .summary(plan.repository_id)
-            .ok_or("Missing direct repository configuration")?;
+        let configuration = repositories.summary(plan.repository_id);
         let mut archive = None;
         if plan.kind == Kind::Import {
             if let Some((source, confirmed)) = build_request {
@@ -218,7 +219,7 @@ fn emulator_package_command(
         let result = api
             .execute(
                 &plan,
-                &repository,
+                repository.as_ref(),
                 configuration,
                 archive
                     .as_ref()
@@ -367,12 +368,35 @@ fn run(cli: &Cli) -> Result<(), String> {
             agent_version: env!("CARGO_PKG_VERSION").to_owned(),
             platform: host,
             architecture,
+            emulator_packages: cfg!(all(windows, target_arch = "x86_64")),
         },
         host,
         config.emulators.clone(),
     );
     settings.virtualbox = config.virtualbox.clone().map(Arc::new);
     let agent_id = stored.agent_id;
+    if settings.hello.emulator_packages {
+        let state = config
+            .state_dir
+            .clone()
+            .ok_or("Missing Agent state directory")?;
+        settings.packages = Some(Arc::new(
+            emucat_agent::package_workflow::PackageWorker::new(
+                emucat_agent::package_operation::PackageApi::new(
+                    config.api_url.clone(),
+                    &settings.credential,
+                    agent_id,
+                )?,
+                ConfiguredRepositories::new(config.repositories.clone(), state.clone())
+                    .with_relay(relay.clone()),
+                state,
+                config
+                    .emulators
+                    .get(&emucat_agent::emulators::EmulatorType::Box86)
+                    .map(|config| config.executable.clone()),
+            ),
+        ));
+    }
     let runtime = runtime()?;
     let end = runtime.block_on(async {
         let media = MediaSync::new(MediaSyncConfig {

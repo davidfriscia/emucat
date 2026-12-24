@@ -568,19 +568,26 @@ fn an_sftp_repository_still_needs_its_key() {
 }
 
 #[test]
-fn emulator_packages_refuse_relay_only_configuration() {
+fn package_operations_can_use_the_same_relay_only_provider_as_vms() {
+    use emucat_agent::credentials::Secret;
+    use emucat_agent::registration::RepositoryProvider;
+    use emucat_agent::relay::RelayEndpoint;
+    use emucat_agent::repository::RepositoryTransport;
     let config = parse_repository("transport = \"relay\"\n").unwrap();
     let scratch = tempfile::tempdir().unwrap();
     let repositories = emucat_agent::sftp::ConfiguredRepositories::new(
         config.repositories,
         scratch.path().to_owned(),
-    );
-    let failure = repositories
-        .open_package(REPOSITORY_ID.parse().unwrap())
-        .err()
-        .unwrap();
+    )
+    .with_relay(RelayEndpoint::new(
+        &config.api_url,
+        Secret::new("test".to_owned()),
+    ));
     assert_eq!(
-        failure.kind,
-        emucat_agent::repository::RepositoryErrorKind::NotConfigured
+        repositories
+            .open(REPOSITORY_ID.parse().unwrap())
+            .unwrap()
+            .transport(),
+        RepositoryTransport::Relay
     );
 }

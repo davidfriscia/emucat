@@ -3,6 +3,7 @@ import type {
   PackageCatalogItem,
   PackageOperation,
   PackageOperationCreate,
+  PackageRunAction,
   RepositorySummary,
 } from '@emucat/contracts';
 import { AlertTriangle, Check, Clock, RefreshCw, X } from 'lucide-react';
@@ -13,9 +14,11 @@ import {
   createEmulatorPackageOperation,
   fetchAgents,
   fetchEmulatorPackage,
+  fetchEmulatorPackageAgents,
   fetchEmulatorPackageOperations,
   fetchEmulatorPackages,
   fetchRepositories,
+  runEmulatorPackageOperation,
 } from '../../api';
 import { formatBytes, formatTime } from '../../components/Agents';
 import {
@@ -33,10 +36,46 @@ const errors: Record<NonNullable<PackageOperation['lastError']>, string> = {
   repository_conflict:
     'The repository contains an unexpected object. Do not overwrite or delete it.',
   sftp_unavailable:
-    'Direct SFTP is unavailable. Check the Agent configuration, permissions and connection.',
+    'The repository could not be reached. Check the selected repository and the Agent or relay connection.',
   verification_failed:
     'The repository bytes did not match the recorded archive. Reconcile against the exact backup.',
 };
+const phaseLabels = {
+  inspecting: 'Inspecting source',
+  review: 'Ready to review',
+  queued: 'Waiting for Agent',
+  building: 'Building archive',
+  validating: 'Validating archive',
+  connecting: 'Connecting to repository',
+  uploading: 'Uploading',
+  verifying: 'Verifying remote archive',
+  registering: 'Registering package',
+  failed: 'Needs attention',
+};
+const workflowErrors = {
+  source_unavailable:
+    'The Agent could not inspect the selected directory. Check the path, permissions and 86Box installation.',
+  source_changed:
+    'The selected directory no longer matches the confirmed package. Inspect it again before continuing.',
+  local_archive_failed:
+    'The Agent could not build or validate the local archive. Check available disk space and inspect the source again.',
+  repository_failed:
+    'The package operation could not finish. Check the repository and retry this operation.',
+  commit_unconfirmed:
+    'The server did not confirm the last step. Retry this operation to reconcile it.',
+  local_archive_required:
+    'No matching archive is available. Inspect the original 86Box source to rebuild the previously confirmed package.',
+};
+const repositoryDiagnostics: Partial<Record<string, string>> = {
+  host_key_unknown: 'Verify the repository host key against the administrator’s trusted record.',
+  host_key_changed: 'The repository host key changed. Stop and verify it before retrying.',
+  ssh_authentication_failed: 'Check the SSH credentials for the selected transport.',
+  repository_permission_denied: 'Check the Agent association and repository write permissions.',
+  insufficient_remote_space: 'Free repository space before retrying.',
+  repository_unreachable: 'Check direct reachability or the configured server relay connection.',
+};
+const transportLabel = (transport: 'sftp' | 'relay') =>
+  transport === 'sftp' ? 'Direct SFTP' : 'HTTPS relay';
 
 function RequestError({ error }: { error: unknown }) {
   return error ? (
@@ -58,11 +97,17 @@ function PackageStatus({ item }: { item: PackageCatalogItem }) {
 function Operations({
   operations,
   agents,
+  repositories,
+  capable,
+  onRun,
   onCancel,
   disabled,
 }: {
   operations: PackageOperation[];
   agents: AgentSummary[];
+  repositories: RepositorySummary[];
+  capable: string[];
+  onRun: (id: string, action: PackageRunAction) => void;
   onCancel: (id: string) => void;
   disabled: boolean;
 }) {
@@ -72,10 +117,14 @@ function Operations({
       {!operations.length && <p>No package operations.</p>}
       {operations.map((operation) => {
         const active = operation.state === 'pending' || operation.state === 'prepared';
-        const initial = operation.kind === 'import' && operation.state === 'pending';
-        const command = initial
-          ? `emucat-agent emulator-package register --operation ${operation.id} --directory "<86Box directory>" --confirm-package "<manifest ID>"`
-          : `emucat-agent emulator-package operate --operation ${operation.id}`;
+        const workflow = operation.workflow;
+        const online = capable.includes(operation.agentId);
+        const review = workflow?.phase === 'review' ? workflow.review : null;
+        const progress = workflow?.progress;
+        const repository = repositories.find((item) => item.id === operation.repositoryId)?.name;
+        const needsSource =
+          operation.kind === 'import' &&
+          (!workflow || workflow.phase === 'failed' || workflow.phase === 'review');
         const state = {
           pending: 'Awaiting Agent',
           prepared: 'Claimed by Agent',
@@ -94,7 +143,7 @@ function Operations({
               </h3>
               <p>
                 {agents.find((agent) => agent.id === operation.agentId)?.name ?? operation.agentId}{' '}
-                · {formatTime(operation.createdAt)}
+                · {repository ?? 'Repository unavailable'} · {formatTime(operation.createdAt)}
               </p>
               <StatusChip
                 icon={
@@ -106,7 +155,13 @@ function Operations({
                         ? Check
                         : X
                 }
-                label={operation.lastError ? 'Needs attention' : state}
+                label={
+                  workflow?.phase
+                    ? phaseLabels[workflow.phase]
+                    : operation.lastError && active
+                      ? 'Needs attention'
+                      : state
+                }
                 tone={
                   operation.lastError
                     ? 'danger'
@@ -115,22 +170,124 @@ function Operations({
                       : 'neutral'
                 }
               />
+              {workflow?.error && <p role="alert">{workflowErrors[workflow.error]}</p>}
               {operation.lastError && <p role="alert">{errors[operation.lastError]}</p>}
-              {operation.package && (
+              {operation.diagnostic && repositoryDiagnostics[operation.diagnostic] && (
+                <p>{repositoryDiagnostics[operation.diagnostic]}</p>
+              )}
+              {progress?.transport && active && <p>{transportLabel(progress.transport)}</p>}
+              {progress?.fallback && active && (
+                <p>Direct SFTP unavailable. Continuing through HTTPS relay.</p>
+              )}
+              {progress?.bytes !== undefined && progress.total && active ? (
                 <p>
-                  <code style={{ overflowWrap: 'anywhere' }}>{operation.package.packageId}</code>
+                  <progress
+                    aria-label={phaseLabels[progress.phase]}
+                    value={progress.bytes}
+                    max={progress.total}
+                  />{' '}
+                  {formatBytes(progress.bytes)} / {formatBytes(progress.total)} (
+                  {Math.floor((100 * progress.bytes) / progress.total)}%)
                 </p>
+              ) : null}
+              {review && (
+                <div>
+                  <h4>Review 86Box {review.emulatorVersion}</h4>
+                  <dl>
+                    <dt>Platform</dt>
+                    <dd>Windows x64</dd>
+                    <dt>Source directory</dt>
+                    <dd style={{ overflowWrap: 'anywhere' }}>{review.sourcePath}</dd>
+                    <dt>Included files</dt>
+                    <dd>{review.fileCount}</dd>
+                    <dt>Excluded entries</dt>
+                    <dd>{review.excludedCount}</dd>
+                    <dt>Expanded size</dt>
+                    <dd>{formatBytes(review.expandedSizeBytes)}</dd>
+                    <dt>Executable / ROM directory</dt>
+                    <dd>
+                      <code>86Box.exe</code> / <code>roms</code>
+                    </dd>
+                    <dt>Included DLLs</dt>
+                    <dd>
+                      {review.dllCount === 0 ? 'None' : review.dlls.join(', ')}
+                      {review.dllCount > review.dlls.length &&
+                        ` and ${review.dllCount - review.dlls.length} more`}
+                    </dd>
+                    <dt>Package ID</dt>
+                    <dd>
+                      <code style={{ overflowWrap: 'anywhere' }}>{review.packageId}</code>
+                    </dd>
+                  </dl>
+                  {workflow?.duplicate && (
+                    <p>
+                      This package is already in the library. Registration will reuse its existing
+                      archive.
+                    </p>
+                  )}
+                  <button
+                    className="btn btn-primary"
+                    type="button"
+                    disabled={!online || disabled}
+                    onClick={() =>
+                      onRun(operation.id, { action: 'confirm', packageId: review.packageId })
+                    }
+                  >
+                    Register package
+                  </button>
+                </div>
+              )}
+              {operation.state === 'succeeded' && operation.package && (
+                <>
+                  <p>
+                    {operation.kind === 'delete' ? 'Removed from repository' : 'Integrity verified'}{' '}
+                    ·{' '}
+                    {operation.transport
+                      ? transportLabel(operation.transport)
+                      : 'No transfer recorded'}
+                  </p>
+                  <p>
+                    <Link to={target(operation.package.packageId)}>
+                      86Box {operation.package.emulatorVersion} package details
+                    </Link>
+                  </p>
+                  <p>
+                    {formatBytes(operation.package.archiveSizeBytes)} ZIP ·{' '}
+                    {formatBytes(operation.package.expandedSizeBytes)} expanded ·{' '}
+                    {operation.package.fileCount} files
+                  </p>
+                </>
               )}
               {active && (
                 <>
-                  <p>
-                    {initial
-                      ? 'Review the directory using inspect-source, then run this on the selected Agent.'
-                      : 'Run or retry this same authorized operation on the selected Agent. Do not create another request.'}
-                  </p>
-                  <p>
-                    <code style={{ overflowWrap: 'anywhere' }}>{command}</code>
-                  </p>
+                  {!online && (
+                    <p>
+                      The assigned Agent is offline or needs the updated Windows x64 release.
+                      Reconnect it to continue.
+                    </p>
+                  )}
+                  {needsSource && (
+                    <RecoverySource
+                      key={workflow?.runId ?? operation.id}
+                      operation={operation}
+                      disabled={disabled || !online}
+                      onRun={onRun}
+                    />
+                  )}
+                  {(!workflow || workflow.phase === 'failed') &&
+                    (operation.kind !== 'import' ||
+                      operation.state === 'prepared' ||
+                      (workflow?.review && workflow.error !== 'source_changed')) &&
+                    workflow?.error !== 'local_archive_required' && (
+                      <button
+                        className="btn btn-outline-primary me-2"
+                        type="button"
+                        disabled={!online || disabled}
+                        onClick={() => onRun(operation.id, { action: 'retry' })}
+                      >
+                        {operation.state === 'prepared' ? 'Retry or reconcile' : 'Retry'}
+                      </button>
+                    )}
                   {operation.state === 'pending' && (
                     <button
                       className="btn btn-outline-secondary"
@@ -138,16 +295,82 @@ function Operations({
                       disabled={disabled}
                       onClick={() => onCancel(operation.id)}
                     >
-                      Cancel authorization
+                      Cancel operation
                     </button>
                   )}
                 </>
               )}
+              <details className="mt-2">
+                <summary>Diagnostics</summary>
+                <p>
+                  Operation: <code>{operation.id}</code>
+                </p>
+                {operation.package && (
+                  <p>
+                    Package:{' '}
+                    <code style={{ overflowWrap: 'anywhere' }}>{operation.package.packageId}</code>
+                  </p>
+                )}
+                {operation.package && (
+                  <p>
+                    ZIP SHA-256:{' '}
+                    <code style={{ overflowWrap: 'anywhere' }}>
+                      {operation.package.archiveSha256}
+                    </code>
+                  </p>
+                )}
+                {(operation.lastError || workflow?.error) && (
+                  <p>
+                    Code:{' '}
+                    <code>{operation.diagnostic ?? operation.lastError ?? workflow?.error}</code>
+                  </p>
+                )}
+              </details>
             </div>
           </article>
         );
       })}
     </section>
+  );
+}
+
+function RecoverySource({
+  operation,
+  onRun,
+  disabled,
+}: {
+  operation: PackageOperation;
+  onRun: (id: string, action: PackageRunAction) => void;
+  disabled: boolean;
+}) {
+  const [path, setPath] = useState(
+    operation.workflow?.source === '@configured' ? '' : (operation.workflow?.source ?? ''),
+  );
+  const id = `package-source-${operation.id}`;
+  return (
+    <form
+      className="my-2"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!disabled)
+          onRun(operation.id, { action: 'inspect', source: path.trim() || '@configured' });
+      }}
+    >
+      <label className="form-label" htmlFor={id}>
+        Local source directory
+      </label>
+      <input
+        className="form-control mb-2"
+        id={id}
+        value={path}
+        maxLength={512}
+        onChange={(event) => setPath(event.target.value)}
+      />
+      <p>Leave blank to use the Agent’s configured 86Box directory.</p>
+      <button className="btn btn-outline-secondary" type="submit" disabled={disabled}>
+        Inspect source again
+      </button>
+    </form>
   );
 }
 
@@ -208,16 +431,20 @@ function PackageActions({
   repositories,
   create,
   busy,
+  capable,
 }: {
   item?: PackageCatalogItem;
   agents: AgentSummary[];
   repositories: RepositorySummary[];
   create: (operation: OperationInput) => void;
   busy: boolean;
+  capable: string[];
 }) {
   const [repositoryId, selectRepository] = useState(item?.repositoryId ?? '');
   const [agentId, selectAgent] = useState('');
   const [variant, setVariant] = useState('');
+  const [source, setSource] = useState('');
+  const [configured, setConfigured] = useState(true);
   const [deleteConfirmed, confirmDelete] = useState(false);
   const repository = repositories.find((value) => value.id === repositoryId && value.enabled);
   const eligible = agents.filter(
@@ -225,24 +452,32 @@ function PackageActions({
       agent.platform === 'windows' &&
       agent.architecture === 'x86_64' &&
       agent.pairingStatus === 'paired' &&
-      repository?.agents.some(
-        (member) => member.agentId === agent.id && !member.revoked && member.transport !== 'relay',
-      ),
+      repository?.agents.some((member) => member.agentId === agent.id && !member.revoked),
   );
   const selected = eligible.some((agent) => agent.id === agentId);
+  const available = selected && capable.includes(agentId);
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (!selected || !repository || busy) return;
-    if (item) create({ kind: 'verify', agentId, packageId: item.packageId });
-    else if (variant.trim())
-      create({ kind: 'import', agentId, repositoryId, variant: variant.trim() });
+    if (!available || !repository || busy) return;
+    if (item) create({ kind: 'verify', agentId, packageId: item.packageId, frontend: true });
+    else if (configured || source.trim())
+      create({
+        kind: 'import',
+        agentId,
+        repositoryId,
+        variant: variant.trim() || 'Default',
+        source: configured ? '@configured' : source.trim(),
+      });
   }
   return (
     <form className="mb-3" onSubmit={submit}>
       {!item && (
         <>
+          <p>
+            Emulator: <strong>86Box for Windows x64</strong>
+          </p>
           <label className="form-label" htmlFor="package-repository">
-            SFTP repository
+            Target repository
           </label>
           <select
             className="form-select mb-2"
@@ -264,16 +499,38 @@ function PackageActions({
               ))}
           </select>
           <label className="form-label" htmlFor="package-variant">
-            Variant
+            Variant (optional)
           </label>
           <input
             className="form-control mb-2"
             id="package-variant"
             value={variant}
             maxLength={80}
-            required
             onChange={(event) => setVariant(event.target.value)}
           />
+          <label>
+            <input
+              type="checkbox"
+              checked={configured}
+              onChange={(event) => setConfigured(event.target.checked)}
+            />{' '}
+            Use the Agent’s configured 86Box directory
+          </label>
+          {!configured && (
+            <div className="my-2">
+              <label className="form-label" htmlFor="package-source">
+                Local source directory
+              </label>
+              <input
+                id="package-source"
+                className="form-control"
+                value={source}
+                maxLength={512}
+                required
+                onChange={(event) => setSource(event.target.value)}
+              />
+            </div>
+          )}
         </>
       )}
       <label className="form-label" htmlFor="package-agent">
@@ -290,21 +547,23 @@ function PackageActions({
         {eligible.map((agent) => (
           <option value={agent.id} key={agent.id}>
             {agent.name}
+            {!capable.includes(agent.id)
+              ? agent.online
+                ? ' (update required)'
+                : ' (offline)'
+              : ''}
           </option>
         ))}
       </select>
       {!eligible.length && (
-        <p>
-          Choose an enabled repository with an associated Windows x64 Agent that can use direct
-          SFTP.
-        </p>
+        <p>Choose an enabled repository with an associated Windows x64 Agent.</p>
       )}
       <button
         className="btn btn-primary"
         type="submit"
-        disabled={!selected || busy || (!item && !variant.trim())}
+        disabled={!available || busy || (!item && !configured && !source.trim())}
       >
-        {item ? 'Authorize verification' : 'Authorize registration'}
+        {item ? 'Verify integrity' : 'Inspect source'}
       </button>
       {item && (
         <div className="mt-3">
@@ -319,10 +578,12 @@ function PackageActions({
           <button
             className="btn btn-outline-danger"
             type="button"
-            disabled={!selected || busy || !deleteConfirmed}
-            onClick={() => create({ kind: 'delete', agentId, packageId: item.packageId })}
+            disabled={!available || busy || !deleteConfirmed}
+            onClick={() =>
+              create({ kind: 'delete', agentId, packageId: item.packageId, frontend: true })
+            }
           >
-            Authorize deletion
+            Delete package
           </button>
         </div>
       )}
@@ -342,12 +603,14 @@ function Detail({
   repositories,
   create,
   busy,
+  capable,
 }: {
   id: string;
   agents: AgentSummary[];
   repositories: RepositorySummary[];
   create: (operation: OperationInput) => void;
   busy: boolean;
+  capable: string[];
 }) {
   const load = useCallback((signal: AbortSignal) => fetchEmulatorPackage(id, signal), [id]);
   const { data, error, loading } = usePolledData(load, OPERATIONS_ACTIVE_POLL_MS);
@@ -398,6 +661,7 @@ function Detail({
           repositories={repositories}
           create={create}
           busy={busy}
+          capable={capable}
         />
       )}
     </section>
@@ -421,6 +685,8 @@ export function EmulatorLibraryPage() {
     return data;
   }, []);
   const operations = usePolledData(loadOperations, pollMs);
+  const capability = usePolledData(fetchEmulatorPackageAgents, OPERATIONS_IDLE_POLL_MS);
+  const capable = capability.error ? [] : (capability.data?.agentIds ?? []);
   const { state: sources } = useAsync(
     useCallback(async (signal: AbortSignal) => {
       const [agents, repositories] = await Promise.all([
@@ -463,7 +729,12 @@ export function EmulatorLibraryPage() {
         Private 86Box packages. Integrity verification does not qualify a package for running a VM.
       </p>
       <RequestError
-        error={error ?? (sources.status === 'error' ? sources.error : null) ?? operations.error}
+        error={
+          error ??
+          (sources.status === 'error' ? sources.error : null) ??
+          operations.error ??
+          capability.error
+        }
       />
       {packageId ? (
         <Detail
@@ -473,24 +744,22 @@ export function EmulatorLibraryPage() {
           repositories={repositories}
           create={create}
           busy={busy}
+          capable={capable}
         />
       ) : (
         <>
           <section>
             <h2>Register from a directory</h2>
             <p>
-              Use an updated, paired Agent. Dry run with{' '}
-              <code>
-                emucat-agent emulator-package inspect-source --directory &quot;&lt;86Box
-                directory&gt;&quot;
-              </code>{' '}
-              before confirming the manifest ID.
+              The selected Agent inspects its local directory. Your browser does not upload those
+              files.
             </p>
             <PackageActions
               agents={agents}
               repositories={repositories}
               create={create}
               busy={busy}
+              capable={capable}
             />
           </section>
           <PackageList />
@@ -499,7 +768,10 @@ export function EmulatorLibraryPage() {
       <Operations
         operations={operations.data?.operations ?? []}
         agents={agents}
+        repositories={repositories}
+        capable={capable}
         disabled={busy}
+        onRun={(id, action) => void mutate(() => runEmulatorPackageOperation(id, action))}
         onCancel={(id) => void mutate(() => cancelEmulatorPackageOperation(id))}
       />
     </div>

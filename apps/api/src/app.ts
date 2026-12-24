@@ -226,6 +226,8 @@ export async function buildApp(dependencies: AppDependencies): Promise<FastifyIn
           staging,
           transferPolicy,
           app.log,
+          Date.now,
+          browser.emulatorLibraryEnabled,
         );
         const serverClones = new ServerCloneRunner(
           browser.pool,

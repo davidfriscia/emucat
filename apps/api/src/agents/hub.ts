@@ -315,6 +315,19 @@ export class AgentHub {
     return this.active.get(agentId)?.registrationCapable ?? false;
   }
 
+  isPackageCapable(agentId: string): boolean {
+    const hello = this.active.get(agentId)?.hello;
+    return (
+      hello?.emulatorPackages === true &&
+      hello.platform === 'windows' &&
+      hello.architecture === 'x86_64'
+    );
+  }
+
+  packageAgents(): string[] {
+    return [...this.active.keys()].filter((id) => this.isPackageCapable(id));
+  }
+
   activeConnectionId(agentId: string): string | null {
     return this.active.get(agentId)?.id ?? null;
   }

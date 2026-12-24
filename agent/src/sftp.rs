@@ -939,19 +939,10 @@ pub struct ConfiguredRepositories {
 }
 
 impl ConfiguredRepositories {
-    /// Package transfers must never construct or invoke a relay provider, including in auto mode.
-    pub fn open_package(&self, repository_id: Uuid) -> RepositoryResult<SftpArchiveRepository> {
-        if !self
-            .repositories
+    pub fn transport_mode(&self, repository_id: Uuid) -> Option<TransportMode> {
+        self.repositories
             .get(&repository_id)
-            .is_some_and(|config| config.transport.uses_sftp())
-        {
-            return Err(RepositoryError::new(
-                Kind::NotConfigured,
-                "An emulator package requires a directly configured SFTP repository",
-            ));
-        }
-        SftpArchiveRepository::new(self.settings(repository_id)?)
+            .map(|config| config.transport)
     }
     pub fn new(repositories: BTreeMap<Uuid, RepositoryConfig>, state_dir: PathBuf) -> Self {
         Self {

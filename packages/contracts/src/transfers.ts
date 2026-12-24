@@ -46,6 +46,22 @@ export function isStagingKey(key: string): boolean {
   return isRepositoryKey(key) && key.startsWith(REPOSITORY_STAGING_PREFIX);
 }
 
+export function packageStagingOperation(key: string): string | null {
+  return (
+    /^emulator-packages\/\.staging\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\.part$/u.exec(
+      key,
+    )?.[1] ?? null
+  );
+}
+
+export function packageArchiveIdentity(key: string): string | null {
+  return /^emulator-packages\/86box\/([0-9a-f]{64})\.zip$/u.exec(key)?.[1] ?? null;
+}
+
+export function isRelayStagingKey(key: string): boolean {
+  return isStagingKey(key) || packageStagingOperation(key) !== null;
+}
+
 export const repositoryKeySchema = z
   .string()
   .min(1)
@@ -99,7 +115,7 @@ export const ACTIVE_TRANSFER_STATES: readonly TransferState[] = [
  * replaces an unfinished one.
  */
 export const uploadInitRequestSchema = z.strictObject({
-  key: repositoryKeySchema.refine(isStagingKey, 'Uploads go to a staging key only'),
+  key: repositoryKeySchema.refine(isRelayStagingKey, 'Uploads go to a staging key only'),
   sizeBytes: sizeSchema,
   sha256: sha256HexSchema,
 });
@@ -163,8 +179,8 @@ export type RelayVerifyStatus = z.infer<typeof relayVerifyStatusSchema>;
 
 /** `POST …/publish`: make a verified staging object visible at its final key, never replacing anything. */
 export const publishRequestSchema = z.strictObject({
-  stagingKey: repositoryKeySchema.refine(isStagingKey, 'Not a staging key'),
-  finalKey: repositoryKeySchema.refine((key) => !isStagingKey(key), 'Not a final key'),
+  stagingKey: repositoryKeySchema.refine(isRelayStagingKey, 'Not a staging key'),
+  finalKey: repositoryKeySchema.refine((key) => !isRelayStagingKey(key), 'Not a final key'),
 });
 export type PublishRequest = z.infer<typeof publishRequestSchema>;
 

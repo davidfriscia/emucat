@@ -1,5 +1,10 @@
 # Running the agent
 
+Use [Admin → Emulator Library](native-emulation/c1/c1b-r1-mars-rollout.md) for ordinary package operations.
+The updated Windows x64 Agent supports the same repository `auto`, `sftp` and `relay` settings as for native VM
+archives, with its own operation scope for packages. `emucat-agent emulator-package` remains available for
+diagnostic inspection, build, verification, and operator automation.
+
 For private Windows x64 86Box **package** registration (not VM registration, installation or execution),
 see the [C1b implementation and command workflow](native-emulation/c1/c1b-implementation.md)
 and [owner guide](native-emulation/c1/c1b-mars-rollout.md).

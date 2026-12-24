@@ -1,5 +1,7 @@
 # C1a — Implementation roadmap and qualification
 
+The original C1b transport assessment below is historical. [C1b-R1](c1b-r1-implementation.md) adds frontend orchestration and [transport parity](../../decisions/0081-emulator-package-transport-parity.md) without advancing C1c or C1d.
+
 **Recommendation: GO for a separately authorized C1b.** Its private Emulator Library, 86Box directory import and exact SFTP verification do not require enabling launch. **Managed launch, legacy binding and production rollout are not yet qualified.** Finish [platform acceptance](c1a-current-state-assessment.md#clean-windows-acceptance) before enabling C1c. Start with one private package and one separate package namespace over the existing SFTP repository, not a new service. See the [target design](c1a-target-architecture.md) and [rollout](c1a-migration-strategy.md).
 
 ## Delivery slices
