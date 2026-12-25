@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { vmSessionSchema } from './execution.js';
+import { packageDigestSchema } from './emulator-package.js';
 import { registrationOperationSchema } from './registration.js';
 import { restoreOperationSchema } from './restore.js';
 import { vmWorkspaceSchema, type WorkspacePurpose, type WorkspaceState } from './versions.js';
@@ -17,6 +18,14 @@ export const remoteSessionSchema = vmWorkspaceSchema.extend({
   snapshot: registrationOperationSchema.nullable(),
   /** What an administrator can do about where it stands, in words. */
   recovery: z.string().nullable(),
+  dryRun: z
+    .object({
+      targetPackageId: packageDigestSchema,
+      sourcePackageId: packageDigestSchema.optional(),
+      archiveSha256: packageDigestSchema,
+      cloneName: z.string().optional(),
+    })
+    .optional(),
 });
 export type RemoteSession = z.infer<typeof remoteSessionSchema>;
 

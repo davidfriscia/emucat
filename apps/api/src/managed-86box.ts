@@ -4,6 +4,13 @@ import { ApiError } from './errors.js';
 
 type Executor = Pool | PoolConnection;
 
+const windowsRepositoryGrants = `SELECT 1 FROM agent_repositories ar JOIN agents a ON a.id = ar.agent_id
+  WHERE ar.repository_id = r.id AND a.paired_at IS NOT NULL AND a.revoked_at IS NULL
+    AND a.platform = 'windows' AND a.architecture = 'x86_64'`;
+
+export const bindablePackageRepository = `r.enabled = 1 AND r.kind = 'sftp'
+  AND EXISTS (${windowsRepositoryGrants})`;
+
 export async function managedPackage(
   executor: Executor,
   id: string,
@@ -38,9 +45,7 @@ export async function managedPackage(
       );
   } else {
     const [grants] = await executor.execute<RowDataPacket[]>(
-      `SELECT 1 FROM agent_repositories ar JOIN agents a ON a.id = ar.agent_id
-       WHERE ar.repository_id = ? AND a.paired_at IS NOT NULL AND a.revoked_at IS NULL
-         AND a.platform = 'windows' AND a.architecture = 'x86_64' LIMIT 1`,
+      `SELECT 1 FROM repositories r WHERE r.id = ? AND EXISTS (${windowsRepositoryGrants})`,
       [repositoryId],
     );
     if (!grants.length)

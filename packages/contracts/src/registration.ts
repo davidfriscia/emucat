@@ -282,6 +282,23 @@ export const registrationRequestPayloadSchema = z
   });
 export type RegistrationRequestPayload = z.infer<typeof registrationRequestPayloadSchema>;
 
+export const cloneTestedRequestPayloadSchema = z
+  .strictObject({
+    registration: registrationRequestPayloadSchema,
+    source: z.strictObject({
+      workspaceId: z.uuid(),
+      vmName: vmNameSchema,
+      versionId: z.uuid(),
+    }),
+  })
+  .refine(
+    ({ registration }) => registration.mode === 'copy' && registration.emulatorType === '86box',
+    {
+      message: 'Tested-state cloning requires a new 86Box master registration',
+    },
+  );
+export type CloneTestedRequestPayload = z.infer<typeof cloneTestedRequestPayloadSchema>;
+
 /**
  * A master of a VirtualBox machine, named by its UUID: the agent exports it to an OVA and publishes that. It is
  * always a copy, since the machine itself stays where it is. Answered with the usual progress, error and cleanup
@@ -365,6 +382,7 @@ export const registrationSyncPayloadSchema = z.object({
    * not say, and are never sent one.
    */
   clones: z.boolean().optional(),
+  dryRunClone: z.boolean().optional(),
 });
 export type RegistrationSyncPayload = z.infer<typeof registrationSyncPayloadSchema>;
 

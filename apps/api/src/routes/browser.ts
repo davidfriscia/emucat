@@ -219,11 +219,15 @@ export async function registerBrowserRoutes(
     cleanup.remasters ?? null,
   );
   registerAdminCleanupRoutes(api, dependencies, cleanup.removals, cleanup.deletions);
-  registerAdminCloneRoutes(
-    api,
-    dependencies,
-    new CloneCoordinator(dependencies.pool, repositories.clones, registrations, api.log),
+  const clones = new CloneCoordinator(
+    dependencies.pool,
+    repositories.clones,
+    registrations,
+    api.log,
+    dependencies.emulatorLibraryEnabled === true,
   );
+  workspaces.clones = clones;
+  registerAdminCloneRoutes(api, dependencies, clones);
   registerAdminNotesRoutes(api, dependencies);
   registerAdminSystemRoutes(api, dependencies);
   registerAdminVirtualBoxRoutes(api, dependencies, virtualbox);

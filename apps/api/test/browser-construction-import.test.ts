@@ -269,6 +269,12 @@ it('preserves populated B4 through the current schema and enforces immutable con
       '0042_emulator_packages',
       '0043_emulator_package_workflow',
       '0044_managed_86box_execution',
+      '0045_native_version_clones',
+      '0046_volatile_emulator_sessions',
+      '0047_native_dry_runs',
+      '0048_dry_run_completion',
+      '0049_tested_workspace_clone',
+      '0050_c1d_session_receipts',
     ]);
     expect(await snapshot()).toEqual(before);
     const storageIdentities = async () => {

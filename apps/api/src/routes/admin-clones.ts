@@ -20,8 +20,8 @@ import { ApiError } from '../errors.js';
 import type { BrowserDependencies } from './browser.js';
 
 /**
- * Cloning a version into a new VM (decision 0052). Administrators only. A request names the source VM, one of its
- * versions, an agent, the new name and a request ID: never a path, a repository or an archive key.
+ * Cloning a version into a new VM (decisions 0052 and 0083). Administrators only. A request names the source VM,
+ * a version, a new name, and optionally a different managed package: never a path, repository or archive key.
  */
 export function registerAdminCloneRoutes(
   parent: FastifyInstance,

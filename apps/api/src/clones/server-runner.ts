@@ -19,6 +19,7 @@ import {
   hashEntry,
   isDirectoryName,
   openLocal,
+  readSmallEntry,
   rewriteZip,
   ZipFormatError,
 } from '../archives/zip.js';
@@ -121,7 +122,31 @@ interface CloneRow {
   sourceSha256: string;
   sourceSizeBytes: number;
   sourceManifestSha256: string | null;
+  toEmulatorVersion: boolean;
   attempts: number;
+}
+
+function check86BoxCloneAttachments(config: string, files: Set<string>): void {
+  for (const line of config.split(/\r?\n/)) {
+    const equals = line.indexOf('=');
+    if (equals < 0 || /^[;#]/.test(line.trimStart())) continue;
+    const key = line.slice(0, equals).trim().toLowerCase();
+    if (key.includes('_history')) continue;
+    const value = line
+      .slice(equals + 1)
+      .trim()
+      .replace(/^"+|"+$/g, '');
+    if (!value) continue;
+    const path = value.replaceAll('\\', '/');
+    const external = path.startsWith('/') || /[a-z]:/i.test(path) || path.split('/').includes('..');
+    const attachment = /_(?:fn|image_path|image|file|filename)$/.test(key);
+    if (external || (attachment && !files.has(path.toLowerCase()))) {
+      throw fail(
+        'source_archive_invalid',
+        'The 86Box configuration references a file outside the archived VM. Put attached files inside the VM directory, use relative paths, and archive it again.',
+      );
+    }
+  }
 }
 
 async function hashFile(
@@ -254,7 +279,8 @@ export class ServerCloneRunner {
     const [rows] = await this.pool.execute<RowDataPacket[]>(
       `SELECT id, state, repository_id, emulator_type, vm_name, version_id, archive_key, clone_source_vm_name,
               clone_source_archive_key, clone_source_archive_sha256, clone_source_archive_size_bytes,
-              clone_source_manifest_sha256, server_attempts, cancel_requested_at
+              clone_source_manifest_sha256, clone_to_emulator_version, server_attempts,
+              cancel_requested_at
        FROM registration_operations
        WHERE id = ? AND agent_id IS NULL AND mode = 'clone'`,
       [operationId],
@@ -274,6 +300,7 @@ export class ServerCloneRunner {
       sourceSha256: row.clone_source_archive_sha256 as string,
       sourceSizeBytes: Number(row.clone_source_archive_size_bytes),
       sourceManifestSha256: (row.clone_source_manifest_sha256 as string | null) ?? null,
+      toEmulatorVersion: Boolean(row.clone_to_emulator_version),
       attempts: Number(row.server_attempts),
     };
   }
@@ -495,6 +522,27 @@ export class ServerCloneRunner {
         },
         this.options.limits,
       );
+      if (row.toEmulatorVersion) {
+        const cfg = inspected.entries.find((entry) => entry.name === '86box.cfg');
+        if (!cfg) {
+          throw fail('source_archive_invalid', 'The source archive does not contain 86box.cfg.');
+        }
+        const data = await readSmallEntry(source, cfg, 1024 * 1024);
+        let config: string;
+        try {
+          config = new TextDecoder('utf-8', { fatal: true }).decode(data);
+        } catch {
+          throw fail('source_archive_invalid', 'The archived 86box.cfg must be UTF-8.');
+        }
+        check86BoxCloneAttachments(
+          config,
+          new Set(
+            inspected.entries
+              .filter((entry) => !isDirectoryName(entry) && entry.name !== MANIFEST_ENTRY_NAME)
+              .map((entry) => entry.name.toLowerCase()),
+          ),
+        );
+      }
     } finally {
       await source.close();
     }

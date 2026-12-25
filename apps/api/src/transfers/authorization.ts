@@ -61,9 +61,13 @@ export class RelayAuthorization {
     const [rows] = await this.pool.execute<RowDataPacket[]>(
       `SELECT p.archive_size_bytes, p.archive_sha256
        FROM vm_sessions s JOIN virtual_machines v ON v.emulator_type = s.emulator_type AND v.vm_name = s.vm_name
-       JOIN emulator_packages p ON p.package_id = s.emulator_package_id AND p.package_id = v.emulator_package_id
+       JOIN emulator_packages p ON p.package_id = s.emulator_package_id
+       LEFT JOIN vm_workspaces w ON w.id = s.workspace_id AND w.session_id = s.id
        WHERE s.agent_id = ? AND s.emulator_type = '86box' AND s.execution_state IN ('requested', 'starting')
          AND p.package_id = ? AND p.repository_id = ? AND p.state = 'ready' AND p.verification = 'verified'
+         AND ((!s.dry_run AND p.package_id = v.emulator_package_id)
+           OR (s.dry_run AND w.purpose = 'dry_run' AND w.state = 'running'
+             AND w.dry_run_package_id = p.package_id))
        LIMIT 1`,
       [agentId, identity, repositoryId],
     );
@@ -165,6 +169,7 @@ export class RelayAuthorization {
        UNION ALL
        SELECT clone_source_archive_size_bytes, clone_source_archive_sha256 FROM registration_operations
        WHERE agent_id = ? AND repository_id = ? AND clone_source_archive_key = ?
+         AND clone_workspace_id IS NULL
        LIMIT 1`,
       [agentId, repositoryId, key, agentId, repositoryId, key],
     );

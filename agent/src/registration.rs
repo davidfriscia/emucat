@@ -101,6 +101,8 @@ enum Report {
 #[serde(rename_all = "camelCase")]
 struct Journal {
     request: RegistrationRequest,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    tested_source: Option<crate::protocol::CloneTestedSource>,
     phase: RegistrationPhase,
     identity: Option<DirectoryIdentity>,
     result: Option<RegistrationResult>,
@@ -400,6 +402,7 @@ impl AgentOperations {
             virtualbox_management: self.monitor.is_some() && self.management.available(),
             virtualbox_operations: self.management.sync_entries(),
             clones: true,
+            dry_run_clone: cfg!(all(windows, target_arch = "x86_64")).then_some(true),
         })];
         messages.push(self.restores.sync_message());
         // Leftovers of a removed copy are deleted again on each connection, off the connection's task.
@@ -487,7 +490,10 @@ impl AgentOperations {
                 let captures = self.captures.clone();
                 tokio::task::spawn_blocking(move || captures.retry(retry));
             }
-            Message::ServerRegistrationRequest(request) => self.inner.start(request),
+            Message::ServerRegistrationRequest(request) => self.inner.start(request, None),
+            Message::ServerCloneTestedRequest(request) => {
+                self.inner.start(request.registration, Some(request.source));
+            }
             // VirtualBox registrations share the answers of all others, routed by operation.
             Message::ServerRegistrationCancel(cancel)
                 if self.virtualbox.owns(cancel.operation_id) =>
@@ -921,8 +927,12 @@ impl Inner {
         running.keys().find_map(|operation_id| {
             journals.get(operation_id).and_then(|journal| {
                 (journal.request.emulator_type == vm.emulator_type
-                    && journal.request.vm_name == vm.vm_name)
-                    .then(|| format!("A registration of {} is in progress", vm.vm_name))
+                    && (journal.request.vm_name == vm.vm_name
+                        || journal
+                            .tested_source
+                            .as_ref()
+                            .is_some_and(|source| source.vm_name == vm.vm_name)))
+                .then(|| format!("A registration of {} is in progress", vm.vm_name))
             })
         })
     }
@@ -931,16 +941,46 @@ impl Inner {
         self.activity.get().and_then(|probe| probe(vm))
     }
 
-    fn start(self: &Arc<Self>, request: RegistrationRequest) {
+    fn start(
+        self: &Arc<Self>,
+        request: RegistrationRequest,
+        tested_source: Option<crate::protocol::CloneTestedSource>,
+    ) {
         let operation_id = request.operation_id;
         if self.journal(operation_id).is_some() {
             tracing::debug!(%operation_id, "Ignored a repeated registration request");
             return;
         }
+        if tested_source
+            .as_ref()
+            .is_some_and(|source| request.vm_name.key() == source.vm_name.key())
+        {
+            self.send(Message::AgentRegistrationError(RegistrationFailure {
+                operation_id,
+                code: "invalid_request".into(),
+                message: "A tested-state clone requires a new VM identity.".into(),
+            }));
+            return;
+        }
+        if tested_source.is_some()
+            && (request.emulator_type != crate::emulators::EmulatorType::Box86
+                || request.mode != RegistrationMode::Copy
+                || request.workspace_id.is_some()
+                || !cfg!(all(windows, target_arch = "x86_64")))
+        {
+            self.send(Message::AgentRegistrationError(RegistrationFailure {
+                operation_id,
+                code: "invalid_request".into(),
+                message: "A tested-state clone must be a new managed 86Box master.".into(),
+            }));
+            return;
+        }
         // An archive of a disk that an emulator is writing describes no moment of it.
         if let Some(reason) = self.vm_activity(&VmIdentity {
             emulator_type: request.emulator_type,
-            vm_name: request.vm_name.clone(),
+            vm_name: tested_source
+                .as_ref()
+                .map_or_else(|| request.vm_name.clone(), |source| source.vm_name.clone()),
         }) {
             self.send(Message::AgentRegistrationError(RegistrationFailure {
                 operation_id,
@@ -966,6 +1006,7 @@ impl Inner {
 
         let journal = Journal {
             request,
+            tested_source,
             phase: RegistrationPhase::Running,
             identity: None,
             result: None,
@@ -1092,7 +1133,42 @@ impl Inner {
         };
         let repository = self.config.repositories.open(request.repository_id)?;
 
-        let root = {
+        let root = if let Some(source) = &journal.tested_source {
+            let record =
+                crate::workspaces::read_record(&self.config.state_dir, source.workspace_id)
+                    .filter(|record| {
+                        record.purpose == Some(crate::protocol::WorkspacePurpose::DryRun)
+                            && record.source_version_id == source.version_id
+                    })
+                    .ok_or_else(|| {
+                        failure(
+                            "workspace_unavailable",
+                            "The exact Dry Run working copy was not found",
+                        )
+                    })?;
+            let root = crate::workspaces::existing_vm_root(
+                &self.config.state_dir,
+                source.workspace_id,
+                request.emulator_type,
+                &source.vm_name,
+            )
+            .filter(|_| record.vm_name.key() == source.vm_name.key())
+            .ok_or_else(|| {
+                failure(
+                    "workspace_unavailable",
+                    "The exact Dry Run working copy was not found",
+                )
+            })?;
+            if let Some(reason) = self.vm_activity(&VmIdentity {
+                emulator_type: request.emulator_type,
+                vm_name: source.vm_name.clone(),
+            }) {
+                return Err(failure("vm_running", reason));
+            }
+            crate::launcher::normalize_tested_resources(&root, operation_id)
+                .map_err(|error| failure("source_changed", error.message))?;
+            root
+        } else {
             let (base_path, vm_name, emulator) = (
                 base_path.clone(),
                 request.vm_name.clone(),
@@ -1155,7 +1231,7 @@ impl Inner {
             .await??
         };
         // The lineage was proven for one directory, so the archive must be of that one, still.
-        if request.mode == RegistrationMode::Snapshot
+        if (request.mode == RegistrationMode::Snapshot || journal.tested_source.is_some())
             && directory_identity(&root).ok() != Some(directory)
         {
             return Err(failure(
@@ -1552,6 +1628,15 @@ impl Inner {
 
     fn keep_local(&self, journal: &Journal) -> RegistrationCleanup {
         let request = &journal.request;
+        if journal.tested_source.is_some() {
+            return RegistrationCleanup {
+                operation_id: request.operation_id,
+                version_id: request.version_id,
+                local_copy: LocalCopyStatus::Preserved,
+                code: None,
+                message: None,
+            };
+        }
         // A working copy is now a copy of the new snapshot. The persistent copy is not this one's business.
         if let Some(workspace_id) = request.workspace_id {
             if let Err(error) = crate::workspaces::record_source(

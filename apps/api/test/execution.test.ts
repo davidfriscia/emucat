@@ -50,9 +50,13 @@ interface World {
   versionId: string;
 }
 
-async function connect(app: FastifyInstance, credential: string): Promise<TestAgent> {
+async function connect(
+  app: FastifyInstance,
+  credential: string,
+  hello: object = HELLO,
+): Promise<TestAgent> {
   const agent = await TestAgent.connect(wsUrl(app), credential);
-  agent.send(envelope('agent.hello', HELLO));
+  agent.send(envelope('agent.hello', hello));
   await agent.next('server.welcome');
   return agent;
 }
@@ -134,6 +138,64 @@ function launchBody(w: World, overrides: object = {}) {
     ...overrides,
   };
 }
+
+it('requires a volatile emulator capability and dispatches only the VM’s immutable package', async () => {
+  const w = await world();
+  const { pool, app } = w.context;
+  const paired = await pairAgent(app, w.admin);
+  const agent = await connect(app, paired.credential, { ...HELLO, box86Mode: 'managed' });
+  const packageId = 'a'.repeat(64);
+  const vmName = 'Managed 86Box test';
+  await insertVm(pool, { emulatorType: '86box', vmName });
+  await pool.execute(
+    `INSERT INTO emulator_packages
+      (package_id, emulator_version, repository_id, variant, archive_sha256, archive_size_bytes,
+       expanded_size_bytes, file_count, state, verification, verified_at)
+     VALUES (?, '4.2.1', ?, 'Release', ?, 100, 200, 2, 'ready', 'verified', UTC_TIMESTAMP(3))`,
+    [packageId, w.repository.id, ARCHIVE_SHA256],
+  );
+  await pool.execute(
+    'UPDATE virtual_machines SET emulator_package_id = ? WHERE emulator_type = ? AND vm_name = ?',
+    [packageId, '86box', vmName],
+  );
+  await pool.execute('INSERT INTO agent_repositories (agent_id, repository_id) VALUES (?, ?)', [
+    paired.agentId,
+    w.repository.id,
+  ]);
+  await pool.execute(
+    `INSERT INTO agent_vm_state (agent_id, emulator_type, vm_name, execution_state)
+     VALUES (?, '86box', ?, 'idle')`,
+    [paired.agentId, vmName],
+  );
+  const capabilities = {
+    modes: ['local'],
+    emulators: [{ emulatorType: '86box', launchable: true, problem: null }],
+  };
+  const payload = launchBody(w, {
+    agentId: paired.agentId,
+    vmName,
+    emulatorType: '86box',
+    emulatorExecution: 'volatile',
+  });
+  const request = (body: object) =>
+    w.admin.request({ method: 'POST', url: '/admin/sessions', payload: body });
+  await executionSync(agent, { capabilities });
+  const refused = await request(payload);
+  expect(refused.statusCode, refused.body).toBe(409);
+  expect(refused.body).toContain('volatile_emulator_unavailable');
+  await executionSync(agent, { capabilities: { ...capabilities, volatileEmulator: true } });
+  const override = await request({ ...payload, emulatorPackageId: 'b'.repeat(64) });
+  expect(override.statusCode, override.body).toBe(400);
+  const response = await request(payload);
+  expect(response.statusCode, response.body).toBe(202);
+  const launched = vmSessionSchema.parse(response.json());
+  expect(launched.emulatorExecution).toBe('volatile');
+  const message = await agent.next('server.vm_launch_managed');
+  expect(message.payload).toMatchObject({ volatileEmulator: true, package: { packageId } });
+  const conflicting = await request({ ...payload, emulatorExecution: 'persistent' });
+  expect(conflicting.statusCode, conflicting.body).toBe(409);
+  expect(conflicting.body).toContain('request_id_reused');
+});
 
 async function launch(w: World, overrides: object = {}): Promise<VmSession> {
   const response = await w.admin.request({

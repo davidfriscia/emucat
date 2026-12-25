@@ -1,6 +1,10 @@
 import { z } from 'zod';
 import { packageMetadataSchema } from './emulator-package.js';
-import { emulatorTypeSchema, filesystemEmulatorTypeSchema } from './emulator.js';
+import {
+  emulatorExecutionSchema,
+  emulatorTypeSchema,
+  filesystemEmulatorTypeSchema,
+} from './emulator.js';
 import { sha256HexSchema, timestampSchema } from './version.js';
 import { virtualBoxSourceSchema } from './virtualbox.js';
 import { vmNameSchema } from './vm-name.js';
@@ -40,6 +44,8 @@ const errorCodeSchema = z
   .regex(/^[a-z][a-z0-9_]{0,63}$/)
   .max(64);
 const errorMessageSchema = z.string().max(1024);
+const packagePlacementSchema = z.enum(['reused', 'installed', 'temporary']);
+const packageTransportSchema = z.enum(['sftp', 'relay']);
 
 // The protocol.
 
@@ -59,6 +65,8 @@ export const managedVmLaunchPayloadSchema = z.strictObject({
   launch: vmLaunchPayloadSchema.extend({ emulatorType: z.literal('86box') }),
   repositoryId: z.uuid(),
   package: packageMetadataSchema,
+  volatileEmulator: z.literal(true).optional(),
+  dryRun: z.literal(true).optional(),
 });
 
 /** `force` ends the process at once. The server only sends it after an explicit confirmation. */
@@ -101,6 +109,8 @@ export const vmExecutionStatusPayloadSchema = z.object({
   /** Whether this run of the agent can ask the emulator to stop, rather than only end it. */
   gracefulStopAvailable: z.boolean(),
   screenshotAvailable: z.boolean().optional(),
+  packagePlacement: packagePlacementSchema.optional(),
+  packageTransport: packageTransportSchema.optional(),
   code: errorCodeSchema.nullable(),
   message: errorMessageSchema.nullable(),
 });
@@ -123,6 +133,8 @@ export const executionSyncPayloadSchema = z.object({
       .max(2),
     modes: z.array(executionModeSchema).max(3),
     qemuScreenshot: z.boolean().optional(),
+    volatileEmulator: z.boolean().optional(),
+    dryRun: z.boolean().optional(),
   }),
   /** Verifications the agent has not closed yet. */
   verifications: z.array(z.uuid()).max(256),
@@ -339,6 +351,7 @@ export const launchRequestSchema = z
     emulatorType: emulatorTypeSchema,
     vmName: vmNameSchema,
     mode: executionModeSchema,
+    emulatorExecution: emulatorExecutionSchema.optional(),
     /** Chosen by the browser, so that a repeated click or a retried request starts one session. */
     requestId: z.uuid(),
     /**
@@ -386,6 +399,10 @@ export const vmSessionSchema = z.object({
   mode: executionModeSchema,
   state: vmSessionStateSchema,
   emulatorPackageId: packageMetadataSchema.shape.packageId.optional(),
+  emulatorExecution: emulatorExecutionSchema.optional(),
+  dryRun: z.literal(true).optional(),
+  packagePlacement: packagePlacementSchema.optional(),
+  packageTransport: packageTransportSchema.optional(),
   preparation: z.string().max(120).optional(),
   versionId: z.uuid().nullable(),
   /** The working copy a remote session runs. */
@@ -507,6 +524,8 @@ export const executionAgentOptionSchema = z.object({
   agentId: z.uuid(),
   agentName: z.string(),
   online: z.boolean(),
+  volatileEmulator: z.boolean().optional(),
+  dryRun: z.boolean().optional(),
   launch: z.object({
     eligible: z.boolean(),
     reason: z.enum(LAUNCH_INELIGIBLE_REASONS).nullable(),
@@ -545,6 +564,7 @@ export const executionOptionsResponseSchema = z.object({
     }),
   ),
   agents: z.array(executionAgentOptionSchema),
+  managedEmulator: z.boolean().optional(),
   /** For a VirtualBox VM: the machine it runs, and what it was last seen doing. `null` for any other VM. */
   virtualbox: virtualBoxSourceSchema.nullable().default(null),
 });

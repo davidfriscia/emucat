@@ -22,6 +22,7 @@ import {
   type RegistrationOperation,
   type RegistrationProgressPayload,
   type RegistrationRequestPayload,
+  type CloneTestedRequestPayload,
   type RegistrationResultPayload,
   type RegistrationState,
   type RegistrationSyncPayload,
@@ -100,6 +101,7 @@ interface OperationRow extends RowDataPacket {
   clone_source_archive_sha256: string | null;
   clone_source_archive_size_bytes: number | string | null;
   clone_source_manifest_sha256: string | null;
+  clone_workspace_id: string | null;
   archive_key: string;
   progress_done_bytes: number | string | null;
   progress_total_bytes: number | string | null;
@@ -133,7 +135,7 @@ const OPERATION_QUERY = `
          op.import_size_bytes, op.import_sha256, op.import_source_name,
          op.clone_source_vm_name, op.clone_source_version_id, op.clone_source_archive_key,
          op.clone_source_archive_sha256, op.clone_source_archive_size_bytes,
-         op.clone_source_manifest_sha256,
+         op.clone_source_manifest_sha256, op.clone_workspace_id,
          op.progress_done_bytes, op.progress_total_bytes,
          op.archive_size_bytes, op.archive_sha256, op.manifest_version, op.manifest_sha256,
          op.file_count, op.total_uncompressed_bytes, op.local_copy,
@@ -246,7 +248,8 @@ type RequestMessage =
       type: 'server.virtualbox_registration_request';
       payload: VirtualBoxRegistrationRequestPayload;
     }
-  | { type: 'server.clone_request'; payload: CloneRequestPayload };
+  | { type: 'server.clone_request'; payload: CloneRequestPayload }
+  | { type: 'server.clone_tested_request'; payload: CloneTestedRequestPayload };
 
 /** The columns of a clone that go to its agent. Absent on every other mode's rows. */
 type CloneColumns = Partial<
@@ -258,6 +261,7 @@ type CloneColumns = Partial<
     | 'clone_source_archive_sha256'
     | 'clone_source_archive_size_bytes'
     | 'clone_source_manifest_sha256'
+    | 'clone_workspace_id'
   >
 >;
 
@@ -311,6 +315,34 @@ function requestFor(
   > &
     CloneColumns,
 ): RequestMessage {
+  if (row.mode === 'clone' && row.clone_workspace_id) {
+    if (
+      !row.clone_source_vm_name ||
+      !row.clone_source_version_id ||
+      row.emulator_type !== '86box'
+    ) {
+      throw new Error('A tested-state clone requires a Dry Run source');
+    }
+    return {
+      type: 'server.clone_tested_request',
+      payload: {
+        registration: {
+          operationId: row.id,
+          emulatorType: '86box',
+          vmName: row.vm_name,
+          mode: 'copy',
+          repositoryId: row.repository_id,
+          versionId: row.version_id,
+          archiveKey: row.archive_key,
+        },
+        source: {
+          workspaceId: row.clone_workspace_id,
+          vmName: row.clone_source_vm_name,
+          versionId: row.clone_source_version_id,
+        },
+      },
+    };
+  }
   // Before the emulator: a clone of any type is the same command, and reads no machine and no directory.
   if (row.mode === 'clone') return cloneRequestFor(row);
   if (row.emulator_type === 'virtualbox') {
@@ -1361,6 +1393,13 @@ export class RegistrationCoordinator {
 
   // What an agent reports. The agent's identity comes from its connection, and nowhere else.
 
+  async dispatchTestedClone(operationId: string, agentId: string): Promise<void> {
+    const row = await this.rowFor(agentId, operationId);
+    if (row?.state === 'queued' && row.clone_workspace_id) {
+      this.dispatch(requestFor(row), agentId);
+    }
+  }
+
   private dispatch(request: RequestMessage, agentId: string): boolean {
     return this.link.send(agentId, request);
   }
@@ -1392,7 +1431,11 @@ export class RegistrationCoordinator {
     );
     for (const row of active) {
       if (listed.has(row.id)) continue;
-      if (row.state === 'queued' && row.mode === 'clone' && payload.clones !== true) {
+      if (
+        row.state === 'queued' &&
+        row.mode === 'clone' &&
+        (row.clone_workspace_id ? payload.dryRunClone !== true : payload.clones !== true)
+      ) {
         // Replaced by an agent that cannot clone. Nothing was done, and the name is free again.
         await this.markFailed(row.id, 'clone_unavailable');
       } else if (

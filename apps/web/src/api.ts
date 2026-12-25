@@ -461,10 +461,16 @@ export function fetchLocalPackageStatus(id: string, agentId: string, signal: Abo
   );
 }
 
-export function fetchEmulatorPackages(after: string | undefined, signal: AbortSignal) {
-  return requestJson(`${packagesPath}${queryString({ after })}`, packageCatalogResponseSchema, {
-    signal,
-  });
+export function fetchEmulatorPackages(
+  after: string | undefined,
+  signal: AbortSignal,
+  excludeBinding?: string,
+) {
+  return requestJson(
+    `${packagesPath}${queryString({ after, excludeBinding })}`,
+    packageCatalogResponseSchema,
+    { signal },
+  );
 }
 
 export function fetchEmulatorPackage(id: string, signal: AbortSignal) {
@@ -2234,6 +2240,31 @@ export function createWorkspace(
     method: 'POST',
     body: request,
   });
+}
+
+export function startDryRun(
+  vm: VmIdentity,
+  request: import('@emucat/contracts').CreateDryRunRequest,
+): Promise<RemoteSession> {
+  return requestJson(`${relative(adminVmApiPath(vm))}/dry-runs`, remoteSessionSchema, {
+    method: 'POST',
+    body: request,
+  });
+}
+
+export function cloneDryRunWorkspace(
+  workspaceId: string,
+  request: import('@emucat/contracts').CloneDryRunOriginalRequest,
+  tested: boolean,
+): Promise<RemoteSession> {
+  return requestJson(
+    `/admin/workspaces/${workspaceId}/${tested ? 'clone-tested' : 'clone-original'}`,
+    remoteSessionSchema,
+    {
+      method: 'POST',
+      body: request,
+    },
+  );
 }
 
 export function launchWorkspace(workspaceId: string, requestId: string): Promise<VmSession> {

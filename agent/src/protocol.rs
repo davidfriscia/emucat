@@ -93,6 +93,8 @@ pub enum Message {
     AgentRepositoryHealthResult(RepositoryHealthResult),
     #[serde(rename = "server.registration_request")]
     ServerRegistrationRequest(RegistrationRequest),
+    #[serde(rename = "server.clone_tested_request")]
+    ServerCloneTestedRequest(CloneTestedRequest),
     #[serde(rename = "server.registration_cancel")]
     ServerRegistrationCancel(RegistrationCancel),
     #[serde(rename = "server.registration_ack")]
@@ -289,6 +291,21 @@ pub struct RegistrationRequest {
     pub workspace_id: Option<Uuid>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CloneTestedSource {
+    pub workspace_id: Uuid,
+    pub vm_name: VmName,
+    pub version_id: Uuid,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CloneTestedRequest {
+    pub registration: RegistrationRequest,
+    pub source: CloneTestedSource,
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct RawRegistrationRequest {
@@ -414,6 +431,8 @@ pub struct RegistrationSync {
     /// ignores it, and never sends a clone to an agent that does not say it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub clones: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dry_run_clone: Option<bool>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -580,6 +599,7 @@ pub struct RestoreRequest {
 pub enum WorkspacePurpose {
     RemoteVolatile,
     RemoteSnapshot,
+    DryRun,
 }
 
 /// Replacing an existing persistent copy. The agent checks that the copy is the one of
@@ -1010,6 +1030,10 @@ pub struct ManagedVmLaunchRequest {
     pub launch: VmLaunchRequest,
     pub repository_id: Uuid,
     pub package: crate::emulator_package::PackageMetadata,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub volatile_emulator: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dry_run: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1105,6 +1129,10 @@ pub struct VmExecutionStatus {
     pub graceful_stop_available: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub screenshot_available: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub package_placement: Option<crate::managed_package::PackagePlacement>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub package_transport: Option<crate::repository::RepositoryTransport>,
     pub code: Option<String>,
     pub message: Option<String>,
 }
@@ -1122,6 +1150,10 @@ pub struct ExecutionEmulator {
 pub struct ExecutionCapabilities {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub qemu_screenshot: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub volatile_emulator: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dry_run: Option<bool>,
     pub emulators: Vec<ExecutionEmulator>,
     pub modes: Vec<ExecutionMode>,
 }

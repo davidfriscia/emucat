@@ -1,10 +1,19 @@
 use std::fs;
 use std::io::Write;
 use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use emucat_agent::emulator_package::{self as package, MANIFEST_NAME, PackageManifest};
+use emucat_agent::managed_package::{self, Acquisition, PackagePlacement};
+use emucat_agent::protocol::RepositoryConfigSummary;
+use emucat_agent::registration::RepositoryProvider;
+use emucat_agent::repository::{
+    ArchiveRepository, CancelFlag, RepositoryError, RepositoryErrorKind, RepositoryResult,
+};
 use serde::Deserialize;
 use tempfile::tempdir;
+use uuid::Uuid;
 use zip::write::SimpleFileOptions;
 
 #[derive(Deserialize)]
@@ -56,6 +65,119 @@ fn source(root: &Path) {
     fs::write(root.join("86Box.exe"), synthetic_exe()).unwrap();
     fs::write(root.join("roms/example.bin"), b"synthetic firmware").unwrap();
     fs::write(root.join("86box.cfg"), b"not a runtime file").unwrap();
+}
+
+struct InterruptedRepository(AtomicUsize);
+
+impl RepositoryProvider for InterruptedRepository {
+    fn repository_ids(&self) -> Vec<Uuid> {
+        Vec::new()
+    }
+    fn open(&self, _: Uuid) -> RepositoryResult<Arc<dyn ArchiveRepository>> {
+        self.0.fetch_add(1, Ordering::Relaxed);
+        Err(RepositoryError::new(
+            RepositoryErrorKind::Unreachable,
+            "Test transfer interruption",
+        ))
+    }
+    fn summary(&self, _: Uuid) -> Option<RepositoryConfigSummary> {
+        None
+    }
+    fn upload_attempts(&self, _: Uuid) -> u32 {
+        1
+    }
+}
+
+#[tokio::test]
+async fn temporary_policy_does_not_reuse_and_reuse_policy_protects_an_in_use_corrupt_install() {
+    let scratch = tempdir().unwrap();
+    let original = scratch.path().join("source");
+    source(&original);
+    let inventory = package::preview(&original, Some("4.2.1"), &[]).unwrap();
+    let expected = package::build(
+        &original,
+        &inventory,
+        &scratch.path().join("package.zip"),
+        &[],
+    )
+    .unwrap();
+    let state = scratch.path().join("state");
+    let library = state.join("emulator-packages").join("86box");
+    let installed = library.join(&expected.package_id);
+    let payload = installed.join("payload");
+    fs::create_dir_all(payload.join("roms")).unwrap();
+    fs::copy(original.join("86Box.exe"), payload.join("86Box.exe")).unwrap();
+    fs::copy(
+        original.join("roms/example.bin"),
+        payload.join("roms/example.bin"),
+    )
+    .unwrap();
+    fs::write(
+        installed.join(MANIFEST_NAME),
+        inventory.manifest.canonical_bytes().unwrap(),
+    )
+    .unwrap();
+
+    let provider = InterruptedRepository(AtomicUsize::new(0));
+    let cancel = CancelFlag::new();
+    let acquire = |policy, in_use: bool| {
+        managed_package::prepare(
+            &state,
+            &expected,
+            Uuid::nil(),
+            &provider,
+            &cancel,
+            policy,
+            |_| (),
+            move || !in_use,
+        )
+    };
+    let reused = acquire(Acquisition::ReuseOrTemporary(Uuid::new_v4()), true)
+        .await
+        .unwrap();
+    assert_eq!(reused.placement, PackagePlacement::Reused);
+    assert_eq!(reused.payload, fs::canonicalize(&payload).unwrap());
+    assert_eq!(provider.0.load(Ordering::Relaxed), 0);
+
+    let temporary = Uuid::new_v4();
+    let failed = acquire(Acquisition::Volatile(temporary), true)
+        .await
+        .unwrap_err();
+    assert!(failed.contains("Test transfer interruption"));
+    assert!(installed.exists());
+    assert!(
+        !state
+            .join("execution-packages")
+            .join(temporary.to_string())
+            .exists()
+    );
+
+    fs::write(payload.join("roms/example.bin"), b"not verified").unwrap();
+    let refused = acquire(Acquisition::ReuseOrTemporary(Uuid::new_v4()), true)
+        .await
+        .unwrap_err();
+    assert!(refused.contains("Stop sessions using this package"));
+    assert!(installed.exists());
+    assert_eq!(provider.0.load(Ordering::Relaxed), 1);
+
+    let temporary = Uuid::new_v4();
+    let failed = acquire(Acquisition::ReuseOrTemporary(temporary), false)
+        .await
+        .unwrap_err();
+    assert!(failed.contains("Test transfer interruption"));
+    assert!(!installed.exists());
+    assert!(
+        library
+            .join(format!(".damaged-{}", expected.package_id))
+            .exists()
+    );
+    assert!(
+        !state
+            .join("execution-packages")
+            .join(temporary.to_string())
+            .exists()
+    );
+    assert_eq!(provider.0.load(Ordering::Relaxed), 2);
 }
 
 #[test]

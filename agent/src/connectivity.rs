@@ -609,6 +609,7 @@ async fn run_session<F: Future<Output = ()>>(
                             }
                         }
                         message @ (Message::ServerRegistrationRequest(_)
+                        | Message::ServerCloneTestedRequest(_)
                         | Message::ServerRegistrationCancel(_)
                         | Message::ServerRegistrationAck(_)
                         | Message::ServerRepositoryHealthRequest(_)

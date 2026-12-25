@@ -106,6 +106,65 @@ describe('migration runner', () => {
       await expect(migrate(scratch.options, directory)).rejects.toThrow(/changed after/);
     });
 
+    it('upgrades a populated C1c schema without rewriting existing package bindings or clone receipts', async () => {
+      for (const migration of (await loadMigrations()).filter(({ version }) => version < '0045')) {
+        await writeFile(join(directory, `${migration.version}.sql`), migration.sql);
+      }
+      expect((await migrate(scratch.options, directory)).applied.at(-1)).toBe(
+        '0044_managed_86box_execution',
+      );
+      const db = scratch.createPool();
+      try {
+        await db.query(
+          "INSERT INTO repositories (id, name, kind) VALUES (UUID(), 'Fixture repository', 'sftp')",
+        );
+        await db.query(
+          `INSERT INTO emulator_packages
+             (package_id, emulator_version, repository_id, variant, archive_sha256,
+              archive_size_bytes, expanded_size_bytes, file_count, state, verification, verified_at)
+           SELECT REPEAT('a', 64), '4.2.1', id, 'Fixture', REPEAT('b', 64),
+                  100, 200, 2, 'ready', 'verified', UTC_TIMESTAMP(3) FROM repositories`,
+        );
+        await db.query(
+          `INSERT INTO virtual_machines (emulator_type, vm_name, emulator_package_id)
+           VALUES ('86box', 'C1c source', REPEAT('a', 64)), ('86box', 'C1c clone', REPEAT('a', 64))`,
+        );
+        await db.query(
+          `INSERT INTO registration_operations
+             (id, repository_id, request_id, emulator_type, vm_name, mode, state, version_id, archive_key,
+              clone_source_vm_name, clone_source_version_id, clone_source_archive_key,
+              clone_source_archive_sha256, clone_source_archive_size_bytes, emulator_package_id)
+           SELECT UUID(), id, UUID(), '86box', 'C1c clone', 'clone', 'queued', UUID(), 'clone.zip',
+                  'C1c source', UUID(), 'source.zip', REPEAT('c', 64), 42, REPEAT('a', 64)
+           FROM repositories`,
+        );
+        const vms = 'SELECT vm_name, emulator_package_id FROM virtual_machines ORDER BY vm_name';
+        const receipt =
+          'SELECT id, request_id, emulator_package_id, clone_source_version_id FROM registration_operations';
+        const before = await Promise.all([db.query(vms), db.query(receipt)]);
+        expect((await migrate(scratch.options)).applied).toEqual([
+          '0045_native_version_clones',
+          '0046_volatile_emulator_sessions',
+          '0047_native_dry_runs',
+          '0048_dry_run_completion',
+          '0049_tested_workspace_clone',
+          '0050_c1d_session_receipts',
+        ]);
+        const after = await Promise.all([db.query(vms), db.query(receipt)]);
+        expect(after.map(([results]) => results)).toEqual(before.map(([results]) => results));
+        expect(
+          (await db.query('SELECT clone_to_emulator_version FROM registration_operations'))[0],
+        ).toEqual([{ clone_to_emulator_version: 0 }]);
+        await expect(
+          db.query(
+            'UPDATE registration_operations SET emulator_package_id = NULL, clone_to_emulator_version = TRUE',
+          ),
+        ).rejects.toThrow('ck_clone_to_emulator_version');
+      } finally {
+        await db.end();
+      }
+    });
+
     it('refuses to replay 0029 after interrupted DDL and keeps readiness failed', async () => {
       const migrations = await loadMigrations();
       const construction = migrations.find(
@@ -316,6 +375,12 @@ describe('migration runner', () => {
           '0042_emulator_packages',
           '0043_emulator_package_workflow',
           '0044_managed_86box_execution',
+          '0045_native_version_clones',
+          '0046_volatile_emulator_sessions',
+          '0047_native_dry_runs',
+          '0048_dry_run_completion',
+          '0049_tested_workspace_clone',
+          '0050_c1d_session_receipts',
         ]);
         expect(await vmSnapshot()).toEqual(before);
         const [identity] = await db.query(
@@ -390,6 +455,12 @@ describe('migration runner', () => {
           '0042_emulator_packages',
           '0043_emulator_package_workflow',
           '0044_managed_86box_execution',
+          '0045_native_version_clones',
+          '0046_volatile_emulator_sessions',
+          '0047_native_dry_runs',
+          '0048_dry_run_completion',
+          '0049_tested_workspace_clone',
+          '0050_c1d_session_receipts',
         ]);
         expect(await snapshot()).toEqual(before);
         await db.execute('DELETE FROM browser_reference_bindings WHERE vm_name = ?', [
@@ -516,6 +587,12 @@ describe('migration runner', () => {
           '0042_emulator_packages',
           '0043_emulator_package_workflow',
           '0044_managed_86box_execution',
+          '0045_native_version_clones',
+          '0046_volatile_emulator_sessions',
+          '0047_native_dry_runs',
+          '0048_dry_run_completion',
+          '0049_tested_workspace_clone',
+          '0050_c1d_session_receipts',
         ]);
         expect(await snapshot()).toEqual(before);
         const [[legacyNvram]] = await db.query<RowDataPacket[]>(

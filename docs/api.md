@@ -479,6 +479,31 @@ registration routes' (`GET /admin/registrations/:operationId`, whose `cloneSourc
 committed with its master, and ends `succeeded`; the source is never changed. While a clone runs, its source version
 cannot be deleted (`snapshot_in_use`) or removed by a remaster (`version_in_use`).
 
+With the Emulator Library enabled, a managed 86Box VM can also send `targetPackageId` with the
+clone request ([0083](decisions/0083-native-86box-version-clones.md)). It must differ from the
+source binding and name a ready, verified package accessible to a paired Windows x64 Agent.
+`GET /admin/emulator-packages?excludeBinding=<package-id>` returns paginated targets matching
+these conditions. The server validates them again when it reserves the clone. A retry must
+repeat its target Package ID. This creates a private, independently bound VM with the selected
+archive and copied display name and description; it does not launch it or acquire the package.
+Without `targetPackageId`, a managed clone continues to inherit its original binding.
+
+For a normal managed 86Box Start, `POST /admin/sessions` and
+`POST /admin/vms/:emulatorType/:vmName/workspaces` accept optional
+`emulatorExecution: "persistent" | "volatile"`. Omission means persistent. Volatile requires
+a capable managed Windows Agent and still uses that VM's bound package. The request cannot
+change the binding, select another package, or change how the VM workspace is saved.
+
+For a compatibility test, `POST /admin/vms/86box/:vmName/dry-runs` accepts
+`{ agentId, versionId, requestId, targetPackageId }`. It uses a volatile working copy with its
+own workspace identity and the selected, authorized package only. Follow it at
+`GET /admin/workspaces/:workspaceId`; the response includes the original and tested package
+identities, source archive checksum and acquisition receipt. After a confirmed stop, use
+`POST /admin/workspaces/:workspaceId/discard`, `/clone-original` or `/clone-tested`.
+The clone actions accept `{ vmName, requestId }`, return the durable workspace with status `202`
+and keep the copy if publication fails. A failed clone may be retried as a new explicit attempt.
+Ordinary snapshot, restore and launch requests cannot override these protections.
+
 ### Remasters
 
 [Decision 0048](decisions/0048-master-and-snapshot-lifecycle.md). Shapes are in [`remaster.ts`](../packages/contracts/src/remaster.ts) and [`version-details.ts`](../packages/contracts/src/version-details.ts).

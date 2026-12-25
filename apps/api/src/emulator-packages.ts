@@ -14,6 +14,7 @@ import {
 } from '@emucat/contracts';
 import type { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { ApiError } from './errors.js';
+import { bindablePackageRepository } from './managed-86box.js';
 
 type Executor = Pool | PoolConnection;
 type State = PackageCatalogItem['state'] | 'reserved';
@@ -177,11 +178,14 @@ export class EmulatorPackages {
     };
   }
 
-  async list(after?: string) {
+  async list(after?: string, excludeBinding?: string) {
+    const eligible = excludeBinding
+      ? `p.package_id <> ? AND p.state = 'ready' AND p.verification = 'verified'
+         AND ${bindablePackageRepository}`
+      : "p.state IN ('ready', 'deleting')";
     const [rows] = await this.pool.execute<PackageRow[]>(
-      `${packages} WHERE p.state IN ('ready', 'deleting') AND p.package_id > ?
-       ORDER BY p.package_id LIMIT 51`,
-      [after ?? ''],
+      `${packages} WHERE p.package_id > ? AND ${eligible} ORDER BY p.package_id LIMIT 51`,
+      excludeBinding ? [after ?? '', excludeBinding] : [after ?? ''],
     );
     return {
       packages: rows.slice(0, 50).map(catalogItem),
@@ -319,7 +323,11 @@ export class EmulatorPackages {
       'SELECT 1 FROM registration_operations WHERE emulator_package_id = ? AND active_marker = 1 LIMIT 1 LOCK IN SHARE MODE',
       [packageId],
     );
-    if (vms.length || registrations.length)
+    const [tests] = await connection.execute<RowDataPacket[]>(
+      'SELECT 1 FROM vm_workspaces WHERE dry_run_package_id = ? AND active_marker = 1 LIMIT 1 LOCK IN SHARE MODE',
+      [packageId],
+    );
+    if (vms.length || registrations.length || tests.length)
       throw conflict('This package is required by a VM or pending registration.');
   }
 

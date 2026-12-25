@@ -190,7 +190,7 @@ export const restoreRequestPayloadSchema = z.strictObject({
    * What the working copy is for, recorded with it so that the agent can refuse to run or snapshot it in
    * another way. Absent for Milestone 7 working copies, which are `manual`. See decision 0040.
    */
-  workspacePurpose: z.enum(['remote_volatile', 'remote_snapshot']).optional(),
+  workspacePurpose: z.enum(['remote_volatile', 'remote_snapshot', 'dry_run']).optional(),
   /**
    * Replace the persistent local copy, which must exist. The agent checks that it is the copy of
    * `expectedVersionId` and, unless `discardLocalChanges`, that it is unchanged, before anything else;

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { emulatorTypeSchema } from './emulator.js';
+import { packageDigestSchema } from './emulator-package.js';
 import { sha256HexSchema, timestampSchema, vmVersionKindSchema } from './version.js';
 import { vmNameSchema } from './vm-name.js';
 
@@ -23,6 +24,8 @@ export const cloneVmRequestSchema = z.strictObject({
   vmName: vmNameSchema,
   /** Chosen by the browser, so that a repeated request finds the clone it already started. */
   requestId: z.uuid(),
+  /** Explicit cross-version clone. Omission preserves the source VM's binding. */
+  targetPackageId: packageDigestSchema.optional(),
 });
 export type CloneVmRequest = z.infer<typeof cloneVmRequestSchema>;
 

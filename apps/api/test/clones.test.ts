@@ -11,6 +11,7 @@ import {
   adminVmDetailSchema,
   archiveObjectKey,
   cloneOptionsResponseSchema,
+  packageCatalogResponseSchema,
   registrationOperationSchema,
   type RegistrationOperation,
 } from '@emucat/contracts';
@@ -150,6 +151,185 @@ async function insertSnapshot(w: ServerWorld, parentId: string, title: string | 
   );
   return id;
 }
+
+describe('cloning a managed 86Box VM to a different package', () => {
+  const source = { emulatorType: '86box' as const, vmName: 'Test PC' };
+  const originalPackage = 'a'.repeat(64);
+  const targetPackageId = 'b'.repeat(64);
+  const failedPackage = 'c'.repeat(64);
+
+  async function setup(config = '[Hard disks]\nhdd_01_fn = disks\\test.img\n') {
+    const w = await serverWorld({ overrides: { emulatorLibraryEnabled: true } });
+    await insertVm(w.context.pool, source);
+    for (const [packageId, variant, verification] of [
+      [originalPackage, 'Original', 'verified'],
+      [targetPackageId, 'Other build', 'verified'],
+      [failedPackage, 'Failed inspection', 'failed'],
+    ] as const) {
+      await w.context.pool.execute(
+        `INSERT INTO emulator_packages
+           (package_id, emulator_version, repository_id, variant, archive_sha256,
+            archive_size_bytes, expanded_size_bytes, file_count, state, verification, verified_at)
+         VALUES (?, '4.2.1', ?, ?, ?, 100, 200, 2, 'ready', ?, UTC_TIMESTAMP(3))`,
+        [packageId, w.repository.id, variant, 'd'.repeat(64), verification],
+      );
+    }
+    await w.context.pool.execute(
+      `UPDATE virtual_machines SET emulator_package_id = ?, display_name = 'A test PC',
+       description = 'A descriptive note' WHERE emulator_type = '86box' AND vm_name = ?`,
+      [originalPackage, source.vmName],
+    );
+    await insertMedia(w.context, source, { isMain: true });
+    const files = {
+      '86box.cfg': Buffer.from(config),
+      'disks/test.img': Buffer.from('master disk bytes'),
+      'nvr/test.nvr': Buffer.from('master NVRAM'),
+    };
+    const master = await w.insertVersion(vmZip('86box', source.vmName, files).zip, { vm: source });
+    const snapshot = await w.insertVersion(
+      vmZip('86box', source.vmName, {
+        ...files,
+        'disks/test.img': Buffer.from('snapshot disk bytes'),
+      }).zip,
+      { vm: source, kind: 'snapshot', parentVersionId: master.id, snapshotName: 'TestPC_20261225' },
+    );
+    const request = (versionId: string, vmName: string, fields: object) =>
+      cloneRequest(w, versionId, vmName, fields, source.vmName, source.emulatorType);
+    return { w, master, snapshot, request };
+  }
+
+  it('publishes only the selected archive with a new identity and the selected exact package', async () => {
+    const { w, master, snapshot, request } = await setup();
+    const filtered = await w.admin.get(
+      `/admin/emulator-packages?excludeBinding=${originalPackage}`,
+    );
+    expect(
+      packageCatalogResponseSchema.parse(filtered.json()).packages.map((pkg) => pkg.packageId),
+    ).toEqual([targetPackageId]);
+
+    for (const [sourceVersion, name, disk] of [
+      [master, 'Master clone', 'master disk bytes'],
+      [snapshot, 'Snapshot clone', 'snapshot disk bytes'],
+    ] as const) {
+      const original = await readFile(join(w.sftp.root, sourceVersion.key));
+      const record = { targetPackageId, requestId: randomUUID() };
+      const result = await request(sourceVersion.id, name, record);
+      expect(result.statusCode, result.body).toBe(202);
+      const operation = registrationOperationSchema.parse(result.json());
+      expect(operation.archiveKey).not.toBe(sourceVersion.key);
+      expect(operation.versionId).not.toBe(sourceVersion.id);
+      const replay = await request(sourceVersion.id, name, record);
+      expect(replay.statusCode, replay.body).toBe(202);
+      expect(replay.json().id).toBe(operation.id);
+      expect(
+        await errorCode(await request(sourceVersion.id, name, { requestId: record.requestId })),
+      ).toBe('request_id_reused');
+      const done = await finished(w, operation.id);
+      expect(done.state, JSON.stringify(done.error)).toBe('succeeded');
+      const bytes = await readFile(join(w.sftp.root, operation.archiveKey));
+      const archive = {
+        sizeBytes: bytes.length,
+        read: async (offset: number, length: number) => bytes.subarray(offset, offset + length),
+      };
+      const inspected = await inspectZip(archive, {
+        emulatorType: '86box',
+        vmName: name,
+        manifestSha256: done.archive?.manifestSha256 ?? null,
+      });
+      const entry = inspected.entries.find((item) => item.name === 'disks/test.img')!;
+      expect((await readSmallEntry(archive, entry, 1024)).toString()).toBe(disk);
+      expect(await readFile(join(w.sftp.root, sourceVersion.key))).toEqual(original);
+      const vm = adminVmDetailSchema.parse(
+        (await w.admin.get(`/admin/vms/86box/${encodeURIComponent(name)}`)).json(),
+      );
+      expect(vm).toMatchObject({
+        displayName: 'A test PC',
+        description: 'A descriptive note',
+        visibility: 'private',
+        mediaCount: 0,
+        versionCount: 1,
+        clonedFrom: { sourceVmName: source.vmName, sourceVersionId: sourceVersion.id },
+      });
+      expect(
+        await rows(w, 'SELECT emulator_package_id FROM virtual_machines WHERE vm_name = ?', [name]),
+      ).toEqual([{ emulator_package_id: targetPackageId }]);
+      await expect(
+        w.context.pool.execute(
+          'UPDATE virtual_machines SET emulator_package_id = ? WHERE vm_name = ?',
+          [originalPackage, name],
+        ),
+      ).rejects.toThrow('binding is immutable');
+    }
+    expect(
+      await rows(w, 'SELECT emulator_package_id FROM virtual_machines WHERE vm_name = ?', [
+        source.vmName,
+      ]),
+    ).toEqual([{ emulator_package_id: originalPackage }]);
+    const ordinary = await request(master.id, 'Ordinary managed clone', {});
+    expect(ordinary.statusCode, ordinary.body).toBe(202);
+    expect(await finished(w, registrationOperationSchema.parse(ordinary.json()).id)).toMatchObject({
+      state: 'succeeded',
+    });
+    expect(
+      await rows(
+        w,
+        "SELECT emulator_package_id, display_name, description FROM virtual_machines WHERE vm_name = 'Ordinary managed clone'",
+      ),
+    ).toEqual([{ emulator_package_id: originalPackage, display_name: null, description: null }]);
+  });
+
+  it('rejects unavailable or identical packages and unsafe external disk references', async () => {
+    const { w, master, request } = await setup('[Hard disks]\nhdd_01_fn = C:outside.img\n');
+    expect(
+      await errorCode(
+        await request(master.id, 'Same package', { targetPackageId: originalPackage }),
+      ),
+    ).toBe('clone_target_package_unchanged');
+    expect(
+      await errorCode(
+        await request(master.id, 'Invalid package', { targetPackageId: failedPackage }),
+      ),
+    ).toBe('emulator_package_unavailable');
+    const result = await request(master.id, 'External attachment', { targetPackageId });
+    expect(result.statusCode, result.body).toBe(202);
+    const operation = registrationOperationSchema.parse(result.json());
+    expect(await finished(w, operation.id)).toMatchObject({
+      state: 'failed',
+      error: { code: 'source_archive_invalid', message: expect.stringContaining('relative paths') },
+    });
+    expect(
+      await rows(w, "SELECT 1 FROM virtual_machines WHERE vm_name = 'External attachment'"),
+    ).toEqual([]);
+  });
+
+  it('reserves the exact target package before publishing any clone bytes', async () => {
+    const { w, master, request } = await setup();
+    const release = w.sftp.holdReads();
+    let operation: RegistrationOperation;
+    const deleteTarget = () =>
+      w.admin.request({
+        method: 'POST',
+        url: '/admin/emulator-package-operations',
+        payload: {
+          requestId: randomUUID(),
+          kind: 'delete',
+          agentId: w.paired.agentId,
+          packageId: targetPackageId,
+        },
+      });
+    try {
+      const result = await request(master.id, 'Reserved clone', { targetPackageId });
+      expect(result.statusCode, result.body).toBe(202);
+      operation = registrationOperationSchema.parse(result.json());
+      await waitFor(() => w.sftp.heldReads() > 0, 'source archive download is held');
+      expect(await errorCode(await deleteTarget())).toBe('emulator_package_conflict');
+    } finally {
+      release();
+    }
+    expect(await finished(w, operation.id)).toMatchObject({ state: 'succeeded' });
+    expect(await errorCode(await deleteTarget())).toBe('emulator_package_conflict');
+  });
+});
 
 describe('cloning a version on the server', () => {
   it('clones the master into a new, private, independent VM with its own archive, with no agent', async () => {

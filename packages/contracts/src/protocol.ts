@@ -44,6 +44,7 @@ import {
   registrationResultPayloadSchema,
   registrationRetryCleanupPayloadSchema,
   registrationSyncPayloadSchema,
+  cloneTestedRequestPayloadSchema,
   repositoryHealthRequestPayloadSchema,
   repositoryHealthResultPayloadSchema,
   virtualBoxRegistrationRequestPayloadSchema,
@@ -283,6 +284,10 @@ export const serverMessageSchema = z.discriminatedUnion('type', [
   envelopeSchema.extend({
     type: z.literal('server.registration_request'),
     payload: registrationRequestPayloadSchema,
+  }),
+  envelopeSchema.extend({
+    type: z.literal('server.clone_tested_request'),
+    payload: cloneTestedRequestPayloadSchema,
   }),
   envelopeSchema.extend({
     type: z.literal('server.registration_cancel'),

@@ -34,6 +34,10 @@ import { ApiError } from '../errors.js';
 import type { BrowserDependencies } from './browser.js';
 
 const operation = z.object({ id: z.uuid() });
+const catalogQuery = z.strictObject({
+  after: packageDigestSchema.optional(),
+  excludeBinding: packageDigestSchema.optional(),
+});
 
 export function registerEmulatorPackageRoutes(
   parent: FastifyInstance,
@@ -75,11 +79,10 @@ export function registerEmulatorPackageRoutes(
       api.addHook('onRequest', requireSession(dependencies));
       api.addHook('onRequest', requireAdmin);
 
-      api.get(
-        '/emulator-packages',
-        { schema: { querystring: z.strictObject({ after: packageDigestSchema.optional() }) } },
-        async (request) => catalog.list((request.query as { after?: string }).after),
-      );
+      api.get('/emulator-packages', { schema: { querystring: catalogQuery } }, async (request) => {
+        const { after, excludeBinding } = request.query as z.infer<typeof catalogQuery>;
+        return catalog.list(after, excludeBinding);
+      });
       api.get(
         '/emulator-packages/:id',
         { schema: { params: z.object({ id: packageDigestSchema }) } },

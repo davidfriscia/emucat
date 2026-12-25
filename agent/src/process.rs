@@ -15,6 +15,13 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+#[cfg(windows)]
+#[path = "process/compatibility_scope.rs"]
+pub(crate) mod compatibility_scope;
+#[cfg(windows)]
+#[path = "process/managed_job.rs"]
+mod managed_job;
+
 /// Who a process is: unique on one machine for as long as it runs, and never shared by a later process.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -66,6 +73,12 @@ pub struct SpawnRequest {
 }
 
 pub use crate::qmp::QmpChannel;
+#[cfg(all(windows, test))]
+pub(crate) use platform::spawn_scoped_managed;
+pub(crate) use platform::{
+    ManagedJob, cleanup_dry_run, managed_boot_marker, managed_uptime, reopen_managed_job,
+    spawn_dry_run, spawn_managed_job,
+};
 pub use platform::{
     ProcessHandle, close_windows, managed_window_ready, reattach, spawn, spawn_managed,
 };
@@ -98,17 +111,20 @@ fn same_image(left: &Path, right: &Path) -> bool {
 
 #[cfg(windows)]
 mod platform {
+    use std::ffi::OsString;
     use std::io;
     use std::os::windows::io::IntoRawHandle;
     use std::os::windows::process::CommandExt;
     use std::path::{Path, PathBuf};
     use std::process::{Command, Stdio};
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
 
     use windows_sys::Win32::Foundation::{
         CloseHandle, ERROR_INVALID_PARAMETER, FILETIME, HANDLE, HWND, LPARAM, WAIT_OBJECT_0,
         WAIT_TIMEOUT,
     };
+    use windows_sys::Win32::System::JobObjects::IsProcessInJob;
+    use windows_sys::Win32::System::SystemInformation::GetTickCount64;
     use windows_sys::Win32::System::Threading::{
         CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW, GetExitCodeProcess, GetProcessTimes,
         OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
@@ -119,6 +135,7 @@ mod platform {
         WM_CLOSE,
     };
 
+    pub(crate) use super::managed_job::Job as ManagedJob;
     use super::{
         ProcessError, ProcessIdentity, QmpChannel, Reattached, SpawnRequest, WaitOutcome,
         same_image,
@@ -129,6 +146,7 @@ mod platform {
     pub struct ProcessHandle {
         handle: HANDLE,
         identity: ProcessIdentity,
+        job: Option<ManagedJob>,
     }
 
     // A process handle can be used from any thread, and every call made on it here is thread safe.
@@ -178,6 +196,7 @@ mod platform {
                     creation_time: 0,
                     image: PathBuf::new(),
                 },
+                job: None,
             };
             this.identity.creation_time = creation_time(handle)?;
             this.identity.image = image_path(handle)?;
@@ -190,9 +209,19 @@ mod platform {
 
         /// Waits at most `timeout` for the process to end.
         pub fn wait(&self, timeout: Duration) -> io::Result<WaitOutcome> {
+            let start = Instant::now();
             let millis = u32::try_from(timeout.as_millis()).unwrap_or(u32::MAX - 1);
             match unsafe { WaitForSingleObject(self.handle, millis) } {
                 WAIT_OBJECT_0 => {
+                    if let Some(job) = &self.job {
+                        while !job.is_empty()? {
+                            let remaining = timeout.saturating_sub(start.elapsed());
+                            if remaining.is_zero() {
+                                return Ok(WaitOutcome::Running);
+                            }
+                            std::thread::sleep(remaining.min(Duration::from_millis(50)));
+                        }
+                    }
                     let mut code = 0u32;
                     if unsafe { GetExitCodeProcess(self.handle, &mut code) } == 0 {
                         return Err(io::Error::last_os_error());
@@ -213,6 +242,9 @@ mod platform {
 
         /// Ends the process at once. Through this handle, so it can only ever be this process.
         pub fn terminate(&self, exit_code: u32) -> io::Result<()> {
+            if let Some(job) = &self.job {
+                return job.terminate(exit_code);
+            }
             if unsafe { TerminateProcess(self.handle, exit_code) } == 0 {
                 let error = io::Error::last_os_error();
                 // Access is denied to a process that has already exited.
@@ -222,6 +254,20 @@ mod platform {
                 return Err(error);
             }
             Ok(())
+        }
+
+        pub(crate) fn attach_job(mut self, job: ManagedJob) -> io::Result<Self> {
+            let mut member = 0;
+            if unsafe { IsProcessInJob(self.handle, job.handle(), &mut member) } == 0 {
+                return Err(io::Error::last_os_error());
+            }
+            if member == 0 {
+                return Err(io::Error::other(
+                    "Recorded emulator is not in its Windows Job",
+                ));
+            }
+            self.job = Some(job);
+            Ok(self)
         }
     }
 
@@ -237,6 +283,87 @@ mod platform {
         request: &SpawnRequest,
     ) -> Result<(ProcessHandle, Option<QmpChannel>), ProcessError> {
         spawn_inner(request, true)
+    }
+
+    pub(crate) fn spawn_managed_job(
+        request: &SpawnRequest,
+        id: uuid::Uuid,
+    ) -> Result<(ProcessHandle, Option<QmpChannel>), ProcessError> {
+        spawn_scoped_managed(request, id, None)
+    }
+
+    pub(crate) fn spawn_scoped_managed(
+        request: &SpawnRequest,
+        id: uuid::Uuid,
+        scope: Option<&super::compatibility_scope::Scope>,
+    ) -> Result<(ProcessHandle, Option<QmpChannel>), ProcessError> {
+        let system = managed_search_path()?;
+        let (mut primary, job) = super::managed_job::spawn(
+            request,
+            id,
+            &system,
+            QT_OVERRIDES,
+            scope,
+            ProcessHandle::from_raw,
+        )
+        .map_err(ProcessError::Spawn)?;
+        primary.job = Some(job);
+        Ok((primary, None))
+    }
+
+    pub(crate) fn spawn_dry_run(
+        request: &SpawnRequest,
+        job_id: uuid::Uuid,
+        profile_id: uuid::Uuid,
+        payload: &Path,
+    ) -> Result<(ProcessHandle, Option<QmpChannel>), ProcessError> {
+        let scope =
+            super::compatibility_scope::Scope::create(profile_id, &request.working_dir, payload)
+                .map_err(ProcessError::Spawn)?;
+        spawn_scoped_managed(request, job_id, Some(&scope))
+    }
+
+    pub(crate) fn cleanup_dry_run(id: uuid::Uuid, payload: Option<&Path>) -> io::Result<()> {
+        super::compatibility_scope::cleanup(id, payload)
+    }
+
+    pub(crate) fn reopen_managed_job(id: uuid::Uuid) -> io::Result<Option<ManagedJob>> {
+        ManagedJob::reopen(id)
+    }
+
+    pub(crate) fn managed_uptime() -> Option<u64> {
+        Some(unsafe { GetTickCount64() })
+    }
+
+    pub(crate) fn managed_boot_marker() -> Option<String> {
+        use crate::virtualbox::{CommandRunner, ProcessRunner};
+        use std::ffi::OsStr;
+        use std::sync::OnceLock;
+        static BOOT: OnceLock<Option<String>> = OnceLock::new();
+        BOOT.get_or_init(|| {
+            let system = PathBuf::from(std::env::var_os("SystemRoot")?);
+            if !system.is_absolute() {
+                return None;
+            }
+            let runner = ProcessRunner {
+                program: system.join(r"System32\WindowsPowerShell\v1.0\powershell.exe"),
+                max_output_bytes: 128,
+            };
+            let arguments = [
+                "-NoLogo",
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                "$ErrorActionPreference='Stop'; \
+                 $event=Get-WinEvent -FilterHashtable @{LogName='System';ProviderName='Microsoft-Windows-Kernel-General';Id=12} -MaxEvents 1; \
+                 '{0}/{1}' -f $event.RecordId,$event.TimeCreated.ToFileTimeUtc()",
+            ];
+            let output = runner.run(&arguments.map(OsStr::new), Duration::from_secs(3)).ok()?;
+            let observed = output.stdout.trim();
+            let (record, time) = observed.split_once('/')?;
+            (output.success && record.parse::<u64>().ok()? > 0 && time.parse::<u64>().ok()? > 0)
+                .then(|| observed.to_owned())
+        }).clone()
     }
 
     fn vm_window(
@@ -507,30 +634,35 @@ mod platform {
             tracing::debug!(%uuid, "No uniquely identified VirtualBox GUI to activate");
         }
     }
+    const QT_OVERRIDES: &[&str] = &[
+        "QT_PLUGIN_PATH",
+        "QT_QPA_PLATFORM_PLUGIN_PATH",
+        "QT_QPA_PLATFORMTHEME",
+        "QT_QPA_PLATFORM",
+        "QT_STYLE_OVERRIDE",
+    ];
+
+    fn managed_search_path() -> Result<OsString, ProcessError> {
+        let system = std::env::var_os("SystemRoot")
+            .map(std::path::PathBuf::from)
+            .filter(|root| root.is_absolute())
+            .ok_or_else(|| {
+                ProcessError::Spawn(std::io::Error::other(
+                    "Windows system directory is unavailable",
+                ))
+            })?;
+        std::env::join_paths([system.join("System32"), system])
+            .map_err(|e| ProcessError::Spawn(std::io::Error::other(e)))
+    }
+
     fn spawn_inner(
         request: &SpawnRequest,
         managed: bool,
     ) -> Result<(ProcessHandle, Option<QmpChannel>), ProcessError> {
         let mut command = Command::new(&request.program);
         if managed {
-            let system = std::env::var_os("SystemRoot")
-                .map(std::path::PathBuf::from)
-                .filter(|root| root.is_absolute())
-                .ok_or_else(|| {
-                    ProcessError::Spawn(std::io::Error::other(
-                        "Windows system directory is unavailable",
-                    ))
-                })?;
-            let paths = std::env::join_paths([system.join("System32"), system])
-                .map_err(|e| ProcessError::Spawn(std::io::Error::other(e)))?;
-            command.env("PATH", paths);
-            for variable in [
-                "QT_PLUGIN_PATH",
-                "QT_QPA_PLATFORM_PLUGIN_PATH",
-                "QT_QPA_PLATFORMTHEME",
-                "QT_QPA_PLATFORM",
-                "QT_STYLE_OVERRIDE",
-            ] {
+            command.env("PATH", managed_search_path()?);
+            for variable in QT_OVERRIDES {
                 command.env_remove(variable);
             }
         }
@@ -573,6 +705,11 @@ mod platform {
             } else {
                 Reattached::Unknown(format!("Cannot open process {}: {error}", identity.pid))
             };
+        }
+        // An exited process can still be named by a live handle, but its image may no longer be readable.
+        if unsafe { WaitForSingleObject(handle, 0) } == WAIT_OBJECT_0 {
+            unsafe { CloseHandle(handle) };
+            return Reattached::Gone;
         }
         let opened = match ProcessHandle::from_raw(handle, identity.pid) {
             Ok(opened) => opened,
@@ -634,9 +771,21 @@ mod platform {
 #[cfg(not(windows))]
 mod platform {
     use std::io;
+    use std::path::Path;
     use std::time::Duration;
 
     use super::{ProcessError, ProcessIdentity, QmpChannel, Reattached, SpawnRequest, WaitOutcome};
+
+    #[derive(Debug)]
+    pub(crate) struct ManagedJob;
+    impl ManagedJob {
+        pub(crate) fn is_empty(&self) -> io::Result<bool> {
+            Err(io::ErrorKind::Unsupported.into())
+        }
+        pub(crate) fn terminate(&self, _code: u32) -> io::Result<()> {
+            Err(io::ErrorKind::Unsupported.into())
+        }
+    }
 
     #[derive(Debug)]
     pub struct ProcessHandle {
@@ -656,6 +805,9 @@ mod platform {
         pub fn terminate(&self, _exit_code: u32) -> io::Result<()> {
             Err(io::Error::from(io::ErrorKind::Unsupported))
         }
+        pub(crate) fn attach_job(self, _job: ManagedJob) -> io::Result<Self> {
+            Err(io::ErrorKind::Unsupported.into())
+        }
     }
 
     pub fn spawn(
@@ -668,6 +820,33 @@ mod platform {
         request: &SpawnRequest,
     ) -> Result<(ProcessHandle, Option<QmpChannel>), ProcessError> {
         spawn(request)
+    }
+    pub(crate) fn spawn_managed_job(
+        _request: &SpawnRequest,
+        _id: uuid::Uuid,
+    ) -> Result<(ProcessHandle, Option<QmpChannel>), ProcessError> {
+        Err(ProcessError::Unsupported)
+    }
+    pub(crate) fn spawn_dry_run(
+        _request: &SpawnRequest,
+        _job_id: uuid::Uuid,
+        _profile_id: uuid::Uuid,
+        _payload: &Path,
+    ) -> Result<(ProcessHandle, Option<QmpChannel>), ProcessError> {
+        Err(ProcessError::Unsupported)
+    }
+    pub(crate) fn cleanup_dry_run(_id: uuid::Uuid, _payload: Option<&Path>) -> io::Result<()> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
+    pub(crate) fn reopen_managed_job(_id: uuid::Uuid) -> io::Result<Option<ManagedJob>> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
+    pub(crate) fn managed_uptime() -> Option<u64> {
+        None
+    }
+
+    pub(crate) fn managed_boot_marker() -> Option<String> {
+        None
     }
     pub fn managed_window_ready(_process: &ProcessHandle, _vm_name: &str) -> bool {
         false
@@ -713,5 +892,75 @@ mod tests {
             Path::new(r"C:\Emu\86Box.exe"),
             Path::new(r"C:\Other\86Box.exe")
         ));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn volatile_job_survives_agent_handle_loss_and_waits_for_descendants() {
+        use super::{Reattached, SpawnRequest, WaitOutcome, reopen_managed_job, spawn_managed_job};
+        use std::path::PathBuf;
+        use std::time::{Duration, Instant};
+        let temp = tempfile::tempdir().unwrap();
+        let parent = temp.path().join("parent script.ps1");
+        let child = temp.path().join("child script.ps1");
+        std::fs::write(
+            &parent,
+            "$arg = '-NoProfile -File \"' + (Join-Path $PSScriptRoot 'child script.ps1') + '\"'\n\
+             Start-Process powershell.exe -ArgumentList $arg -WindowStyle Hidden | Out-Null\n\
+             while (-not (Test-Path (Join-Path $PSScriptRoot 'parent-exit'))) { Start-Sleep -Milliseconds 25 }",
+        )
+        .unwrap();
+        std::fs::write(
+            &child,
+            "Set-Content -LiteralPath (Join-Path $PSScriptRoot 'child-ready') -Value $PID\n\
+             while (-not (Test-Path (Join-Path $PSScriptRoot 'child-exit'))) { Start-Sleep -Milliseconds 25 }",
+        )
+        .unwrap();
+        let powershell = PathBuf::from(std::env::var_os("SystemRoot").unwrap())
+            .join(r"System32\WindowsPowerShell\v1.0\powershell.exe");
+        let id = uuid::Uuid::new_v4();
+        let (root, _) = spawn_managed_job(
+            &SpawnRequest {
+                program: powershell,
+                args: vec!["-NoProfile".into(), "-File".into(), parent.into_os_string()],
+                working_dir: temp.path().to_owned(),
+                qmp_stdio: false,
+            },
+            id,
+        )
+        .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !temp.path().join("child-ready").is_file() {
+            assert!(Instant::now() < deadline, "The descendant did not start");
+            assert_eq!(root.poll().unwrap(), WaitOutcome::Running);
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let identity = root.identity().clone();
+        drop(root);
+        let recovered_job = reopen_managed_job(id)
+            .unwrap()
+            .expect("Job held by the live emulator");
+        let Reattached::Running(root) = super::reattach(&identity) else {
+            panic!("Emulator did not survive loss of the original Agent handles");
+        };
+        let root = root.attach_job(recovered_job).unwrap();
+        std::fs::write(temp.path().join("parent-exit"), "").unwrap();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            if matches!(super::reattach(&identity), Reattached::Gone) {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "The parent emulator did not exit"
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert_eq!(root.poll().unwrap(), WaitOutcome::Running);
+        root.terminate(1).unwrap();
+        assert_eq!(
+            root.wait(Duration::from_secs(10)).unwrap(),
+            WaitOutcome::Exited(0)
+        );
     }
 }

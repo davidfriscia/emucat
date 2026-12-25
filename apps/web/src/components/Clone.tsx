@@ -7,16 +7,25 @@ import {
   validateVmName,
   vmNameKey,
   type RegistrationOperation,
+  type RemoteSession,
   type VersionNode,
   type VmCloneProvenance,
   type VmIdentity,
 } from '@emucat/contracts';
 import { useCallback, useId, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
-import { cloneVm, fetchCloneOptions, fetchRegistration } from '../api';
+import {
+  cloneDryRunWorkspace,
+  cloneVm,
+  fetchCloneOptions,
+  fetchExecutionOptions,
+  fetchRegistration,
+  startDryRun,
+} from '../api';
 import { useAsync } from '../useAsync';
 import { usePolledData } from '../usePolledData';
 import { formatBytes, formatTime } from './Agents';
+import { Box86PackagePicker } from './Box86Package';
 import { useModalDialog } from './Gallery';
 import { versionLabel } from './Snapshots';
 import { FormError, LoadingState } from './States';
@@ -31,6 +40,249 @@ import { NAME_ERROR_TEXT } from './VirtualBox';
  */
 
 const ACTIVE_POLL_MS = 1_500;
+
+export function DryRunCloneCompletion({
+  workspace,
+  onChange,
+}: {
+  workspace: RemoteSession;
+  onChange: () => void;
+}) {
+  const [selection, setSelection] = useState<'original' | 'tested' | null>(null);
+  const [name, setName] = useState(workspace.dryRun?.cloneName ?? '');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const [requestId, setRequestId] = useState<string>();
+  const id = useId();
+  if (!selection) {
+    return (
+      <>
+        <button
+          type="button"
+          className="btn btn-sm btn-primary"
+          onClick={() => setSelection('original')}
+        >
+          Clone Original to Version…
+        </button>
+        {workspace.session && (
+          <button
+            type="button"
+            className="btn btn-sm btn-primary"
+            onClick={() => setSelection('tested')}
+          >
+            Clone Tested VM to Version…
+          </button>
+        )}
+      </>
+    );
+  }
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!validateVmName(name.trim()).ok || busy) return;
+    const request = requestId ?? crypto.randomUUID();
+    setRequestId(request);
+    setError(null);
+    setBusy(true);
+    try {
+      await cloneDryRunWorkspace(
+        workspace.id,
+        { vmName: name.trim(), requestId: request },
+        selection === 'tested',
+      );
+      setRequestId(undefined);
+      setSelection(null);
+      onChange();
+    } catch (failure) {
+      setError(failure);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <form className="mb-2" onSubmit={(event) => void submit(event)}>
+      <label htmlFor={id} className="form-label">
+        New VM name
+      </label>
+      <input
+        id={id}
+        className="form-control"
+        maxLength={64}
+        value={name}
+        required
+        onChange={(event) => {
+          setName(event.target.value);
+          setRequestId(undefined);
+        }}
+      />
+      <p className="form-text">
+        {selection === 'tested'
+          ? 'Publishes the stopped test copy, including its guest and hardware changes.'
+          : 'Uses the exact original archive, without your test changes.'}
+      </p>
+      <FormError error={error} />
+      <button type="submit" className="btn btn-sm btn-primary me-2" disabled={busy}>
+        Create clone
+      </button>
+      <button
+        type="button"
+        className="btn btn-sm btn-outline-secondary"
+        onClick={() => {
+          setSelection(null);
+          setRequestId(undefined);
+        }}
+      >
+        Cancel
+      </button>
+    </form>
+  );
+}
+
+export function DryRunDialog({
+  vm,
+  node,
+  sourcePackageId,
+  onClose,
+}: {
+  vm: VmIdentity;
+  node: VersionNode;
+  sourcePackageId: string;
+  onClose: () => void;
+}) {
+  const dialog = useRef<HTMLDivElement>(null);
+  const cancel = useRef<HTMLButtonElement>(null);
+  const ids = useId();
+  useModalDialog(dialog, cancel, onClose);
+  const [targetPackageId, selectPackage] = useState('');
+  const [agentId, selectAgent] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const [request, setRequest] = useState<string>();
+  const [started, setStarted] = useState(false);
+  const { emulatorType, vmName } = vm;
+  const load = useCallback(
+    (signal: AbortSignal) => fetchExecutionOptions({ emulatorType, vmName }, signal),
+    [emulatorType, vmName],
+  );
+  const { state } = useAsync(load);
+  const choices =
+    state.status === 'success'
+      ? state.data.agents.filter((agent) => agent.dryRun && agent.online)
+      : [];
+  const selected = agentId || choices[0]?.agentId || '';
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (busy || !targetPackageId || !choices.some((choice) => choice.agentId === selected)) return;
+    setBusy(true);
+    setError(null);
+    const requestId = request ?? crypto.randomUUID();
+    setRequest(requestId);
+    try {
+      await startDryRun(vm, { agentId: selected, targetPackageId, versionId: node.id, requestId });
+      setStarted(true);
+    } catch (failure) {
+      setError(failure);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="modal-backdrop-custom">
+      <div
+        ref={dialog}
+        className="card restore-dialog clone-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={`${ids}-title`}
+      >
+        <form className="card-body" onSubmit={(event) => void submit(event)}>
+          <h2 id={`${ids}-title`} className="h5 card-title">
+            Dry Run
+          </h2>
+          <dl className="small settings-facts">
+            <dt>Source VM</dt>
+            <dd>{vm.vmName}</dd>
+            <dt>Source version</dt>
+            <dd>{versionLabel(node)}</dd>
+            <dt>Current package</dt>
+            <dd>
+              <Link to={`/admin/emulator-library/${sourcePackageId}`} title={sourcePackageId}>
+                {sourcePackageId.slice(0, 12)}
+              </Link>
+            </dd>
+          </dl>
+          <p className="small">
+            The Agent runs a separate copy of this archive. Test changes are kept in that copy, not
+            saved into the original VM or its Gallery. A usable emulator window does not prove guest
+            boot or compatibility.
+          </p>
+          {started ? (
+            <p role="status">
+              Dry Run requested. <Link to={adminVmRoute(vm)}>View session status</Link>
+            </p>
+          ) : (
+            <>
+              <Box86PackagePicker
+                id={`${ids}-target`}
+                value={targetPackageId}
+                onChange={(value) => {
+                  selectPackage(value);
+                  setRequest(undefined);
+                }}
+                excludeBinding={sourcePackageId}
+              />
+              <label className="form-label mt-2" htmlFor={`${ids}-agent`}>
+                Agent
+              </label>
+              <select
+                id={`${ids}-agent`}
+                className="form-select"
+                value={selected}
+                onChange={(event) => {
+                  selectAgent(event.target.value);
+                  setRequest(undefined);
+                }}
+              >
+                {!choices.length && <option value="">No supported Agent online</option>}
+                {choices.map((agent) => (
+                  <option key={agent.agentId} value={agent.agentId}>
+                    {agent.agentName}
+                  </option>
+                ))}
+              </select>
+              {state.status === 'loading' ? (
+                <LoadingState label="Checking for Dry Run capability" />
+              ) : null}
+              {state.status === 'error' ? <FormError error={state.error} /> : null}
+              {state.status === 'success' && !choices.length ? (
+                <p className="small">Connect an updated managed Windows x64 Agent.</p>
+              ) : null}
+            </>
+          )}
+          <FormError error={error} />
+          <div className="d-flex gap-2 mt-3">
+            {!started && (
+              <button
+                type="submit"
+                className="btn btn-primary"
+                disabled={busy || !targetPackageId || !selected}
+              >
+                {busy ? 'Starting…' : 'Start Dry Run'}
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn btn-outline-secondary"
+              ref={cancel}
+              onClick={onClose}
+            >
+              {started ? 'Close' : 'Cancel'}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
 
 const STATE_TEXT: Record<string, string> = {
   queued: 'Waiting for the server',
@@ -50,6 +302,7 @@ export function CloneVmDialog({
   vm,
   title,
   node,
+  sourcePackageId,
   onClose,
   onStarted,
 }: {
@@ -57,6 +310,7 @@ export function CloneVmDialog({
   /** The source VM's title, as the page shows it. */
   title: string;
   node: VersionNode;
+  sourcePackageId?: string | undefined;
   onClose: () => void;
   onStarted: (operation: RegistrationOperation) => void;
 }) {
@@ -69,6 +323,8 @@ export function CloneVmDialog({
   const [touched, setTouched] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  const [targetPackageId, setTargetPackageId] = useState('');
+  const action = sourcePackageId ? 'Clone to Emulator Version' : 'Clone VM';
 
   const { emulatorType, vmName } = vm;
   const load = useCallback(
@@ -86,7 +342,12 @@ export function CloneVmDialog({
     : sameName
       ? 'A clone needs a name of its own.'
       : null;
-  const canSubmit = !busy && nameProblem === null && options !== null && options.refusal === null;
+  const canSubmit =
+    !busy &&
+    nameProblem === null &&
+    options !== null &&
+    options.refusal === null &&
+    (!sourcePackageId || Boolean(targetPackageId));
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -95,7 +356,13 @@ export function CloneVmDialog({
     setBusy(true);
     setError(null);
     try {
-      onStarted(await cloneVm(vm, node.id, { vmName: trimmed, requestId }));
+      onStarted(
+        await cloneVm(vm, node.id, {
+          vmName: trimmed,
+          requestId,
+          ...(sourcePackageId ? { targetPackageId } : {}),
+        }),
+      );
     } catch (failure) {
       setError(failure);
       setBusy(false);
@@ -115,7 +382,7 @@ export function CloneVmDialog({
       >
         <form className="card-body" onSubmit={(event) => void submit(event)} noValidate>
           <h2 id={`${ids}-title`} className="h5 card-title">
-            Clone VM
+            {action}
           </h2>
           <dl className="small settings-facts mb-2">
             <dt>Source VM</dt>
@@ -134,6 +401,21 @@ export function CloneVmDialog({
             screenshots, and is private. It does not get this VM’s snapshots, tags, notes or
             screenshots, and keeps working if this VM is later deleted. This VM is not changed.
           </p>
+          {sourcePackageId ? (
+            <>
+              <Box86PackagePicker
+                id={`${ids}-package`}
+                value={targetPackageId}
+                onChange={setTargetPackageId}
+                excludeBinding={sourcePackageId}
+              />
+              <p className="small text-body-secondary mt-2">
+                The target package is permanent for the clone and is acquired on its first Start.
+                The hardware configuration is copied without conversion; the new package may not run
+                this configuration or boot its guest.
+              </p>
+            </>
+          ) : null}
           <label htmlFor={`${ids}-name`} className="form-label">
             New VM name
           </label>
@@ -166,6 +448,7 @@ export function CloneVmDialog({
           ) : null}
           <div className="mt-3">
             {state.status === 'loading' ? <LoadingState label="Checking the source" /> : null}
+            {state.status === 'error' ? <FormError error={state.error} /> : null}
             {options?.refusal ? (
               <div className="alert alert-warning small mb-2" role="alert">
                 {CLONE_REFUSAL_TEXT[options.refusal]}
@@ -183,7 +466,7 @@ export function CloneVmDialog({
           </div>
           <div className="d-flex flex-wrap gap-2 mt-2">
             <button type="submit" className="btn btn-primary" disabled={!canSubmit}>
-              {busy ? 'Starting…' : 'Clone VM'}
+              {busy ? 'Starting…' : action}
             </button>
             <button
               type="button"

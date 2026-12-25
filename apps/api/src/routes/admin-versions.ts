@@ -1,6 +1,8 @@
 import {
   createSnapshotRequestSchema,
   createWorkspaceRequestSchema,
+  createDryRunRequestSchema,
+  cloneDryRunOriginalRequestSchema,
   localRemasterPreviewQuerySchema,
   localRemasterRequestSchema,
   promoteSnapshotRequestSchema,
@@ -307,6 +309,29 @@ export function registerAdminVersionRoutes(
       );
 
       api.post(
+        '/vms/:emulatorType/:vmName/dry-runs',
+        { schema: { params: vmPathParamsSchema, body: createDryRunRequestSchema } },
+        async (request, reply): Promise<RemoteSession> => {
+          if (!dependencies.emulatorLibraryEnabled) {
+            throw new ApiError(
+              404,
+              'dry_run_unavailable',
+              'Dry Run requires the Emulator Library.',
+            );
+          }
+          const vm = request.params as VmIdentity;
+          await requireVm(vm);
+          const workspace = await workspaces.createDryRun(
+            vm,
+            request.body as z.infer<typeof createDryRunRequestSchema>,
+            sessionOf(request).user.id,
+          );
+          reply.status(202);
+          return workspace;
+        },
+      );
+
+      api.post(
         '/workspaces/:workspaceId/launch',
         { schema: { params: workspacePathParamsSchema, body: launchWorkspaceRequestSchema } },
         async (request, reply): Promise<VmSession> => {
@@ -317,10 +342,28 @@ export function registerAdminVersionRoutes(
             requestId,
             sessionOf(request).user.id,
           );
+
           reply.status(202);
           return session;
         },
       );
+
+      for (const action of ['clone-original', 'clone-tested'] as const) {
+        api.post(
+          `/workspaces/:workspaceId/${action}`,
+          { schema: { params: workspacePathParamsSchema, body: cloneDryRunOriginalRequestSchema } },
+          async (request, reply): Promise<RemoteSession> => {
+            const { workspaceId } = request.params as z.infer<typeof workspacePathParamsSchema>;
+            const result = await workspaces.cloneDryRunWorkspace(
+              workspaceId,
+              request.body as z.infer<typeof cloneDryRunOriginalRequestSchema>,
+              action === 'clone-tested',
+            );
+            reply.status(202);
+            return result;
+          },
+        );
+      }
 
       api.post(
         '/workspaces/:workspaceId/snapshot',

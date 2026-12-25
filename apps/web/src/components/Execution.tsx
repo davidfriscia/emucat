@@ -1,9 +1,11 @@
 import { CaptureScreenshot } from './CaptureScreenshot';
+import { DryRunCloneCompletion } from './Clone';
 import {
   EMULATOR_LABELS,
   isSessionActive,
   isWorkspaceActive,
   remoteSessionStep,
+  type EmulatorExecution,
   type ExecutionAgentOption,
   type ExecutionMode,
   type ExecutionOptionsResponse,
@@ -229,6 +231,7 @@ export function SessionCard({ session, onChange }: { session: VmSession; onChang
   const [confirming, setConfirming] = useState<'force' | 'dismiss' | null>(null);
   const active = isSessionActive(session.state);
   const virtualbox = session.emulatorType === 'virtualbox';
+  const temporary = session.emulatorExecution === 'volatile' || session.dryRun === true;
   const canStop =
     active &&
     session.agentOnline &&
@@ -279,6 +282,29 @@ export function SessionCard({ session, onChange }: { session: VmSession; onChang
             {formatTime(session.requestedAt)}
             {session.requestedByDisplayName ? ` by ${session.requestedByDisplayName}` : ''}
           </dd>
+          {session.emulatorPackageId ? (
+            <>
+              <dt>Emulator execution</dt>
+              <dd>{session.dryRun ? 'Isolated Dry Run' : temporary ? 'Volatile' : 'Persistent'}</dd>
+            </>
+          ) : null}
+          {session.packagePlacement ? (
+            <>
+              <dt>Package acquisition</dt>
+              <dd>
+                {session.packagePlacement === 'reused'
+                  ? 'Verified and reused'
+                  : session.packagePlacement === 'temporary'
+                    ? 'Downloaded temporarily'
+                    : 'Downloaded and installed'}
+                {session.packageTransport === 'sftp'
+                  ? ' via direct SFTP'
+                  : session.packageTransport === 'relay'
+                    ? ' via relay'
+                    : ''}
+              </dd>
+            </>
+          ) : null}
           {session.startedAt ? (
             <>
               <dt>Started</dt>
@@ -338,7 +364,7 @@ export function SessionCard({ session, onChange }: { session: VmSession; onChang
                 {virtualbox ? 'Shut down (ACPI)' : 'Stop'}
               </button>
             ) : null}
-            {canStop ? (
+            {canStop || (temporary && session.agentOnline && session.state === 'unknown') ? (
               <button
                 type="button"
                 className="btn btn-sm btn-outline-danger"
@@ -348,7 +374,7 @@ export function SessionCard({ session, onChange }: { session: VmSession; onChang
                 {virtualbox ? 'Power off…' : 'Force stop…'}
               </button>
             ) : null}
-            {session.state === 'unknown' || session.state === 'requested' ? (
+            {!temporary && (session.state === 'unknown' || session.state === 'requested') ? (
               <button
                 type="button"
                 className="btn btn-sm btn-outline-secondary theme-button"
@@ -516,6 +542,8 @@ function RemoteSessionSteps({ workspace }: { workspace: RemoteSession }) {
 function remoteOutcome(workspace: RemoteSession, nameVersion: VersionNamer): string {
   switch (workspace.state) {
     case 'discarded':
+      if (workspace.purpose === 'dry_run')
+        return workspace.snapshotVersionId ? 'Clone completed' : 'Dry Run discarded';
       if (workspace.snapshotVersionId)
         return `Published as ${nameVersion(workspace.snapshotVersionId)}`;
       if (workspace.abandonedAt) return 'Snapshot abandoned';
@@ -548,6 +576,11 @@ export function RemoteSessionCard({
   const [error, setError] = useState<unknown>(null);
   const [confirming, setConfirming] = useState<'resume' | 'abandon' | 'discard' | null>(null);
   const purpose = workspace.purpose as RemoteSessionMode;
+  const testing = workspace.purpose === 'dry_run';
+  const label = testing ? 'Dry Run' : MODE_TEXT[purpose];
+  const decisionReady =
+    (workspace.state === 'held' || workspace.state === 'publish_failed') &&
+    (!workspace.session || ['exited', 'stopped', 'failed'].includes(workspace.session.state));
   const snapshot = purpose === 'remote_snapshot';
   const base = nameVersion(workspace.baseVersionId);
   const restore = workspace.restore;
@@ -567,16 +600,19 @@ export function RemoteSessionCard({
   };
 
   return (
-    <article
-      className="card mb-2"
-      aria-label={`${MODE_TEXT[purpose]} session on ${workspace.agentName}`}
-    >
+    <article className="card mb-2" aria-label={`${label} session on ${workspace.agentName}`}>
       <div className="card-body">
         <div className="d-flex flex-wrap align-items-center gap-1 mb-2">
           <span className={`badge ${workspaceBadge(workspace.state)}`}>
-            {WORKSPACE_STATE_TEXT[workspace.state]}
+            {testing && workspace.state === 'publishing'
+              ? 'Creating clone'
+              : testing && workspace.state === 'publish_failed'
+                ? 'Clone failed — Retry available'
+                : testing && decisionReady
+                  ? 'Stopped — Awaiting decision'
+                  : WORKSPACE_STATE_TEXT[workspace.state]}
           </span>
-          <span className="badge text-bg-dark border">{MODE_TEXT[purpose]}</span>
+          <span className="badge text-bg-dark border">{label}</span>
           <span className="badge text-bg-dark border">{workspace.agentName}</span>
           {!workspace.agentOnline && isWorkspaceActive(workspace.state) ? (
             <span className="badge text-bg-light border">Agent offline</span>
@@ -589,10 +625,35 @@ export function RemoteSessionCard({
           </span>
           , from a temporary copy. Requested {formatTime(workspace.createdAt)}
           {workspace.requestedByDisplayName ? ` by ${workspace.requestedByDisplayName}` : ''}.{' '}
-          {snapshot
-            ? `When it ends, it becomes a new snapshot whose parent is ${base}.`
-            : 'When it ends, every change is discarded.'}
+          {testing
+            ? 'The test copy stays here until you decide. The original VM is not updated.'
+            : snapshot
+              ? `When it ends, it becomes a new snapshot whose parent is ${base}.`
+              : 'When it ends, every change is discarded.'}
         </p>
+        {workspace.dryRun ? (
+          <p className="small">
+            Source VM: {workspace.vmName}.{' '}
+            {workspace.dryRun.sourcePackageId ? (
+              <>
+                Original package:{' '}
+                <code title={workspace.dryRun.sourcePackageId}>
+                  {shortId(workspace.dryRun.sourcePackageId)}
+                </code>
+                .{' '}
+              </>
+            ) : null}
+            Tested package:{' '}
+            <code title={workspace.dryRun.targetPackageId}>
+              {shortId(workspace.dryRun.targetPackageId)}
+            </code>
+            . Source archive SHA-256:{' '}
+            <code title={workspace.dryRun.archiveSha256}>
+              {shortId(workspace.dryRun.archiveSha256)}
+            </code>
+            .
+          </p>
+        ) : null}
         <RemoteSessionSteps workspace={workspace} />
         {workspace.state === 'preparing' && restore ? (
           <p className="small mb-2" role="status">
@@ -619,14 +680,19 @@ export function RemoteSessionCard({
             {workspace.publishAttempts > 1 ? `, attempt ${workspace.publishAttempts}` : ''}
           </p>
         ) : null}
-        {workspace.snapshotVersionId ? (
+        {workspace.snapshotVersionId && !testing ? (
           <div className="alert alert-success small mb-2" role="status">
             Published as a new immutable version,{' '}
             <span className="vm-identity">{nameVersion(workspace.snapshotVersionId)}</span>, a child
             of {base}.
           </div>
         ) : null}
-        {workspace.abandonedAt ? (
+        {testing && workspace.snapshotVersionId && publication ? (
+          <p role="status" className="small">
+            Clone published: {publication.vmName}.
+          </p>
+        ) : null}
+        {workspace.abandonedAt && !testing ? (
           <p className="small text-body-secondary mb-2">
             The snapshot was abandoned {formatTime(workspace.abandonedAt)}: its changes were not
             published.
@@ -650,7 +716,7 @@ export function RemoteSessionCard({
         ) : null}
         <FormError error={error} />
         <div className="d-flex flex-wrap gap-2">
-          {workspace.state === 'publish_failed' ? (
+          {workspace.state === 'publish_failed' && !testing ? (
             <>
               <button
                 type="button"
@@ -670,7 +736,7 @@ export function RemoteSessionCard({
               </button>
             </>
           ) : null}
-          {workspace.state === 'held' ? (
+          {workspace.state === 'held' && !testing ? (
             <button
               type="button"
               className="btn btn-sm btn-outline-primary"
@@ -679,7 +745,10 @@ export function RemoteSessionCard({
               Resume…
             </button>
           ) : null}
-          {workspace.state === 'held' && !snapshot ? (
+          {testing && decisionReady ? (
+            <DryRunCloneCompletion workspace={workspace} onChange={onChange} />
+          ) : null}
+          {(workspace.state === 'held' && !snapshot && !testing) || (testing && decisionReady) ? (
             <button
               type="button"
               className="btn btn-sm btn-outline-danger"
@@ -920,6 +989,7 @@ export function VmExecutionSection({
   const versions = usePolledData(loadVersions, IDLE_POLL_MS);
   const [agentId, setAgentId] = useState<string | null>(null);
   const [mode, setMode] = useState<ExecutionMode>(preselect?.mode ?? 'local');
+  const [emulatorExecution, setEmulatorExecution] = useState<EmulatorExecution>('persistent');
   const [versionId, setVersionId] = useState<string | null>(preselect?.versionId ?? null);
   const [applied, setApplied] = useState<number | null>(preselect?.token ?? null);
   const [busy, setBusy] = useState<'launch' | 'verify' | null>(null);
@@ -934,6 +1004,7 @@ export function VmExecutionSection({
   if (preselect && preselect.token !== applied) {
     setApplied(preselect.token);
     setMode(preselect.mode);
+    setEmulatorExecution('persistent');
     setVersionId(preselect.versionId);
     setError(null);
   }
@@ -993,6 +1064,8 @@ export function VmExecutionSection({
 
   const act = async (kind: 'launch' | 'verify') => {
     if (!chosen) return;
+    const placement = emulatorExecution === 'volatile' ? ({ emulatorExecution } as const) : {};
+    if (kind === 'launch' && placement.emulatorExecution && !chosen.volatileEmulator) return;
     setBusy(kind);
     setError(null);
     setStarted(null);
@@ -1005,7 +1078,8 @@ export function VmExecutionSection({
           emulatorType,
           vmName,
           mode,
-          requestId: requestIdFor(`local/${chosen.agentId}`),
+          ...placement,
+          requestId: requestIdFor(`local/${chosen.agentId}/${emulatorExecution}`),
         });
         request.current = null;
       } else if (selectedVersion) {
@@ -1013,7 +1087,10 @@ export function VmExecutionSection({
           agentId: chosen.agentId,
           versionId: selectedVersion.versionId,
           mode,
-          requestId: requestIdFor(`${mode}/${chosen.agentId}/${selectedVersion.versionId}`),
+          ...placement,
+          requestId: requestIdFor(
+            `${mode}/${chosen.agentId}/${selectedVersion.versionId}/${emulatorExecution}`,
+          ),
         });
         request.current = null;
         setStarted(
@@ -1035,6 +1112,7 @@ export function VmExecutionSection({
     busy === null &&
     modeAvailable &&
     (allowed?.eligible ?? false) &&
+    (emulatorExecution === 'persistent' || chosen?.volatileEmulator === true) &&
     (!remote || (selectedVersion !== undefined && selectedVersion.repositoryEnabled));
   const localSession =
     chosen?.activeSession && !chosen.activeSession.workspaceId ? chosen.activeSession : null;
@@ -1137,6 +1215,33 @@ export function VmExecutionSection({
                   ))}
                 </select>
               </div>
+              {options.data?.managedEmulator ? (
+                <div className="mb-2">
+                  <label htmlFor="execution-emulator-placement" className="form-label">
+                    Emulator execution
+                  </label>
+                  <select
+                    id="execution-emulator-placement"
+                    className="form-select"
+                    value={emulatorExecution}
+                    onChange={(event) =>
+                      setEmulatorExecution(
+                        event.target.value === 'volatile' ? 'volatile' : 'persistent',
+                      )
+                    }
+                  >
+                    <option value="persistent">Persistent</option>
+                    <option value="volatile" disabled={!chosen.volatileEmulator}>
+                      Volatile
+                    </option>
+                  </select>
+                  <p className="form-text mb-0">
+                    {chosen.volatileEmulator
+                      ? 'Volatile downloads a separate copy of the exact bound package, without installing it. This does not change how VM data is saved.'
+                      : 'Volatile emulator execution needs an updated Windows Agent.'}
+                  </p>
+                </div>
+              ) : null}
               <p className="small mb-2">
                 {contentText(chosen.local)}
                 {chosen.local.present ? ` on ${chosen.agentName}.` : '.'}{' '}

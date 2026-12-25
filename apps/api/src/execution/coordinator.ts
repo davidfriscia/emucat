@@ -73,6 +73,10 @@ interface SessionRow extends RowDataPacket {
   workspace_id: string | null;
   mode: VmSession['mode'];
   emulator_package_id: string | null;
+  volatile_emulator: number;
+  dry_run: number;
+  package_placement: VmSession['packagePlacement'] | null;
+  package_transport: VmSession['packageTransport'] | null;
   execution_state: VmSessionState;
   pid: number | null;
   process_started_at: Date | null;
@@ -91,6 +95,7 @@ interface SessionRow extends RowDataPacket {
 const SESSION_QUERY = `
   SELECT s.id, s.agent_id, a.name AS agent_name, u.display_name AS requested_by_display_name,
          s.emulator_type, s.vm_name, s.source_version_id, s.workspace_id, s.mode, s.emulator_package_id,
+         s.volatile_emulator, s.dry_run, s.package_placement, s.package_transport,
          s.execution_state, s.pid,
          s.process_started_at, s.started_at, s.ended_at, s.exit_code, s.stop_requested_at,
          s.force_requested_at, s.graceful_stop_available, s.error_code, s.error_message,
@@ -167,6 +172,10 @@ function toSession(row: SessionRow, online: boolean): VmSession {
     mode: row.mode,
     state: row.execution_state,
     ...(row.emulator_package_id ? { emulatorPackageId: row.emulator_package_id } : {}),
+    ...(row.volatile_emulator ? { emulatorExecution: 'volatile' as const } : {}),
+    ...(row.dry_run ? { dryRun: true as const } : {}),
+    ...(row.package_placement ? { packagePlacement: row.package_placement } : {}),
+    ...(row.package_transport ? { packageTransport: row.package_transport } : {}),
     ...(row.execution_state === 'starting' &&
     row.error_code &&
     PREPARATION_CODES.has(row.error_code) &&
@@ -369,7 +378,13 @@ export class ExecutionCoordinator {
   }
 
   /** Refuses a remote session that cannot start now, with the reason. Nothing is ever substituted. */
-  async requireRemote(agentId: string, vm: VmIdentity, mode: RemoteSessionMode): Promise<void> {
+  async requireRemote(
+    agentId: string,
+    vm: VmIdentity,
+    mode: RemoteSessionMode,
+    volatileEmulator = false,
+    dryRunPackageId?: string,
+  ): Promise<void> {
     const [agents] = await this.pool.execute<RowDataPacket[]>(
       'SELECT revoked_at, paired_at FROM agents WHERE id = ?',
       [agentId],
@@ -403,6 +418,7 @@ export class ExecutionCoordinator {
         [vm.vmName],
       );
       const bound = (rows[0]?.emulator_package_id as string | null | undefined) ?? null;
+      if (volatileEmulator) this.requireVolatileEmulator(agentId, bound);
       if ((bound !== null) !== (this.link.box86Mode?.(agentId) === 'managed')) {
         throw new ApiError(
           409,
@@ -410,7 +426,56 @@ export class ExecutionCoordinator {
           'This VM and Agent need the same 86Box management mode. Nothing was prepared.',
         );
       }
-      if (bound) await managedPackage(this.pool, bound, agentId);
+      if (dryRunPackageId) {
+        this.requireDryRun(agentId, bound, dryRunPackageId);
+        await managedPackage(this.pool, dryRunPackageId, agentId);
+      } else if (bound) await managedPackage(this.pool, bound, agentId);
+    } else if (volatileEmulator) {
+      this.requireVolatileEmulator(agentId, null);
+    } else if (dryRunPackageId) {
+      this.requireDryRun(agentId, null, dryRunPackageId);
+    }
+  }
+
+  private requireDryRun(agentId: string, binding: string | null, target: string): void {
+    if (!binding || binding === target || this.link.box86Mode?.(agentId) !== 'managed') {
+      throw new ApiError(
+        409,
+        'dry_run_unavailable',
+        'Dry Run needs a managed 86Box VM and a different exact emulator package.',
+      );
+    }
+
+    if (this.link.executionCapabilities(agentId)?.dryRun !== true) {
+      throw new ApiError(
+        409,
+        'dry_run_unavailable',
+        'Dry Run needs an updated Windows x64 Agent. Nothing was started.',
+      );
+    }
+  }
+
+  dryRunCapable(agentId: string): boolean {
+    return (
+      this.link.box86Mode?.(agentId) === 'managed' &&
+      this.link.executionCapabilities(agentId)?.dryRun === true
+    );
+  }
+
+  private requireVolatileEmulator(agentId: string, packageId: string | null): void {
+    if (!packageId) {
+      throw new ApiError(
+        409,
+        'volatile_emulator_unavailable',
+        'Temporary emulator packages require a managed 86Box VM.',
+      );
+    }
+    if (this.link.executionCapabilities(agentId)?.volatileEmulator !== true) {
+      throw new ApiError(
+        409,
+        'volatile_emulator_unavailable',
+        'Volatile emulator execution needs an updated Windows Agent. Nothing was started.',
+      );
     }
   }
 
@@ -661,6 +726,16 @@ export class ExecutionCoordinator {
         agentId,
         agentName: agent.name as string,
         online: this.link.isOnline(agentId),
+        ...(boundId
+          ? {
+              volatileEmulator:
+                this.link.box86Mode?.(agentId) === 'managed' &&
+                this.link.executionCapabilities(agentId)?.volatileEmulator === true,
+              dryRun:
+                this.link.box86Mode?.(agentId) === 'managed' &&
+                this.link.executionCapabilities(agentId)?.dryRun === true,
+            }
+          : {}),
         launch: {
           eligible: launch === null,
           reason: launch?.reason ?? null,
@@ -701,6 +776,7 @@ export class ExecutionCoordinator {
                 : EXECUTION_MODE_UNAVAILABLE_REASONS[mode],
       })),
       agents: options,
+      ...(boundId ? { managedEmulator: true } : {}),
       virtualbox: source,
     };
   }
@@ -709,13 +785,14 @@ export class ExecutionCoordinator {
    * Starts one session for a request. A repeated request, from a double click or a retry, finds the
    * session it already started. A mode this version cannot run is refused, never replaced.
    */
-  async launch(input: LaunchRequest, userId: string | null): Promise<VmSession> {
+  async launch(input: LaunchRequest, userId: string | null, dryRun = false): Promise<VmSession> {
     const { agentId, emulatorType, vmName, mode, requestId } = input;
+    const volatileEmulator = input.emulatorExecution === 'volatile';
     const [repeated] = await this.pool.execute<SessionRow[]>(
       `${SESSION_QUERY} WHERE s.request_id = ?`,
       [requestId],
     );
-    if (repeated[0]) return this.sameRequest(repeated[0], input);
+    if (repeated[0]) return this.sameRequest(repeated[0], input, dryRun);
 
     if (!IMPLEMENTED_EXECUTION_MODES.includes(mode)) {
       throw new ApiError(
@@ -762,14 +839,16 @@ export class ExecutionCoordinator {
       );
       if (!vms[0]) throw new ApiError(404, 'vm_not_found', 'Virtual machine not found');
       canonicalName = vms[0].vm_name as string;
-      const packageId = (vms[0].emulator_package_id as string | null) ?? null;
+      const binding = (vms[0].emulator_package_id as string | null) ?? null;
+      let packageId = binding;
+      if (volatileEmulator) this.requireVolatileEmulator(agentId, packageId);
       const vm = { emulatorType, vmName: canonicalName };
       const facts = await this.facts(connection, agentId, vm);
       let workspace: RowDataPacket | undefined;
       if (workspaceId) {
         // A working copy has its own directory: what matters is that it is ready, not the local copy.
         const [workspaces] = await connection.execute<RowDataPacket[]>(
-          `SELECT state, purpose, base_version_id, source_version_id FROM vm_workspaces
+          `SELECT state, purpose, base_version_id, source_version_id, volatile_emulator, dry_run_package_id FROM vm_workspaces
            WHERE id = ? AND agent_id = ? AND emulator_type = ? AND vm_name = ? FOR UPDATE`,
           [workspaceId, agentId, emulatorType, canonicalName],
         );
@@ -778,12 +857,29 @@ export class ExecutionCoordinator {
         // A remote session runs only in the mode it was prepared for; a Milestone 7 working copy only
         // as Remote Snapshot, as it always did. The agent checks this again.
         const purpose = workspace.purpose as string;
-        if ((purpose === 'manual' ? 'remote_snapshot' : purpose) !== mode) {
+        const workspaceMode =
+          purpose === 'manual'
+            ? 'remote_snapshot'
+            : purpose === 'dry_run'
+              ? 'remote_volatile'
+              : purpose;
+        if (workspaceMode !== mode || (purpose === 'dry_run') !== dryRun) {
           throw new ApiError(
             409,
             'workspace_purpose_mismatch',
             'This working copy was prepared for another mode. Nothing was launched.',
           );
+        }
+        if (Boolean(workspace.volatile_emulator) !== volatileEmulator) {
+          throw new ApiError(
+            409,
+            'workspace_purpose_mismatch',
+            'This working copy was prepared with a different emulator execution policy.',
+          );
+        }
+        if (dryRun) {
+          packageId = String(workspace.dry_run_package_id);
+          this.requireDryRun(agentId, binding, packageId);
         }
         if (workspace.state !== 'ready') {
           throw new ApiError(
@@ -825,8 +921,8 @@ export class ExecutionCoordinator {
         await connection.execute(
           `INSERT INTO vm_sessions
              (id, agent_id, user_id, request_id, emulator_type, vm_name, source_version_id,
-              workspace_id, mode, emulator_package_id)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+              workspace_id, mode, emulator_package_id, volatile_emulator, dry_run)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
             sessionId,
             agentId,
@@ -838,6 +934,8 @@ export class ExecutionCoordinator {
             workspaceId,
             mode,
             packageId,
+            volatileEmulator,
+            dryRun,
           ],
         );
         if (workspaceId) {
@@ -867,7 +965,7 @@ export class ExecutionCoordinator {
           `${SESSION_QUERY} WHERE s.request_id = ?`,
           [requestId],
         );
-        if (winner[0]) return this.sameRequest(winner[0], input);
+        if (winner[0]) return this.sameRequest(winner[0], input, dryRun);
       }
       throw error;
     } finally {
@@ -891,7 +989,12 @@ export class ExecutionCoordinator {
       if (this.link.box86Mode?.(agentId) === 'managed')
         this.link.send(agentId, {
           type: 'server.vm_launch_managed',
-          payload: { launch: { ...launch, emulatorType: '86box' }, ...requiredPackage },
+          payload: {
+            launch: { ...launch, emulatorType: '86box' },
+            ...requiredPackage,
+            ...(volatileEmulator ? ({ volatileEmulator: true } as const) : {}),
+            ...(dryRun ? ({ dryRun: true } as const) : {}),
+          },
         });
     } else {
       this.link.send(agentId, { type: 'server.vm_launch', payload: launch });
@@ -907,12 +1010,14 @@ export class ExecutionCoordinator {
     );
   }
 
-  private sameRequest(row: SessionRow, input: LaunchRequest): VmSession {
+  private sameRequest(row: SessionRow, input: LaunchRequest, dryRun: boolean): VmSession {
     if (
       row.agent_id !== input.agentId ||
       row.emulator_type !== input.emulatorType ||
       vmNameKey(row.vm_name) !== vmNameKey(input.vmName) ||
       row.mode !== input.mode ||
+      Boolean(row.volatile_emulator) !== (input.emulatorExecution === 'volatile') ||
+      Boolean(row.dry_run) !== dryRun ||
       row.workspace_id !== (input.workspaceId ?? null)
     ) {
       throw new ApiError(409, 'request_id_reused', 'This request ID belongs to another launch.');
@@ -935,7 +1040,10 @@ export class ExecutionCoordinator {
     if (session.state === 'requested') {
       throw new ApiError(409, 'session_not_started', 'The emulator has not started yet.');
     }
-    if (session.state === 'unknown') {
+    if (
+      session.state === 'unknown' &&
+      !((session.emulatorExecution === 'volatile' || session.dryRun) && request.force)
+    ) {
       throw new ApiError(
         409,
         'session_unknown',
@@ -995,6 +1103,13 @@ export class ExecutionCoordinator {
    */
   async dismiss(sessionId: string, confirmVmName: string): Promise<VmSession> {
     const session = await this.requireSession(sessionId);
+    if (session.emulatorExecution === 'volatile' || session.dryRun) {
+      throw new ApiError(
+        409,
+        'session_not_dismissable',
+        'A session with a temporary emulator is held until the Agent can verify that its process group ended.',
+      );
+    }
     if (session.state !== 'unknown' && session.state !== 'requested') {
       throw new ApiError(
         409,
@@ -1170,6 +1285,7 @@ export class ExecutionCoordinator {
     const listed = new Set(payload.sessions.map((session) => session.sessionId));
     const [active] = await this.pool.execute<RowDataPacket[]>(
       `SELECT id, emulator_type, vm_name, source_version_id, workspace_id, mode, execution_state, emulator_package_id,
+              volatile_emulator, dry_run,
               created_at
        FROM vm_sessions
        WHERE agent_id = ? AND active_marker = 1 AND emulator_type <> 'virtualbox'`,
@@ -1192,6 +1308,15 @@ export class ExecutionCoordinator {
         if (row.emulator_package_id) {
           if (this.link.box86Mode?.(agentId) !== 'managed') continue;
           try {
+            if (row.volatile_emulator)
+              this.requireVolatileEmulator(agentId, String(row.emulator_package_id));
+            if (row.dry_run && this.link.executionCapabilities(agentId)?.dryRun !== true) {
+              throw new ApiError(
+                409,
+                'dry_run_unavailable',
+                'Dry Run needs an updated Windows x64 Agent.',
+              );
+            }
             const required = await managedPackage(
               this.pool,
               String(row.emulator_package_id),
@@ -1199,7 +1324,12 @@ export class ExecutionCoordinator {
             );
             this.link.send(agentId, {
               type: 'server.vm_launch_managed',
-              payload: { launch: { ...launch, emulatorType: '86box' }, ...required },
+              payload: {
+                launch: { ...launch, emulatorType: '86box' },
+                ...required,
+                ...(row.volatile_emulator ? ({ volatileEmulator: true } as const) : {}),
+                ...(row.dry_run ? ({ dryRun: true } as const) : {}),
+              },
             });
           } catch (error) {
             if (!(error instanceof ApiError)) throw error;
@@ -1314,7 +1444,8 @@ export class ExecutionCoordinator {
          SET execution_state = ?, pid = ?, process_started_at = ?,
              started_at = COALESCE(?, started_at), ended_at = ?, exit_code = ?,
              stop_requested_at = IF(? AND stop_requested_at IS NULL, UTC_TIMESTAMP(3), stop_requested_at),
-             graceful_stop_available = ?, screenshot_available = ?, error_code = ?, error_message = ?
+             graceful_stop_available = ?, screenshot_available = ?, error_code = ?, error_message = ?,
+             package_placement = COALESCE(?, package_placement), package_transport = COALESCE(?, package_transport)
          WHERE id = ? AND agent_id = ?`,
         [
           payload.state,
@@ -1328,6 +1459,8 @@ export class ExecutionCoordinator {
           payload.screenshotAvailable ?? false,
           payload.code,
           payload.message,
+          payload.packagePlacement ?? null,
+          payload.packageTransport ?? null,
           sessionId,
           agentId,
         ],

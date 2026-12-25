@@ -53,7 +53,7 @@ import { usePolledData } from '../usePolledData';
 import { formatBytes, formatTime } from './Agents';
 import { DeleteSnapshotDialog, deletionReasonText } from './Cleanup';
 import { ArchiveExplorerDialog } from './ArchiveExplorer';
-import { CloneVmDialog } from './Clone';
+import { CloneVmDialog, DryRunDialog } from './Clone';
 import { ConfirmDialog } from './Dialogs';
 import { VmLaunchDialog, WORKSPACE_STATE_TEXT, type RunPreselection } from './Execution';
 import {
@@ -191,6 +191,8 @@ function VersionItem({
   onEditTags,
   onPromote,
   onClone,
+  onCloneToVersion,
+  onDryRun,
   onViewContents,
 }: {
   entry: VersionTreeEntry;
@@ -198,6 +200,8 @@ function VersionItem({
   onViewContents: (node: VersionNode) => void;
   /** Opens the dialog that clones this version into a new VM (decision 0052). */
   onClone: (node: VersionNode) => void;
+  onCloneToVersion: ((node: VersionNode) => void) | undefined;
+  onDryRun: ((node: VersionNode) => void) | undefined;
   onEditDetails: (node: VersionNode) => void;
   onEditTags: (node: VersionNode) => void;
   onPromote: (node: VersionNode) => void;
@@ -474,6 +478,28 @@ function VersionItem({
                   disabledReason={availableReason}
                   onClick={() => onClone(node)}
                 />
+                {onCloneToVersion ? (
+                  <IconButton
+                    icon={CopyPlus}
+                    label={`Clone ${name} to an emulator version`}
+                    tooltip="Clone to Emulator Version"
+                    aria-haspopup="dialog"
+                    disabled={!node.available}
+                    disabledReason={availableReason}
+                    onClick={() => onCloneToVersion(node)}
+                  />
+                ) : null}
+                {onDryRun ? (
+                  <IconButton
+                    icon={Play}
+                    label={`Dry Run ${name}`}
+                    tooltip="Dry Run"
+                    aria-haspopup="dialog"
+                    disabled={!node.available}
+                    disabledReason={availableReason}
+                    onClick={() => onDryRun(node)}
+                  />
+                ) : null}
                 <IconButton
                   icon={FolderOpen}
                   label={`View the archive contents of ${name}`}
@@ -556,6 +582,8 @@ function VersionItem({
               onEditTags={onEditTags}
               onPromote={onPromote}
               onClone={onClone}
+              onCloneToVersion={onCloneToVersion}
+              onDryRun={onDryRun}
               onViewContents={onViewContents}
             />
           ))}
@@ -897,6 +925,7 @@ export function VmVersionHistory(props: VersionHistoryProps) {
 
 interface VersionHistoryProps {
   vm: VmIdentity;
+  boundPackageId?: string | undefined;
   /** Draws the section's heading, with this identifier, in the history's own header. */
   headingId?: string | undefined;
   /** The VM's title, which names what an import creates. */
@@ -973,6 +1002,7 @@ function VersionHistory({
   onRun,
   virtualbox,
   headingId,
+  boundPackageId,
 }: VersionHistoryProps & { virtualbox: VirtualBoxManagementResponse | null }) {
   const { emulatorType, vmName } = vm;
   const identity = { emulatorType, vmName };
@@ -1016,7 +1046,10 @@ function VersionHistory({
   const [tagging, setTagging] = useState<VersionNode | null>(null);
   const [promoting, setPromoting] = useState<VersionNode | null>(null);
   const [remastering, setRemastering] = useState(false);
-  const [cloning, setCloning] = useState<VersionNode | null>(null);
+  const [cloning, setCloning] = useState<{ node: VersionNode; sourcePackageId?: string } | null>(
+    null,
+  );
+  const [testing, setTesting] = useState<VersionNode | null>(null);
   const [viewing, setViewing] = useState<VersionNode | null>(null);
   const [startedRemaster, setStartedRemaster] = useState<string | null>(null);
   const runToken = useRef(0);
@@ -1194,7 +1227,13 @@ function VersionHistory({
               onEditDetails={setEditing}
               onEditTags={setTagging}
               onPromote={setPromoting}
-              onClone={setCloning}
+              onClone={(node) => setCloning({ node })}
+              onCloneToVersion={
+                boundPackageId
+                  ? (node) => setCloning({ node, sourcePackageId: boundPackageId })
+                  : undefined
+              }
+              onDryRun={boundPackageId ? setTesting : undefined}
               onViewContents={setViewing}
             />
           </ul>
@@ -1336,11 +1375,23 @@ function VersionHistory({
         <CloneVmDialog
           vm={identity}
           title={title ?? vmName}
-          node={cloning}
+          node={cloning.node}
+          sourcePackageId={cloning.sourcePackageId}
           onClose={() => setCloning(null)}
           onStarted={(operation) => {
             setCloning(null);
             operations?.track(operation, 'clone_source');
+            refresh();
+          }}
+        />
+      ) : null}
+      {testing && boundPackageId ? (
+        <DryRunDialog
+          vm={identity}
+          node={testing}
+          sourcePackageId={boundPackageId}
+          onClose={() => {
+            setTesting(null);
             refresh();
           }}
         />
@@ -1366,15 +1417,23 @@ export function VmVersionsSection({
   vm,
   title,
   onRun,
+  boundPackageId,
 }: {
   vm: VmIdentity;
   title?: string | undefined;
   onRun?: ((preselect: Omit<RunPreselection, 'token'>) => void) | undefined;
+  boundPackageId?: string | undefined;
 }) {
   return (
     <section className="card" aria-labelledby="vm-versions-heading">
       <div className="card-body">
-        <VmVersionHistory vm={vm} title={title} onRun={onRun} headingId="vm-versions-heading" />
+        <VmVersionHistory
+          vm={vm}
+          title={title}
+          onRun={onRun}
+          boundPackageId={boundPackageId}
+          headingId="vm-versions-heading"
+        />
       </div>
     </section>
   );

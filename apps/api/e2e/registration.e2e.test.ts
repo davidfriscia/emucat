@@ -25,6 +25,7 @@ import {
   pairingRequestReviewSchema,
   registrationOperationSchema,
   remoteSessionSchema,
+  restoreOperationSchema,
   vmSessionSchema,
   repositoryListResponseSchema,
   repositorySummarySchema,
@@ -640,6 +641,489 @@ describe.runIf(process.platform === 'win32')('registration with nothing simulate
   }, LONG);
 
   const packageOps = '/admin/emulator-package-operations';
+
+  async function cloneToPackageFromBrowser(
+    sourceName: string,
+    targetId: string,
+    cloneName: string,
+  ) {
+    const web = resolve(import.meta.dirname, '../../web');
+    const vite = spawn(
+      process.execPath,
+      [join(web, 'node_modules', 'vite', 'bin', 'vite.js'), '--host', '127.0.0.1', '--port', '0'],
+      {
+        cwd: web,
+        env: { ...process.env, NO_COLOR: '1', VITE_API_PROXY_TARGET: `http://127.0.0.1:${port}` },
+        stdio: ['ignore', 'pipe', 'pipe'],
+      },
+    );
+    let output = '';
+    vite.stdout.on('data', (data) => (output += String(data)));
+    vite.stderr.on('data', (data) => (output += String(data)));
+    try {
+      const url = await waitFor(
+        () => /Local:\s+(http:\/\/127\.0\.0\.1:\d+)/.exec(output)?.[1],
+        'Vite for cross-package cloning',
+        30_000,
+      );
+      const browser = process.env.EMUCAT_BROWSER_PATH
+        ? await chromium.launch({ executablePath: process.env.EMUCAT_BROWSER_PATH })
+        : await chromium
+            .launch({ channel: 'msedge' })
+            .catch(() => chromium.launch({ channel: 'chrome' }));
+      try {
+        const page = await browser.newPage();
+        const vm = adminVmRoute({ emulatorType: '86box', vmName: sourceName });
+        await page.goto(`${url}${vm}/versions`);
+        await page.getByLabel('Username').fill('admin');
+        await page.getByLabel('Password').fill(ADMIN_PASSWORD);
+        await page.getByRole('button', { name: 'Sign in' }).click();
+        await page.getByRole('button', { name: 'Clone Master to an emulator version' }).click();
+        const dialog = page.getByRole('dialog', { name: 'Clone to Emulator Version' });
+        await dialog
+          .getByRole('combobox', { name: 'Target emulator package' })
+          .selectOption(targetId);
+        await dialog.getByRole('textbox', { name: 'New VM name' }).fill(cloneName);
+        const response = page.waitForResponse(
+          (res) => res.request().method() === 'POST' && res.url().endsWith('/clone'),
+        );
+        await dialog.getByRole('button', { name: 'Clone to Emulator Version' }).click();
+        const submitted = await response;
+        expect(submitted.status(), await submitted.text()).toBe(202);
+        return registrationOperationSchema.parse(await submitted.json());
+      } finally {
+        await browser.close();
+      }
+    } finally {
+      vite.kill();
+    }
+  }
+
+  it.runIf(
+    Boolean(
+      process.env.EMUCAT_C1B_REAL_SOURCE &&
+      process.env.EMUCAT_C1D_TARGET_SOURCE &&
+      process.env.EMUCAT_C1C_DOS_TEMPLATE,
+    ),
+  )(
+    'C1d clones a 4.2.1 VM to another real 86Box package and starts the independent clone',
+    async () => {
+      const originalPackage = process.env.EMUCAT_C1B_REAL_SOURCE!;
+      const targetPackage = process.env.EMUCAT_C1D_TARGET_SOURCE!;
+      const originalFingerprint = await fingerprint(originalPackage);
+      const targetFingerprint = await fingerprint(targetPackage);
+      const source = await inspectPackageSource(originalPackage);
+      const target = await inspectPackageSource(targetPackage);
+      expect(target.packageId).not.toBe(source.packageId);
+      expect(source.manifest.emulatorVersion).toBe('4.2.1');
+      expect(target.manifest.emulatorVersion).not.toBe(source.manifest.emulatorVersion);
+      for (const [root, inspected] of [
+        [originalPackage, source],
+        [targetPackage, target],
+      ] as const) {
+        const operation = await authorizePackage('import');
+        const upload = registerPackage(root, operation.id, inspected.packageId);
+        expect(await upload.exited, upload.output().slice(-3000)).toBe(0);
+      }
+      await killAgent();
+      await writeConfig(true);
+      await startDaemon();
+
+      const sourceName = 'C1d Original';
+      const cloneName = 'C1d Version Clone';
+      const template = process.env.EMUCAT_C1C_DOS_TEMPLATE!;
+      const templateFingerprint = await fingerprint(template);
+      expect(await dosBootReceipt(join(template, 'dos.img'))).toBeNull();
+      await cp(template, join(box86, sourceName), { recursive: true, dereference: false });
+      const registration = await register(sourceName, '86box', 'copy', source.packageId);
+      expect(await finished(registration.id)).toMatchObject({ state: 'succeeded' });
+      const before = await fingerprint(join(box86, sourceName));
+      const clonePath = `/admin/vms/86box/${encodeURIComponent(cloneName)}`;
+      const sourcePath = `/admin/vms/86box/${encodeURIComponent(sourceName)}`;
+      const library = join(directory, 'state', 'emulator-packages', '86box');
+      const checkDryRun = async (
+        installed: boolean,
+        completion: 'discard' | 'original' | 'tested',
+      ) => {
+        const reply = await admin.request({
+          method: 'POST',
+          url: `${sourcePath}/dry-runs`,
+          payload: {
+            agentId,
+            versionId: registration.versionId,
+            targetPackageId: target.packageId,
+            requestId: randomUUID(),
+          },
+        });
+        expect(reply.statusCode, reply.body).toBe(202);
+        const requested = remoteSessionSchema.parse(reply.json());
+        expect(requested.dryRun).toMatchObject({ targetPackageId: target.packageId });
+        const status = async () =>
+          remoteSessionSchema.parse((await admin.get(`/admin/workspaces/${requested.id}`)).json());
+        const started = await waitFor(
+          async () => {
+            const current = await status();
+            if (current.state === 'failed' || current.session?.state === 'failed')
+              throw new Error(JSON.stringify(current.session?.error ?? current.error));
+            return current.session?.state === 'running' ? current.session : null;
+          },
+          'the isolated 86Box window',
+          120_000,
+        );
+        expect(started).toMatchObject({ dryRun: true, emulatorPackageId: target.packageId });
+        expect(started.packagePlacement).toBe(installed ? 'reused' : 'temporary');
+        if (installed) expect(started.packageTransport).toBeUndefined();
+        else expect(started.packageTransport).toBe(outsideLan ? 'relay' : 'sftp');
+        const expected = join(library, target.packageId, 'payload', '86Box.exe').toLowerCase();
+        const image = execFileSync(
+          'powershell.exe',
+          ['-NoProfile', '-Command', `(Get-Process -Id ${started.pid}).Path`],
+          { encoding: 'utf8' },
+        )
+          .trim()
+          .toLowerCase();
+        try {
+          if (installed) expect(image).toBe(expected);
+          else
+            expect(image).toMatch(
+              /\\execution-packages\\[a-f0-9-]+\\package\\payload\\86box\.exe$/,
+            );
+          const disk = join(directory, 'state', 'workspaces', requested.id, sourceName, 'dos.img');
+          expect(
+            await waitFor(() => dosBootReceipt(disk), 'isolated DOS guest receipt', 45_000),
+          ).toMatch(/DOS.*Version/i);
+          const normalSave = await admin.request({
+            method: 'POST',
+            url: `/admin/workspaces/${requested.id}/snapshot`,
+            payload: {
+              requestId: randomUUID(),
+            },
+          });
+          expect(normalSave.statusCode, normalSave.body).toBe(409);
+        } finally {
+          const stop = await admin.request({
+            method: 'POST',
+            url: `/admin/sessions/${started.id}/stop`,
+            payload: { force: true, confirmVmName: sourceName },
+          });
+          expect(stop.statusCode, stop.body).toBe(202);
+          await waitFor(
+            async () => (await status()).state === 'held',
+            'the Dry Run to await a decision',
+            45_000,
+          );
+        }
+        const work = join(directory, 'state', 'workspaces', requested.id);
+        expect(existsSync(work)).toBe(true);
+        const newName = completion === 'original' ? 'C1d Original Promoted' : 'C1d Tested Promoted';
+        const cfg = join(work, sourceName, '86box.cfg');
+        let changedMemory = '32768';
+        if (completion === 'discard') {
+          const discard = await admin.request({
+            method: 'POST',
+            url: `/admin/workspaces/${requested.id}/discard`,
+            payload: { confirmVmName: sourceName },
+          });
+          expect(discard.statusCode, discard.body).toBe(200);
+        } else {
+          const text = await readFile(cfg, 'utf8');
+          if (/^mem_size\s*=\s*32768\s*$/m.test(text)) changedMemory = '16384';
+          const updated = text.match(/^mem_size\s*=/m)
+            ? text.replace(/^mem_size\s*=.*$/m, `mem_size = ${changedMemory}`)
+            : text.replace('[Machine]', `[Machine]\r\nmem_size = ${changedMemory}`);
+          expect(updated).not.toBe(text);
+          await writeFile(cfg, updated);
+          if (completion === 'tested') {
+            const conflict = await admin.request({
+              method: 'POST',
+              url: `/admin/workspaces/${requested.id}/clone-tested`,
+              payload: { vmName: sourceName, requestId: randomUUID() },
+            });
+            expect(conflict.statusCode, conflict.body).toBe(202);
+            await waitFor(
+              async () => (await status()).state === 'publish_failed',
+              'failed publication to retain the test copy',
+              40_000,
+            );
+            expect(existsSync(work)).toBe(true);
+          }
+          const requestId = randomUUID();
+          for (let i = 0; i < 2; i++) {
+            const completed = await admin.request({
+              method: 'POST',
+              url: `/admin/workspaces/${requested.id}/clone-${completion}`,
+              payload: { vmName: newName, requestId },
+            });
+            expect(completed.statusCode, completed.body).toBe(202);
+          }
+        }
+        await waitFor(
+          async () => {
+            const workspace = await status();
+            if (workspace.state === 'publish_failed')
+              throw new Error(JSON.stringify(workspace.error));
+            return workspace.state === 'discarded';
+          },
+          'the test copy to be released after its decision',
+          90_000,
+        );
+        if (completion !== 'discard') {
+          const done = (await status()).snapshot!;
+          expect(done).toMatchObject({
+            state: 'succeeded',
+            mode: 'clone',
+            cloneSource: { versionId: registration.versionId },
+          });
+          const restore = await admin.request({
+            method: 'POST',
+            url: '/admin/restores',
+            payload: { agentId, emulatorType: '86box', vmName: newName, versionId: done.versionId },
+          });
+          expect(restore.statusCode, restore.body).toBe(202);
+          const restoreId = restoreOperationSchema.parse(restore.json()).id;
+          await waitFor(
+            async () => {
+              const restored = restoreOperationSchema.parse(
+                (await admin.get(`/admin/restores/${restoreId}`)).json(),
+              );
+              if (restored.state === 'failed') throw new Error(JSON.stringify(restored.error));
+              return restored.state === 'succeeded';
+            },
+            'the promoted archive to restore',
+            90_000,
+          );
+          const disk = await dosBootReceipt(join(box86, newName, 'dos.img'));
+          const config = await readFile(join(box86, newName, '86box.cfg'), 'utf8');
+          if (completion === 'tested') {
+            expect(disk).toMatch(/DOS.*Version/i);
+            expect(config).toMatch(new RegExp(`^mem_size = ${changedMemory}`, 'm'));
+          } else {
+            expect(disk).toBeNull();
+            expect(config).not.toMatch(new RegExp(`^mem_size = ${changedMemory}`, 'm'));
+          }
+        }
+        expect(existsSync(join(library, target.packageId))).toBe(installed);
+        expect(await fingerprint(join(box86, sourceName))).toEqual(before);
+      };
+      await checkDryRun(false, 'discard');
+      const submitted = await cloneToPackageFromBrowser(sourceName, target.packageId, cloneName);
+      expect(submitted.cloneSource?.versionId).toBe(registration.versionId);
+      const clone = await finished(submitted.id);
+      expect(clone).toMatchObject({ state: 'succeeded', performedBy: 'server' });
+      const installed = join(library, target.packageId);
+      expect(existsSync(installed)).toBe(false);
+      const temporaryFor = async (sessionId: string) => {
+        const record = JSON.parse(
+          await readFile(join(directory, 'state', 'executions', `${sessionId}.journal`), 'utf8'),
+        ) as { temporaryEmulator?: { allocationId: string } };
+        const allocation = record.temporaryEmulator?.allocationId;
+        if (!allocation || !/^[0-9a-f-]{36}$/.test(allocation))
+          throw new Error('Expected a journal-owned temporary emulator allocation');
+        return join(directory, 'state', 'execution-packages', allocation);
+      };
+      for (const [policy, persistentExists, mode] of [
+        ['volatile', false, 'remote_volatile'],
+        ['persistent', true, 'remote_volatile'],
+        ['volatile', true, 'remote_snapshot'],
+      ] as const) {
+        const installedBefore =
+          persistentExists && existsSync(installed) ? await fingerprint(installed) : null;
+        const result = await admin.request({
+          method: 'POST',
+          url: `${clonePath}/workspaces`,
+          payload: {
+            agentId,
+            versionId: clone.versionId,
+            requestId: randomUUID(),
+            mode,
+            emulatorExecution: policy,
+          },
+        });
+        expect(result.statusCode, result.body).toBe(202);
+        const { id } = remoteSessionSchema.parse(result.json());
+        const workspace = async () =>
+          remoteSessionSchema.parse((await admin.get(`/admin/workspaces/${id}`)).json());
+        let temporary: string | undefined;
+        try {
+          const started = await waitFor(
+            async () => {
+              const current = await workspace();
+              if (current.session?.state === 'failed' || current.state === 'failed')
+                throw new Error(JSON.stringify(current.session?.error ?? current.error));
+              return current.session?.state === 'running' ? current.session : null;
+            },
+            'the version clone to present a managed window',
+            120_000,
+          );
+          expect(started).toMatchObject({
+            emulatorPackageId: target.packageId,
+            versionId: clone.versionId,
+          });
+          const expectedRoot = policy === 'volatile' ? await temporaryFor(started.id) : undefined;
+          temporary = expectedRoot;
+          if (policy === 'volatile') expect(started.emulatorExecution).toBe('volatile');
+          const image = execFileSync(
+            'powershell.exe',
+            ['-NoProfile', '-Command', `(Get-Process -Id ${started.pid}).Path`],
+            { encoding: 'utf8' },
+          ).trim();
+          expect(image.toLowerCase()).toBe(
+            join(
+              expectedRoot ? join(expectedRoot, 'package') : installed,
+              'payload',
+              '86Box.exe',
+            ).toLowerCase(),
+          );
+          const guestDisk = join(directory, 'state', 'workspaces', id, cloneName, 'dos.img');
+          const receipt = await waitFor(
+            async () => {
+              const text = await dosBootReceipt(guestDisk);
+              return text && /(?:MS-DOS|PC DOS|FreeDOS|DOS).*Version/i.test(text) ? text : null;
+            },
+            'the cloned DOS guest to write its own version receipt',
+            45_000,
+          );
+          expect(receipt).toMatch(/DOS.*Version/i);
+          if (!persistentExists) {
+            await killAgent();
+            await waitFor(async () => !(await isOnline()), 'the old Agent to disconnect');
+            await startDaemon();
+            await waitFor(
+              async () => {
+                const reattached = (await workspace()).session;
+                return reattached?.state === 'running' && reattached.pid === started.pid;
+              },
+              'the restarted Agent to recover the same volatile 86Box process',
+              20_000,
+            );
+            expect(existsSync(temporary!)).toBe(true);
+          }
+          console.info(
+            `C1d version clone: source=${source.packageId}, target=${target.packageId}, policy=${policy}, ` +
+              `managed process and guest version receipt verified (${receipt.trim()})`,
+          );
+        } finally {
+          const session = (await workspace()).session;
+          if (session && ['starting', 'running', 'stopping', 'unknown'].includes(session.state)) {
+            const stopped = await admin.request({
+              method: 'POST',
+              url: `/admin/sessions/${session.id}/stop`,
+              payload:
+                mode === 'remote_snapshot'
+                  ? { force: false }
+                  : { force: true, confirmVmName: cloneName },
+            });
+            expect(stopped.statusCode, stopped.body).toBe(202);
+          }
+          await waitFor(
+            async () => (await workspace()).state === 'discarded',
+            'clone workspace cleanup',
+            60_000,
+          );
+        }
+        if (temporary) expect(existsSync(temporary)).toBe(false);
+        if (mode === 'remote_snapshot') {
+          expect((await workspace()).snapshot).toMatchObject({
+            state: 'succeeded',
+            parentVersionId: clone.versionId,
+          });
+        }
+        expect(existsSync(installed)).toBe(persistentExists);
+        if (installedBefore) expect(await fingerprint(installed)).toEqual(installedBefore);
+      }
+      const restored = await admin.request({
+        method: 'POST',
+        url: '/admin/restores',
+        payload: { agentId, emulatorType: '86box', vmName: cloneName, versionId: clone.versionId },
+      });
+      expect(restored.statusCode, restored.body).toBe(202);
+      const restoreId = restoreOperationSchema.parse(restored.json()).id;
+      await waitFor(
+        async () => {
+          const result = restoreOperationSchema.parse(
+            (await admin.get(`/admin/restores/${restoreId}`)).json(),
+          );
+          if (result.state === 'failed') throw new Error(JSON.stringify(result.error));
+          return result.state === 'succeeded';
+        },
+        'the persistent VM restore',
+        90_000,
+      );
+      const local = join(box86, cloneName, 'dos.img');
+      expect(await dosBootReceipt(local)).toBeNull();
+      for (const policy of ['volatile', 'persistent'] as const) {
+        const reply = await admin.request({
+          method: 'POST',
+          url: '/admin/sessions',
+          payload: {
+            agentId,
+            emulatorType: '86box',
+            vmName: cloneName,
+            mode: 'local',
+            emulatorExecution: policy,
+            requestId: randomUUID(),
+          },
+        });
+        expect(reply.statusCode, reply.body).toBe(202);
+        const { id } = vmSessionSchema.parse(reply.json());
+        const read = async () =>
+          vmSessionSchema.parse((await admin.get(`/admin/sessions/${id}`)).json());
+        let tempPackage: string | undefined;
+        try {
+          const started = await waitFor(
+            async () => {
+              const current = await read();
+              if (current.state === 'failed') throw new Error(JSON.stringify(current.error));
+              return current.state === 'running' ? current : null;
+            },
+            'the persistent working copy to start',
+            120_000,
+          );
+          if (policy === 'volatile') tempPackage = await temporaryFor(id);
+          const image = execFileSync(
+            'powershell.exe',
+            ['-NoProfile', '-Command', `(Get-Process -Id ${started.pid}).Path`],
+            { encoding: 'utf8' },
+          ).trim();
+          expect(image.toLowerCase()).toBe(
+            join(
+              tempPackage ? join(tempPackage, 'package') : installed,
+              'payload',
+              '86Box.exe',
+            ).toLowerCase(),
+          );
+          expect(
+            await waitFor(() => dosBootReceipt(local), 'persistent VM guest receipt', 45_000),
+          ).toMatch(/DOS.*Version/i);
+        } finally {
+          const current = await read();
+          if (['starting', 'running', 'stopping', 'unknown'].includes(current.state)) {
+            const stopped = await admin.request({
+              method: 'POST',
+              url: `/admin/sessions/${id}/stop`,
+              payload: { force: true, confirmVmName: cloneName },
+            });
+            expect(stopped.statusCode, stopped.body).toBe(202);
+            await waitFor(
+              async () => (await read()).state === 'stopped',
+              'local session stop',
+              30_000,
+            );
+          }
+        }
+        if (tempPackage) expect(existsSync(tempPackage)).toBe(false);
+        expect(existsSync(installed)).toBe(true);
+        expect(await dosBootReceipt(local)).toMatch(/DOS.*Version/i);
+      }
+      await checkDryRun(true, 'original');
+      await checkDryRun(true, 'tested');
+      expect(await fingerprint(join(box86, sourceName))).toEqual(before);
+      expect(await fingerprint(template)).toEqual(templateFingerprint);
+      expect(await fingerprint(originalPackage)).toEqual(originalFingerprint);
+      expect(await fingerprint(targetPackage)).toEqual(targetFingerprint);
+    },
+    480_000,
+  );
 
   it.runIf(Boolean(process.env.EMUCAT_C1B_REAL_SOURCE && process.env.EMUCAT_C1C_DOS_TEMPLATE))(
     'C1c boots two isolated guests using the exact same managed 86Box package',

@@ -1,6 +1,9 @@
-import { useEffect } from 'react';
+import { useCallback, useEffect } from 'react';
 import { useLocation } from 'react-router';
+import { fetchBox86Binding } from '../../../api';
+import { useAuth } from '../../../auth';
 import { VmVersionsSection } from '../../../components/Versions';
+import { useAsync } from '../../../useAsync';
 import { useVmManage } from './VmManageLayout';
 
 const SCROLL_WAIT_MS = 5_000;
@@ -35,11 +38,28 @@ function useScrollToHash(hash: string) {
  */
 export function VmVersionsPage() {
   const { identity, title, requestRun } = useVmManage();
+  const { emulatorLibraryEnabled } = useAuth();
+  const { vmName, emulatorType } = identity;
+  const loadBinding = useCallback(
+    (signal: AbortSignal) =>
+      emulatorLibraryEnabled && emulatorType === '86box'
+        ? fetchBox86Binding(vmName, signal)
+        : Promise.resolve({ packageId: null }),
+    [emulatorLibraryEnabled, emulatorType, vmName],
+  );
+  const { state: binding } = useAsync(loadBinding);
   useScrollToHash(useLocation().hash);
   return (
     <>
       <title>{`${title} · Version History · Manage · EmuCat`}</title>
-      <VmVersionsSection vm={identity} title={title} onRun={requestRun} />
+      <VmVersionsSection
+        vm={identity}
+        title={title}
+        onRun={requestRun}
+        boundPackageId={
+          binding.status === 'success' ? (binding.data.packageId ?? undefined) : undefined
+        }
+      />
     </>
   );
 }

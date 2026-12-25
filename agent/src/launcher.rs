@@ -303,6 +303,27 @@ pub fn plan_managed_box86(
             ));
         }
     }
+    validate_managed_resources(vm)?;
+    plan.spawn.args.splice(
+        0..0,
+        [
+            OsString::from("--rompath"),
+            payload.join("roms").into_os_string(),
+        ],
+    );
+    Ok(plan)
+}
+
+fn map_managed_resources(
+    vm: &Path,
+    normalize_tested_paths: bool,
+) -> Result<Option<String>, LaunchError> {
+    fn internal_path(file: &str, vm: &Path) -> Option<String> {
+        let full = std::fs::canonicalize(file).ok()?;
+        let root = std::fs::canonicalize(vm).ok()?;
+        Some(full.strip_prefix(root).ok()?.to_str()?.replace('\\', "/"))
+    }
+    let unsafe_layout = |message| error(LaunchErrorKind::VmUnsafe, message);
     let config_file = crate::packaging::open_for_reading(&vm.join("86box.cfg"))
         .map_err(|_| unsafe_layout("Cannot inspect 86box.cfg"))?;
     let mut config = Vec::new();
@@ -318,47 +339,140 @@ pub fn plan_managed_box86(
     }
     let config = std::str::from_utf8(&config)
         .map_err(|_| unsafe_layout("Managed 86box.cfg must be UTF-8"))?;
-    for line in config.lines() {
+    let mut replacements = Vec::new();
+    let mut offset = 0;
+    for with_ending in config.split_inclusive('\n') {
+        let start = offset;
+        offset += with_ending.len();
+        let line = with_ending.trim_end_matches(['\r', '\n']);
         let Some((key, value)) = line.split_once('=') else {
             continue;
         };
         let key = key.trim().to_ascii_lowercase();
-        if key.contains("_history") {
+        if key.contains("_history") || key.starts_with([';', '#']) {
             continue;
         }
+        let raw_value = value;
         let value = value.trim().trim_matches('"');
-        if value.contains(":\\")
-            || value.contains(":/")
-            || value.starts_with(['/', '\\'])
-            || value.split(['/', '\\']).any(|segment| segment == "..")
-        {
+        let resource = (key.starts_with("hdd_") && key.ends_with("_fn"))
+            || key.ends_with("_image_path")
+            || key.ends_with("_image");
+        let mut candidate = value.replace('\\', "/");
+        let external = candidate
+            .as_bytes()
+            .windows(2)
+            .any(|part| part[0].is_ascii_alphabetic() && part[1] == b':')
+            || candidate.starts_with('/')
+            || candidate.split('/').any(|segment| segment == "..");
+        if normalize_tested_paths && external && resource && Path::new(value).is_absolute() {
+            candidate = internal_path(value, vm).ok_or_else(|| unsafe_layout(
+                "A test attachment is missing or outside the test VM. Move it into the copy or eject it.",
+            ))?;
+            let value_start = start + line.len() - raw_value.len();
+            replacements.push((value_start..start + line.len(), format!(" {candidate}")));
+        } else if external {
             return Err(unsafe_layout(
                 "Managed 86Box requires contained paths for active VM resources",
             ));
         }
-        if (key.starts_with("hdd_") && key.ends_with("_fn")
-            || key.ends_with("_image_path")
-            || key.ends_with("_image"))
+        if resource
             && !value.is_empty()
+            && (crate::extraction::check_entry_path(&candidate).is_err()
+                || crate::emulator_package::source_file(vm, &candidate).is_err())
         {
-            let path = value.replace('\\', "/");
-            if crate::extraction::check_entry_path(&path).is_err()
-                || crate::emulator_package::source_file(vm, &path).is_err()
-            {
-                return Err(unsafe_layout(
-                    "An attached disk or image is not a plain file inside the VM directory",
-                ));
-            }
+            return Err(unsafe_layout(
+                "An attached disk or image is not a plain file inside the VM directory",
+            ));
         }
     }
-    plan.spawn.args.splice(
-        0..0,
-        [
-            OsString::from("--rompath"),
-            payload.join("roms").into_os_string(),
-        ],
-    );
-    Ok(plan)
+    if replacements.is_empty() {
+        return Ok(None);
+    }
+    let mut normalized = config.to_owned();
+    for (range, replacement) in replacements.into_iter().rev() {
+        normalized.replace_range(range, &replacement);
+    }
+    Ok(Some(normalized))
+}
+
+pub(crate) fn validate_managed_resources(vm: &Path) -> Result<(), LaunchError> {
+    map_managed_resources(vm, false).map(|_| ())
+}
+
+pub(crate) fn normalize_tested_resources(
+    vm: &Path,
+    operation_id: uuid::Uuid,
+) -> Result<(), LaunchError> {
+    if let Some(config) = map_managed_resources(vm, true)? {
+        // The staging name is outside the VM, so even an interrupted rewrite cannot enter a later archive.
+        let staged = vm
+            .parent()
+            .ok_or_else(|| {
+                error(
+                    LaunchErrorKind::VmUnsafe,
+                    "The test workspace has no parent",
+                )
+            })?
+            .join(format!(".emucat-tested-{operation_id}.tmp"));
+        let result = (|| -> std::io::Result<()> {
+            use std::io::Write;
+            let mut file = std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&staged)?;
+            file.write_all(config.as_bytes())?;
+            file.sync_all()?;
+            drop(file);
+            std::fs::rename(&staged, vm.join(BOX86_CONFIG_FILE))
+        })();
+        if let Err(cause) = result {
+            if let Err(cleanup) = std::fs::remove_file(&staged)
+                && cleanup.kind() != std::io::ErrorKind::NotFound
+            {
+                tracing::warn!(%operation_id, %cleanup, "Cannot remove the tested configuration stage");
+            }
+
+            return Err(error(
+                LaunchErrorKind::VmUnsafe,
+                format!("Cannot make the test attachment paths relative: {cause}"),
+            ));
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tested_resources_tests {
+    use super::*;
+
+    #[test]
+    fn converts_only_contained_absolute_attachment_names_and_leaves_external_config_unchanged() {
+        let root = tempfile::tempdir().unwrap();
+        let vm = root.path().join("tested");
+        std::fs::create_dir(&vm).unwrap();
+        let disk = vm.join("disk.img");
+        std::fs::write(&disk, [0]).unwrap();
+        let cfg = vm.join(BOX86_CONFIG_FILE);
+        std::fs::write(
+            &cfg,
+            format!(
+                "[Machine]\r\nmem_size = 32768\r\n[Hard disks]\r\nhdd_01_fn = {}\r\n",
+                disk.display(),
+            ),
+        )
+        .unwrap();
+        normalize_tested_resources(&vm, uuid::Uuid::new_v4()).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&cfg).unwrap(),
+            "[Machine]\r\nmem_size = 32768\r\n[Hard disks]\r\nhdd_01_fn = disk.img\r\n"
+        );
+        let external = root.path().join("other.img");
+        std::fs::write(&external, [1]).unwrap();
+        let outside = format!("[Hard disks]\nhdd_01_fn = {}\n", external.display());
+        std::fs::write(&cfg, &outside).unwrap();
+        assert!(normalize_tested_resources(&vm, uuid::Uuid::new_v4()).is_err());
+        assert_eq!(std::fs::read_to_string(&cfg).unwrap(), outside);
+    }
 }
 
 fn require_absent(path: &Path) -> Result<(), LaunchError> {

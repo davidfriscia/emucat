@@ -141,6 +141,39 @@ const ALL_MODES: ExecutionOptionsResponse['modes'] = [
 
 const REMOTE_OK = { eligible: true, reason: null, problem: null };
 
+it.each([true, false])(
+  'shows the independent placement for managed 86Box (capability: %s)',
+  async (supported) => {
+    const path = '/admin/vms/86box/Win98';
+    const api = base({
+      [`GET ${path}`]: adminVm({ emulatorType: '86box' }),
+      [`GET ${path}/execution-options`]: {
+        modes: ALL_MODES,
+        managedEmulator: true,
+        agents: [agent({ volatileEmulator: supported })],
+      },
+      [`GET ${path}/restore-options`]: { master: null, versions: [], agents: [] },
+      [`GET ${path}/workspaces`]: { workspaces: [] },
+      'POST /admin/sessions': session({ emulatorType: '86box', state: 'requested' }),
+    });
+    renderAt(path);
+    const select = await screen.findByRole<HTMLSelectElement>('combobox', {
+      name: 'Emulator execution',
+    });
+    expect(select.value).toBe('persistent');
+    const option = within(select).getByRole<HTMLOptionElement>('option', { name: 'Volatile' });
+    expect(option.disabled).toBe(!supported);
+    if (supported) fireEvent.change(select, { target: { value: 'volatile' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Launch' }));
+    await waitFor(() => {
+      const body = api.callsTo('POST', '/admin/sessions')[0]?.body;
+      expect(body).toMatchObject({ emulatorType: '86box', mode: 'local' });
+      if (supported) expect(body).toHaveProperty('emulatorExecution', 'volatile');
+      else expect(body).not.toHaveProperty('emulatorExecution');
+    });
+  },
+);
+
 function versions(): RestoreOptionsResponse {
   const version = (id: string, kind: 'master' | 'snapshot', name: string | null) => ({
     versionId: id,

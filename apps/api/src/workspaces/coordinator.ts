@@ -6,6 +6,8 @@ import {
   remoteSessionRecovery,
   vmNameKey,
   type CreateWorkspaceRequest,
+  type CreateDryRunRequest,
+  type CloneDryRunOriginalRequest,
   type RegistrationOperation,
   type RemoteSession,
   type RemoteSessionMode,
@@ -20,6 +22,7 @@ import {
 import type { FastifyBaseLogger } from 'fastify';
 import type { Pool, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { ApiError } from '../errors.js';
+import type { CloneCoordinator } from '../clones/coordinator.js';
 import { filesystemOnly } from '../virtualbox/policy.js';
 import type { ExecutionCoordinator } from '../execution/coordinator.js';
 import type { RegistrationCoordinator } from '../registration/coordinator.js';
@@ -96,6 +99,13 @@ interface WorkspaceRow extends RowDataPacket {
   abandoned_at: Date | null;
   may_have_changes: number;
   launch_on_ready: number;
+  volatile_emulator: number;
+  dry_run_package_id: string | null;
+  dry_run_source_package_id: string | null;
+  dry_run_archive_sha256: string | null;
+  dry_run_completion_id: string | null;
+  dry_run_clone_name: string | null;
+  dry_run_clone_tested: number;
   restore_operation_id: string | null;
   local_directory: string | null;
   error_code: string | null;
@@ -111,7 +121,10 @@ const WORKSPACE_QUERY = `
          w.purpose, w.state, w.base_version_id, w.source_version_id, w.session_id,
          w.snapshot_operation_id, w.publish_attempts, w.next_retry_at,
          (w.next_retry_at IS NOT NULL AND w.next_retry_at <= UTC_TIMESTAMP(3)) AS due,
-         w.abandoned_at, w.may_have_changes, w.launch_on_ready, w.local_directory, w.error_code,
+         w.abandoned_at, w.may_have_changes, w.launch_on_ready, w.volatile_emulator,
+         w.dry_run_package_id, w.dry_run_source_package_id, w.dry_run_archive_sha256, w.dry_run_completion_id, w.dry_run_clone_name,
+         w.dry_run_clone_tested,
+         w.local_directory, w.error_code,
          w.error_message, w.created_at, w.updated_at, w.finished_at,
          (SELECT op.id FROM restore_operations AS op WHERE op.workspace_id = w.id
            ORDER BY op.created_at DESC LIMIT 1) AS restore_operation_id,
@@ -188,7 +201,7 @@ function runOutcome(session: VmSession | null): RunOutcome {
   return 'ended';
 }
 
-const isAutomatic = (purpose: WorkspacePurpose): purpose is RemoteSessionMode =>
+const isAutomatic = (purpose: WorkspacePurpose): purpose is RemoteSessionMode | 'dry_run' =>
   purpose !== 'manual';
 
 /**
@@ -203,6 +216,7 @@ const isAutomatic = (purpose: WorkspacePurpose): purpose is RemoteSessionMode =>
  * abandons it.
  */
 export class WorkspaceCoordinator {
+  clones: CloneCoordinator | null = null;
   private readonly options: RemoteSessionOptions;
   private readonly queue = new Map<string, Promise<void>>();
   private timer: NodeJS.Timeout | null = null;
@@ -269,7 +283,24 @@ export class WorkspaceCoordinator {
       restore,
       session,
       snapshot,
-      recovery: isAutomatic(row.purpose) ? remoteSessionRecovery(row.state) : null,
+      ...(row.dry_run_package_id && row.dry_run_archive_sha256
+        ? {
+            dryRun: {
+              targetPackageId: row.dry_run_package_id,
+              ...(row.dry_run_source_package_id
+                ? { sourcePackageId: row.dry_run_source_package_id }
+                : {}),
+              archiveSha256: row.dry_run_archive_sha256,
+              ...(row.dry_run_clone_name ? { cloneName: row.dry_run_clone_name } : {}),
+            },
+          }
+        : {}),
+      recovery:
+        row.purpose === 'dry_run' && row.state === 'held'
+          ? 'The test copy is retained. Confirm that the Agent has accounted for the process group before discarding it.'
+          : isAutomatic(row.purpose)
+            ? remoteSessionRecovery(row.state)
+            : null,
     };
   }
 
@@ -304,7 +335,8 @@ export class WorkspaceCoordinator {
   ): Promise<RemoteSession> {
     const repeated = await this.byRequest(input.requestId);
     if (repeated) return this.sameRequest(repeated, vm, input);
-    await this.execution.requireRemote(input.agentId, vm, input.mode);
+    const volatileEmulator = input.emulatorExecution === 'volatile';
+    await this.execution.requireRemote(input.agentId, vm, input.mode, volatileEmulator);
     const workspaceId = randomUUID();
     try {
       await this.restores.create(
@@ -315,7 +347,7 @@ export class WorkspaceCoordinator {
           versionId: input.versionId,
         },
         userId,
-        { workspaceId, requestId: input.requestId, purpose: input.mode },
+        { workspaceId, requestId: input.requestId, purpose: input.mode, volatileEmulator },
       );
     } catch (error) {
       // Two identical requests at once: the loser finds the winner's session.
@@ -334,6 +366,114 @@ export class WorkspaceCoordinator {
     return rows[0] ?? null;
   }
 
+  async createDryRun(
+    vm: VmIdentity,
+    input: CreateDryRunRequest,
+    userId: string,
+  ): Promise<RemoteSession> {
+    const replay = (row: WorkspaceRow) => {
+      if (
+        row.purpose !== 'dry_run' ||
+        row.agent_id !== input.agentId ||
+        row.emulator_type !== vm.emulatorType ||
+        vmNameKey(row.vm_name) !== vmNameKey(vm.vmName) ||
+        row.base_version_id !== input.versionId ||
+        row.dry_run_package_id !== input.targetPackageId
+      ) {
+        throw new ApiError(409, 'request_id_reused', 'This request ID belongs to another request.');
+      }
+      return this.describe(row);
+    };
+    const repeated = await this.byRequest(input.requestId);
+    if (repeated) return replay(repeated);
+    await this.execution.requireRemote(
+      input.agentId,
+      vm,
+      'remote_volatile',
+      false,
+      input.targetPackageId,
+    );
+    const workspaceId = randomUUID();
+    try {
+      await this.restores.create(
+        {
+          agentId: input.agentId,
+          emulatorType: filesystemOnly(vm.emulatorType),
+          vmName: vm.vmName,
+          versionId: input.versionId,
+        },
+        userId,
+        {
+          workspaceId,
+          requestId: input.requestId,
+          purpose: 'dry_run',
+          targetPackageId: input.targetPackageId,
+        },
+      );
+    } catch (error) {
+      const winner = await this.byRequest(input.requestId);
+      if (winner) return replay(winner);
+      throw error;
+    }
+    return this.require(workspaceId);
+  }
+
+  async cloneDryRunWorkspace(
+    workspaceId: string,
+    input: CloneDryRunOriginalRequest,
+    tested = false,
+  ): Promise<RemoteSession> {
+    const connection = await this.pool.getConnection();
+    try {
+      await connection.beginTransaction();
+      const [rows] = await connection.execute<RowDataPacket[]>(
+        `SELECT w.purpose, w.state, w.dry_run_completion_id, w.dry_run_clone_name, w.dry_run_clone_tested,
+                w.requested_by_user_id, w.session_id, s.execution_state
+         FROM vm_workspaces w LEFT JOIN vm_sessions s ON s.id = w.session_id
+         WHERE w.id = ? FOR UPDATE`,
+        [workspaceId],
+      );
+      const row = rows[0];
+      if (!row || row.purpose !== 'dry_run') {
+        throw new ApiError(404, 'dry_run_unavailable', 'Dry Run not found.');
+      }
+      if (row.dry_run_completion_id === input.requestId) {
+        if (row.dry_run_clone_name !== input.vmName || Boolean(row.dry_run_clone_tested) !== tested)
+          throw new ApiError(409, 'request_id_reused', 'This request ID belongs to another clone.');
+      } else {
+        if (
+          !['held', 'publish_failed'].includes(String(row.state)) ||
+          !row.requested_by_user_id ||
+          (tested && !row.session_id) ||
+          (row.session_id && !['exited', 'stopped', 'failed'].includes(String(row.execution_state)))
+        ) {
+          throw new ApiError(
+            409,
+            'dry_run_process_unconfirmed',
+            'Wait until the Agent confirms the Dry Run is stopped.',
+          );
+        }
+        await connection.execute(
+          `UPDATE vm_workspaces SET dry_run_completion_id = ?, dry_run_clone_name = ?, dry_run_clone_tested = ?,
+             state = 'publishing', snapshot_operation_id = NULL, error_code = NULL,
+             error_message = NULL, next_retry_at = NULL WHERE id = ?`,
+          [input.requestId, input.vmName, tested, workspaceId],
+        );
+      }
+      await connection.commit();
+    } catch (error) {
+      await connection.rollback();
+      if ((error as { code?: string }).code === 'ER_DUP_ENTRY') {
+        throw new ApiError(409, 'request_id_reused', 'This request ID belongs to another clone.');
+      }
+      throw error;
+    } finally {
+      connection.release();
+    }
+    this.kick(workspaceId);
+    return this.require(workspaceId);
+  }
+
   private async sameRequest(
     row: WorkspaceRow,
     vm: VmIdentity,
@@ -344,6 +484,7 @@ export class WorkspaceCoordinator {
       row.emulator_type !== vm.emulatorType ||
       vmNameKey(row.vm_name) !== vmNameKey(vm.vmName) ||
       row.base_version_id !== input.versionId ||
+      Boolean(row.volatile_emulator) !== (input.emulatorExecution === 'volatile') ||
       row.purpose !== input.mode
     ) {
       throw new ApiError(409, 'request_id_reused', 'This request ID belongs to another request.');
@@ -434,7 +575,7 @@ export class WorkspaceCoordinator {
    */
   async resume(workspaceId: string, confirmVmName: string): Promise<RemoteSession> {
     const row = await this.requireRow(workspaceId);
-    if (!isAutomatic(row.purpose) || row.state !== 'held') {
+    if (!isAutomatic(row.purpose) || row.purpose === 'dry_run' || row.state !== 'held') {
       throw new ApiError(
         409,
         'workspace_unavailable',
@@ -488,12 +629,25 @@ export class WorkspaceCoordinator {
       // session exists when this looks, or this has marked the working copy before the launch looks.
       await connection.execute('SELECT id FROM agents WHERE id = ? FOR UPDATE', [before.agent_id]);
       const [rows] = await connection.execute<RowDataPacket[]>(
-        `SELECT state, may_have_changes, vm_name FROM vm_workspaces WHERE id = ? FOR UPDATE`,
+        `SELECT state, may_have_changes, vm_name, session_id FROM vm_workspaces WHERE id = ? FOR UPDATE`,
         [workspaceId],
       );
       const row = rows[0];
       if (!row) throw new ApiError(404, 'workspace_not_found', 'Working copy not found');
       const state = row.state as WorkspaceState;
+      if (before.purpose === 'dry_run' && row.session_id && state === 'held') {
+        const [sessions] = await connection.execute<RowDataPacket[]>(
+          `SELECT execution_state FROM vm_sessions WHERE id = ? FOR UPDATE`,
+          [row.session_id],
+        );
+        if (!['exited', 'stopped', 'failed'].includes(String(sessions[0]?.execution_state))) {
+          throw new ApiError(
+            409,
+            'dry_run_process_unconfirmed',
+            'The Agent has not confirmed that the test process group ended.',
+          );
+        }
+      }
       const allowed: readonly WorkspaceState[] = automatic
         ? ['ready', 'held', 'publish_failed', 'discarding']
         : ['ready', 'discarding'];
@@ -635,7 +789,7 @@ export class WorkspaceCoordinator {
       case 'publishing':
         return this.publish(row);
       case 'publish_failed':
-        return row.due ? this.republish(row.id) : false;
+        return row.purpose !== 'dry_run' && row.due ? this.republish(row.id) : false;
       case 'discarding':
         if (this.link.isOnline(row.agent_id) && (row.next_retry_at === null || row.due)) {
           if (this.sendDiscard(row)) {
@@ -679,11 +833,13 @@ export class WorkspaceCoordinator {
           agentId: row.agent_id,
           emulatorType: row.emulator_type,
           vmName: row.vm_name,
-          mode: row.purpose as RemoteSessionMode,
+          mode: row.purpose === 'dry_run' ? 'remote_volatile' : (row.purpose as RemoteSessionMode),
           requestId: row.request_id ?? row.id,
           workspaceId: row.id,
+          ...(row.volatile_emulator ? ({ emulatorExecution: 'volatile' } as const) : {}),
         },
         row.requested_by_user_id,
+        row.purpose === 'dry_run',
       );
       return true;
     } catch (error) {
@@ -692,7 +848,10 @@ export class WorkspaceCoordinator {
       const code = error instanceof ApiError ? error.code : 'internal_error';
       const message = error instanceof Error ? error.message : 'The launch failed.';
       this.log.warn({ workspaceId: row.id, code }, 'A remote session could not be launched');
-      return this.move(row, 'ready', 'discarding', { code, message });
+      return this.move(row, 'ready', row.purpose === 'dry_run' ? 'held' : 'discarding', {
+        code,
+        message,
+      });
     }
   }
 
@@ -703,6 +862,11 @@ export class WorkspaceCoordinator {
     if (outcome === 'active') {
       // The agent reported the session again: whatever was decided, it may be running.
       return row.state === 'held' ? this.move(row, 'held', 'running') : false;
+    }
+    if (row.purpose === 'dry_run') {
+      return row.state === 'held'
+        ? false
+        : this.move(row, 'running', 'held', session?.error ?? null);
     }
     if (outcome === 'never_started') {
       return this.move(row, row.state, 'discarding', session?.error ?? null);
@@ -733,7 +897,15 @@ export class WorkspaceCoordinator {
   private async publish(row: WorkspaceRow): Promise<boolean> {
     if (row.snapshot_operation_id) {
       const operation = await this.registrations.get(row.snapshot_operation_id);
-      if (!operation || !isRegistrationTerminal(operation.state)) return false;
+      if (!operation) {
+        if (row.purpose === 'dry_run')
+          this.log.error(
+            { workspaceId: row.id, operationId: row.snapshot_operation_id },
+            'A Dry Run publication receipt is unavailable; retaining the working copy',
+          );
+        return false;
+      }
+      if (!isRegistrationTerminal(operation.state)) return false;
       if (isRegistrationCommitted(operation.state)) {
         const [result] = await this.pool.execute<ResultSetHeader>(
           `UPDATE vm_workspaces
@@ -749,6 +921,56 @@ export class WorkspaceCoordinator {
         operation.error ?? { code: 'snapshot_failed', message: 'The snapshot was not published.' },
         false,
       );
+    }
+    if (row.purpose === 'dry_run') {
+      if (
+        !this.clones ||
+        !row.requested_by_user_id ||
+        !row.dry_run_clone_name ||
+        !row.dry_run_completion_id ||
+        !row.dry_run_package_id ||
+        !row.dry_run_archive_sha256
+      ) {
+        return this.move(row, 'publishing', 'publish_failed', {
+          code: 'dry_run_clone_unavailable',
+          message: 'The saved Dry Run clone request is unavailable.',
+        });
+      }
+      if (row.dry_run_clone_tested) {
+        if (!this.link.isOnline(row.agent_id)) return false;
+        if (!this.execution.dryRunCapable(row.agent_id)) {
+          return this.move(row, 'publishing', 'publish_failed', {
+            code: 'dry_run_unavailable',
+            message: 'Reconnect the updated Windows Agent that holds the test copy.',
+          });
+        }
+      }
+      try {
+        const clone = await this.clones.create(
+          { emulatorType: row.emulator_type, vmName: row.vm_name },
+          row.base_version_id,
+          {
+            vmName: row.dry_run_clone_name,
+            requestId: row.dry_run_completion_id,
+            targetPackageId: row.dry_run_package_id,
+          },
+          row.requested_by_user_id,
+          row.dry_run_archive_sha256,
+          row.dry_run_clone_tested ? { workspaceId: row.id, agentId: row.agent_id } : undefined,
+        );
+        await this.pool.execute(
+          `UPDATE vm_workspaces SET snapshot_operation_id = ?, publish_attempts = publish_attempts + 1
+           WHERE id = ? AND state = 'publishing' AND snapshot_operation_id IS NULL`,
+          [clone.id, row.id],
+        );
+        return true;
+      } catch (error) {
+        if (!(error instanceof ApiError)) throw error;
+        return this.move(row, 'publishing', 'publish_failed', {
+          code: error.code,
+          message: error.message,
+        });
+      }
     }
     if (!this.link.isOnline(row.agent_id)) return false;
     const attempt = Number(row.publish_attempts);
@@ -788,7 +1010,9 @@ export class WorkspaceCoordinator {
   ): Promise<boolean> {
     const attempts = Number(row.publish_attempts) + (countAttempt ? 1 : 0);
     const retry =
-      !PERMANENT_PUBLICATION_ERRORS.has(error.code) && attempts < this.options.maxAutomaticAttempts;
+      row.purpose !== 'dry_run' &&
+      !PERMANENT_PUBLICATION_ERRORS.has(error.code) &&
+      attempts < this.options.maxAutomaticAttempts;
     const delays = this.options.publishRetryDelaysMs;
     const delay = delays[Math.min(Math.max(attempts - 1, 0), delays.length - 1)] ?? 60_000;
     const [result] = await this.pool.execute<ResultSetHeader>(

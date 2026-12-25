@@ -12,19 +12,24 @@ export function Box86PackagePicker({
   id,
   value,
   onChange,
+  excludeBinding,
 }: {
   id: string;
   value: string;
   onChange: (value: string) => void;
+  excludeBinding?: string | undefined;
 }) {
   const [after, setAfter] = useState<string>();
   const { state } = useAsync(
-    useCallback((signal) => fetchEmulatorPackages(after, signal), [after]),
+    useCallback(
+      (signal) => fetchEmulatorPackages(after, signal, excludeBinding),
+      [after, excludeBinding],
+    ),
   );
   return (
     <>
       <label className="form-label" htmlFor={id}>
-        Emulator package
+        {excludeBinding ? 'Target emulator package' : 'Emulator package'}
       </label>
       <select
         id={id}
@@ -40,11 +45,15 @@ export function Box86PackagePicker({
               <option key={pkg.packageId} value={pkg.packageId}>
                 86Box {pkg.emulatorVersion} · Windows {pkg.architecture} · {pkg.variant} ·{' '}
                 {pkg.repositoryName} · {pkg.packageId.slice(0, 12)}
+                {excludeBinding ? ' · Verified' : ''}
               </option>
             ))}
       </select>
       {state.status === 'loading' && <p>Loading emulator packages…</p>}
       {state.status === 'error' && <p role="alert">Could not load the package catalog.</p>}
+      {excludeBinding && state.status === 'success' && !state.data.packages.length && (
+        <p role="status">No other verified package is available from an authorized repository.</p>
+      )}
       {after && (
         <button
           className="btn btn-link"

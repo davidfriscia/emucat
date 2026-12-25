@@ -460,6 +460,94 @@ describe('cloning a version', () => {
     return screen.findByRole('dialog', { name: 'Clone VM' });
   }
 
+  it('selects the exact target package from a managed VM version without changing ordinary clone', async () => {
+    const vmPath = '/admin/vms/86box/Win98';
+    const sourcePackageId = 'a'.repeat(64);
+    const targetPackageId = 'b'.repeat(64);
+    const clonePath = `${vmPath}/versions/${MASTER}/clone`;
+    const api = page({
+      'GET /auth/session': {
+        ...signedInAsAdmin['GET /auth/session'],
+        emulatorLibraryEnabled: true,
+      },
+      [`GET ${vmPath}`]: adminVm({ emulatorType: '86box' }),
+      'GET /admin/managed-86box/vms/Win98': { packageId: sourcePackageId },
+      [`GET ${vmPath}/versions`]: {
+        emulatorType: '86box',
+        vmName: 'Win98',
+        rootVersionId: MASTER,
+        versions: [master()],
+      },
+      [`GET ${vmPath}/workspaces`]: { workspaces: [] },
+      [`GET ${vmPath}/remasters`]: { remasters: [] },
+      [`GET ${vmPath}/restore-options`]: { master: null, versions: [], agents: [] },
+      [`GET ${clonePath}-options`]: options({
+        source: { ...options().source, emulatorType: '86box' },
+      }),
+      'GET /admin/emulator-packages': ({ query }: { query: URLSearchParams }) => ({
+        next: null,
+        packages:
+          query.get('excludeBinding') === sourcePackageId
+            ? [
+                {
+                  packageId: targetPackageId,
+                  emulatorVersion: '4.2.1',
+                  architecture: 'x64',
+                  formatVersion: 1,
+                  archiveSha256: SHA,
+                  archiveSizeBytes: 2048,
+                  expandedSizeBytes: 4096,
+                  fileCount: 3,
+                  repositoryId: MASTER,
+                  repositoryName: 'NAS',
+                  variant: 'Other build',
+                  state: 'ready',
+                  verification: 'verified',
+                  verifiedAt: '2026-01-01T00:00:00.000Z',
+                },
+              ]
+            : [],
+      }),
+      [`POST ${clonePath}`]: new Reply(
+        202,
+        cloneOperation({
+          emulatorType: '86box',
+          agentId: null,
+          agentName: null,
+          performedBy: 'server',
+        }),
+      ),
+    });
+    renderAt(`${vmPath}/versions`);
+    const tree = within(await screen.findByRole('tree', { name: 'Versions of Win98' }));
+    expect(tree.getByRole('button', { name: 'Clone Master into a new VM' })).toBeTruthy();
+    fireEvent.click(
+      await tree.findByRole('button', { name: 'Clone Master to an emulator version' }),
+    );
+    const dialog = within(await screen.findByRole('dialog', { name: 'Clone to Emulator Version' }));
+    expect(dialog.getByText(/hardware configuration is copied without conversion/)).toBeTruthy();
+    fireEvent.change(dialog.getByRole('textbox', { name: 'New VM name' }), {
+      target: { value: 'Win98 - Office' },
+    });
+    const submit = dialog.getByRole('button', {
+      name: 'Clone to Emulator Version',
+    }) as HTMLButtonElement;
+    expect(submit.disabled).toBe(true);
+    await dialog.findByRole('option', { name: /4.2.1.*Other build.*Verified/ });
+    fireEvent.change(dialog.getByRole('combobox', { name: 'Target emulator package' }), {
+      target: { value: targetPackageId },
+    });
+    await waitFor(() => expect(submit.disabled).toBe(false));
+    fireEvent.click(submit);
+    await waitFor(() =>
+      expect(api.callsTo('POST', clonePath)[0]?.body).toEqual({
+        vmName: 'Win98 - Office',
+        requestId: expect.any(String),
+        targetPackageId,
+      }),
+    );
+  });
+
   it('names the source and version, validates the name, and starts the clone', async () => {
     // What the server lists for the source VM (decision 0060): nothing, then the clone, then the clone done.
     let listed: RegistrationOperation | null = null;

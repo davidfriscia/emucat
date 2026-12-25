@@ -65,6 +65,14 @@ pub struct WorkspaceRecord {
 /// Whether a working copy may be run in a mode: a remote session only in its own mode, and a Milestone 7
 /// working copy only as it always was, in `remote_snapshot` mode.
 pub fn allows_mode(record: &WorkspaceRecord, mode: ExecutionMode) -> bool {
+    allows_session(record, mode, false)
+}
+
+pub fn allows_session(record: &WorkspaceRecord, mode: ExecutionMode, dry_run: bool) -> bool {
+    if dry_run {
+        return record.purpose == Some(WorkspacePurpose::DryRun)
+            && mode == ExecutionMode::RemoteVolatile;
+    }
     matches!(
         (record.purpose, mode),
         (
@@ -79,7 +87,10 @@ pub fn allows_mode(record: &WorkspaceRecord, mode: ExecutionMode) -> bool {
 
 /// Whether a working copy's state may ever become a snapshot. A Remote Volatile session's never does.
 pub fn allows_snapshot(record: &WorkspaceRecord) -> bool {
-    record.purpose != Some(WorkspacePurpose::RemoteVolatile)
+    !matches!(
+        record.purpose,
+        Some(WorkspacePurpose::RemoteVolatile | WorkspacePurpose::DryRun)
+    )
 }
 
 /// Writes the record atomically and durably. Written before a working copy's restore is published, so a

@@ -1,6 +1,11 @@
 import { z } from 'zod';
 import { versionDeletabilitySchema } from './cleanup.js';
-import { emulatorTypeSchema, filesystemEmulatorTypeSchema } from './emulator.js';
+import { packageDigestSchema } from './emulator-package.js';
+import {
+  emulatorExecutionSchema,
+  emulatorTypeSchema,
+  filesystemEmulatorTypeSchema,
+} from './emulator.js';
 import { versionDescriptionSchema, versionTitleSchema } from './version-details.js';
 import { tagSchema } from './tags.js';
 import { sha256HexSchema, timestampSchema } from './version.js';
@@ -265,7 +270,12 @@ export const SNAPSHOT_INELIGIBLE_TEXT: Record<SnapshotIneligibleReason, string> 
  * hand, and never advanced automatically. The others are remote sessions: a temporary copy of a chosen
  * version that the server prepares, launches, publishes (Remote Snapshot) and removes on its own.
  */
-export const WORKSPACE_PURPOSES = ['manual', 'remote_volatile', 'remote_snapshot'] as const;
+export const WORKSPACE_PURPOSES = [
+  'manual',
+  'remote_volatile',
+  'remote_snapshot',
+  'dry_run',
+] as const;
 export const workspacePurposeSchema = z.enum(WORKSPACE_PURPOSES);
 export type WorkspacePurpose = z.infer<typeof workspacePurposeSchema>;
 
@@ -352,8 +362,23 @@ export const createWorkspaceRequestSchema = z.strictObject({
   versionId: z.uuid(),
   requestId: z.uuid(),
   mode: remoteSessionModeSchema,
+  emulatorExecution: emulatorExecutionSchema.optional(),
 });
 export type CreateWorkspaceRequest = z.infer<typeof createWorkspaceRequestSchema>;
+
+export const createDryRunRequestSchema = z.strictObject({
+  agentId: z.uuid(),
+  versionId: z.uuid(),
+  requestId: z.uuid(),
+  targetPackageId: packageDigestSchema,
+});
+export type CreateDryRunRequest = z.infer<typeof createDryRunRequestSchema>;
+
+export const cloneDryRunOriginalRequestSchema = z.strictObject({
+  requestId: z.uuid(),
+  vmName: vmNameSchema,
+});
+export type CloneDryRunOriginalRequest = z.infer<typeof cloneDryRunOriginalRequestSchema>;
 
 /** Retries a failed Remote Snapshot publication. Nothing is published twice. */
 export const retryPublicationRequestSchema = z.strictObject({});

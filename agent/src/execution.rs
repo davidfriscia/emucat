@@ -76,7 +76,15 @@ impl From<GracefulStop> for Graceful {
 struct Journal {
     request: VmLaunchRequest,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    managed_descriptor: Option<(Uuid, crate::emulator_package::PackageMetadata)>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     package_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    package_placement: Option<crate::managed_package::PackagePlacement>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    package_transport: Option<crate::repository::RepositoryTransport>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    temporary_emulator: Option<TemporaryEmulator>,
     state: AgentExecutionState,
     process: Option<ProcessIdentity>,
     graceful: Option<Graceful>,
@@ -89,6 +97,36 @@ struct Journal {
     stop_requested_at: Option<OffsetDateTime>,
     code: Option<String>,
     message: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct TemporaryEmulator {
+    allocation_id: Uuid,
+    #[serde(default)]
+    dry_run: bool,
+    #[serde(default)]
+    shared_package: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    job_id: Option<Uuid>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    launched_at_uptime: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    boot_marker: Option<String>,
+    #[serde(default)]
+    cleaned: bool,
+}
+
+impl TemporaryEmulator {
+    fn windows_restarted(&self) -> bool {
+        self.launched_at_uptime
+            .zip(process::managed_uptime())
+            .is_some_and(|(old, now)| now < old)
+            || self
+                .boot_marker
+                .as_ref()
+                .is_some_and(|old| process::managed_boot_marker().is_some_and(|now| &now != old))
+    }
 }
 
 impl Journal {
@@ -119,6 +157,7 @@ pub struct ExecutionManager {
     outbound: mpsc::Sender<Message>,
     journals: Mutex<HashMap<Uuid, Journal>>,
     live: Mutex<HashMap<Uuid, Live>>,
+    orphan_jobs: Mutex<HashMap<Uuid, Arc<process::ManagedJob>>>,
     /// Says whether a registration, restore or verification is working on a VM.
     busy: OnceLock<ActivityProbe>,
     package_repositories: OnceLock<Arc<dyn crate::registration::RepositoryProvider>>,
@@ -191,6 +230,7 @@ impl ExecutionManager {
             outbound,
             journals: Mutex::new(journals),
             live: Mutex::new(HashMap::new()),
+            orphan_jobs: Mutex::default(),
             busy: OnceLock::new(),
             package_repositories: OnceLock::new(),
             package_preparation: tokio::sync::Mutex::new(()),
@@ -288,6 +328,8 @@ impl ExecutionManager {
             ),
             code: journal.code.clone(),
             message: journal.message.clone(),
+            package_placement: journal.package_placement,
+            package_transport: journal.package_transport,
         }
     }
 
@@ -298,6 +340,14 @@ impl ExecutionManager {
             return;
         };
         change(&mut journal);
+        if !journal.is_active()
+            && journal
+                .temporary_emulator
+                .as_ref()
+                .is_some_and(|temp| !temp.cleaned)
+        {
+            self.cleanup_temporary(&mut journal);
+        }
         if let Err(error) = self.persist(&journal) {
             tracing::error!(%error, %session_id, "Cannot record a session's state");
             self.journals
@@ -308,6 +358,115 @@ impl ExecutionManager {
         self.send(Message::AgentVmExecutionStatus(self.status(&journal)));
     }
 
+    fn cleanup_temporary(&self, journal: &mut Journal) {
+        let session_id = journal.request.session_id;
+        let Some(allocation) = &mut journal.temporary_emulator else {
+            return;
+        };
+        let result = (|| -> Result<(), String> {
+            if allocation.dry_run && allocation.job_id.is_some() {
+                let persistent = if allocation.shared_package {
+                    let package_id = journal
+                        .package_id
+                        .as_ref()
+                        .filter(|id| crate::emulator_package::is_digest(id))
+                        .ok_or("Cannot identify the Dry Run package read grant")?;
+                    Some(
+                        self.config
+                            .state_dir
+                            .join("emulator-packages")
+                            .join("86box")
+                            .join(package_id)
+                            .join("payload"),
+                    )
+                } else {
+                    None
+                };
+                process::cleanup_dry_run(allocation.allocation_id, persistent.as_deref())
+                    .map_err(|error| format!("Dry Run security cleanup is pending: {error}"))?;
+            }
+            crate::managed_package::cleanup_session(
+                &self.config.state_dir,
+                allocation.allocation_id,
+            )
+        })();
+        match result {
+            Ok(()) => {
+                allocation.cleaned = true;
+                if journal.code.as_deref() == Some("emulator_cleanup_failed") {
+                    journal.code = None;
+                    journal.message = None;
+                }
+            }
+            Err(error) => {
+                tracing::warn!(%session_id, %error, "Temporary emulator cleanup needs recovery");
+                if journal.state == AgentExecutionState::Failed && journal.code.is_some() {
+                    let message = journal.message.get_or_insert_with(String::new);
+                    if !message.contains("Temporary emulator cleanup is pending.") {
+                        *message =
+                            bounded(&format!("{message} Temporary emulator cleanup is pending."));
+                    }
+                } else {
+                    journal.code = Some("emulator_cleanup_failed".into());
+                    journal.message = Some(bounded(&error));
+                }
+            }
+        }
+    }
+
+    fn wait_for_recovered_job(self: &Arc<Self>, session_id: Uuid, job: process::ManagedJob) {
+        let job = Arc::new(job);
+        self.orphan_jobs
+            .lock()
+            .expect("poisoned")
+            .insert(session_id, Arc::clone(&job));
+        let this = Arc::clone(self);
+        tokio::spawn(async move {
+            while !this.stopping.is_cancelled() {
+                match job.is_empty() {
+                    Ok(true) => {
+                        this.orphan_jobs
+                            .lock()
+                            .expect("poisoned")
+                            .remove(&session_id);
+                        this.record_recovered_exit(session_id);
+                        return;
+                    }
+                    Ok(false) => (),
+                    Err(error) => {
+                        tracing::warn!(%session_id, %error, "Cannot query the recovered emulator Job")
+                    }
+                }
+                tokio::time::sleep(WAIT_SLICE).await;
+            }
+        });
+    }
+
+    fn record_recovered_exit(&self, session_id: Uuid) {
+        self.update(session_id, |journal| {
+                journal.state = if journal.stop_requested_at.is_some() {
+                    AgentExecutionState::Stopped
+                } else {
+                    AgentExecutionState::Exited
+                };
+                journal.ended_at = Some(OffsetDateTime::now_utc());
+                journal.exit_code = None;
+                journal.code = Some("exited_while_agent_away".into());
+                journal.message = Some(
+                    "The emulator ended while the agent was not watching; its exit code and end time are unknown."
+                        .into(),
+                );
+            });
+    }
+
+    fn job_unknown(&self, session_id: Uuid, message: String) {
+        self.update(session_id, |journal| {
+            journal.state = AgentExecutionState::Unknown;
+            journal.code = Some("process_state_unknown".into());
+            journal.message = Some(bounded(&message));
+        });
+    }
+
     /// What became of each process an earlier run started. A process is only ever recognized by its
     /// recorded identity, and an identity that cannot be checked leaves the session `unknown`.
     fn reconcile(self: &Arc<Self>) {
@@ -316,11 +475,21 @@ impl ExecutionManager {
             .lock()
             .expect("poisoned")
             .values()
-            .filter(|journal| journal.is_active())
+            .filter(|journal| {
+                journal.is_active()
+                    || journal
+                        .temporary_emulator
+                        .as_ref()
+                        .is_some_and(|temp| !temp.cleaned)
+            })
             .cloned()
             .collect();
         for journal in journals {
             let session_id = journal.request.session_id;
+            if !journal.is_active() {
+                self.update(session_id, |_| ());
+                continue;
+            }
             if self
                 .managed_starts
                 .lock()
@@ -337,7 +506,51 @@ impl ExecutionManager {
             {
                 continue;
             }
+            if self
+                .orphan_jobs
+                .lock()
+                .expect("poisoned")
+                .contains_key(&session_id)
+            {
+                continue;
+            }
+            let recovered_job = match journal
+                .temporary_emulator
+                .as_ref()
+                .and_then(|value| value.job_id)
+            {
+                None => None,
+                Some(job_id) => match process::reopen_managed_job(job_id) {
+                    Ok(Some(job)) if matches!(job.is_empty(), Ok(true)) => {
+                        self.record_recovered_exit(session_id);
+                        continue;
+                    }
+                    Ok(Some(job)) => Some(job),
+                    Ok(None)
+                        if journal
+                            .temporary_emulator
+                            .as_ref()
+                            .is_some_and(TemporaryEmulator::windows_restarted) =>
+                    {
+                        self.record_recovered_exit(session_id);
+                        continue;
+                    }
+                    Ok(None) => {
+                        self.job_unknown(session_id, "Cannot prove the temporary emulator's process group has ended. The package and VM working copy are retained.".into());
+                        continue;
+                    }
+                    Err(error) => {
+                        self.job_unknown(session_id, format!("Cannot reopen the temporary emulator's process group: {error}. No files were removed."));
+                        continue;
+                    }
+                },
+            };
             let Some(identity) = journal.process.clone() else {
+                if let Some(job) = recovered_job {
+                    self.job_unknown(session_id, "A temporary emulator process group was recovered without its startup receipt. Force stop the group or wait for it to exit.".into());
+                    self.wait_for_recovered_job(session_id, job);
+                    continue;
+                }
                 if journal.package_id.is_some()
                     && journal.code.as_deref().is_some_and(|code| {
                         matches!(
@@ -374,6 +587,17 @@ impl ExecutionManager {
             };
             match process::reattach(&identity) {
                 Reattached::Running(handle) => {
+                    let handle = if let Some(job) = recovered_job {
+                        match handle.attach_job(job) {
+                            Ok(handle) => handle,
+                            Err(error) => {
+                                self.job_unknown(session_id, format!("Cannot establish the recorded temporary emulator process group: {error}"));
+                                continue;
+                            }
+                        }
+                    } else {
+                        handle
+                    };
                     tracing::info!(%session_id, pid = identity.pid, "Found a running emulator again");
                     let managed_ready = journal.package_id.is_none()
                         || process::managed_window_ready(&handle, journal.request.vm_name.as_str());
@@ -407,29 +631,18 @@ impl ExecutionManager {
                 }
                 Reattached::Gone => {
                     tracing::info!(%session_id, pid = identity.pid, "An emulator ended while the agent was away");
-                    self.update(session_id, |journal| {
-                        journal.state = if journal.stop_requested_at.is_some() {
-                            AgentExecutionState::Stopped
-                        } else {
-                            AgentExecutionState::Exited
-                        };
-                        journal.ended_at = Some(OffsetDateTime::now_utc());
-                        journal.exit_code = None;
-                        journal.code = Some("exited_while_agent_away".to_owned());
-                        journal.message = Some(
-                            "The emulator ended while the agent was not watching, so its exit code and \
-                             exact end time are not known"
-                                .to_owned(),
-                        );
-                    });
+                    if let Some(job) = recovered_job {
+                        self.job_unknown(session_id, "The original emulator exited, but its Windows Job may still contain children.".into());
+                        self.wait_for_recovered_job(session_id, job);
+                    } else {
+                        self.record_recovered_exit(session_id);
+                    }
                 }
                 Reattached::Unknown(message) => {
-                    tracing::warn!(%session_id, %message, "Cannot tell whether an emulator still runs");
-                    self.update(session_id, |journal| {
-                        journal.state = AgentExecutionState::Unknown;
-                        journal.code = Some("process_state_unknown".to_owned());
-                        journal.message = Some(bounded(&message));
-                    });
+                    self.job_unknown(session_id, message);
+                    if let Some(job) = recovered_job {
+                        self.wait_for_recovered_job(session_id, job);
+                    }
                 }
             }
         }
@@ -438,6 +651,8 @@ impl ExecutionManager {
     pub fn capabilities(&self) -> ExecutionCapabilities {
         ExecutionCapabilities {
             qemu_screenshot: Some(true),
+            volatile_emulator: process::supported().then_some(true),
+            dry_run: cfg!(all(windows, target_arch = "x86_64")).then_some(true),
             emulators: self
                 .config
                 .emulators
@@ -504,7 +719,7 @@ impl ExecutionManager {
 
     pub fn handle(self: &Arc<Self>, message: Message) {
         match message {
-            Message::ServerVmLaunch(request) => self.launch(request, None),
+            Message::ServerVmLaunch(request) => self.launch(request, None, false, false),
             Message::ServerManagedPackageCheck(request) => {
                 let manager = Arc::clone(self);
                 tokio::spawn(async move {
@@ -530,6 +745,8 @@ impl ExecutionManager {
             Message::ServerVmLaunchManaged(request) => self.launch(
                 request.launch,
                 Some((request.repository_id, request.package)),
+                request.volatile_emulator == Some(true),
+                request.dry_run == Some(true),
             ),
             Message::ServerVmStop(request) => self.stop(request),
             Message::ServerVmExecutionAck(ack) => self.acknowledged(&ack),
@@ -675,7 +892,11 @@ impl ExecutionManager {
         tracing::warn!(%session_id, %code, %message, "Launch refused");
         let journal = Journal {
             request,
+            managed_descriptor: None,
             package_id: None,
+            package_placement: None,
+            package_transport: None,
+            temporary_emulator: None,
             state: AgentExecutionState::Failed,
             process: None,
             graceful: None,
@@ -696,13 +917,27 @@ impl ExecutionManager {
         self: &Arc<Self>,
         request: VmLaunchRequest,
         package: Option<(Uuid, crate::emulator_package::PackageMetadata)>,
+        volatile_emulator: bool,
+        dry_run: bool,
     ) {
         let session_id = request.session_id;
         let package_id = package
             .as_ref()
             .map(|(_, package)| package.package_id.clone());
         if let Some(existing) = self.journal(session_id) {
-            if existing.request == request && existing.package_id == package_id {
+            if existing.request == request
+                && existing.package_id == package_id
+                && existing
+                    .managed_descriptor
+                    .as_ref()
+                    .is_none_or(|previous| package.as_ref() == Some(previous))
+                && existing.temporary_emulator.is_some() == (volatile_emulator || dry_run)
+                && existing
+                    .temporary_emulator
+                    .as_ref()
+                    .is_some_and(|temp| temp.dry_run)
+                    == dry_run
+            {
                 tracing::debug!(%session_id, "A repeated launch request; repeating the state");
                 self.send(Message::AgentVmExecutionStatus(self.status(&existing)));
             } else {
@@ -714,6 +949,16 @@ impl ExecutionManager {
             emulator_type: request.emulator_type,
             vm_name: request.vm_name.clone(),
         };
+        if dry_run
+            && (volatile_emulator
+                || request.version_id.is_none()
+                || request.mode != ExecutionMode::RemoteVolatile
+                || request.emulator_type != EmulatorType::Box86
+                || package.is_none()
+                || !cfg!(all(windows, target_arch = "x86_64")))
+        {
+            return self.fail_new(request, "dry_run_unavailable", "Dry Run requires a managed Windows x64 Agent and a prepared isolated working copy.".into());
+        }
         // Each mode runs from exactly one place, and never from another one instead.
         let workspace_base = match (request.mode, request.workspace_id) {
             (ExecutionMode::Local, None) => None,
@@ -734,7 +979,10 @@ impl ExecutionManager {
                 }
                 // A working copy prepared for one mode is never run in another.
                 let allowed = crate::workspaces::read_record(&self.config.state_dir, workspace_id)
-                    .is_some_and(|record| crate::workspaces::allows_mode(&record, request.mode));
+                    .is_some_and(|record| {
+                        crate::workspaces::allows_session(&record, request.mode, dry_run)
+                            && (!dry_run || request.version_id == Some(record.source_version_id))
+                    });
                 if !allowed {
                     return self.fail_new(
                         request,
@@ -777,9 +1025,22 @@ impl ExecutionManager {
                 "This 86Box operation needs a matching Agent mode. No fallback is allowed.".into(),
             );
         }
+        let allocation_id = (volatile_emulator || dry_run).then(Uuid::new_v4);
         let journal = Journal {
             request,
+            managed_descriptor: package.clone(),
             package_id: package_id.clone(),
+            package_placement: None,
+            package_transport: None,
+            temporary_emulator: allocation_id.map(|allocation_id| TemporaryEmulator {
+                allocation_id,
+                dry_run,
+                shared_package: false,
+                job_id: None,
+                launched_at_uptime: None,
+                boot_marker: None,
+                cleaned: false,
+            }),
             state: AgentExecutionState::Starting,
             process: None,
             graceful: None,
@@ -816,6 +1077,7 @@ impl ExecutionManager {
             let vm_name = vm.vm_name.clone();
             let base_path = workspace_base.unwrap_or_else(|| emulator.base_path.clone());
             let managed = package.is_some();
+            let mut job_id = None;
             let _managed_start = managed.then_some(ManagedStart(&this, session_id));
             let payload = if let Some((repository, expected)) = package {
                 let stage = |phase: &'static str| {
@@ -840,6 +1102,13 @@ impl ExecutionManager {
                             repository,
                             provider.as_ref(),
                             &this.stopping,
+                            if let Some(allocation_id) = allocation_id.filter(|_| dry_run) {
+                                crate::managed_package::Acquisition::ReuseOrTemporary(allocation_id)
+                            } else if let Some(allocation_id) = allocation_id {
+                                crate::managed_package::Acquisition::Volatile(allocation_id)
+                            } else {
+                                crate::managed_package::Acquisition::Persistent
+                            },
                             stage,
                             || {
                                 !this
@@ -850,6 +1119,10 @@ impl ExecutionManager {
                                     .any(|journal| {
                                         journal.request.session_id != session_id
                                             && journal.is_active()
+                                            && journal
+                                                .temporary_emulator
+                                                .as_ref()
+                                                .is_none_or(|temp| temp.shared_package)
                                             && journal.package_id.as_deref()
                                                 == Some(expected.package_id.as_str())
                                             && (journal.process.is_some()
@@ -871,6 +1144,11 @@ impl ExecutionManager {
                 };
                 match result {
                     Ok(payload) => {
+                        let boot_marker = if allocation_id.is_some() {
+                            blocking(process::managed_boot_marker).await.flatten()
+                        } else {
+                            None
+                        };
                         let Some(mut spawn_boundary) = this.journal(session_id) else {
                             return;
                         };
@@ -879,6 +1157,16 @@ impl ExecutionManager {
                         }
                         spawn_boundary.code = Some("starting_managed_vm".into());
                         spawn_boundary.message = Some("Starting VM".into());
+                        spawn_boundary.package_placement = Some(payload.placement);
+                        spawn_boundary.package_transport = payload.transport;
+                        if let Some(temporary) = &mut spawn_boundary.temporary_emulator {
+                            temporary.shared_package = payload.placement
+                                != crate::managed_package::PackagePlacement::Temporary;
+                            temporary.job_id = Some(Uuid::new_v4());
+                            temporary.launched_at_uptime = process::managed_uptime();
+                            temporary.boot_marker = boot_marker;
+                            job_id = temporary.job_id;
+                        }
                         if let Err(error) = this.persist(&spawn_boundary) {
                             tracing::error!(%session_id, %error, "Cannot record managed spawn boundary");
                             this.update(session_id, |journal| {
@@ -894,7 +1182,7 @@ impl ExecutionManager {
                         this.send(Message::AgentVmExecutionStatus(
                             this.status(&spawn_boundary),
                         ));
-                        Some(payload)
+                        Some(payload.payload)
                     }
                     Err(error) => {
                         this.update(session_id, |journal| {
@@ -910,8 +1198,8 @@ impl ExecutionManager {
                 None
             };
             let planned = blocking(move || {
-                let plan = if let Some(payload) = payload {
-                    crate::launcher::plan_managed_box86(&payload, &base_path, &vm.vm_name)?
+                let plan = if let Some(payload) = payload.as_ref() {
+                    crate::launcher::plan_managed_box86(payload, &base_path, &vm.vm_name)?
                 } else {
                     plan_launch(
                         vm.emulator_type,
@@ -928,12 +1216,25 @@ impl ExecutionManager {
                     source = %plan.source,
                     "Starting an emulator"
                 );
-                let spawn = if managed {
-                    process::spawn_managed
+                let started = if let (true, Some(job_id), Some(profile_id), Some(payload)) =
+                    (dry_run, job_id, allocation_id, payload.as_ref())
+                {
+                    process::spawn_dry_run(&plan.spawn, job_id, profile_id, payload)
+                } else if dry_run {
+                    return Err(LaunchError {
+                        kind: crate::launcher::LaunchErrorKind::ExecutableInvalid,
+                        message:
+                            "Cannot start the isolated Dry Run; its security scope was not prepared"
+                                .into(),
+                    });
+                } else if let Some(job_id) = job_id {
+                    process::spawn_managed_job(&plan.spawn, job_id)
+                } else if managed {
+                    process::spawn_managed(&plan.spawn)
                 } else {
-                    process::spawn
+                    process::spawn(&plan.spawn)
                 };
-                let (handle, qmp) = spawn(&plan.spawn).map_err(|error| LaunchError {
+                let (handle, qmp) = started.map_err(|error| LaunchError {
                     kind: crate::launcher::LaunchErrorKind::ExecutableInvalid,
                     message: error.to_string(),
                 })?;
@@ -962,6 +1263,10 @@ impl ExecutionManager {
                     return;
                 }
                 None => {
+                    if job_id.is_some() {
+                        this.job_unknown(session_id, "Temporary emulator startup ended without a process receipt. No files were removed.".into());
+                        return;
+                    }
                     this.update(session_id, |journal| {
                         journal.state = AgentExecutionState::Failed;
                         journal.ended_at = Some(OffsetDateTime::now_utc());
@@ -1172,6 +1477,32 @@ impl ExecutionManager {
                 .map(|live| (Arc::clone(&live.process), live.qmp.clone()))
         };
         let Some((process, qmp)) = live else {
+            let job = self
+                .orphan_jobs
+                .lock()
+                .expect("poisoned")
+                .get(&session_id)
+                .cloned();
+            if let Some(job) = job {
+                if request.force {
+                    match job.terminate(1) {
+                        Ok(()) => self.update(session_id, |journal| {
+                            journal.stop_requested_at = Some(OffsetDateTime::now_utc());
+                            journal.state = AgentExecutionState::Stopping;
+                        }),
+                        Err(error) => self.job_unknown(
+                            session_id,
+                            format!("Cannot terminate the recovered process group: {error}"),
+                        ),
+                    }
+                } else {
+                    self.job_unknown(
+                        session_id,
+                        "The original window is not available. Force stop is required.".into(),
+                    );
+                }
+                return;
+            }
             self.update(session_id, |journal| {
                 journal.code = Some("stop_unavailable".to_owned());
                 journal.message = Some(
@@ -1279,7 +1610,7 @@ impl ExecutionManager {
     /// The server has recorded the end. An `unknown` session can be dismissed too, by an administrator.
     fn acknowledged(&self, ack: &VmExecutionAck) {
         let session_id = ack.session_id;
-        let Some(journal) = self.journal(session_id) else {
+        let Some(mut journal) = self.journal(session_id) else {
             return;
         };
         let dismissable = journal.state == AgentExecutionState::Unknown
@@ -1288,9 +1619,26 @@ impl ExecutionManager {
                 .lock()
                 .expect("poisoned")
                 .contains_key(&session_id);
-        if journal.is_active() && !dismissable {
+        if journal.is_active() && (!dismissable || journal.temporary_emulator.is_some()) {
             tracing::warn!(%session_id, "Ignored an acknowledgement for a session that is still running");
             return;
+        }
+        if journal
+            .temporary_emulator
+            .as_ref()
+            .is_some_and(|temp| !temp.cleaned)
+        {
+            self.cleanup_temporary(&mut journal);
+            if journal
+                .temporary_emulator
+                .as_ref()
+                .is_some_and(|temp| !temp.cleaned)
+            {
+                if let Err(error) = self.persist(&journal) {
+                    tracing::error!(%session_id, %error, "Cannot persist temporary package cleanup failure");
+                }
+                return;
+            }
         }
         self.journals.lock().expect("poisoned").remove(&session_id);
         let _ = fs::remove_file(self.journal_path(session_id));

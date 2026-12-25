@@ -23,6 +23,7 @@ import type { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { removalIneligible } from '../cleanup/local-removals.js';
 import { lockUsableVersion, NOT_DELETED } from '../cleanup/version-deletions.js';
 import { ApiError } from '../errors.js';
+import { managedPackage } from '../managed-86box.js';
 import { filesystemOnly } from '../virtualbox/policy.js';
 
 /** What the coordinator needs from the hub, which owns the sockets. */
@@ -181,7 +182,9 @@ function requestFor(row: OperationRow): RestoreRequestPayload {
     manifestSha256: row.expected_manifest_sha256,
     expectedUncompressedBytes: toNumber(row.expected_uncompressed_bytes),
     ...(row.workspace_id ? { workspaceId: row.workspace_id } : {}),
-    ...(row.workspace_purpose === 'remote_volatile' || row.workspace_purpose === 'remote_snapshot'
+    ...(row.workspace_purpose === 'remote_volatile' ||
+    row.workspace_purpose === 'remote_snapshot' ||
+    row.workspace_purpose === 'dry_run'
       ? { workspacePurpose: row.workspace_purpose }
       : {}),
     ...(row.replace_existing
@@ -199,7 +202,9 @@ function requestFor(row: OperationRow): RestoreRequestPayload {
 export interface WorkspaceTarget {
   workspaceId: string;
   requestId: string;
-  purpose: RemoteSessionMode;
+  purpose: RemoteSessionMode | 'dry_run';
+  volatileEmulator?: boolean;
+  targetPackageId?: string;
 }
 
 const FAILURE_TEXT: Record<string, string> = {
@@ -490,12 +495,36 @@ export class RestoreCoordinator {
       if (replace) this.checkReplacement(replace, states[0]);
 
       if (workspace) {
+        let dryRunSourcePackage: string | null = null;
+        if (workspace.purpose === 'dry_run') {
+          if (!workspace.targetPackageId || emulatorType !== '86box') {
+            throw new ApiError(
+              409,
+              'dry_run_unavailable',
+              'Dry Run requires an exact 86Box package.',
+            );
+          }
+          const [bindings] = await connection.execute<RowDataPacket[]>(
+            "SELECT emulator_package_id FROM virtual_machines WHERE execution_model = 'native' AND emulator_type = '86box' AND vm_name = ? LOCK IN SHARE MODE",
+            [canonicalName],
+          );
+          dryRunSourcePackage =
+            (bindings[0]?.emulator_package_id as string | null | undefined) ?? null;
+          if (!dryRunSourcePackage || dryRunSourcePackage === workspace.targetPackageId)
+            throw new ApiError(
+              409,
+              'dry_run_unavailable',
+              'Dry Run requires a managed source and a different package.',
+            );
+          await managedPackage(connection, workspace.targetPackageId, agentId, true);
+        }
         try {
           await connection.execute(
             `INSERT INTO vm_workspaces
                (id, agent_id, requested_by_user_id, request_id, emulator_type, vm_name, purpose,
-                base_version_id, source_version_id, launch_on_ready)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, TRUE)`,
+                base_version_id, source_version_id, launch_on_ready, volatile_emulator,
+                dry_run_package_id, dry_run_source_package_id, dry_run_archive_sha256)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, TRUE, ?, ?, ?, ?)`,
             [
               workspace.workspaceId,
               agentId,
@@ -506,6 +535,10 @@ export class RestoreCoordinator {
               workspace.purpose,
               versionId,
               versionId,
+              workspace.volatileEmulator ?? false,
+              workspace.targetPackageId ?? null,
+              dryRunSourcePackage,
+              workspace.purpose === 'dry_run' ? version.archive_sha256 : null,
             ],
           );
         } catch (error) {

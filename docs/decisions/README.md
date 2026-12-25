@@ -84,5 +84,9 @@ file for a new decision. To change one, add a new record that supersedes it.
 | [0077](0077-generated-browser-hardware-revisions.md)            | Immutable generated PCx86 revisions with stable compatible disk identity       |
 | [0078](0078-target-bound-cumulative-deployment-bundles.md)      | One target-bound private bundle per approved managed deployment                |
 | [0079](0079-pcx86-device-level-nvram.md)                        | Persist PCx86 battery-backed device memory, not new BIOS-specific fields       |
+| [0080](0080-native-86box-emulator-packages.md)                  | Immutable native Windows 86Box packages                                        |
+| [0081](0081-emulator-package-transport-parity.md)               | Native package workflow and transport parity                                   |
+| [0082](0082-managed-86box-execution.md)                         | Immutable VM package bindings and managed 86Box execution                      |
+| [0083](0083-native-86box-version-clones.md)                     | Clone a managed 86Box archive into a new VM with a different immutable package |
 
 [tech-licensing]: 0071-separate-technical-development-and-licensing.md

@@ -9,6 +9,9 @@ export const EMULATOR_TYPES = ['86box', 'qemu', 'virtualbox'] as const;
 export const emulatorTypeSchema = z.enum(EMULATOR_TYPES);
 export type EmulatorType = z.infer<typeof emulatorTypeSchema>;
 
+export const emulatorExecutionSchema = z.enum(['persistent', 'volatile']);
+export type EmulatorExecution = z.infer<typeof emulatorExecutionSchema>;
+
 export function isEmulatorType(value: unknown): value is EmulatorType {
   return emulatorTypeSchema.safeParse(value).success;
 }
