@@ -283,6 +283,9 @@ impl AgentOperations {
                 outbound.clone(),
                 stopping.clone(),
             );
+            if config.execution.bring_to_foreground {
+                monitor.enable_foreground();
+            }
             // Nothing starts a machine that is being exported or deleted.
             let (exports, deletions) = (Arc::downgrade(&virtualbox), Arc::downgrade(&management));
             monitor.set_busy_probe(Arc::new(move || {

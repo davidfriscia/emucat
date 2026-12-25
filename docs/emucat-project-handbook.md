@@ -14,6 +14,8 @@ It does not bind VMs or change their launch, archive format or Browser Machines.
 [C1c managed 86Box](native-emulation/c1/c1c-implementation.md) adds an immutable VM package binding,
 the persistent verified Windows package library and session-scoped relay downloads ([ADR 0082](decisions/0082-managed-86box-execution.md)).
 Legacy and managed Agent modes are separate. It does not change archive formats or authorize C1d.
+[C1c-R1](native-emulation/c1/c1c-r1-implementation.md) bounds direct SFTP setup, adds an Agent-wide
+transport override and attempts foreground activation for newly started interactive native VMs.
 
 The native implementation assessment below remains distinct from the [approved B0.5 browser architecture](browser-emulation/README.md).
 The browser closeout was checked against `develop` at `4a3e81ca26007e26cf95299eee73949fc8ba8c2f`;

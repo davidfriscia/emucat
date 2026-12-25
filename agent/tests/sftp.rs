@@ -562,6 +562,55 @@ async fn upload_stat_verify_publish_and_download_round_trip_a_large_object() {
 }
 
 #[tokio::test]
+#[ignore = "needs disposable Docker OpenSSH and ssh-keygen"]
+async fn initialized_sftp_transfers_can_outlast_the_connection_budget() {
+    let server = Server::start();
+    let mut settings = server.settings();
+    settings.connect_timeout = Duration::from_secs(2);
+    let budget = settings.connect_timeout;
+    let repository = SftpArchiveRepository::new(settings).unwrap();
+    let cancel = CancelFlag::new();
+    let contents = pseudo_random(1024 * 1024);
+    let source = server.local_file("slow.zip", &contents);
+    let staged = RepositoryKey::staging(Uuid::new_v4());
+    let delayed = std::sync::atomic::AtomicBool::new(false);
+    let started = Instant::now();
+    let result = repository
+        .upload(
+            &staged,
+            &source,
+            Arc::new(move |done, total| {
+                if done > 0
+                    && done < total
+                    && !delayed.swap(true, std::sync::atomic::Ordering::Relaxed)
+                {
+                    std::thread::sleep(budget + Duration::from_millis(150));
+                }
+            }),
+            &cancel,
+        )
+        .await
+        .unwrap();
+    assert!(started.elapsed() > budget);
+    assert_eq!(result.size_bytes, contents.len() as u64);
+    repository
+        .verify(
+            &staged,
+            result.size_bytes,
+            &sha(&contents),
+            no_progress(),
+            &cancel,
+        )
+        .await
+        .unwrap();
+    println!(
+        "successful SFTP upload: {}ms ({}ms connect budget)",
+        started.elapsed().as_millis(),
+        budget.as_millis()
+    );
+}
+
+#[tokio::test]
 #[ignore = "needs Docker. Run by pnpm test:sftp"]
 async fn verification_reads_the_stored_bytes_and_notices_a_changed_byte_of_the_same_size() {
     let server = Server::start();

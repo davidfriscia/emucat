@@ -117,6 +117,7 @@ fn quick() -> ExecutionSettings {
     ExecutionSettings {
         stop_timeout: Duration::from_secs(5),
         start_grace: Duration::from_secs(1),
+        bring_to_foreground: false,
     }
 }
 

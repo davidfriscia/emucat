@@ -18,6 +18,7 @@ use std::time::Duration;
 use futures_util::future::BoxFuture;
 use futures_util::stream::{FuturesOrdered, FuturesUnordered};
 use futures_util::{FutureExt, StreamExt};
+use russh::ChannelMsg;
 use russh::client::{self, AuthResult};
 use russh::keys::{HashAlg, PrivateKey, PrivateKeyWithHashAlg, PublicKeyOrCertificate};
 use russh_sftp::client::RawSftpSession;
@@ -27,7 +28,7 @@ use sha2::{Digest, Sha256};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use uuid::Uuid;
 
-use crate::config::{RepositoryConfig, TransportMode};
+use crate::config::{RepositoryConfig, TransportMode, TransportSettings};
 use crate::credentials::{Secret, load_repository_passphrase};
 use crate::packaging::hex;
 use crate::protocol::RepositoryConfigSummary;
@@ -180,6 +181,18 @@ pub struct SftpArchiveRepository {
     settings: SftpSettings,
 }
 
+// russh can start a background session after receiving the SSH banner, before returning its
+// handle. Close the underlying socket on abandoned setup even when that task is still in key exchange.
+struct SetupSocket(Option<std::net::TcpStream>);
+
+impl Drop for SetupSocket {
+    fn drop(&mut self) {
+        if let Some(socket) = self.0.take() {
+            let _ = socket.shutdown(std::net::Shutdown::Both);
+        }
+    }
+}
+
 impl SftpArchiveRepository {
     pub fn new(settings: SftpSettings) -> RepositoryResult<Self> {
         if !settings.host_keys.is_configured() {
@@ -210,7 +223,11 @@ impl SftpArchiveRepository {
         })
     }
 
-    async fn connect_once(&self, key: &PrivateKey) -> RepositoryResult<Connection> {
+    async fn connect_once(
+        &self,
+        key: &PrivateKey,
+        deadline: tokio::time::Instant,
+    ) -> RepositoryResult<Connection> {
         let settings = &self.settings;
         let seen = Arc::new(Mutex::new(SeenKey::default()));
         let verifier = Verifier {
@@ -247,46 +264,91 @@ impl SftpArchiveRepository {
             }
         };
 
-        let address = (settings.host.as_str(), settings.port);
-        let connected = tokio::time::timeout(
-            settings.connect_timeout,
-            client::connect(config, address, verifier),
+        // TcpStream resolves DNS and tries the resulting addresses inside the same deadline.
+        let socket = tokio::time::timeout_at(
+            deadline,
+            tokio::net::TcpStream::connect((settings.host.as_str(), settings.port)),
         )
         .await
         .map_err(|_| {
-            RepositoryError::new(Kind::Unreachable, "Timed out connecting to the server")
+            RepositoryError::new(
+                Kind::Unreachable,
+                "SFTP connection budget expired during DNS or TCP",
+            )
+        })?
+        .map_err(|error| {
+            RepositoryError::new(
+                Kind::Unreachable,
+                format!("Cannot establish SFTP TCP connection: {error}"),
+            )
         })?;
-        let mut ssh = match connected {
-            Ok(handle) => handle,
-            Err(error) => {
-                if let Some(problem) = host_key_verdict(&seen) {
-                    return Err(problem);
-                }
-                return Err(RepositoryError::new(
-                    Kind::Unreachable,
-                    format!(
-                        "Cannot connect to {}:{}: {error}",
-                        settings.host, settings.port
-                    ),
-                ));
-            }
+        if let Err(error) = socket.set_nodelay(true) {
+            tracing::debug!(%error, "Cannot disable the Nagle algorithm for SFTP");
+        }
+        let socket_error = |error| {
+            RepositoryError::new(
+                Kind::Interrupted,
+                format!("Cannot prepare SFTP TCP socket: {error}"),
+            )
         };
+        let socket = socket.into_std().map_err(socket_error)?;
+        let mut setup = SetupSocket(Some(socket.try_clone().map_err(socket_error)?));
+        let socket = tokio::net::TcpStream::from_std(socket).map_err(socket_error)?;
+        let connected =
+            tokio::time::timeout_at(deadline, client::connect_stream(config, socket, verifier))
+                .await;
+        if let Some(problem) = host_key_verdict(&seen) {
+            return Err(problem);
+        }
+        let mut ssh = connected
+            .map_err(|_| {
+                RepositoryError::new(
+                    Kind::Unreachable,
+                    "SFTP connection budget expired during the SSH handshake",
+                )
+            })?
+            .map_err(|error| {
+                let kind = match error {
+                    russh::Error::IO(ref io)
+                        if matches!(
+                            io.kind(),
+                            std::io::ErrorKind::ConnectionReset
+                                | std::io::ErrorKind::ConnectionAborted
+                                | std::io::ErrorKind::TimedOut
+                                | std::io::ErrorKind::UnexpectedEof
+                                | std::io::ErrorKind::BrokenPipe
+                        ) =>
+                    {
+                        Kind::Unreachable
+                    }
+                    russh::Error::HUP | russh::Error::ConnectionTimeout => Kind::Unreachable,
+                    _ => Kind::Protocol,
+                };
+                RepositoryError::new(kind, format!("SSH handshake failed: {error}"))
+            })?;
 
-        let authenticated = tokio::time::timeout(settings.connect_timeout, async {
+        let authenticated = tokio::time::timeout_at(deadline, async {
             let hash = ssh.best_supported_rsa_hash().await?.flatten();
             let signed = PrivateKeyWithHashAlg::new(Arc::new(key.clone()), hash);
             ssh.authenticate_publickey(settings.username.as_str(), signed)
                 .await
         })
         .await
-        .map_err(|_| RepositoryError::new(Kind::Unreachable, "Timed out authenticating"))?
+        .map_err(|_| {
+            RepositoryError::new(
+                Kind::Interrupted,
+                "SFTP connection budget expired during SSH authentication; relay was not attempted",
+            )
+        })?
         .map_err(|error| {
-            RepositoryError::new(Kind::Unreachable, format!("Authentication failed: {error}"))
+            RepositoryError::new(
+                Kind::AuthenticationFailed,
+                format!("Authentication failed: {error}"),
+            )
         })?;
         if !matches!(authenticated, AuthResult::Success) {
             // A connection lost during authentication is also reported as a failure. It says nothing
             // about the key, and telling someone to fix a key that is fine would be misleading.
-            tokio::time::sleep(Duration::from_millis(100)).await;
             if ssh.is_closed() {
                 return Err(RepositoryError::new(
                     Kind::Interrupted,
@@ -303,23 +365,50 @@ impl SftpArchiveRepository {
         }
 
         let open_channel = async {
-            let channel = ssh.channel_open_session().await?;
+            let mut channel = ssh.channel_open_session().await?;
             channel.request_subsystem(true, "sftp").await?;
-            Ok::<_, russh::Error>(channel)
+            // request_subsystem queues the request; the server's acknowledgement arrives separately.
+            loop {
+                match channel.wait().await {
+                    Some(ChannelMsg::Success) => break Ok(channel),
+                    Some(ChannelMsg::Failure) => break Err(russh::Error::RequestDenied),
+                    Some(ChannelMsg::WindowAdjusted { .. }) => {}
+                    _ => break Err(russh::Error::Disconnect),
+                }
+            }
         };
-        let channel = tokio::time::timeout(settings.connect_timeout, open_channel)
+        let channel = tokio::time::timeout_at(deadline, open_channel)
             .await
-            .map_err(|_| RepositoryError::new(Kind::Unreachable, "Timed out opening SFTP"))?
+            .map_err(|_| {
+                RepositoryError::new(
+                    Kind::Interrupted,
+                    "SFTP connection budget expired opening the authenticated SFTP channel",
+                )
+            })?
             .map_err(|error| {
-                RepositoryError::new(Kind::Interrupted, format!("Cannot open SFTP: {error}"))
+                let kind = if matches!(
+                    error,
+                    russh::Error::ChannelOpenFailure(_) | russh::Error::RequestDenied
+                ) {
+                    Kind::PermissionDenied
+                } else {
+                    Kind::Interrupted
+                };
+                RepositoryError::new(kind, format!("Cannot open SFTP: {error}"))
             })?;
         let sftp = RawSftpSession::new(channel.into_stream());
         sftp.set_timeout(settings.transfer_timeout.as_secs().max(1));
-        let version = sftp
-            .init()
+        let version = tokio::time::timeout_at(deadline, sftp.init())
             .await
+            .map_err(|_| {
+                RepositoryError::new(
+                    Kind::Interrupted,
+                    "SFTP connection budget expired initializing the authenticated subsystem",
+                )
+            })?
             .map_err(|error| sftp_error(error, "Cannot start SFTP"))?;
         let fingerprint = seen.lock().expect("poisoned").fingerprint.clone();
+        drop(setup.0.take());
         Ok(Connection {
             _ssh: ssh,
             sftp: Arc::new(sftp),
@@ -330,19 +419,43 @@ impl SftpArchiveRepository {
 
     async fn connect(&self) -> RepositoryResult<Connection> {
         let key = self.load_key()?;
+        let start = tokio::time::Instant::now();
+        let deadline = start + self.settings.connect_timeout;
         let mut attempt = 0;
-        loop {
-            match self.connect_once(&key).await {
-                Ok(connection) => return Ok(connection),
+        let result = loop {
+            match self.connect_once(&key, deadline).await {
+                Ok(connection) => break Ok(connection),
                 Err(error)
                     if error.kind.is_retryable() && attempt < self.settings.connect_retries =>
                 {
+                    let backoff = Duration::from_millis(500 << (attempt + 1).min(5));
+                    if backoff >= deadline.saturating_duration_since(tokio::time::Instant::now()) {
+                        break Err(error);
+                    }
                     attempt += 1;
-                    tokio::time::sleep(Duration::from_millis(500 << attempt.min(5))).await;
+                    tokio::time::sleep(backoff).await;
                 }
-                Err(error) => return Err(error),
+                Err(error) => break Err(error),
             }
+        };
+        let duration_ms = start.elapsed().as_millis() as u64;
+        let budget_ms = self.settings.connect_timeout.as_millis() as u64;
+        match &result {
+            Ok(_) => tracing::debug!(
+                duration_ms,
+                budget_ms,
+                attempts = attempt + 1,
+                "SFTP connection ready"
+            ),
+            Err(error) => tracing::info!(
+                duration_ms,
+                budget_ms,
+                attempts = attempt + 1,
+                code = error.kind.code(),
+                "SFTP connection did not initialize"
+            ),
         }
+        result
     }
 
     /// Creates the directories above a key. A directory that already exists is what was wanted, and
@@ -936,20 +1049,29 @@ pub struct ConfiguredRepositories {
     repositories: BTreeMap<Uuid, RepositoryConfig>,
     state_dir: PathBuf,
     relay: Option<RelayEndpoint>,
+    transport: TransportSettings,
 }
 
 impl ConfiguredRepositories {
     pub fn transport_mode(&self, repository_id: Uuid) -> Option<TransportMode> {
-        self.repositories
-            .get(&repository_id)
-            .map(|config| config.transport)
+        self.repositories.get(&repository_id).map(|config| {
+            self.transport
+                .mode
+                .map_or(config.transport, |(mode, _)| mode)
+        })
     }
     pub fn new(repositories: BTreeMap<Uuid, RepositoryConfig>, state_dir: PathBuf) -> Self {
         Self {
             repositories,
             state_dir,
             relay: None,
+            transport: TransportSettings::default(),
         }
+    }
+
+    pub fn with_transport(mut self, transport: TransportSettings) -> Self {
+        self.transport = transport;
+        self
     }
 
     /// The server this agent is paired with, whose HTTPS relay can be used (decision 0055). Without it,
@@ -1004,7 +1126,7 @@ impl ConfiguredRepositories {
                 pinned_fingerprints: config.host_key_fingerprints.clone(),
                 known_hosts: config.known_hosts_path.clone(),
             },
-            connect_timeout: Duration::from_secs(config.connect_timeout_seconds),
+            connect_timeout: self.transport.sftp_connect_timeout,
             transfer_timeout: Duration::from_secs(config.transfer_timeout_seconds),
             connect_retries: config.connect_retries,
         })
@@ -1019,12 +1141,29 @@ impl RepositoryProvider for ConfiguredRepositories {
                 format!("This agent has no configuration for repository {repository_id}"),
             )
         })?;
-        if config.transport == TransportMode::Relay {
+        let (mode, source) = self
+            .transport
+            .mode
+            .unwrap_or((config.transport, "repository"));
+        tracing::info!(
+            %repository_id, configured_mode = ?config.transport, effective_mode = ?mode,
+            configuration_source = source, sftp_connect_timeout_seconds = self.transport.sftp_connect_timeout.as_secs(),
+            "Selected repository transport configuration"
+        );
+        if mode == TransportMode::Relay {
+            tracing::info!(%repository_id, transport = "relay", "Using explicitly selected server relay");
             return Ok(Arc::new(self.relay_for(repository_id, config)?));
+        }
+        if !config.transport.uses_sftp() {
+            return Err(RepositoryError::new(
+                Kind::NotConfigured,
+                "The Agent override requires direct SFTP settings, but this repository is configured for relay only. Use --transport relay or remove the override.",
+            ));
         }
         let sftp: Arc<dyn ArchiveRepository> =
             Arc::new(SftpArchiveRepository::new(self.settings(repository_id)?)?);
-        if config.transport == TransportMode::Sftp || self.relay.is_none() {
+        if mode == TransportMode::Sftp || self.relay.is_none() {
+            tracing::info!(%repository_id, transport = "sftp", "Using direct SFTP");
             return Ok(sftp);
         }
         let relay = Arc::new(self.relay_for(repository_id, config)?);
@@ -1036,6 +1175,9 @@ impl RepositoryProvider for ConfiguredRepositories {
     }
 
     fn summary(&self, repository_id: Uuid) -> Option<RepositoryConfigSummary> {
+        if self.transport_mode(repository_id) == Some(TransportMode::Relay) {
+            return None;
+        }
         self.repositories
             .get(&repository_id)
             // A relay-only repository has no SFTP settings here to compare with the server's.

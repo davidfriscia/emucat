@@ -60,7 +60,7 @@ pub struct RepositoryConfig {
 }
 
 /// How an agent reaches a repository (decision 0055).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, ValueEnum)]
 #[serde(rename_all = "lowercase")]
 pub enum TransportMode {
     /// Its own SFTP connection, and the server's HTTPS relay only when that cannot reach the repository.
@@ -70,6 +70,22 @@ pub enum TransportMode {
     Sftp,
     /// The server's HTTPS relay only. Nothing here connects to the repository.
     Relay,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TransportSettings {
+    pub sftp_connect_timeout: Duration,
+    /// Mode and the setting that supplied it. None leaves the repository mode untouched.
+    pub mode: Option<(TransportMode, &'static str)>,
+}
+
+impl Default for TransportSettings {
+    fn default() -> Self {
+        Self {
+            sftp_connect_timeout: Duration::from_secs(5),
+            mode: None,
+        }
+    }
 }
 
 impl TransportMode {
@@ -129,6 +145,7 @@ pub struct Config {
     pub restore_limits: ExtractionLimits,
     /// How emulators are stopped, and how long a new one must run to count as started.
     pub execution: ExecutionSettings,
+    pub transport: TransportSettings,
     pub repositories: BTreeMap<Uuid, RepositoryConfig>,
     pub media: MediaSettings,
     pub log_level: String,
@@ -139,6 +156,7 @@ pub struct Config {
 pub struct SettingOverrides {
     pub log_level: Option<String>,
     pub log_format: Option<LogFormat>,
+    pub transport: Option<TransportMode>,
 }
 
 #[derive(Debug, Error)]
@@ -189,6 +207,36 @@ struct FileConfig {
     media: MediaSection,
     #[serde(default)]
     execution: ExecutionSection,
+    #[serde(default)]
+    transport: TransportSection,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TransportSection {
+    sftp_connect_timeout_seconds: Option<u64>,
+    mode: Option<TransportMode>,
+}
+
+impl TransportSection {
+    fn resolve(self, cli: Option<TransportMode>) -> Result<TransportSettings, ConfigError> {
+        let defaults = TransportSettings::default();
+        let seconds = self
+            .sftp_connect_timeout_seconds
+            .unwrap_or(defaults.sftp_connect_timeout.as_secs());
+        if !(1..=120).contains(&seconds) {
+            return Err(ConfigError::Invalid {
+                field: "transport.sftp_connect_timeout_seconds",
+                message: "must be between 1 and 120 seconds".into(),
+            });
+        }
+        Ok(TransportSettings {
+            sftp_connect_timeout: Duration::from_secs(seconds),
+            mode: cli
+                .map(|mode| (mode, "cli"))
+                .or_else(|| self.mode.map(|mode| (mode, "agent_toml"))),
+        })
+    }
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -196,6 +244,7 @@ struct FileConfig {
 struct ExecutionSection {
     stop_timeout_seconds: Option<u64>,
     start_grace_seconds: Option<u64>,
+    bring_to_foreground: Option<bool>,
 }
 
 fn resolve_execution(section: ExecutionSection) -> Result<ExecutionSettings, ConfigError> {
@@ -227,6 +276,9 @@ fn resolve_execution(section: ExecutionSection) -> Result<ExecutionSettings, Con
     Ok(ExecutionSettings {
         stop_timeout,
         start_grace,
+        bring_to_foreground: section
+            .bring_to_foreground
+            .unwrap_or(defaults.bring_to_foreground),
     })
 }
 
@@ -824,6 +876,7 @@ impl Config {
             restore_limits,
             execution: resolve_execution(file.execution)?,
             repositories: resolve_repositories(file.repositories)?,
+            transport: file.transport.resolve(overrides.transport)?,
             log_level,
             log_format,
         })
@@ -1010,6 +1063,10 @@ pub fn validate(config: &Config) -> Vec<ValidationIssue> {
         }
     }
 
+    let direct_files_required = config
+        .transport
+        .mode
+        .is_none_or(|(mode, _)| mode.uses_sftp());
     for (id, repository) in config
         .repositories
         .iter()
@@ -1019,7 +1076,7 @@ pub fn validate(config: &Config) -> Vec<ValidationIssue> {
             error(format!(
                 "repository {id}: private_key_path must be absolute"
             ));
-        } else if !repository.private_key_path.is_file() {
+        } else if direct_files_required && !repository.private_key_path.is_file() {
             error(format!(
                 "repository {id}: private key not found: {}",
                 repository.private_key_path.display()
@@ -1033,7 +1090,8 @@ pub fn validate(config: &Config) -> Vec<ValidationIssue> {
                 ));
             }
         }
-        if let Some(known_hosts) = &repository.known_hosts_path
+        if direct_files_required
+            && let Some(known_hosts) = &repository.known_hosts_path
             && !known_hosts.is_file()
         {
             error(format!(

@@ -35,6 +35,61 @@ fn parse(text: &str) -> Result<Config, ConfigError> {
     Config::from_toml(text, &no_env, &SettingOverrides::default())
 }
 
+#[test]
+fn agent_transport_defaults_bounds_and_cli_precedence() {
+    use std::time::Duration;
+
+    let legacy = parse(MINIMAL).unwrap();
+    assert_eq!(
+        legacy.transport.sftp_connect_timeout,
+        Duration::from_secs(5)
+    );
+    assert_eq!(legacy.transport.mode, None);
+    assert!(legacy.execution.bring_to_foreground);
+    for value in [0, 121] {
+        let text = format!("{MINIMAL}\n[transport]\nsftp_connect_timeout_seconds = {value}");
+        assert!(matches!(
+            parse(&text),
+            Err(ConfigError::Invalid {
+                field: "transport.sftp_connect_timeout_seconds",
+                ..
+            })
+        ));
+    }
+
+    let text = format!(
+        "{MINIMAL}\n[transport]\nsftp_connect_timeout_seconds = 2\nmode = 'sftp'\n[execution]\nbring_to_foreground = false"
+    );
+    let from_file = parse(&text).unwrap();
+    assert_eq!(
+        from_file.transport.sftp_connect_timeout,
+        Duration::from_secs(2)
+    );
+    assert_eq!(
+        from_file.transport.mode.map(|(mode, _)| mode),
+        Some(TransportMode::Sftp)
+    );
+    assert!(!from_file.execution.bring_to_foreground);
+
+    let cli = Config::from_toml(
+        &text,
+        &no_env,
+        &SettingOverrides {
+            transport: Some(TransportMode::Relay),
+            ..SettingOverrides::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        cli.transport.mode.map(|(mode, _)| mode),
+        Some(TransportMode::Relay)
+    );
+    assert_eq!(
+        cli.transport.sftp_connect_timeout,
+        from_file.transport.sftp_connect_timeout
+    );
+}
+
 /// A machine with real paths, and a configuration that points at them.
 struct Machine {
     _directory: TempDir,
@@ -159,6 +214,7 @@ fn command_line_overrides_the_environment() {
     let overrides = SettingOverrides {
         log_level: Some("warn".to_owned()),
         log_format: Some(LogFormat::Text),
+        ..SettingOverrides::default()
     };
     let config = Config::from_toml(MINIMAL, &env, &overrides).unwrap();
     assert_eq!(config.log_level, "warn");

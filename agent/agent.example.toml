@@ -91,10 +91,15 @@ executable = 'C:\Program Files\qemu\qemu-system-x86_64.exe'
 # # Either or both. Host keys are always verified, and an unknown or changed key fails.
 # host_key_fingerprints = ["SHA256:replace-with-the-output-of-ssh-keygen-lf"]
 # # known_hosts_path = 'C:\Users\me\.ssh\known_hosts'
-# connect_timeout_seconds = 20
+# connect_timeout_seconds = 20  # HTTPS relay connection only
 # transfer_timeout_seconds = 60
 # connect_retries = 2
 # upload_attempts = 2
+
+# Agent-wide native repository transport. See docs/agent.md.
+# [transport]
+# sftp_connect_timeout_seconds = 5  # Total SFTP setup budget, 1 to 120 seconds.
+# mode = "relay"  # Optional. CLI --transport takes precedence; omit to use each repository's mode.
 
 # Screenshot synchronization. These are the defaults. See docs/media.md. Screenshots go to the EmuCat
 # server over this agent's authenticated connection, and never through a repository.
@@ -118,6 +123,7 @@ executable = 'C:\Program Files\qemu\qemu-system-x86_64.exe'
 # stop_timeout_seconds = 120
 # # An emulator that exits sooner than this failed to start. 1 to 60.
 # start_grace_seconds = 3
+# bring_to_foreground = true  # Best effort for newly started interactive native VMs.
 
 [logging]
 # An EnvFilter expression: error, warn, info, debug, trace, or per-module directives.

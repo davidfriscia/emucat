@@ -4,12 +4,15 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
+use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use emucat_agent::config::{Config, SettingOverrides, TransportMode};
 use emucat_agent::credentials::Secret;
 use emucat_agent::packaging::hex;
+use emucat_agent::registration::RepositoryProvider;
 use emucat_agent::relay::{
     FallbackArchiveRepository, HttpRelayArchiveRepository, RelayEndpoint, RelayTimeouts,
 };
@@ -18,6 +21,7 @@ use emucat_agent::repository::{
     RepositoryErrorKind as Kind, RepositoryKey, RepositoryResult, RepositoryTransport,
     VerifiedObject, no_progress,
 };
+use emucat_agent::sftp::ConfiguredRepositories;
 use futures_util::FutureExt;
 use futures_util::future::BoxFuture;
 use serde_json::{Value, json};
@@ -68,6 +72,7 @@ struct Relay {
     /// The first read of a download stops halfway, as a dropped connection would.
     truncate_first_read: bool,
     requests: Vec<String>,
+    first_request_at: Option<std::time::Instant>,
     unauthorized: usize,
     chunk_puts: usize,
 }
@@ -166,6 +171,9 @@ fn status_of(id: Uuid, upload: &Upload) -> Value {
 
 fn handle(relay: &Mutex<Relay>, request: Request) -> Reply {
     let mut relay = relay.lock().unwrap();
+    relay
+        .first_request_at
+        .get_or_insert_with(std::time::Instant::now);
     relay
         .requests
         .push(format!("{} {}", request.method, request.path));
@@ -466,6 +474,130 @@ async fn start_relay(configure: impl FnOnce(&mut Relay)) -> (Url, Arc<Mutex<Rela
         }
     });
     (url, relay)
+}
+
+#[tokio::test]
+async fn silent_ssh_respects_the_shared_deadline_and_explicit_relay_never_dials() {
+    let directory = TempDir::new().unwrap();
+    let key = directory.path().join("client");
+    assert!(
+        Command::new("ssh-keygen")
+            .args(["-q", "-t", "ed25519", "-N", "", "-f"])
+            .arg(&key)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let id = Uuid::new_v4();
+    for (timeout, expected_seconds, cli, enabled) in [
+        ("", 5, None, true),
+        (
+            "[transport]\nsftp_connect_timeout_seconds = 2",
+            2,
+            None,
+            true,
+        ),
+        (
+            "[transport]\nmode = 'auto'",
+            0,
+            Some(TransportMode::Relay),
+            true,
+        ),
+        ("[transport]\nmode = 'relay'", 0, None, false),
+    ] {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let (accepted, mut observed) = tokio::sync::mpsc::unbounded_channel();
+        let (closed, mut disconnected) = tokio::sync::mpsc::unbounded_channel();
+        let silent = tokio::spawn(async move {
+            while let Ok((mut socket, _)) = listener.accept().await {
+                accepted.send(std::time::Instant::now()).unwrap();
+                let closed = closed.clone();
+                tokio::spawn(async move {
+                    if expected_seconds == 2 {
+                        // Enter russh's background handshake, then stop responding indefinitely.
+                        socket.write_all(b"SSH-2.0-EmuCat-test\r\n").await.unwrap();
+                    }
+                    let mut buf = [0; 4096];
+                    while socket.read(&mut buf).await.is_ok_and(|read| read > 0) {}
+                    closed.send(()).unwrap();
+                });
+            }
+        });
+        let (url, relay) = start_relay(|relay| relay.enabled = enabled).await;
+        let toml = format!(
+            r#"
+            [server]
+            api_url = "{url}"
+            [repositories."{id}"]
+            transport = "auto"
+            host = "127.0.0.1"
+            port = {port}
+            username = "fixture"
+            remote_root = "/repo"
+            private_key_path = {key:?}
+            host_key_fingerprints = ["SHA256:unused-by-silent-ssh"]
+            {timeout}
+        "#
+        );
+        let config = Config::from_toml(
+            &toml,
+            &|_| None,
+            &SettingOverrides {
+                transport: cli,
+                ..SettingOverrides::default()
+            },
+        )
+        .unwrap();
+        let repositories =
+            ConfiguredRepositories::new(config.repositories, directory.path().to_owned())
+                .with_transport(config.transport)
+                .with_relay(RelayEndpoint::new(&url, Secret::new(TOKEN)));
+        let repository = repositories.open(id).unwrap();
+        let result = repository.health_check(&CancelFlag::new()).await;
+        if enabled {
+            result.unwrap();
+            assert_eq!(repository.transport(), RepositoryTransport::Relay);
+        } else {
+            let error = result.unwrap_err();
+            assert_eq!(error.kind, Kind::NotConfigured);
+            assert!(error.message.contains("relay_disabled") || error.message.contains("server"));
+        }
+
+        if expected_seconds == 0 {
+            assert!(
+                tokio::time::timeout(Duration::from_millis(100), observed.recv())
+                    .await
+                    .is_err(),
+                "explicit relay must not open even one direct TCP connection"
+            );
+        } else {
+            let accept = observed
+                .try_recv()
+                .expect("direct connection reached the silent listener");
+            let request = relay.lock().unwrap().first_request_at.unwrap();
+            let elapsed = request.duration_since(accept);
+            let expected = Duration::from_secs(expected_seconds);
+            assert!(
+                (expected - Duration::from_millis(150)..=expected + Duration::from_millis(750))
+                    .contains(&elapsed),
+                "{elapsed:?}"
+            );
+            assert!(
+                observed.try_recv().is_err(),
+                "a stalled handshake must not be retried after exhausting the budget"
+            );
+            tokio::time::timeout(Duration::from_secs(1), disconnected.recv())
+                .await
+                .expect("an abandoned handshake must close its TCP connection")
+                .unwrap();
+            println!(
+                "{expected_seconds}s budget: TCP accept to relay request = {}ms",
+                elapsed.as_millis()
+            );
+        }
+        silent.abort();
+    }
 }
 
 fn client(url: &Url, token: &str) -> HttpRelayArchiveRepository {

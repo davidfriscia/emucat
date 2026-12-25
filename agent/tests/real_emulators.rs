@@ -136,6 +136,7 @@ fn settings() -> ExecutionSettings {
     ExecutionSettings {
         stop_timeout: Duration::from_secs(10),
         start_grace: Duration::from_secs(3),
+        bring_to_foreground: false,
     }
 }
 
@@ -331,6 +332,150 @@ async fn real_qemu_quits_through_its_monitor_when_forced() {
 /// finds nothing to boot.
 const QEMU_GRAPHICAL: &str = "@echo off\r\ncd /d \"%~dp0\"\r\nqemu-system-i386 -machine pc -cpu pentium \
 -vga cirrus -boot once=a -m 16 -net nic,model=ne2k_pci -net user\r\n";
+
+fn foreground_pid() -> u32 {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GetForegroundWindow, GetWindowThreadProcessId,
+    };
+    let mut pid = 0;
+    unsafe { GetWindowThreadProcessId(GetForegroundWindow(), &mut pid) };
+    pid
+}
+
+fn foreground_logging() {
+    static INIT: std::sync::Once = std::sync::Once::new();
+    INIT.call_once(|| {
+        emucat_agent::logging::init("info", emucat_agent::config::LogFormat::Text).unwrap();
+    });
+}
+
+#[tokio::test]
+#[ignore = "opens a VM in an isolated VirtualBox registry; requires explicit fixture UUID"]
+async fn foreground_observation_with_real_virtualbox() {
+    use emucat_agent::protocol::{VirtualBoxControl, VirtualBoxControlAction, VirtualBoxWatch};
+    use emucat_agent::virtualbox::{VirtualBoxConfig, VirtualBoxSettings};
+    use emucat_agent::virtualbox_monitor::VirtualBoxMonitor;
+
+    let Some(executable) = installed("EMUCAT_REAL_VBOXMANAGE") else {
+        println!("EMUCAT_REAL_VBOXMANAGE is not set; skipped");
+        return;
+    };
+    let machine_uuid = std::env::var("EMUCAT_REAL_VBOX_FIXTURE")
+        .expect("requires an exact disposable machine UUID")
+        .parse()
+        .unwrap();
+    foreground_logging();
+    let (sender, mut receiver) = mpsc::channel(256);
+    let stopping = CancelFlag::new();
+    let monitor = VirtualBoxMonitor::new(
+        VirtualBoxSettings::new(VirtualBoxConfig {
+            vboxmanage: executable,
+        }),
+        sender,
+        stopping.clone(),
+    );
+    if std::env::var("EMUCAT_REAL_VBOX_FOCUS").as_deref() != Ok("0") {
+        monitor.enable_foreground();
+    }
+    monitor.watch(VirtualBoxWatch {
+        machines: vec![machine_uuid],
+    });
+    monitor.spawn();
+    let before = foreground_pid();
+    for action in [
+        VirtualBoxControlAction::Start,
+        VirtualBoxControlAction::Poweroff,
+    ] {
+        let session_id = Uuid::new_v4();
+        monitor.control(VirtualBoxControl {
+            session_id,
+            machine_uuid,
+            action,
+        });
+        let result = tokio::time::timeout(Duration::from_secs(40), async {
+            loop {
+                if let Message::AgentVirtualBoxControlResult(result) =
+                    receiver.recv().await.unwrap()
+                    && result.session_id == session_id
+                {
+                    return result;
+                }
+            }
+        })
+        .await
+        .unwrap();
+        assert!(result.accepted, "{result:?}");
+        if action == VirtualBoxControlAction::Start {
+            tokio::time::sleep(Duration::from_secs(7)).await;
+            println!(
+                "VirtualBox fixture {machine_uuid}: foreground_before={before}, foreground_after={}",
+                foreground_pid()
+            );
+        }
+    }
+    stopping.cancel();
+}
+
+#[tokio::test]
+#[ignore = "opens real windows on an interactive Windows desktop"]
+async fn foreground_observation_with_two_real_emulator_windows() {
+    foreground_logging();
+    for (emulator, variable) in [
+        (EmulatorType::Box86, "EMUCAT_REAL_86BOX"),
+        (EmulatorType::Qemu, "EMUCAT_REAL_QEMU"),
+    ] {
+        let Some(executable) = installed(variable) else {
+            continue;
+        };
+        let machine = Machine::new(emulator, executable);
+        let mut agent = machine.manager(ExecutionSettings {
+            bring_to_foreground: true,
+            ..settings()
+        });
+        let mut running = Vec::new();
+        for name in ["foreground fixture first", "foreground fixture second"] {
+            let root = machine.vm(emulator, name);
+            match emulator {
+                EmulatorType::Box86 => fs::write(root.join("86box.cfg"), BOX86_CONFIG).unwrap(),
+                EmulatorType::Qemu => fs::write(root.join("run.bat"), QEMU_GRAPHICAL).unwrap(),
+            }
+            let request = launch(emulator, name);
+            let before = foreground_pid();
+            agent
+                .manager
+                .handle(Message::ServerVmLaunch(request.clone()));
+            let status = agent
+                .wait_for(request.session_id, |status| {
+                    matches!(
+                        status.state,
+                        AgentExecutionState::Running | AgentExecutionState::Failed
+                    )
+                })
+                .await;
+            tokio::time::sleep(Duration::from_secs(4)).await;
+            let after = foreground_pid();
+            println!(
+                "{emulator:?}: {name}, status={:?}, started_pid={:?}, foreground_before={before}, foreground_after={after}",
+                status.state, status.pid
+            );
+            running.push((request, status));
+        }
+        for (request, status) in &running {
+            if status.state == AgentExecutionState::Running {
+                agent.manager.handle(stop(request, true));
+                agent
+                    .wait_state(request.session_id, AgentExecutionState::Stopped)
+                    .await;
+            }
+        }
+        assert!(
+            running
+                .iter()
+                .all(|(_, status)| status.state == AgentExecutionState::Running)
+        );
+        assert_ne!(running[0].1.pid, running[1].1.pid);
+    }
+}
 
 /// QEMU accepts the agent's `-qmp stdio -monitor vc` beside a user's graphical command line in every mode:
 /// it starts and stays up, answers QMP, is tracked, and quits through QMP when stopped. Ctrl+Alt+2 on its

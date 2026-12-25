@@ -17,6 +17,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { chromium } from 'playwright-core';
 import {
+  adminVmRoute,
   discoveryOperationSchema,
   discoveryStateResponseSchema,
   isRegistrationTerminal,
@@ -49,6 +50,43 @@ const AGENT_BINARY =
 const IMAGE = 'emucat-sftp-test:local';
 const IMAGE_CONTEXT = resolve(import.meta.dirname, '../../../infra/docker/sftp-test');
 const LONG = 180_000;
+
+function foregroundWindow(activateBrowserTitle?: string): {
+  window: number;
+  pid: number;
+  title: string;
+} {
+  return JSON.parse(
+    execFileSync(
+      'powershell.exe',
+      [
+        '-NoProfile',
+        '-NonInteractive',
+        '-Command',
+        `[Console]::OutputEncoding = [Text.Encoding]::UTF8;
+        Add-Type -Name Window -Namespace Fixture -MemberDefinition '
+        [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+        [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, System.Text.StringBuilder text, int length);';
+        if ($env:EMUCAT_TEST_BROWSER_TITLE) {
+          $null = (New-Object -ComObject WScript.Shell).AppActivate($env:EMUCAT_TEST_BROWSER_TITLE);
+          Start-Sleep -Milliseconds 250;
+        }
+        $window = [Fixture.Window]::GetForegroundWindow(); $owner = [uint32]0;
+        $null = [Fixture.Window]::GetWindowThreadProcessId($window, [ref]$owner);
+        $title = New-Object System.Text.StringBuilder 512;
+        $null = [Fixture.Window]::GetWindowText($window, $title, $title.Capacity);
+        @{window=$window.ToInt64();pid=$owner;title=$title.ToString()} | ConvertTo-Json -Compress`,
+      ],
+      {
+        encoding: 'utf8',
+        windowsHide: true,
+        timeout: 10_000,
+        env: { ...process.env, EMUCAT_TEST_BROWSER_TITLE: activateBrowserTitle ?? '' },
+      },
+    ),
+  ) as { window: number; pid: number; title: string };
+}
 
 function docker(...args: string[]): string {
   return execFileSync('docker', args, {
@@ -655,9 +693,102 @@ describe.runIf(process.platform === 'win32')('registration with nothing simulate
         sessions.push({ id, name });
         return id;
       }
+      async function startFromForegroundBrowser(name: string) {
+        const web = resolve(import.meta.dirname, '../../web');
+        const vite = spawn(
+          process.execPath,
+          [
+            join(web, 'node_modules', 'vite', 'bin', 'vite.js'),
+            '--host',
+            '127.0.0.1',
+            '--port',
+            '0',
+          ],
+          {
+            cwd: web,
+            env: {
+              ...process.env,
+              NO_COLOR: '1',
+              VITE_API_PROXY_TARGET: `http://127.0.0.1:${port}`,
+            },
+            stdio: ['ignore', 'pipe', 'pipe'],
+          },
+        );
+        let output = '';
+        vite.stdout.on('data', (data) => (output += String(data)));
+        vite.stderr.on('data', (data) => (output += String(data)));
+        try {
+          const url = await waitFor(
+            () => /Local:\s+(http:\/\/127\.0\.0\.1:\d+)/.exec(output)?.[1],
+            'Vite',
+            30_000,
+          );
+          const browser = process.env.EMUCAT_BROWSER_PATH
+            ? await chromium.launch({
+                executablePath: process.env.EMUCAT_BROWSER_PATH,
+                headless: false,
+              })
+            : await chromium
+                .launch({ channel: 'msedge', headless: false })
+                .catch(() => chromium.launch({ channel: 'chrome', headless: false }));
+          try {
+            const page = await browser.newPage();
+            await page.goto(`${url}${adminVmRoute({ emulatorType: '86box', vmName: name })}`);
+            await page.getByLabel('Username').fill('admin');
+            await page.getByLabel('Password').fill(ADMIN_PASSWORD);
+            await page.getByRole('button', { name: 'Sign in' }).click();
+            const launch = page.getByRole('button', { name: 'Launch', exact: true });
+            await launch.waitFor();
+            const title = await page.title();
+            expect(title).toContain(name);
+            await page.bringToFront();
+            const before = foregroundWindow(title);
+            expect(before.title).toContain(title);
+            const response = page.waitForResponse(
+              (res) =>
+                res.request().method() === 'POST' && res.url().endsWith('/api/v1/admin/sessions'),
+            );
+            await launch.click();
+            const launched = await response;
+            expect(launched.status()).toBe(202);
+            const { id } = vmSessionSchema.parse(await launched.json());
+            sessions.push({ id, name });
+            const session = await waitFor(
+              async () => {
+                const status = await readSession(id);
+                if (status.state === 'failed') throw new Error(JSON.stringify(status.error));
+                return status.state === 'running' ? status : null;
+              },
+              'managed 86Box startup from browser',
+              120_000,
+            );
+            await waitFor(
+              () => daemon.output().includes('VM foreground attempt finished'),
+              'Agent foreground attempt',
+              12_000,
+            );
+            const after = foregroundWindow();
+            console.info(
+              `Managed foreground: browser=${before.pid}/${before.window}, target=${session.pid}, actual=${after.pid}/${after.window}`,
+            );
+            expect(after.window).not.toBe(before.window);
+            expect(after.pid).toBe(session.pid);
+          } finally {
+            await browser.close();
+          }
+        } finally {
+          vite.kill();
+        }
+      }
       try {
         const apiBefore = apiSockets.reduce((sum, socket) => sum + socket.bytesWritten, 0);
-        for (const name of names) await start(name);
+        for (const [index, name] of names.entries()) {
+          if (index === 0 && process.env.EMUCAT_C1CR1_FOREGROUND === '1') {
+            await startFromForegroundBrowser(name);
+          } else {
+            await start(name);
+          }
+        }
         for (const { id } of sessions) {
           const session = await waitFor(
             async () => {

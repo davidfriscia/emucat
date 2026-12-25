@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use clap::{Parser, Subcommand};
 use uuid::Uuid;
 
-use crate::config::{self, LogFormat, SettingOverrides};
+use crate::config::{self, LogFormat, SettingOverrides, TransportMode};
 use crate::platform::PlatformInfo;
 use crate::protocol::PROTOCOL_VERSION;
 
@@ -46,6 +46,10 @@ pub struct Cli {
     /// Log output format [env: EMUCAT_AGENT_LOG_FORMAT]
     #[arg(long, global = true, value_enum, value_name = "FORMAT")]
     pub log_format: Option<LogFormat>,
+
+    /// Override this Agent's repository transport without editing its configuration.
+    #[arg(long, global = true, value_enum)]
+    pub transport: Option<TransportMode>,
 
     #[command(subcommand)]
     pub command: Option<Command>,
@@ -204,6 +208,7 @@ impl From<&Cli> for Overrides {
             settings: SettingOverrides {
                 log_level: cli.log_level.clone(),
                 log_format: cli.log_format,
+                transport: cli.transport,
             },
         }
     }

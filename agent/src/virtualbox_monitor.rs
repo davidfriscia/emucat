@@ -118,6 +118,7 @@ pub struct VirtualBoxMonitor {
     wake: Notify,
     stopping: CancelFlag,
     busy: Mutex<Option<BusyMachines>>,
+    foreground: std::sync::atomic::AtomicBool,
 }
 
 impl VirtualBoxMonitor {
@@ -135,7 +136,13 @@ impl VirtualBoxMonitor {
             wake: Notify::new(),
             stopping,
             busy: Mutex::new(None),
+            foreground: std::sync::atomic::AtomicBool::new(false),
         })
+    }
+
+    pub fn enable_foreground(&self) {
+        self.foreground
+            .store(true, std::sync::atomic::Ordering::Relaxed);
     }
 
     pub fn set_busy_probe(&self, probe: BusyMachines) {
@@ -228,7 +235,18 @@ impl VirtualBoxMonitor {
         loop {
             let next = self.state.lock().expect("poisoned").controls.pop_front();
             let Some(control) = next else { break };
+            let requested_at = std::time::SystemTime::now();
             let result = self.run_control(&control);
+            if result.accepted
+                && control.action == VirtualBoxControlAction::Start
+                && self.foreground.load(std::sync::atomic::Ordering::Relaxed)
+            {
+                let program = self.settings.config.vboxmanage.clone();
+                let machine = control.machine_uuid;
+                tokio::task::spawn_blocking(move || {
+                    crate::process::foreground_virtualbox(&program, machine, requested_at)
+                });
+            }
             self.send(Message::AgentVirtualBoxControlResult(result));
             let mut state = self.state.lock().expect("poisoned");
             // Whatever VirtualBox said, look at the machine now and then often for a while.

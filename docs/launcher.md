@@ -255,7 +255,20 @@ Restoring onto an agent that already holds the VM replaces its persistent copy, 
 stop_timeout_seconds = 120
 # An emulator that exits sooner than this failed to start. 1 to 60.
 start_grace_seconds = 3
+# Try to bring the new interactive Windows VM window forward. Enabled by default.
+bring_to_foreground = true
 ```
+
+For an interactive native start, the Agent looks briefly for a visible, enabled, unowned window
+belonging to the newly started VM. For VirtualBox, `VBoxManage` is not the window owner: the Agent
+also requires the new GUI process to identify the machine by UUID. The Agent skips unidentified or
+ambiguous windows, headless QEMU, and startup dialogs. Reconnects, polling, and Browser Machines never
+trigger the action. This does not change lifecycle or guest-readiness reporting.
+
+Windows can deny foreground activation, for example when the browser owns focus or the Agent is
+not on the interactive desktop. The Agent checks the actual foreground window after one attempt
+and requests three taskbar flashes if the target is still valid but did not get focus. Click its
+taskbar icon if needed. No Windows policy or global settings need to change.
 
 `check-config` warns about an emulator that cannot be launched, for example an executable that is not
 `86Box.exe` or `qemu-system-*.exe`.

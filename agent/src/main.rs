@@ -142,10 +142,13 @@ fn emulator_package_command(
     let (_lock, staged) =
         package::operation_staging(state_dir, id).map_err(|error| error.to_string())?;
     let api = PackageApi::new(config.api_url.clone(), &stored.credential, stored.agent_id)?;
-    let repositories =
-        ConfiguredRepositories::new(config.repositories, state_dir.clone()).with_relay(
-            RelayEndpoint::new(&config.api_url, stored.credential.clone()),
-        );
+    logging::init(&config.log_level, config.log_format).map_err(|error| error.to_string())?;
+    let repositories = ConfiguredRepositories::new(config.repositories, state_dir.clone())
+        .with_transport(config.transport)
+        .with_relay(RelayEndpoint::new(
+            &config.api_url,
+            stored.credential.clone(),
+        ));
     runtime()?.block_on(async {
         let plan = api.get(id).await?;
         if plan.state == State::Cancelled {
@@ -398,6 +401,7 @@ fn run(cli: &Cli) -> Result<(), String> {
                     agent_id,
                 )?,
                 ConfiguredRepositories::new(config.repositories.clone(), state.clone())
+                    .with_transport(config.transport)
                     .with_relay(relay.clone()),
                 state,
                 config
@@ -465,6 +469,7 @@ fn operations(
         restore,
         repositories: Arc::new(
             ConfiguredRepositories::new(config.repositories.clone(), state_dir.clone())
+                .with_transport(config.transport)
                 .with_relay(relay),
         ),
         state_dir,
@@ -519,11 +524,14 @@ fn repository_check(cli: &Cli, repository_id: Uuid) -> Result<(), String> {
         .state_dir
         .clone()
         .ok_or("no state directory is configured and no default is known")?;
-    let repository_config = config
-        .repositories
-        .get(&repository_id)
-        .ok_or_else(|| format!("this agent has no configuration for repository {repository_id}"))?;
-    let mut repositories = ConfiguredRepositories::new(config.repositories.clone(), state_dir);
+    if !config.repositories.contains_key(&repository_id) {
+        return Err(format!(
+            "this agent has no configuration for repository {repository_id}"
+        ));
+    }
+    logging::init(&config.log_level, config.log_format).map_err(|error| error.to_string())?;
+    let mut repositories = ConfiguredRepositories::new(config.repositories.clone(), state_dir)
+        .with_transport(config.transport);
     // The relay needs this agent's credential, and only for the server it belongs to.
     let stored = credential_store(&config)
         .ok()
@@ -532,13 +540,16 @@ fn repository_check(cli: &Cli, repository_id: Uuid) -> Result<(), String> {
     if let Some(stored) = stored {
         repositories =
             repositories.with_relay(RelayEndpoint::new(&config.api_url, stored.credential));
-    } else if repository_config.transport == TransportMode::Relay {
+    } else if repositories.transport_mode(repository_id) == Some(TransportMode::Relay) {
         return Err(
             "this repository uses the server relay, and this agent is not paired with the configured \
              server. Run `emucat-agent pair` first"
                 .to_owned(),
         );
     }
+    let repository = repositories
+        .open(repository_id)
+        .map_err(|error| error.message)?;
     match repositories.summary(repository_id) {
         Some(summary) => println!(
             "Testing {}@{}:{} with remote root {} (transport: {:?})",
@@ -546,13 +557,12 @@ fn repository_check(cli: &Cli, repository_id: Uuid) -> Result<(), String> {
             summary.host,
             summary.port,
             summary.remote_root,
-            repository_config.transport
+            repositories
+                .transport_mode(repository_id)
+                .expect("configured repository")
         ),
         None => println!("Testing through the server relay at {}", config.api_url),
     }
-    let repository = repositories
-        .open(repository_id)
-        .map_err(|error| error.message)?;
     let report = runtime()?
         .block_on(repository.health_check(&CancelFlag::new()))
         .map_err(|error| format!("{}: {}", error.kind.code(), error.message))?;
@@ -813,7 +823,9 @@ fn import_ova(
         server_origin: stored.server_origin.clone(),
         api: Arc::new(api),
         repositories: Arc::new(
-            ConfiguredRepositories::new(config.repositories.clone(), state_dir).with_relay(relay),
+            ConfiguredRepositories::new(config.repositories.clone(), state_dir)
+                .with_transport(config.transport)
+                .with_relay(relay),
         ),
         reporter: terminal.reporter(),
         retry_delay: Duration::from_secs(5),

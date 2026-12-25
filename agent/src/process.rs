@@ -69,6 +69,15 @@ pub use crate::qmp::QmpChannel;
 pub use platform::{
     ProcessHandle, close_windows, managed_window_ready, reattach, spawn, spawn_managed,
 };
+pub(crate) use platform::{foreground, foreground_virtualbox};
+
+#[derive(Clone, Copy)]
+pub(crate) enum WindowKind<'a> {
+    Box86(&'a str),
+    Qemu,
+    #[cfg(windows)]
+    VirtualBox,
+}
 
 /// Whether this build can launch emulators at all.
 pub const fn supported() -> bool {
@@ -92,7 +101,7 @@ mod platform {
     use std::io;
     use std::os::windows::io::IntoRawHandle;
     use std::os::windows::process::CommandExt;
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
     use std::process::{Command, Stdio};
     use std::time::Duration;
 
@@ -230,47 +239,274 @@ mod platform {
         spawn_inner(request, true)
     }
 
-    pub fn managed_window_ready(process: &ProcessHandle, vm_name: &str) -> bool {
+    fn vm_window(
+        pids: &[u32],
+        kind: super::WindowKind<'_>,
+        for_activation: bool,
+    ) -> Option<(HWND, u32)> {
         use windows_sys::Win32::Foundation::{HWND, LPARAM};
         use windows_sys::Win32::UI::WindowsAndMessaging::{
-            EnumWindows, GWL_STYLE, GetWindowLongW, GetWindowTextW, GetWindowThreadProcessId,
-            IsWindowVisible, WS_DISABLED,
+            GWL_STYLE, GetClassNameW, GetWindowLongW, GetWindowTextW, WS_DISABLED,
         };
         use windows_sys::core::BOOL;
         struct Find<'a> {
-            pid: u32,
-            name: &'a str,
-            found: bool,
+            pids: &'a [u32],
+            kind: super::WindowKind<'a>,
+            for_activation: bool,
+            window: Option<(HWND, u32)>,
+            ambiguous: bool,
         }
         unsafe extern "system" fn inspect(window: HWND, data: LPARAM) -> BOOL {
             // EnumWindows calls synchronously, with the live Find value passed below.
             let find = unsafe { &mut *(data as *mut Find<'_>) };
             let mut pid = 0;
             unsafe { GetWindowThreadProcessId(window, &mut pid) };
-            if pid == find.pid
+            if find.pids.contains(&pid)
                 && unsafe {
                     IsWindowVisible(window) != 0
+                        && (!find.for_activation || GetWindow(window, GW_OWNER).is_null())
                         && GetWindowLongW(window, GWL_STYLE) as u32 & WS_DISABLED == 0
                 }
             {
                 let mut title = [0u16; 512];
                 let len = unsafe { GetWindowTextW(window, title.as_mut_ptr(), title.len() as i32) };
                 let title = String::from_utf16_lossy(&title[..len.max(0) as usize]);
-                find.found |= title
-                    .strip_prefix(find.name)
-                    .is_some_and(|suffix| suffix.starts_with(" - 86Box "));
+                let mut class = [0u16; 128];
+                let len = unsafe { GetClassNameW(window, class.as_mut_ptr(), class.len() as i32) };
+                let class = String::from_utf16_lossy(&class[..len.max(0) as usize]);
+                let matches = match find.kind {
+                    super::WindowKind::Box86(name) => title
+                        .strip_prefix(name)
+                        .is_some_and(|suffix| suffix.starts_with(" - 86Box ")),
+                    super::WindowKind::Qemu => {
+                        !title.is_empty()
+                            && matches!(class.as_str(), "SDL_app" | "gdkWindowToplevel")
+                    }
+                    super::WindowKind::VirtualBox => {
+                        title.ends_with(" - Oracle VirtualBox")
+                            || title.ends_with(" - Oracle VM VirtualBox")
+                    }
+                };
+                if matches {
+                    find.ambiguous |= find.window.is_some();
+                    find.window = Some((window, pid));
+                }
             }
             1
         }
         let mut find = Find {
-            pid: process.identity().pid,
-            name: vm_name,
-            found: false,
+            pids,
+            kind,
+            for_activation,
+            window: None,
+            ambiguous: false,
         };
         unsafe { EnumWindows(Some(inspect), (&mut find as *mut Find<'_>) as LPARAM) };
-        find.found
+        if for_activation && find.ambiguous {
+            None
+        } else {
+            find.window
+        }
     }
 
+    pub fn managed_window_ready(process: &ProcessHandle, vm_name: &str) -> bool {
+        vm_window(
+            &[process.identity().pid],
+            super::WindowKind::Box86(vm_name),
+            false,
+        )
+        .is_some()
+    }
+
+    pub(crate) fn foreground(process: &ProcessHandle, kind: super::WindowKind<'_>, wait: Duration) {
+        foreground_processes(&[process], kind, wait);
+    }
+
+    fn foreground_processes(
+        processes: &[&ProcessHandle],
+        kind: super::WindowKind<'_>,
+        wait: Duration,
+    ) {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            FLASHW_TRAY, FLASHWINFO, FlashWindowEx, GetForegroundWindow, IsIconic, SW_RESTORE,
+            SetForegroundWindow, ShowWindowAsync,
+        };
+        let deadline = std::time::Instant::now() + wait;
+        let live_pids = || {
+            processes
+                .iter()
+                .filter_map(|process| {
+                    matches!(process.poll(), Ok(WaitOutcome::Running))
+                        .then_some(process.identity.pid)
+                })
+                .collect::<Vec<_>>()
+        };
+        let target = loop {
+            let pids = live_pids();
+            if pids.is_empty() {
+                return;
+            }
+            if let Some(target) = vm_window(&pids, kind, true) {
+                break target;
+            }
+            if std::time::Instant::now() >= deadline {
+                tracing::debug!(?pids, "No unambiguous VM window to activate");
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        };
+        if vm_window(&live_pids(), kind, true) != Some(target) {
+            return;
+        }
+        let (window, pid) = target;
+        unsafe {
+            let activation_requested = GetForegroundWindow() != window;
+            if activation_requested {
+                if IsIconic(window) != 0 {
+                    ShowWindowAsync(window, SW_RESTORE);
+                }
+                SetForegroundWindow(window);
+                std::thread::sleep(Duration::from_millis(120));
+            }
+            let activated = GetForegroundWindow() == window;
+            let flashed = if !activated && vm_window(&live_pids(), kind, true) == Some(target) {
+                FlashWindowEx(&FLASHWINFO {
+                    cbSize: std::mem::size_of::<FLASHWINFO>() as u32,
+                    hwnd: window,
+                    dwFlags: FLASHW_TRAY,
+                    uCount: 3,
+                    dwTimeout: 0,
+                });
+                true
+            } else {
+                false
+            };
+            tracing::info!(
+                pid,
+                activation_requested,
+                activated,
+                taskbar_flash_requested = flashed,
+                "VM foreground attempt finished"
+            );
+        }
+    }
+
+    pub(crate) fn foreground_virtualbox(
+        vboxmanage: &Path,
+        uuid: uuid::Uuid,
+        requested_at: std::time::SystemTime,
+    ) {
+        use crate::virtualbox::{CommandRunner, ProcessRunner};
+        use std::ffi::OsStr;
+        use windows_sys::Win32::Foundation::LocalFree;
+        use windows_sys::Win32::UI::Shell::CommandLineToArgvW;
+        let Some(system) = std::env::var_os("SystemRoot")
+            .map(std::path::PathBuf::from)
+            .filter(|path| path.is_absolute())
+        else {
+            return;
+        };
+        let expected = vboxmanage.with_file_name("VirtualBoxVM.exe");
+        let Ok(since_epoch) = requested_at.duration_since(std::time::UNIX_EPOCH) else {
+            return;
+        };
+        let Ok(earliest) = u64::try_from(since_epoch.as_nanos() / 100 + 116_444_736_000_000_000)
+        else {
+            return;
+        };
+        // VBoxManage is only the short-lived controller. The GUI is a separate process whose
+        // Win32_Process command line identifies the exact UUID passed with --startvm.
+        // Nothing from the VM or server is interpolated into this fixed local query.
+        let runner = ProcessRunner {
+            program: system.join(r"System32\WindowsPowerShell\v1.0\powershell.exe"),
+            max_output_bytes: 32 * 1024,
+        };
+        let args = [
+            "-NoLogo",
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "$ErrorActionPreference='Stop'; [Console]::OutputEncoding=[Text.Encoding]::UTF8; \
+             ConvertTo-Json -Compress -InputObject @(Get-CimInstance -ClassName Win32_Process \
+             -Filter 'Name = ''VirtualBoxVM.exe''' | Select-Object -First 65 ProcessId,CommandLine,\
+             @{Name='Created';Expression={$_.CreationDate.ToFileTimeUtc()}})",
+        ];
+        let args = args.map(OsStr::new);
+        let find = || {
+            #[derive(serde::Deserialize)]
+            #[serde(rename_all = "PascalCase")]
+            struct Gui {
+                process_id: u32,
+                command_line: Option<String>,
+                created: u64,
+            }
+            let output = runner.run(&args, Duration::from_secs(3)).ok()?;
+            if !output.success {
+                return None;
+            }
+            let rows: Vec<Gui> = serde_json::from_str(&output.stdout).ok()?;
+            if rows.len() > 64 {
+                return None;
+            }
+            let candidates = rows
+                .into_iter()
+                .filter_map(|row| {
+                    let raw: Vec<u16> = row.command_line?.encode_utf16().chain([0]).collect();
+                    let mut count = 0;
+                    let argv = unsafe { CommandLineToArgvW(raw.as_ptr(), &mut count) };
+                    if argv.is_null() {
+                        return None;
+                    }
+                    let arguments: &[windows_sys::core::PWSTR] =
+                        unsafe { std::slice::from_raw_parts(argv, count.max(0) as usize) };
+                    let text = |ptr: windows_sys::core::PWSTR| {
+                        let mut n = 0;
+                        // Shell returns NUL-terminated arguments in one allocated block.
+                        while unsafe { *ptr.add(n) } != 0 {
+                            n += 1;
+                        }
+                        String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(ptr, n) })
+                    };
+                    let matching = arguments.windows(2).any(|p| {
+                        text(p[0]) == "--startvm"
+                            && uuid::Uuid::parse_str(&text(p[1])).ok() == Some(uuid)
+                    });
+                    unsafe { LocalFree(argv.cast()) };
+                    if !matching {
+                        return None;
+                    }
+                    let raw = unsafe {
+                        OpenProcess(
+                            PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE,
+                            0,
+                            row.process_id,
+                        )
+                    };
+                    if raw.is_null() {
+                        return None;
+                    }
+                    let process = ProcessHandle::from_raw(raw, row.process_id).ok()?;
+                    // CIM rounds the native FILETIME to microseconds. A reused PID is not the queried process.
+                    (process.identity.creation_time >= earliest
+                        && process.identity.creation_time / 10 == row.created / 10
+                        && same_image(&process.identity.image, &expected))
+                    .then_some(process)
+                })
+                .collect::<Vec<_>>();
+            (!candidates.is_empty()).then_some(candidates)
+        };
+        if let Some(processes) = find() {
+            // VirtualBox's hardening helpers may share the image and UUID. Only the unique
+            // eligible VM window across those processes can be activated.
+            foreground_processes(
+                &processes.iter().collect::<Vec<_>>(),
+                super::WindowKind::VirtualBox,
+                Duration::from_secs(3),
+            );
+        } else {
+            tracing::debug!(%uuid, "No uniquely identified VirtualBox GUI to activate");
+        }
+    }
     fn spawn_inner(
         request: &SpawnRequest,
         managed: bool,
@@ -435,6 +671,22 @@ mod platform {
     }
     pub fn managed_window_ready(_process: &ProcessHandle, _vm_name: &str) -> bool {
         false
+    }
+
+    pub(crate) fn foreground(
+        _process: &ProcessHandle,
+        kind: super::WindowKind<'_>,
+        _wait: Duration,
+    ) {
+        if let super::WindowKind::Box86(name) = kind {
+            let _ = name;
+        }
+    }
+    pub(crate) fn foreground_virtualbox(
+        _vboxmanage: &std::path::Path,
+        _uuid: uuid::Uuid,
+        _requested_at: std::time::SystemTime,
+    ) {
     }
 
     pub fn reattach(_identity: &ProcessIdentity) -> Reattached {

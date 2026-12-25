@@ -186,8 +186,10 @@ transport = "auto"     # the default: SFTP, the relay only when SFTP cannot reac
 # transport = "relay"  # never SFTP: leave out host, username, remote_root, private_key_path and host keys
 ```
 
-The Repositories page shows, for each agent, whether its last check reached the repository directly or through the
-relay.
+An Agent-wide `[transport].mode` or startup `--transport` can override these choices without changing
+the repository. Direct setup defaults to one shared five-second budget, not five seconds per
+address, handshake phase, or retry. See the [Agent transport settings](agent.md#configuration).
+The Repositories page shows which transport each Agent actually used in its last check.
 
 ## What ends up on the server
 

@@ -90,6 +90,7 @@ pub enum GracefulStop {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LaunchPlan {
+    pub interactive_window: bool,
     pub spawn: SpawnRequest,
     pub graceful: GracefulStop,
     /// The file the command came from, relative to the VM's directory, for messages.
@@ -447,6 +448,7 @@ fn plan_box86(
         config.into_os_string(),
     ];
     Ok(LaunchPlan {
+        interactive_window: true,
         spawn: SpawnRequest {
             program: executable,
             args,
@@ -484,11 +486,13 @@ fn plan_qemu(executable: &Path, root: PathBuf) -> Result<LaunchPlan, LaunchError
     args.push(OsString::from("stdio"));
     // QEMU counts `-qmp` as a monitor, and then no longer creates the human monitor it would otherwise show
     // on Ctrl+Alt+2. It is asked for again, exactly as QEMU would have made it, unless the VM says otherwise.
-    if human_monitor(&command.args) == HumanMonitor::Added {
+    let (monitor, graphical) = qemu_display_and_monitor(&command.args);
+    if monitor == HumanMonitor::Added {
         args.push(OsString::from("-monitor"));
         args.push(OsString::from("vc"));
     }
     Ok(LaunchPlan {
+        interactive_window: graphical,
         spawn: SpawnRequest {
             program,
             args,
@@ -560,6 +564,10 @@ fn split_option(raw: &str) -> Option<(&str, Option<&str>)> {
 /// Reads the VM's arguments, in either `-option value` or `-option=value` form, for what they say about
 /// the human monitor. Values are never mistaken for options: `-name -monitor` names the VM `-monitor`.
 pub fn human_monitor(args: &[String]) -> HumanMonitor {
+    qemu_display_and_monitor(args).0
+}
+
+fn qemu_display_and_monitor(args: &[String]) -> (HumanMonitor, bool) {
     let (mut configured, mut disabled, mut no_defaults, mut headless) =
         (false, false, false, false);
     let mut index = 0;
@@ -588,7 +596,7 @@ pub fn human_monitor(args: &[String]) -> HumanMonitor {
             _ => {}
         }
     }
-    if configured {
+    let monitor = if configured {
         HumanMonitor::Configured
     } else if disabled {
         HumanMonitor::Disabled
@@ -598,7 +606,8 @@ pub fn human_monitor(args: &[String]) -> HumanMonitor {
         HumanMonitor::Headless
     } else {
         HumanMonitor::Added
-    }
+    };
+    (monitor, !headless)
 }
 
 fn read_text(path: &Path, name: &str) -> Result<String, LaunchError> {
@@ -1503,8 +1512,8 @@ mod tests {
         }
         // A monitor the VM asks for is its own, display or not.
         assert_eq!(
-            human_monitor(&strings(&["-display", "none", "-monitor", "vc"])),
-            HumanMonitor::Configured
+            qemu_display_and_monitor(&strings(&["-display", "none", "-monitor", "vc"])),
+            (HumanMonitor::Configured, false)
         );
     }
 

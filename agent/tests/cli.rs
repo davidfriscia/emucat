@@ -43,7 +43,14 @@ fn help_describes_the_commands() {
     let output = agent(&["--help"]);
     assert!(output.status.success());
     let text = stdout(&output);
-    for expected in ["--config", "--log-level", "check-config", "info", "run"] {
+    for expected in [
+        "--config",
+        "--log-level",
+        "--transport",
+        "check-config",
+        "info",
+        "run",
+    ] {
         assert!(text.contains(expected), "missing {expected}: {text}");
     }
 }
@@ -102,6 +109,53 @@ fn check_config_accepts_a_valid_file() {
     assert!(output.status.success(), "{}", stderr(&output));
     assert!(stdout(&output).contains("valid"));
     assert_eq!(fs::read_dir(&base).unwrap().count(), 0);
+}
+
+#[test]
+fn temporary_relay_flag_takes_precedence_without_writing_the_config() {
+    let directory = TempDir::new().unwrap();
+    let config = directory.path().join("agent.toml");
+    let id = uuid::Uuid::new_v4().to_string();
+    let text = format!(
+        r#"
+        [server]
+        api_url = "http://127.0.0.1:1"
+        [state]
+        dir = {}
+        [transport]
+        mode = "sftp"
+        [repositories."{id}"]
+        transport = "relay"
+    "#,
+        toml_string(&directory.path().join("state"))
+    );
+    fs::write(&config, &text).unwrap();
+    let args = [
+        "--config",
+        config.to_str().unwrap(),
+        "repository-check",
+        "--repository",
+        &id,
+    ];
+    let without = agent(&args);
+    assert!(!without.status.success());
+    assert!(
+        stderr(&without).contains("requires direct SFTP settings"),
+        "{}",
+        stderr(&without)
+    );
+    let with = agent(&[
+        "--transport",
+        "relay",
+        "--config",
+        config.to_str().unwrap(),
+        "repository-check",
+        "--repository",
+        &id,
+    ]);
+    assert!(!with.status.success());
+    assert!(stderr(&with).contains("not paired"), "{}", stderr(&with));
+    assert_eq!(fs::read_to_string(config).unwrap(), text);
 }
 
 #[test]

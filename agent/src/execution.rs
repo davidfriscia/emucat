@@ -33,6 +33,7 @@ use crate::repository::CancelFlag;
 /// How long a stopped emulator gets to exit, and how long a new one must keep running to count as started.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ExecutionSettings {
+    pub bring_to_foreground: bool,
     pub stop_timeout: Duration,
     pub start_grace: Duration,
 }
@@ -40,6 +41,7 @@ pub struct ExecutionSettings {
 impl Default for ExecutionSettings {
     fn default() -> Self {
         Self {
+            bring_to_foreground: true,
             stop_timeout: Duration::from_secs(120),
             start_grace: Duration::from_secs(3),
         }
@@ -935,10 +937,10 @@ impl ExecutionManager {
                     kind: crate::launcher::LaunchErrorKind::ExecutableInvalid,
                     message: error.to_string(),
                 })?;
-                Ok::<_, LaunchError>((plan.graceful, handle, qmp))
+                Ok::<_, LaunchError>((plan.graceful, handle, qmp, plan.interactive_window))
             })
             .await;
-            let (graceful, handle, qmp) = match planned {
+            let (graceful, handle, qmp, interactive_window) = match planned {
                 Some(Ok(started)) => started,
                 Some(Err(error)) => {
                     let code = if matches!(
@@ -1024,11 +1026,13 @@ impl ExecutionManager {
                 _ => {
                     if managed {
                         let process = this.process(session_id);
+                        let readiness_name = vm_name.clone();
                         let ready = blocking(move || {
                             let process = process?;
                             let deadline = std::time::Instant::now() + Duration::from_secs(12);
                             while std::time::Instant::now() < deadline {
-                                if process::managed_window_ready(&process, vm_name.as_str()) {
+                                if process::managed_window_ready(&process, readiness_name.as_str())
+                                {
                                     return Some(true);
                                 }
                                 if let Ok(WaitOutcome::Exited(_)) =
@@ -1072,6 +1076,24 @@ impl ExecutionManager {
                         }
                     });
                     this.watch(session_id);
+                    if interactive_window
+                        && this.config.settings.bring_to_foreground
+                        && this
+                            .journal(session_id)
+                            .is_some_and(|journal| journal.state == AgentExecutionState::Running)
+                        && let Some(process) = this.process(session_id)
+                    {
+                        let box86 = graceful_kind == Graceful::CloseWindow;
+                        let _ = blocking(move || {
+                            let kind = if box86 {
+                                process::WindowKind::Box86(vm_name.as_str())
+                            } else {
+                                process::WindowKind::Qemu
+                            };
+                            process::foreground(&process, kind, Duration::from_secs(3));
+                        })
+                        .await;
+                    }
                 }
             }
         });

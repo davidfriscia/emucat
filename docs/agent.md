@@ -51,6 +51,9 @@ Copy [`agent/agent.example.toml`](../agent/agent.example.toml) to the path `emuc
 | `[storage] restore_max_files`, `restore_max_expanded_bytes` |                                               | What a restore accepts from an archive              |
 | `[logging] level`, `format`                                 | `EMUCAT_AGENT_LOG_LEVEL`, `_FORMAT`           | Filter, and `text` or `json`                        |
 | `[repositories."<id>"] transport`                           |                                               | `auto` (default), `sftp` or `relay`: see below      |
+| `[transport] sftp_connect_timeout_seconds`                  |                                               | Direct SFTP setup budget, 5 seconds (1–120)         |
+| `[transport] mode`                                          |                                               | Optional Agent-wide `auto`, `sftp` or `relay`       |
+| `[execution] bring_to_foreground`                           |                                               | Focus newly started native VM windows (default on)  |
 
 **`transport`** ([decision 0055](decisions/0055-server-repository-access.md)) says how the agent reaches that
 repository. `auto` uses its own SFTP connection, and only when the repository cannot be reached at all (no route,
@@ -58,6 +61,20 @@ refused, timed out) sends and fetches archives through the EmuCat server instead
 `relay` never uses SFTP: leave out `host`, `username`, `remote_root`, `private_key_path` and the host keys, which are
 then refused. An authentication failure, an unknown or changed host key, a permission or integrity problem is never
 sent around through the server. `repository-check` prints which transport it used.
+
+For an Agent that moves between networks, use `[transport].mode = "relay"` or start it with
+`.\emucat-agent.exe --config agent.test.toml --transport relay run`. Precedence is **CLI → Agent TOML →
+repository TOML**. Omit the Agent setting to preserve the per-repository choice. Explicit `relay`
+does not dial SFTP; pairing, server relay enablement, and repository/object authorization still apply.
+Explicit `auto` or `sftp` requires direct settings for that repository; a relay-only repository is
+not converted to direct SFTP. No server or pairing changes are needed.
+
+The SFTP setup budget covers DNS, all candidate addresses, TCP, SSH handshake and authentication,
+SFTP subsystem initialization, and retries/backoff. A failed reachability attempt can fall back
+in `auto`; timeouts after reaching the authenticated service are not treated as anonymous reachability
+failures. The legacy per-repository `connect_timeout_seconds` continues to apply to the Agent's
+HTTPS relay connection, not direct SSH. Established SFTP reads and writes, relay chunks, archive
+verification, and transfer/job retries keep their separate limits.
 
 The base directory is the folder that _holds_ the VM folders. It is often not where the emulator is installed, and
 the agent never guesses it from the executable's location.

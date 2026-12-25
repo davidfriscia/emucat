@@ -1016,17 +1016,21 @@ impl FallbackArchiveRepository {
             Some(RepositoryTransport::Relay) => return operation(Arc::clone(&self.relay)).await,
             None => {}
         }
+        let started = tokio::time::Instant::now();
         let direct = operation(Arc::clone(&self.sftp)).await;
         let sftp_error = match direct {
             // Anything but "could not reach it" proves SFTP got there, and is reported as it is.
             Err(error) if error.kind == Kind::Unreachable => error,
             other => {
                 self.choose(RepositoryTransport::Sftp);
+                tracing::info!(repository_id = %self.repository_id, transport = "sftp", "Selected direct SFTP without fallback");
                 return other;
             }
         };
         tracing::warn!(
             repository_id = %self.repository_id,
+            duration_ms = started.elapsed().as_millis() as u64,
+            reason = sftp_error.kind.code(),
             error = %sftp_error,
             "The repository cannot be reached over SFTP; trying the server relay"
         );
