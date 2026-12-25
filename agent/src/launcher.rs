@@ -324,7 +324,7 @@ fn map_managed_resources(
         Some(full.strip_prefix(root).ok()?.to_str()?.replace('\\', "/"))
     }
     let unsafe_layout = |message| error(LaunchErrorKind::VmUnsafe, message);
-    let config_file = crate::packaging::open_for_reading(&vm.join("86box.cfg"))
+    let config_file = crate::emulator_package::source_file(vm, BOX86_CONFIG_FILE)
         .map_err(|_| unsafe_layout("Cannot inspect 86box.cfg"))?;
     let mut config = Vec::new();
     use std::io::Read;
@@ -356,13 +356,19 @@ fn map_managed_resources(
         let value = value.trim().trim_matches('"');
         let resource = (key.starts_with("hdd_") && key.ends_with("_fn"))
             || key.ends_with("_image_path")
-            || key.ends_with("_image");
+            || key.ends_with("_image")
+            || (normalize_tested_paths
+                && (key.ends_with("_fn")
+                    || key.ends_with("_filename")
+                    || key.ends_with("_file")
+                    || matches!(key.as_str(), "cassette_file" | "host_path")));
         let mut candidate = value.replace('\\', "/");
         let external = candidate
             .as_bytes()
             .windows(2)
             .any(|part| part[0].is_ascii_alphabetic() && part[1] == b':')
             || candidate.starts_with('/')
+            || (normalize_tested_paths && resource && candidate.contains(':'))
             || candidate.split('/').any(|segment| segment == "..");
         if normalize_tested_paths && external && resource && Path::new(value).is_absolute() {
             candidate = internal_path(value, vm).ok_or_else(|| unsafe_layout(
@@ -372,7 +378,7 @@ fn map_managed_resources(
             replacements.push((value_start..start + line.len(), format!(" {candidate}")));
         } else if external {
             return Err(unsafe_layout(
-                "Managed 86Box requires contained paths for active VM resources",
+                "An active 86Box reference is outside the VM or ambiguous. Move the resource into the VM and use a relative path, or eject it.",
             ));
         }
         if resource
@@ -403,6 +409,7 @@ pub(crate) fn normalize_tested_resources(
     vm: &Path,
     operation_id: uuid::Uuid,
 ) -> Result<(), LaunchError> {
+    validate_independent_workspace(vm)?;
     if let Some(config) = map_managed_resources(vm, true)? {
         // The staging name is outside the VM, so even an interrupted rewrite cannot enter a later archive.
         let staged = vm
@@ -441,6 +448,81 @@ pub(crate) fn normalize_tested_resources(
     Ok(())
 }
 
+pub(crate) fn prepare_dry_run_workspace(
+    base: &Path,
+    name: &VmName,
+    session_id: uuid::Uuid,
+) -> Result<(), LaunchError> {
+    let root = vm_root(base, name, EmulatorType::Box86)?;
+    normalize_tested_resources(&root, session_id)
+}
+
+fn validate_independent_workspace(root: &Path) -> Result<(), LaunchError> {
+    fn inspect(root: &Path, budget: &mut usize, depth: usize) -> std::io::Result<()> {
+        use std::io::{Error, ErrorKind};
+        if depth > 64 {
+            return Err(Error::other(
+                "workspace directory nesting exceeds the local limit",
+            ));
+        }
+        for entry in fs::read_dir(root)? {
+            *budget = budget
+                .checked_sub(1)
+                .ok_or_else(|| Error::other("workspace entry limit exceeded"))?;
+            let path = entry?.path();
+            let metadata = fs::symlink_metadata(&path)?;
+            if is_link_like(&metadata) {
+                return Err(Error::other("a reparse point was found"));
+            }
+            if metadata.is_dir() {
+                inspect(&path, budget, depth + 1)?;
+            } else if !metadata.is_file() || !single_link(&path, &metadata)? {
+                return Err(Error::new(
+                    ErrorKind::InvalidData,
+                    "a file is not an independent regular file (hard links are not supported)",
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    let root = crate::emulator_package::checked_directory(root).map_err(|cause| {
+        error(
+            LaunchErrorKind::VmUnsafe,
+            format!("Cannot verify the Dry Run workspace: {cause}"),
+        )
+    })?;
+    inspect(&root, &mut 20_000, 0).map_err(|cause| error(
+        LaunchErrorKind::VmUnsafe,
+        format!("Unsafe Dry Run workspace: {cause}. Restore a plain, independent copy before retrying."),
+    ))
+}
+
+#[cfg(windows)]
+fn single_link(path: &Path, _metadata: &fs::Metadata) -> std::io::Result<bool> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::{
+        BY_HANDLE_FILE_INFORMATION, GetFileInformationByHandle,
+    };
+    let file = crate::packaging::open_for_reading(path)?;
+    let mut info = BY_HANDLE_FILE_INFORMATION::default();
+    if unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut info) } == 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(info.nNumberOfLinks == 1)
+}
+
+#[cfg(unix)]
+fn single_link(_path: &Path, metadata: &fs::Metadata) -> std::io::Result<bool> {
+    use std::os::unix::fs::MetadataExt;
+    Ok(metadata.nlink() == 1)
+}
+
+#[cfg(not(any(windows, unix)))]
+fn single_link(_path: &Path, _metadata: &fs::Metadata) -> std::io::Result<bool> {
+    Err(std::io::ErrorKind::Unsupported.into())
+}
+
 #[cfg(test)]
 mod tested_resources_tests {
     use super::*;
@@ -456,7 +538,7 @@ mod tested_resources_tests {
         std::fs::write(
             &cfg,
             format!(
-                "[Machine]\r\nmem_size = 32768\r\n[Hard disks]\r\nhdd_01_fn = {}\r\n",
+                "[Machine]\r\nmem_size = 32768\r\n[Hard disks]\r\nhdd_01_ide_channel = 0:0\r\nhdd_01_fn = {}\r\n",
                 disk.display(),
             ),
         )
@@ -464,7 +546,7 @@ mod tested_resources_tests {
         normalize_tested_resources(&vm, uuid::Uuid::new_v4()).unwrap();
         assert_eq!(
             std::fs::read_to_string(&cfg).unwrap(),
-            "[Machine]\r\nmem_size = 32768\r\n[Hard disks]\r\nhdd_01_fn = disk.img\r\n"
+            "[Machine]\r\nmem_size = 32768\r\n[Hard disks]\r\nhdd_01_ide_channel = 0:0\r\nhdd_01_fn = disk.img\r\n"
         );
         let external = root.path().join("other.img");
         std::fs::write(&external, [1]).unwrap();
@@ -472,6 +554,54 @@ mod tested_resources_tests {
         std::fs::write(&cfg, &outside).unwrap();
         assert!(normalize_tested_resources(&vm, uuid::Uuid::new_v4()).is_err());
         assert_eq!(std::fs::read_to_string(&cfg).unwrap(), outside);
+    }
+
+    #[test]
+    fn refuses_hard_linked_disk_without_touching_source_or_config() {
+        let root = tempfile::tempdir().unwrap();
+        let original = root.path().join("original.img");
+        fs::write(&original, b"source disk").unwrap();
+        let vm = root.path().join("tested");
+        fs::create_dir(&vm).unwrap();
+        fs::hard_link(&original, vm.join("disk.img")).unwrap();
+        let config = "[Hard disks]\nhdd_01_fn = disk.img\n";
+        fs::write(vm.join(BOX86_CONFIG_FILE), config).unwrap();
+        let failure = normalize_tested_resources(&vm, uuid::Uuid::new_v4()).unwrap_err();
+        assert!(failure.message.contains("hard links"));
+        assert_eq!(fs::read(&original).unwrap(), b"source disk");
+        assert_eq!(
+            fs::read_to_string(vm.join(BOX86_CONFIG_FILE)).unwrap(),
+            config
+        );
+    }
+
+    #[test]
+    fn refuses_linked_nvr_directory() {
+        let root = tempfile::tempdir().unwrap();
+        let vm = root.path().join("tested");
+        let original = root.path().join("original");
+        fs::create_dir(&vm).unwrap();
+        fs::create_dir(&original).unwrap();
+        fs::write(original.join("cmos.bin"), b"original state").unwrap();
+        #[cfg(windows)]
+        assert!(
+            std::process::Command::new("cmd.exe")
+                .args(["/d", "/c", "mklink", "/J"])
+                .arg(vm.join("nvr"))
+                .arg(&original)
+                .output()
+                .unwrap()
+                .status
+                .success()
+        );
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&original, vm.join("nvr")).unwrap();
+        let failure = normalize_tested_resources(&vm, uuid::Uuid::new_v4()).unwrap_err();
+        assert!(failure.message.contains("reparse point"));
+        assert_eq!(
+            fs::read(original.join("cmos.bin")).unwrap(),
+            b"original state"
+        );
     }
 }
 

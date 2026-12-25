@@ -213,7 +213,7 @@ export function DryRunDialog({
           <p className="small">
             The Agent runs a separate copy of this archive. Test changes are kept in that copy, not
             saved into the original VM or its Gallery. A usable emulator window does not prove guest
-            boot or compatibility.
+            boot or compatibility. Keep writable attachments inside the test copy.
           </p>
           {started ? (
             <p role="status">

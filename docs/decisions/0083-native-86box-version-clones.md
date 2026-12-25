@@ -33,11 +33,24 @@ decision makes an exception only for an explicit cross-package clone.
   selected package is a reservation, not a new source binding. Restore the selected archive
   immutably, record its checksum, and grant only the exact target package to the assigned
   Agent. Normal Start, save, workspace preservation and Gallery paths accept no override.
-- Launch the existing 86Box image with a per-run Windows AppContainer profile. Grant write
-  access only to the independent restored VM root and read/execute to the verified
-  package; grant no network or device capabilities. Use the existing Job and native
-  readiness/foreground behavior. This is scoped to C1d launch, not a general sandbox,
-  filesystem virtualization, or compatibility certification.
+- Use standard Windows process execution with independent VM workspaces, application-level
+  persistence guards and process lifecycle tracking. All native execution modes must work under
+  a standard Windows user account without elevation, administrator group membership, services,
+  privileged ACLs or host policy changes. Existing dependencies required by individual emulators
+  are separate. If Windows refuses the required Job, fail explicitly without an untracked launch.
+- Dry Run uses the managed executable, ROM, arguments, DLL/environment and foreground conventions.
+  Reject AppContainer: its different networking, audio, video or device behavior could create
+  false compatibility failures, and profile/ACL management is unnecessary. Do not replace it
+  with another security sandbox or filesystem virtualization.
+- The workspace is a separately extracted, bounded tree of regular files. Reject links and
+  reparse points; normalize supported absolute attachment paths only if proven inside the copy.
+  Missing, ambiguous or external references are not configured automatically. A normal user
+  process can still access files that the user deliberately selects in 86Box. The application
+  refuses to publish nonportable tested attachments. This is functional and persistence isolation,
+  not OS access isolation.
+- Reuse verified immutable packages without granting new rights or copying an intact installed
+  package. Keep package bytes separate from the writable VM and verify fingerprints during
+  qualification; do not repair or replace a package while a managed process uses it.
 - Process-group exit leaves the test copy retained for a decision. Discard is explicit.
   Cloning the original requires the exact tested archive identity; cloning the tested copy
   requires a stopped workspace and the Agent's verified archive publication. Both reserve a

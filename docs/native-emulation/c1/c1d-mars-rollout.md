@@ -51,6 +51,15 @@ instructions after a **new GO** with an exact published commit and qualifying ev
 4. Dry Run from both archive types with the exact target installed and absent. Verify correct
    reuse/download, source checksums and Gallery, no save to the original, safe attachment
    handling, and the distinction between startup, guest boot and observed compatibility.
+   For the standard-user qualification, use an existing interactive Windows account that is
+   not an Administrators member (including nested membership). In its unelevated PowerShell, run
+   `whoami /groups` and record that `S-1-5-32-545` is enabled, `S-1-5-32-544` is absent and
+   `S-1-16-8192` reports medium integrity. Use a disposable paired Agent with user-owned state,
+   staging and VM roots; run `check-config` and `run` directly as that account. Do not modify
+   workstation group membership, policy, firewall or privileges to qualify a run. A non-elevated
+   administrator with the Administrators SID marked deny-only does not satisfy this test.
+   Verify both Agent and emulator tokens and complete download, Dry Run, tested-clone
+   publication, normal relaunch and cleanup.
 5. Exercise **Discard**, **Clone Original to Version** (including a changed/deleted source archive),
    and **Clone Tested VM to Version**. Relaunch the tested clone and inspect its independent disk,
    NVRAM and hardware edits. Interrupt preparation and publication, lose a receipt, reconnect and

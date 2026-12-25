@@ -21,8 +21,8 @@ use windows_sys::Win32::System::Threading::{
     CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW, CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT,
     CreateProcessW, DeleteProcThreadAttributeList, EXTENDED_STARTUPINFO_PRESENT, GetCurrentProcess,
     InitializeProcThreadAttributeList, LPPROC_THREAD_ATTRIBUTE_LIST,
-    PROC_THREAD_ATTRIBUTE_JOB_LIST, PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES,
-    PROCESS_INFORMATION, ResumeThread, STARTUPINFOEXW, UpdateProcThreadAttribute,
+    PROC_THREAD_ATTRIBUTE_JOB_LIST, PROCESS_INFORMATION, ResumeThread, STARTUPINFOEXW,
+    UpdateProcThreadAttribute,
 };
 
 use super::SpawnRequest;
@@ -124,9 +124,9 @@ struct Attributes {
 }
 
 impl Attributes {
-    fn new(count: u32) -> io::Result<Self> {
+    fn new() -> io::Result<Self> {
         let mut bytes = 0;
-        unsafe { InitializeProcThreadAttributeList(null_mut(), count, 0, &mut bytes) };
+        unsafe { InitializeProcThreadAttributeList(null_mut(), 1, 0, &mut bytes) };
         if bytes == 0 || bytes > 65_536 {
             return Err(io::Error::other(
                 "Invalid size of Windows process attributes",
@@ -134,7 +134,7 @@ impl Attributes {
         }
         let mut storage = vec![0; bytes.div_ceil(size_of::<usize>())];
         let list = storage.as_mut_ptr().cast();
-        check(unsafe { InitializeProcThreadAttributeList(list, count, 0, &mut bytes) })?;
+        check(unsafe { InitializeProcThreadAttributeList(list, 1, 0, &mut bytes) })?;
         Ok(Self {
             _storage: storage,
             list,
@@ -202,30 +202,11 @@ fn append_argument(line: &mut Vec<u16>, arg: &OsStr) -> io::Result<()> {
     Ok(())
 }
 
-fn environment(path: &OsStr, removed: &[&str], scoped: bool) -> io::Result<Vec<u16>> {
+fn environment(path: &OsStr, removed: &[&str]) -> io::Result<Vec<u16>> {
     let mut entries = BTreeMap::new();
     for (key, value) in std::env::vars_os() {
         let folded = key.to_string_lossy().to_uppercase();
-        if folded != "PATH"
-            && !removed.iter().any(|item| *item == folded)
-            && (!scoped
-                || matches!(
-                    folded.as_str(),
-                    "SYSTEMROOT"
-                        | "WINDIR"
-                        | "SYSTEMDRIVE"
-                        | "OS"
-                        | "NUMBER_OF_PROCESSORS"
-                        | "PROCESSOR_ARCHITECTURE"
-                        | "USERPROFILE"
-                        | "LOCALAPPDATA"
-                        | "APPDATA"
-                        | "HOMEDRIVE"
-                        | "HOMEPATH"
-                        | "TEMP"
-                        | "TMP"
-                ))
-        {
+        if folded != "PATH" && !removed.iter().any(|item| *item == folded) {
             entries.insert(folded, (key, value));
         }
     }
@@ -248,7 +229,6 @@ pub(super) fn spawn<T>(
     id: Uuid,
     system_path: &OsStr,
     removed_environment: &[&str],
-    scope: Option<&super::compatibility_scope::Scope>,
     initialize: impl FnOnce(HANDLE, u32) -> io::Result<T>,
 ) -> io::Result<(T, Job)> {
     if request.qmp_stdio {
@@ -267,15 +247,11 @@ pub(super) fn spawn<T>(
         append_argument(&mut command, argument)?;
     }
     command.push(0);
-    let environment = environment(system_path, removed_environment, scope.is_some())?;
+    let environment = environment(system_path, removed_environment)?;
     let job = Job::new(id)?;
     let handles = [job.0];
-    let security = scope.map(super::compatibility_scope::Scope::capabilities);
-    let attributes = Attributes::new(if security.is_some() { 2 } else { 1 })?;
+    let attributes = Attributes::new()?;
     attributes.add(PROC_THREAD_ATTRIBUTE_JOB_LIST, &handles)?;
-    if let Some(security) = &security {
-        attributes.add(PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES, security)?;
-    }
     let mut startup = STARTUPINFOEXW::default();
     startup.StartupInfo.cb = size_of::<STARTUPINFOEXW>() as u32;
     startup.lpAttributeList = attributes.list;
@@ -297,7 +273,9 @@ pub(super) fn spawn<T>(
             &startup.StartupInfo,
             &mut info,
         )
-    })?;
+    }).map_err(|error| io::Error::other(format!(
+        "Windows could not start the managed process in its required Job: {error}. No untracked launch was attempted."
+    )))?;
     let thread = unsafe { OwnedHandle::from_raw_handle(info.hThread) };
     // Record and validate the primary while it still cannot exit or start a descendant.
     let primary = initialize(info.hProcess, info.dwProcessId)?;

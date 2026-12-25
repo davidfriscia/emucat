@@ -91,16 +91,23 @@ Dry Run workspace; preserving a Dry Run as a snapshot of the original is also re
 The source VM still owns its original binding and the screenshot watch does not include
 the Dry Run workspace.
 
-A Dry Run gets a disposable Windows AppContainer profile, with no network or device
-capability grants. The actual process uses the separately restored VM directory as CWD,
-with its own configuration and writable files. The runtime payload receives a per-profile
-read/execute grant, not permission to change executable, DLL or ROM bytes. The Agent
-validates the bounded workspace tree, refuses reparse points or linked files, checks active
-attachments before launch, and uses the Job's process-group proof before cleanup. These
-controls do not change host security policy or virtualize a filesystem. Access to external
-resources through host brokers is not qualified; video, audio, networking and device
-behavior depend on the runtime and the scoped process. Missing/unsupported references
-fail explicitly. A named emulator window is still not proof of a booted guest.
+Dry Run launches as the same standard Windows user as normal managed execution, using the
+same executable, ROM path, working-directory, arguments, DLL search, environment and
+foreground conventions. It has no additional audio, video, network or device restrictions.
+AppContainer was removed because it changed the context being tested and added profile and ACL
+recovery. Neither the Agent nor any native launch mode requires Windows elevation, a service
+or a security policy change. An individually installed emulator or host feature may have its
+own prerequisites; in particular, VirtualBox's host drivers are not installed or configured
+by EmuCat.
+
+The Agent checks the bounded tree before launch and again before tested-state packaging:
+reparse points and hard links are refused. It keeps contained relative attachments and
+normalizes recognized absolute file paths only when they resolve to ordinary files in the
+copy. Missing, ambiguous and external active references (including read-only media the Agent
+cannot prove safe or portable) are refused; copy an allowed resource into the VM or eject it.
+EmuCat does not rewrite hardware or auto-attach external files. The native GUI can still open
+files accessible to the user's account; the Job does not restrict filesystem access. A named
+emulator window is not evidence of guest boot or of device compatibility.
 
 When the process group ends, the existing workspace stays **Stopped — Awaiting decision**.
 No destructive timeout applies. **Discard** removes the test copy without creating a VM.
@@ -115,7 +122,8 @@ block publication. Neither action converts the emulated hardware or requires a b
 Completion records its operation request before dispatch. A repeated request returns the
 same choice; errors keep the working copy available for a corrected explicit retry or discard.
 The server cleans the workspace only after confirmed publication or explicit discard.
-The Agent removes read grants/profile and temporary emulator files separately, never the
-shared package. Upgrade order remains server before Agent. Additive migrations `0047`–`0050`
+The Agent removes temporary emulator files separately, never the shared package. If Windows
+refuses Job assignment, no untracked fallback starts. Upgrade order remains server before
+Agent. Additive migrations `0047`–`0050`
 store Dry Run reservations, completion intent, tested-clone source identity and acquisition
 receipts. There are no new VM archive formats, repository namespaces or Agent TOML settings.

@@ -285,7 +285,7 @@ export function SessionCard({ session, onChange }: { session: VmSession; onChang
           {session.emulatorPackageId ? (
             <>
               <dt>Emulator execution</dt>
-              <dd>{session.dryRun ? 'Isolated Dry Run' : temporary ? 'Volatile' : 'Persistent'}</dd>
+              <dd>{session.dryRun ? 'Dry Run' : temporary ? 'Volatile' : 'Persistent'}</dd>
             </>
           ) : null}
           {session.packagePlacement ? (

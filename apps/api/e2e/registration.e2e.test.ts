@@ -33,7 +33,8 @@ import {
 } from '@emucat/contracts';
 import type { FastifyInstance } from 'fastify';
 import type { RowDataPacket } from 'mysql2/promise';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { AgentHub } from '../src/agents/hub.js';
 import { SshRepositoryAccess } from '../src/repository-access/ssh.js';
 import { GENEROUS_RATE_LIMITS, waitFor } from '../test/agent-helpers.js';
 import {
@@ -96,8 +97,12 @@ function docker(...args: string[]): string {
   }).trim();
 }
 
-async function dosBootReceipt(path: string): Promise<string | null> {
-  const file = await open(path, 'r');
+async function dosBootReceipt(
+  path: string,
+  marker = 'EMUVER  TXT',
+  renameTo?: string,
+): Promise<string | null> {
+  const file = await open(path, renameTo ? 'r+' : 'r');
   try {
     const read = async (position: number, length: number) => {
       const buffer = Buffer.alloc(length);
@@ -116,17 +121,71 @@ async function dosBootReceipt(path: string): Promise<string | null> {
     const root = partition + (bpb.readUInt16LE(14) + bpb[16]! * bpb.readUInt16LE(22)) * 512;
     const directory = await read(root, entries * 32);
     for (let offset = 0; offset < directory.length; offset += 32) {
-      if (directory.subarray(offset, offset + 11).toString('ascii') !== 'EMUVER  TXT') continue;
+      if (directory.subarray(offset, offset + 11).toString('ascii') !== marker) continue;
       const cluster = directory.readUInt16LE(offset + 26);
       const size = directory.readUInt32LE(offset + 28);
       if (cluster < 2 || !size || size > 512 || !bpb[13]) return null;
       const start = root + Math.ceil((entries * 32) / 512) * 512 + (cluster - 2) * bpb[13] * 512;
-      return (await read(start, size)).toString('ascii');
+      const receipt = (await read(start, size)).toString('ascii');
+      if (renameTo) {
+        const name = Buffer.from(renameTo, 'ascii');
+        if (name.length !== 11) throw new Error('Invalid DOS test marker name');
+        const { bytesWritten } = await file.write(name, 0, name.length, root + offset);
+        if (bytesWritten !== name.length) throw new Error('Incomplete DOS marker write');
+      }
+      return receipt;
     }
     return null;
   } finally {
     await file.close();
   }
+}
+
+function executionTokens(agent: number, emulator: number) {
+  const script = `
+        $ErrorActionPreference = 'Stop'
+        Add-Type -TypeDefinition @'
+        using System;
+        using System.Diagnostics;
+        using System.ComponentModel;
+        using System.Security.Principal;
+        using System.Runtime.InteropServices;
+        public static class EmuCatTokenEvidence {
+          [DllImport("advapi32.dll", SetLastError = true)]
+          static extern bool OpenProcessToken(IntPtr process, int access, out IntPtr token);
+          [DllImport("advapi32.dll", SetLastError = true)]
+          static extern bool GetTokenInformation(IntPtr token, int kind, out int flag, int size, out int written);
+          [DllImport("kernel32.dll")]
+          static extern bool CloseHandle(IntPtr handle);
+          static int Flag(IntPtr token, int kind) {
+            int flag, written;
+            if (!GetTokenInformation(token, kind, out flag, sizeof(int), out written))
+              throw new Win32Exception();
+            return flag;
+          }
+          public static object[] Read(int id) {
+            using (var process = Process.GetProcessById(id)) {
+              IntPtr token;
+              if (!OpenProcessToken(process.Handle, 8, out token)) throw new Win32Exception();
+              try {
+                using (var user = new WindowsIdentity(token)) {
+                  return new object[] { user.User.Value, Flag(token, 20), Flag(token, 29) };
+                }
+              } finally { CloseHandle(token); }
+            }
+          }
+        }
+'@
+        $agentToken = [EmuCatTokenEvidence]::Read(${agent})
+        $emulatorToken = [EmuCatTokenEvidence]::Read(${emulator})
+        ConvertTo-Json -Compress -InputObject @($agentToken, $emulatorToken)`;
+  return JSON.parse(
+    execFileSync(
+      'powershell.exe',
+      ['-NoProfile', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')],
+      { encoding: 'utf8' },
+    ),
+  ) as [[string, number, number], [string, number, number]];
 }
 
 function generateKey(path: string): void {
@@ -741,10 +800,12 @@ describe.runIf(process.platform === 'win32')('registration with nothing simulate
       const clonePath = `/admin/vms/86box/${encodeURIComponent(cloneName)}`;
       const sourcePath = `/admin/vms/86box/${encodeURIComponent(sourceName)}`;
       const library = join(directory, 'state', 'emulator-packages', '86box');
+      const installedPackage = join(library, target.packageId);
       const checkDryRun = async (
         installed: boolean,
         completion: 'discard' | 'original' | 'tested',
       ) => {
+        const packageBefore = installed ? await fingerprint(installedPackage) : null;
         const reply = await admin.request({
           method: 'POST',
           url: `${sourcePath}/dry-runs`,
@@ -783,12 +844,30 @@ describe.runIf(process.platform === 'win32')('registration with nothing simulate
           .trim()
           .toLowerCase();
         try {
+          const [agentToken, emulatorToken] = executionTokens(daemon.child.pid!, started.pid!);
+          expect(agentToken.slice(1)).toEqual([0, 0]);
+          expect(emulatorToken).toEqual(agentToken);
+          if (!installed) {
+            const remove = await admin.request({
+              method: 'POST',
+              url: packageOps,
+              payload: {
+                kind: 'delete',
+                packageId: target.packageId,
+                agentId,
+                requestId: randomUUID(),
+              },
+            });
+            expect(remove.statusCode, remove.body).toBe(409);
+            expect(remove.body).toContain('emulator_package_conflict');
+          }
           if (installed) expect(image).toBe(expected);
           else
             expect(image).toMatch(
               /\\execution-packages\\[a-f0-9-]+\\package\\payload\\86box\.exe$/,
             );
-          const disk = join(directory, 'state', 'workspaces', requested.id, sourceName, 'dos.img');
+          const testRoot = join(directory, 'state', 'workspaces', requested.id, sourceName);
+          const disk = join(testRoot, 'dos.img');
           expect(
             await waitFor(() => dosBootReceipt(disk), 'isolated DOS guest receipt', 45_000),
           ).toMatch(/DOS.*Version/i);
@@ -800,6 +879,27 @@ describe.runIf(process.platform === 'win32')('registration with nothing simulate
             },
           });
           expect(normalSave.statusCode, normalSave.body).toBe(409);
+          await mkdir(join(testRoot, 'screenshots'), { recursive: true });
+          await writeFile(
+            join(testRoot, 'screenshots', 'c1d-test-only.png'),
+            Buffer.from(
+              'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==',
+              'base64',
+            ),
+          );
+          if (completion === 'discard') {
+            await killAgent();
+            await waitFor(async () => !(await isOnline()), 'the old Agent to disconnect');
+            await startDaemon();
+            await waitFor(
+              async () => {
+                const state = (await status()).session;
+                return state?.state === 'running' && state.pid === started.pid;
+              },
+              'Dry Run to retain its original process after Agent restart',
+              30_000,
+            );
+          }
         } finally {
           const stop = await admin.request({
             method: 'POST',
@@ -833,28 +933,121 @@ describe.runIf(process.platform === 'win32')('registration with nothing simulate
             : text.replace('[Machine]', `[Machine]\r\nmem_size = ${changedMemory}`);
           expect(updated).not.toBe(text);
           await writeFile(cfg, updated);
-          if (completion === 'tested') {
-            const conflict = await admin.request({
-              method: 'POST',
-              url: `/admin/workspaces/${requested.id}/clone-tested`,
-              payload: { vmName: sourceName, requestId: randomUUID() },
-            });
-            expect(conflict.statusCode, conflict.body).toBe(202);
-            await waitFor(
-              async () => (await status()).state === 'publish_failed',
-              'failed publication to retain the test copy',
-              40_000,
+          if (completion === 'original') {
+            // Replace only this disposable repository object, without changing the catalog checksum.
+            const key = `/srv/sftp/repo/${registration.archiveKey}`;
+            expect(registration.archiveKey).toMatch(
+              /^archives\/86box\/c1d original\/[0-9a-f-]{36}\.zip$/i,
             );
+            sftp.exec(`cp '${key}' '${key}.c1d-canary'`);
+            try {
+              sftp.exec(`printf 'C1d replaced source archive' > '${key}'`);
+              const stale = await admin.request({
+                method: 'POST',
+                url: `/admin/workspaces/${requested.id}/clone-original`,
+                payload: { vmName: newName, requestId: randomUUID() },
+              });
+              expect(stale.statusCode, stale.body).toBe(202);
+              const refused = await waitFor(
+                async () => {
+                  const state = await status();
+                  return state.state === 'publish_failed' ? state : null;
+                },
+                'original clone to reject changed source bytes',
+                45_000,
+              );
+              expect(refused.error?.code).toBe('source_archive_invalid');
+              expect(existsSync(work)).toBe(true);
+            } finally {
+              sftp.exec(`mv '${key}.c1d-canary' '${key}'`);
+            }
+          }
+          if (completion === 'tested') {
+            const stage = '/srv/sftp/repo/archives/.staging';
+            const mode = sftp.exec(`stat -c %a ${stage}`);
+            expect(mode).toMatch(/^[0-7]{3,4}$/);
+            sftp.exec(`chmod a-w ${stage}`);
+            try {
+              const failed = await admin.request({
+                method: 'POST',
+                url: `/admin/workspaces/${requested.id}/clone-tested`,
+                payload: { vmName: newName, requestId: randomUUID() },
+              });
+              expect(failed.statusCode, failed.body).toBe(202);
+              const attempt = await waitFor(
+                async () => {
+                  const state = await status();
+                  return state.state === 'publish_failed' ? state.snapshot : null;
+                },
+                'a real repository publication failure to keep the test copy',
+                65_000,
+              );
+              expect(attempt.state).toBe('failed');
+              expect(attempt.error).not.toBeNull();
+              const [rows] = await context.pool.execute<RowDataPacket[]>(
+                'SELECT 1 FROM virtual_machines WHERE emulator_type = ? AND vm_name = ?',
+                ['86box', newName],
+              );
+              expect(rows).toEqual([]);
+            } finally {
+              sftp.exec(`chmod ${mode} ${stage}`);
+            }
             expect(existsSync(work)).toBe(true);
+            await killAgent();
+            await waitFor(
+              async () => !(await isOnline()),
+              'Agent disconnect with a pending test copy',
+            );
+            await startDaemon();
+            expect((await status()).state).toBe('publish_failed');
+            expect(await readFile(cfg, 'utf8')).toBe(updated);
           }
           const requestId = randomUUID();
-          for (let i = 0; i < 2; i++) {
-            const completed = await admin.request({
-              method: 'POST',
-              url: `/admin/workspaces/${requested.id}/clone-${completion}`,
-              payload: { vmName: newName, requestId },
-            });
-            expect(completed.statusCode, completed.body).toBe(202);
+          const originalSend = AgentHub.prototype.sendToAgent;
+          let lostReceipt: string | undefined;
+          let receiptReplayed = false;
+          const spy =
+            completion === 'tested'
+              ? vi.spyOn(AgentHub.prototype, 'sendToAgent').mockImplementation(function (
+                  this: AgentHub,
+                  id,
+                  message,
+                ) {
+                  if (
+                    id === agentId &&
+                    message.type === 'server.registration_ack' &&
+                    'outcome' in message.payload &&
+                    'operationId' in message.payload &&
+                    message.payload.outcome === 'committed'
+                  ) {
+                    if (!lostReceipt) {
+                      lostReceipt = message.payload.operationId;
+                      return true;
+                    }
+                    if (lostReceipt === message.payload.operationId) receiptReplayed = true;
+                  }
+                  return originalSend.call(this, id, message);
+                })
+              : undefined;
+          try {
+            for (let i = 0; i < 2; i++) {
+              const completed = await admin.request({
+                method: 'POST',
+                url: `/admin/workspaces/${requested.id}/clone-${completion}`,
+                payload: { vmName: newName, requestId },
+              });
+              expect(completed.statusCode, completed.body).toBe(202);
+            }
+            if (spy) {
+              await waitFor(
+                () => receiptReplayed,
+                'the Agent to reconcile the lost publication receipt',
+                90_000,
+              );
+              expect((await status()).snapshotOperationId).toBe(lostReceipt);
+            }
+          } finally {
+            spy?.mockRestore();
           }
         }
         await waitFor(
@@ -897,12 +1090,80 @@ describe.runIf(process.platform === 'win32')('registration with nothing simulate
           if (completion === 'tested') {
             expect(disk).toMatch(/DOS.*Version/i);
             expect(config).toMatch(new RegExp(`^mem_size = ${changedMemory}`, 'm'));
+            const promotedDisk = join(box86, newName, 'dos.img');
+            // Keep the persisted receipt and require the guest to write a second one on relaunch.
+            expect(await dosBootReceipt(promotedDisk, 'EMUVER  TXT', 'PREVVER TXT')).toBe(disk);
+            expect(await dosBootReceipt(promotedDisk)).toBeNull();
+            const launch = await admin.request({
+              method: 'POST',
+              url: '/admin/sessions',
+              payload: {
+                agentId,
+                emulatorType: '86box',
+                vmName: newName,
+                mode: 'local',
+                requestId: randomUUID(),
+              },
+            });
+            expect(launch.statusCode, launch.body).toBe(202);
+            const { id } = vmSessionSchema.parse(launch.json());
+            const readSession = async () =>
+              vmSessionSchema.parse((await admin.get(`/admin/sessions/${id}`)).json());
+            try {
+              const running = await waitFor(
+                async () => {
+                  const state = await readSession();
+                  if (state.state === 'failed') throw new Error(JSON.stringify(state.error));
+                  return state.state === 'running' ? state : null;
+                },
+                'the promoted tested master to launch normally',
+                60_000,
+              );
+              expect(running).toMatchObject({
+                emulatorPackageId: target.packageId,
+                packagePlacement: 'reused',
+              });
+              expect(running.dryRun).toBeUndefined();
+              const [agentToken, emulatorToken] = executionTokens(daemon.child.pid!, running.pid!);
+              expect(agentToken.slice(1)).toEqual([0, 0]);
+              expect(emulatorToken).toEqual(agentToken);
+              expect(
+                await waitFor(
+                  () => dosBootReceipt(promotedDisk),
+                  'a fresh boot receipt from the promoted clone',
+                  45_000,
+                ),
+              ).toMatch(/DOS.*Version/i);
+              expect(await dosBootReceipt(promotedDisk, 'PREVVER TXT')).toBe(disk);
+            } finally {
+              if (
+                ['starting', 'running', 'stopping', 'unknown'].includes((await readSession()).state)
+              ) {
+                const stop = await admin.request({
+                  method: 'POST',
+                  url: `/admin/sessions/${id}/stop`,
+                  payload: { force: true, confirmVmName: newName },
+                });
+                expect(stop.statusCode, stop.body).toBe(202);
+                await waitFor(
+                  async () => (await readSession()).state === 'stopped',
+                  'promoted clone to stop',
+                  30_000,
+                );
+              }
+            }
           } else {
             expect(disk).toBeNull();
             expect(config).not.toMatch(new RegExp(`^mem_size = ${changedMemory}`, 'm'));
           }
         }
-        expect(existsSync(join(library, target.packageId))).toBe(installed);
+        expect(existsSync(installedPackage)).toBe(installed);
+        if (packageBefore) expect(await fingerprint(installedPackage)).toEqual(packageBefore);
+        const [media] = await context.pool.execute<RowDataPacket[]>(
+          'SELECT id FROM vm_media WHERE emulator_type = ? AND vm_name = ?',
+          ['86box', sourceName],
+        );
+        expect(media).toEqual([]);
         expect(await fingerprint(join(box86, sourceName))).toEqual(before);
       };
       await checkDryRun(false, 'discard');
@@ -1095,6 +1356,10 @@ describe.runIf(process.platform === 'win32')('registration with nothing simulate
           expect(
             await waitFor(() => dosBootReceipt(local), 'persistent VM guest receipt', 45_000),
           ).toMatch(/DOS.*Version/i);
+          if (policy === 'persistent') {
+            await checkDryRun(true, 'original');
+            expect((await read()).state).toBe('running');
+          }
         } finally {
           const current = await read();
           if (['starting', 'running', 'stopping', 'unknown'].includes(current.state)) {
@@ -1115,14 +1380,13 @@ describe.runIf(process.platform === 'win32')('registration with nothing simulate
         expect(existsSync(installed)).toBe(true);
         expect(await dosBootReceipt(local)).toMatch(/DOS.*Version/i);
       }
-      await checkDryRun(true, 'original');
       await checkDryRun(true, 'tested');
       expect(await fingerprint(join(box86, sourceName))).toEqual(before);
       expect(await fingerprint(template)).toEqual(templateFingerprint);
       expect(await fingerprint(originalPackage)).toEqual(originalFingerprint);
       expect(await fingerprint(targetPackage)).toEqual(targetFingerprint);
     },
-    480_000,
+    600_000,
   );
 
   it.runIf(Boolean(process.env.EMUCAT_C1B_REAL_SOURCE && process.env.EMUCAT_C1C_DOS_TEMPLATE))(

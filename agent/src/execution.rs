@@ -105,8 +105,6 @@ struct TemporaryEmulator {
     allocation_id: Uuid,
     #[serde(default)]
     dry_run: bool,
-    #[serde(default)]
-    shared_package: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     job_id: Option<Uuid>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -363,33 +361,10 @@ impl ExecutionManager {
         let Some(allocation) = &mut journal.temporary_emulator else {
             return;
         };
-        let result = (|| -> Result<(), String> {
-            if allocation.dry_run && allocation.job_id.is_some() {
-                let persistent = if allocation.shared_package {
-                    let package_id = journal
-                        .package_id
-                        .as_ref()
-                        .filter(|id| crate::emulator_package::is_digest(id))
-                        .ok_or("Cannot identify the Dry Run package read grant")?;
-                    Some(
-                        self.config
-                            .state_dir
-                            .join("emulator-packages")
-                            .join("86box")
-                            .join(package_id)
-                            .join("payload"),
-                    )
-                } else {
-                    None
-                };
-                process::cleanup_dry_run(allocation.allocation_id, persistent.as_deref())
-                    .map_err(|error| format!("Dry Run security cleanup is pending: {error}"))?;
-            }
-            crate::managed_package::cleanup_session(
-                &self.config.state_dir,
-                allocation.allocation_id,
-            )
-        })();
+        let result = crate::managed_package::cleanup_session(
+            &self.config.state_dir,
+            allocation.allocation_id,
+        );
         match result {
             Ok(()) => {
                 allocation.cleaned = true;
@@ -1035,7 +1010,6 @@ impl ExecutionManager {
             temporary_emulator: allocation_id.map(|allocation_id| TemporaryEmulator {
                 allocation_id,
                 dry_run,
-                shared_package: false,
                 job_id: None,
                 launched_at_uptime: None,
                 boot_marker: None,
@@ -1118,23 +1092,23 @@ impl ExecutionManager {
                                     .values()
                                     .any(|journal| {
                                         journal.request.session_id != session_id
-                                            && journal.is_active()
-                                            && journal
-                                                .temporary_emulator
-                                                .as_ref()
-                                                .is_none_or(|temp| temp.shared_package)
-                                            && journal.package_id.as_deref()
-                                                == Some(expected.package_id.as_str())
-                                            && (journal.process.is_some()
-                                                || !journal.code.as_deref().is_some_and(|code| {
-                                                    matches!(
-                                                        code,
-                                                        "preparing_emulator"
-                                                            | "downloading_emulator"
-                                                            | "installing_emulator"
-                                                            | "verifying_emulator"
-                                                    )
-                                                }))
+                                        && journal.is_active()
+                                        && journal.package_placement
+                                            != Some(
+                                                crate::managed_package::PackagePlacement::Temporary,
+                                            )
+                                        && journal.package_id.as_deref()
+                                            == Some(expected.package_id.as_str())
+                                        && (journal.process.is_some()
+                                            || !journal.code.as_deref().is_some_and(|code| {
+                                                matches!(
+                                                    code,
+                                                    "preparing_emulator"
+                                                        | "downloading_emulator"
+                                                        | "installing_emulator"
+                                                        | "verifying_emulator"
+                                                )
+                                            }))
                                     })
                             },
                         )
@@ -1160,8 +1134,6 @@ impl ExecutionManager {
                         spawn_boundary.package_placement = Some(payload.placement);
                         spawn_boundary.package_transport = payload.transport;
                         if let Some(temporary) = &mut spawn_boundary.temporary_emulator {
-                            temporary.shared_package = payload.placement
-                                != crate::managed_package::PackagePlacement::Temporary;
                             temporary.job_id = Some(Uuid::new_v4());
                             temporary.launched_at_uptime = process::managed_uptime();
                             temporary.boot_marker = boot_marker;
@@ -1199,6 +1171,13 @@ impl ExecutionManager {
             };
             let planned = blocking(move || {
                 let plan = if let Some(payload) = payload.as_ref() {
+                    if dry_run {
+                        crate::launcher::prepare_dry_run_workspace(
+                            &base_path,
+                            &vm.vm_name,
+                            session_id,
+                        )?;
+                    }
                     crate::launcher::plan_managed_box86(payload, &base_path, &vm.vm_name)?
                 } else {
                     plan_launch(
@@ -1216,19 +1195,14 @@ impl ExecutionManager {
                     source = %plan.source,
                     "Starting an emulator"
                 );
-                let started = if let (true, Some(job_id), Some(profile_id), Some(payload)) =
-                    (dry_run, job_id, allocation_id, payload.as_ref())
-                {
-                    process::spawn_dry_run(&plan.spawn, job_id, profile_id, payload)
+                let started = if let Some(job_id) = job_id {
+                    process::spawn_managed_job(&plan.spawn, job_id)
                 } else if dry_run {
                     return Err(LaunchError {
                         kind: crate::launcher::LaunchErrorKind::ExecutableInvalid,
-                        message:
-                            "Cannot start the isolated Dry Run; its security scope was not prepared"
-                                .into(),
+                        message: "Cannot start Dry Run without a tracked Windows process group"
+                            .into(),
                     });
-                } else if let Some(job_id) = job_id {
-                    process::spawn_managed_job(&plan.spawn, job_id)
                 } else if managed {
                     process::spawn_managed(&plan.spawn)
                 } else {

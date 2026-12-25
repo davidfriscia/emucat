@@ -3,9 +3,11 @@
 **NO-GO for publication and owner acceptance pending remaining qualification.** The local and
 live `origin/develop` baseline was `f39bf3b3cc756ea5da4fe924ad2447a0e4e4db34`.
 C1d includes normal volatile execution, version clones, Dry Run and the three completion actions.
-The evidence below is from isolated development runs. Exact-SHA gate and Release receipts
-are recorded separately to avoid a self-referential candidate SHA. No operational MARS,
-MOON, NAS or VPS was accessed.
+The architectural correction removes AppContainer. The old candidate
+`ff4eec72038ab827ee44b730f2af5d4da49defd9` and its exact-SHA gates do not qualify the
+corrected candidate. Exact commands, results, artifact identity and any unresolved cases for
+the corrected SHA are recorded in the separate candidate receipt to avoid a self-reference.
+No operational MARS, MOON, NAS or VPS was accessed.
 
 ## Fixtures and evidence
 
@@ -37,73 +39,74 @@ MOON, NAS or VPS was accessed.
 - The same campaign passed with direct Agent SFTP deliberately unreachable and the application
   relay serving the Windows Agent. The API still reached an isolated OpenSSH repository.
   The harness uses loopback HTTP, not TLS, so this is not production HTTPS or ingress evidence.
-- A disposable Windows write-restricted-token feasibility probe created the child process,
-  but initialization failed (`0xc0000142`) before it could write inside the permitted workspace.
-  That result was not used as evidence. The implemented per-run AppContainer passed a native
-  write canary: the process wrote its workspace but could not overwrite either the source
-  or the read-only emulator payload. A real 86Box 5.3.0 run under that scope produced the DOS
-  `VER` receipt. A Windows Job separately controls lifetime; it is not the access boundary.
-- The integrated campaign ran Dry Run from the 4.2.1 source and verified both temporary
-  acquisition and reuse of the installed 5.3.0 package. It refused ordinary workspace snapshot,
-  retained the test copy when a clone request failed, replayed the same completion request,
-  discarded a copy, cloned the exact original, and restored a promoted tested clone containing
-  the changed memory setting and the guest-generated disk receipt. The original clone did not
-  contain those changes. The test changes the memory setting in the stopped copy, not through
-  the 86Box GUI. It does not qualify every device or certify compatibility.
+- The corrected suite checks that Agent and emulator have the same user SID, neither token
+  is elevated, and the emulator runs in the ordinary user process context. The available host
+  account is an administrator with a medium-integrity, deny-only Administrators SID. That
+  is not a standard account; the [MARS runbook](c1d-mars-rollout.md) specifies the remaining
+  test with an existing standard account.
+- The workspace path tests assert contained absolutes become relative, and external writable
+  paths, hard links and reparse points cannot pass preflight. The corrected native fixture
+  compares source and installed package fingerprints, uses a fresh guest-written receipt
+  rather than a window alone, and preserves the previous receipt under a second name to
+  measure a boot after tested-clone relaunch. The memory setting is changed in the stopped
+  copy, not through the 86Box GUI. These are functional and persistence checks, not a claim
+  that the emulator cannot open user-selected external files.
 - Working-tree logs, where available, are the `c1d-*.log` files in the local development session's
   `files` directory. These identify their run, not a published revision.
 
 ## Acceptance criteria
 
 “Partial” identifies the evidence and the uncleared portion. “Not qualified” is not a pass.
-A case that is unavailable because the feature is not implemented is listed explicitly.
+The matrix is a coverage map for the milestone; exact-SHA results and amended Q01–Q07 are
+in the candidate receipt. Earlier run commands retained below are diagnostic history, not
+evidence carried over to the corrected SHA.
 
-| AC  | Result        | Evidence or residual requirement                                                           |
-| --- | ------------- | ------------------------------------------------------------------------------------------ |
-| 01  | Partial       | Real managed clone used its exact binding; full existing-VM acceptance remains open.       |
-| 02  | Partial       | Real first Start installed exact bytes; later persistent starts used that path.            |
-| 03  | Pass          | Real temporary start with the target absent; no persistent installation was added.         |
-| 04  | Pass          | Real temporary start with the target present used a distinct executable and root.          |
-| 05  | Pass          | All four combinations ran with 86Box 5.3.0 and independent VM/package paths.               |
-| 06  | Pass          | Real normal and forced stops removed temporary packages; child lifetime tested.            |
-| 07  | Pass          | Before-and-after fingerprints matched for the installed package after temporary use.       |
-| 08  | Partial       | Real local restore and Remote Snapshot publication passed; Save Master and sync open.      |
-| 09  | Pass          | Master clone published with a different Package ID in API tests and Chromium.              |
-| 10  | Pass          | Selected snapshot created a single new master containing the snapshot's disk bytes.        |
-| 11  | Pass          | The source binding was unchanged; MariaDB rejected rebinding the clones.                   |
-| 12  | Pass          | API and web distinguished different digests for the same commercial version.               |
-| 13  | Pass          | Verified new identity, copied display name/description, privacy and empty Gallery.         |
-| 14  | Pass          | Verified distinct keys, selected disk content, unchanged source archive and copy.          |
-| 15  | Pass          | Both the API and Chromium cloned the source without a prior Dry Run.                       |
-| 16  | Pass          | Dry Run from the existing verified 5.3.0 install, with a reuse receipt and no transport.   |
-| 17  | Pass          | The other run acquired 5.3.0 temporarily, without an installed copy afterward.             |
-| 18  | Pass          | Exact 5.3.0 executable and independent guest-written MS-DOS 6.22 receipt observed.         |
-| 19  | Partial       | Source fingerprints and writable disk canary passed; full interactive GUI/NVRAM not run.   |
-| 20  | Partial       | Startup path checks and scoped process denied writes to external VM/payload canaries.      |
-| 21  | Partial       | Normal Start rejects package overrides; full adversarial reconnect/relay matrix open.      |
-| 22  | Partial       | Server refused a Dry Run workspace snapshot; the Agent's purpose check is fail closed.     |
-| 23  | Not qualified | No gallery upload path is used; captured screenshot suppression not tested end to end.     |
-| 24  | Pass          | Explicit discard removed the retained copy without publishing it or changing the source.   |
-| 25  | Pass          | Clone Original restored the exact selected archive without guest or hardware changes.      |
-| 26  | Partial       | Tested master restored with guest writes and changed memory; no final relaunch test.       |
-| 27  | Not qualified | Exact archive check implemented; source replacement race not exercised end to end.         |
-| 28  | Partial       | Failed clone name admission retained the test copy and a corrected retry succeeded.        |
-| 29  | Partial       | Completion replay is idempotent; lost tested publication receipt not injected end to end.  |
-| 30  | Partial       | A real volatile emulator survived Agent restart; Dry Run recovery and OS reboot open.      |
-| 31  | Partial       | Installer interruption test preserved the library and removed its own temporary root.      |
-| 32  | Partial       | Windows execution regression covers startup failures, not held test state.                 |
-| 33  | Not qualified | Managed/Dry Run concurrent use was not exercised.                                          |
-| 34  | Partial       | Deletion refused during the held clone transfer and after commit; no Dry Run pin.          |
-| 35  | Partial       | Isolated OpenSSH served normal package acquisition and clone/snapshot publication.         |
-| 36  | Partial       | Real loopback HTTP relay passed the earlier normal volatile campaign; TLS remains open.    |
-| 37  | Partial       | Windows and API relay regressions passed; no C1d transport/CLI/TOML campaign.              |
-| 38  | Not qualified | No foreground behavior change, and no new physical Windows acceptance evidence.            |
-| 39  | Partial       | Separate capability-gated launches/publication; older Agent normal/volatile checks passed. |
-| 40  | Partial       | Rust lifecycle and clone regressions passed; no complete real emulator matrix.             |
-| 41  | Partial       | Browser catalog and persistence API suites passed. Full Browser E2E not run.               |
-| 42  | Partial       | Real Chromium passed Clone to Emulator Version. Other C1d workflows were not run.          |
-| 43  | Partial       | Populated 0044 → 0050 migrated and preserved bindings/receipts; no coordinated restore.    |
-| 44  | See receipt   | Exact-commit gate results and Release artifact provenance are recorded outside the SHA.    |
+| AC  | Result        | Evidence or residual requirement                                                                  |
+| --- | ------------- | ------------------------------------------------------------------------------------------------- |
+| 01  | Partial       | Real managed clone used its exact binding; full existing-VM acceptance remains open.              |
+| 02  | Partial       | Real first Start installed exact bytes; later persistent starts used that path.                   |
+| 03  | Pass          | Real temporary start with the target absent; no persistent installation was added.                |
+| 04  | Pass          | Real temporary start with the target present used a distinct executable and root.                 |
+| 05  | Pass          | All four combinations ran with 86Box 5.3.0 and independent VM/package paths.                      |
+| 06  | Pass          | Real normal and forced stops removed temporary packages; child lifetime tested.                   |
+| 07  | Pass          | Before-and-after fingerprints matched for the installed package after temporary use.              |
+| 08  | Partial       | Real local restore and Remote Snapshot publication passed; Save Master and sync open.             |
+| 09  | Pass          | Master clone published with a different Package ID in API tests and Chromium.                     |
+| 10  | Pass          | Selected snapshot created a single new master containing the snapshot's disk bytes.               |
+| 11  | Pass          | The source binding was unchanged; MariaDB rejected rebinding the clones.                          |
+| 12  | Pass          | API and web distinguished different digests for the same commercial version.                      |
+| 13  | Pass          | Verified new identity, copied display name/description, privacy and empty Gallery.                |
+| 14  | Pass          | Verified distinct keys, selected disk content, unchanged source archive and copy.                 |
+| 15  | Pass          | Both the API and Chromium cloned the source without a prior Dry Run.                              |
+| 16  | Pass          | Dry Run from the existing verified 5.3.0 install, with a reuse receipt and no transport.          |
+| 17  | Pass          | The other run acquired 5.3.0 temporarily, without an installed copy afterward.                    |
+| 18  | Pass          | Exact 5.3.0 executable and independent guest-written MS-DOS 6.22 receipt observed.                |
+| 19  | Partial       | Source and installed package fingerprints; full interactive GUI/NVRAM matrix open.                |
+| 20  | See receipt   | Corrected launch rejects external attachments, linked files and reparse points.                   |
+| 21  | Partial       | Normal Start rejects package overrides; full adversarial reconnect/relay matrix open.             |
+| 22  | Partial       | Server refused a Dry Run workspace snapshot; the Agent's purpose check is fail closed.            |
+| 23  | Not qualified | No gallery upload path is used; captured screenshot suppression not tested end to end.            |
+| 24  | Pass          | Explicit discard removed the retained copy without publishing it or changing the source.          |
+| 25  | Pass          | Clone Original restored the exact selected archive without guest or hardware changes.             |
+| 26  | See receipt   | Corrected campaign requires a fresh DOS boot after publication, restore and normal Start.         |
+| 27  | See receipt   | Replacing bytes at the original archive key must not silently clone another archive.              |
+| 28  | See receipt   | Corrected campaign injects an actual repository write failure before retry.                       |
+| 29  | See receipt   | Corrected campaign drops a tested commit acknowledgement, then checks reconciliation.             |
+| 30  | See receipt   | Corrected campaign restarts Agent during Dry Run and while a working copy is retained.            |
+| 31  | Partial       | Installer interruption test preserved the library and removed its own temporary root.             |
+| 32  | Partial       | Windows execution regression covers startup failures, not held test state.                        |
+| 33  | Partial       | Corrected campaign pairs a normal VM and Dry Run on the same package; more than one Dry Run open. |
+| 34  | See receipt   | Corrected campaign attempts target deletion while only a Dry Run pins the package.                |
+| 35  | Partial       | Isolated OpenSSH served normal package acquisition and clone/snapshot publication.                |
+| 36  | Partial       | Loopback HTTP and HTTPS/TLS are separate; see actual corrected-SHA transport results.             |
+| 37  | Partial       | Windows and API relay regressions passed; no C1d transport/CLI/TOML campaign.                     |
+| 38  | Not qualified | No foreground behavior change, and no new physical Windows acceptance evidence.                   |
+| 39  | Partial       | Separate capability-gated launches/publication; older Agent normal/volatile checks passed.        |
+| 40  | Partial       | Rust lifecycle and clone regressions passed; no complete real emulator matrix.                    |
+| 41  | Partial       | Browser catalog and persistence API suites passed. Full Browser E2E not run.                      |
+| 42  | Partial       | Real Chromium passed Clone to Emulator Version. Other C1d workflows were not run.                 |
+| 43  | Partial       | Populated 0044 → 0050 migrated and preserved bindings/receipts; no coordinated restore.           |
+| 44  | See receipt   | Exact-commit gate results and Release artifact provenance are recorded outside the SHA.           |
 
 ## Commands
 

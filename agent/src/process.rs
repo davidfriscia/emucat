@@ -16,9 +16,6 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 #[cfg(windows)]
-#[path = "process/compatibility_scope.rs"]
-pub(crate) mod compatibility_scope;
-#[cfg(windows)]
 #[path = "process/managed_job.rs"]
 mod managed_job;
 
@@ -73,11 +70,8 @@ pub struct SpawnRequest {
 }
 
 pub use crate::qmp::QmpChannel;
-#[cfg(all(windows, test))]
-pub(crate) use platform::spawn_scoped_managed;
 pub(crate) use platform::{
-    ManagedJob, cleanup_dry_run, managed_boot_marker, managed_uptime, reopen_managed_job,
-    spawn_dry_run, spawn_managed_job,
+    ManagedJob, managed_boot_marker, managed_uptime, reopen_managed_job, spawn_managed_job,
 };
 pub use platform::{
     ProcessHandle, close_windows, managed_window_ready, reattach, spawn, spawn_managed,
@@ -289,42 +283,12 @@ mod platform {
         request: &SpawnRequest,
         id: uuid::Uuid,
     ) -> Result<(ProcessHandle, Option<QmpChannel>), ProcessError> {
-        spawn_scoped_managed(request, id, None)
-    }
-
-    pub(crate) fn spawn_scoped_managed(
-        request: &SpawnRequest,
-        id: uuid::Uuid,
-        scope: Option<&super::compatibility_scope::Scope>,
-    ) -> Result<(ProcessHandle, Option<QmpChannel>), ProcessError> {
         let system = managed_search_path()?;
-        let (mut primary, job) = super::managed_job::spawn(
-            request,
-            id,
-            &system,
-            QT_OVERRIDES,
-            scope,
-            ProcessHandle::from_raw,
-        )
-        .map_err(ProcessError::Spawn)?;
+        let (mut primary, job) =
+            super::managed_job::spawn(request, id, &system, QT_OVERRIDES, ProcessHandle::from_raw)
+                .map_err(ProcessError::Spawn)?;
         primary.job = Some(job);
         Ok((primary, None))
-    }
-
-    pub(crate) fn spawn_dry_run(
-        request: &SpawnRequest,
-        job_id: uuid::Uuid,
-        profile_id: uuid::Uuid,
-        payload: &Path,
-    ) -> Result<(ProcessHandle, Option<QmpChannel>), ProcessError> {
-        let scope =
-            super::compatibility_scope::Scope::create(profile_id, &request.working_dir, payload)
-                .map_err(ProcessError::Spawn)?;
-        spawn_scoped_managed(request, job_id, Some(&scope))
-    }
-
-    pub(crate) fn cleanup_dry_run(id: uuid::Uuid, payload: Option<&Path>) -> io::Result<()> {
-        super::compatibility_scope::cleanup(id, payload)
     }
 
     pub(crate) fn reopen_managed_job(id: uuid::Uuid) -> io::Result<Option<ManagedJob>> {
@@ -771,7 +735,6 @@ mod platform {
 #[cfg(not(windows))]
 mod platform {
     use std::io;
-    use std::path::Path;
     use std::time::Duration;
 
     use super::{ProcessError, ProcessIdentity, QmpChannel, Reattached, SpawnRequest, WaitOutcome};
@@ -826,17 +789,6 @@ mod platform {
         _id: uuid::Uuid,
     ) -> Result<(ProcessHandle, Option<QmpChannel>), ProcessError> {
         Err(ProcessError::Unsupported)
-    }
-    pub(crate) fn spawn_dry_run(
-        _request: &SpawnRequest,
-        _job_id: uuid::Uuid,
-        _profile_id: uuid::Uuid,
-        _payload: &Path,
-    ) -> Result<(ProcessHandle, Option<QmpChannel>), ProcessError> {
-        Err(ProcessError::Unsupported)
-    }
-    pub(crate) fn cleanup_dry_run(_id: uuid::Uuid, _payload: Option<&Path>) -> io::Result<()> {
-        Err(io::ErrorKind::Unsupported.into())
     }
     pub(crate) fn reopen_managed_job(_id: uuid::Uuid) -> io::Result<Option<ManagedJob>> {
         Err(io::ErrorKind::Unsupported.into())
