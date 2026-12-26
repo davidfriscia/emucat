@@ -20,6 +20,7 @@ import {
   adminVmRoute,
   discoveryOperationSchema,
   discoveryStateResponseSchema,
+  executionOptionsResponseSchema,
   isRegistrationTerminal,
   packageOperationSchema,
   pairingRequestReviewSchema,
@@ -802,6 +803,13 @@ describe.runIf(process.platform === 'win32')('registration with nothing simulate
       const before = await fingerprint(join(box86, sourceName));
       const clonePath = `/admin/vms/86box/${encodeURIComponent(cloneName)}`;
       const sourcePath = `/admin/vms/86box/${encodeURIComponent(sourceName)}`;
+      const sourceLaunchOptions = async () => {
+        const reply = await admin.get(`${sourcePath}/execution-options`);
+        expect(reply.statusCode, reply.body).toBe(200);
+        return executionOptionsResponseSchema
+          .parse(reply.json())
+          .agents.find((option) => option.agentId === agentId)?.launch;
+      };
       const library = join(directory, 'state', 'emulator-packages', '86box');
       const installedPackage = join(library, target.packageId);
       if (process.env.EMUCAT_C1DR1_MIGRATION === '1') {
@@ -940,6 +948,11 @@ describe.runIf(process.platform === 'win32')('registration with nothing simulate
         });
         verifyArchives();
         expect(await fingerprint(join(box86, sourceName))).toEqual(before);
+        expect(await sourceLaunchOptions()).toEqual({
+          eligible: true,
+          reason: null,
+          problem: null,
+        });
         await stoppedTest(snapshot.versionId, target.packageId, true, true);
 
         // The version change is an explicit decision, not a claim that the old target booted this guest.
@@ -1078,6 +1091,10 @@ describe.runIf(process.platform === 'win32')('registration with nothing simulate
         const staleStart = await start();
         expect(staleStart.statusCode, staleStart.body).toBe(409);
         expect(staleStart.body).toContain('local_copy_stale');
+        expect(await sourceLaunchOptions()).toMatchObject({
+          eligible: false,
+          problem: 'Sync this local copy before starting it after emulator migration.',
+        });
         const staleSave = await admin.request({
           method: 'POST',
           url: `${sourcePath}/snapshots`,
@@ -1109,6 +1126,11 @@ describe.runIf(process.platform === 'win32')('registration with nothing simulate
           'explicit Sync of the persistent copy',
           90_000,
         );
+        expect(await sourceLaunchOptions()).toEqual({
+          eligible: true,
+          reason: null,
+          problem: null,
+        });
         expect(await readFile(join(box86, sourceName, '86box.cfg'), 'utf8')).toMatch(
           new RegExp(`^mem_size = ${memory}`, 'm'),
         );
@@ -1893,8 +1915,49 @@ describe.runIf(process.platform === 'win32')('registration with nothing simulate
         const vm = join(box86, name);
         await cp(template, vm, { recursive: true, dereference: false });
         expect(await dosBootReceipt(join(vm, 'dos.img'))).toBeNull();
-        const registration = await register(name, '86box', 'copy', expectedId);
+        const restoreBeforeLaunch =
+          name === names[1] && process.env.EMUCAT_C1DR1_LAUNCH_BROWSER === '1';
+        const registration = await register(
+          name,
+          '86box',
+          restoreBeforeLaunch ? 'transfer' : 'copy',
+          expectedId,
+        );
         expect((await finished(registration.id)).state).toBe('succeeded');
+        if (restoreBeforeLaunch) {
+          expect(existsSync(vm)).toBe(false);
+          const beforeRestore = executionOptionsResponseSchema.parse(
+            (
+              await admin.get(`/admin/vms/86box/${encodeURIComponent(name)}/execution-options`)
+            ).json(),
+          );
+          expect(
+            beforeRestore.agents.find((option) => option.agentId === agentId)?.launch.reason,
+          ).toBe('vm_not_on_agent');
+          const restored = await admin.request({
+            method: 'POST',
+            url: '/admin/restores',
+            payload: {
+              agentId,
+              emulatorType: '86box',
+              vmName: name,
+              versionId: registration.versionId,
+            },
+          });
+          expect(restored.statusCode, restored.body).toBe(202);
+          const { id } = restoreOperationSchema.parse(restored.json());
+          await waitFor(
+            async () => {
+              const receipt = restoreOperationSchema.parse(
+                (await admin.get(`/admin/restores/${id}`)).json(),
+              );
+              if (receipt.state === 'failed') throw new Error(JSON.stringify(receipt.error));
+              return receipt.state === 'succeeded';
+            },
+            'the absent local copy to be restored',
+            90_000,
+          );
+        }
         masterIds.set(name, registration.versionId);
         expect(
           (await admin.get(`/admin/managed-86box/vms/${encodeURIComponent(name)}`)).json(),
@@ -1926,7 +1989,7 @@ describe.runIf(process.platform === 'win32')('registration with nothing simulate
         sessions.push({ id, name });
         return id;
       }
-      async function startFromForegroundBrowser(name: string) {
+      async function startFromBrowser(name: string, foreground: boolean) {
         const web = resolve(import.meta.dirname, '../../web');
         const vite = spawn(
           process.execPath,
@@ -1959,11 +2022,11 @@ describe.runIf(process.platform === 'win32')('registration with nothing simulate
           const browser = process.env.EMUCAT_BROWSER_PATH
             ? await chromium.launch({
                 executablePath: process.env.EMUCAT_BROWSER_PATH,
-                headless: false,
+                headless: !foreground,
               })
             : await chromium
-                .launch({ channel: 'msedge', headless: false })
-                .catch(() => chromium.launch({ channel: 'chrome', headless: false }));
+                .launch({ channel: 'msedge', headless: !foreground })
+                .catch(() => chromium.launch({ channel: 'chrome', headless: !foreground }));
           try {
             const page = await browser.newPage();
             await page.goto(`${url}${adminVmRoute({ emulatorType: '86box', vmName: name })}`);
@@ -1972,11 +2035,16 @@ describe.runIf(process.platform === 'win32')('registration with nothing simulate
             await page.getByRole('button', { name: 'Sign in' }).click();
             const launch = page.getByRole('button', { name: 'Launch', exact: true });
             await launch.waitFor();
+            await waitFor(
+              () => launch.isEnabled(),
+              `the browser to enable Launch for ${name}`,
+              15_000,
+            );
             const title = await page.title();
             expect(title).toContain(name);
-            await page.bringToFront();
-            const before = foregroundWindow(title);
-            expect(before.title).toContain(title);
+            if (foreground) await page.bringToFront();
+            const before = foreground ? foregroundWindow(title) : null;
+            if (before) expect(before.title).toContain(title);
             const response = page.waitForResponse(
               (res) =>
                 res.request().method() === 'POST' && res.url().endsWith('/api/v1/admin/sessions'),
@@ -1986,6 +2054,7 @@ describe.runIf(process.platform === 'win32')('registration with nothing simulate
             expect(launched.status()).toBe(202);
             const { id } = vmSessionSchema.parse(await launched.json());
             sessions.push({ id, name });
+            if (!before) return;
             const session = await waitFor(
               async () => {
                 const status = await readSession(id);
@@ -2014,10 +2083,17 @@ describe.runIf(process.platform === 'win32')('registration with nothing simulate
         }
       }
       try {
+        if (process.env.EMUCAT_C1DR1_LAUNCH_BROWSER === '1') {
+          await killAgent();
+          await waitFor(async () => !(await isOnline()), 'Agent disconnect before browser launch');
+          await startDaemon();
+        }
         const apiBefore = apiSockets.reduce((sum, socket) => sum + socket.bytesWritten, 0);
         for (const [index, name] of names.entries()) {
           if (index === 0 && process.env.EMUCAT_C1CR1_FOREGROUND === '1') {
-            await startFromForegroundBrowser(name);
+            await startFromBrowser(name, true);
+          } else if (process.env.EMUCAT_C1DR1_LAUNCH_BROWSER === '1') {
+            await startFromBrowser(name, false);
           } else {
             await start(name);
           }
@@ -2069,6 +2145,31 @@ describe.runIf(process.platform === 'win32')('registration with nothing simulate
             ).toLowerCase(),
           );
           expect(modules).not.toContain(source.toLowerCase());
+        }
+        if (process.env.EMUCAT_C1DR1_LAUNCH_BROWSER === '1') {
+          const name = names[0]!;
+          const busy = executionOptionsResponseSchema.parse(
+            (
+              await admin.get(`/admin/vms/86box/${encodeURIComponent(name)}/execution-options`)
+            ).json(),
+          );
+          expect(busy.agents.find((option) => option.agentId === agentId)?.launch).toMatchObject({
+            eligible: false,
+            reason: 'session_active',
+          });
+          const duplicate = await admin.request({
+            method: 'POST',
+            url: '/admin/sessions',
+            payload: {
+              agentId,
+              emulatorType: '86box',
+              vmName: name,
+              mode: 'local',
+              requestId: randomUUID(),
+            },
+          });
+          expect(duplicate.statusCode, duplicate.body).toBe(409);
+          expect(duplicate.body).toContain('session_active');
         }
         for (const name of names) {
           const receipt = await waitFor(

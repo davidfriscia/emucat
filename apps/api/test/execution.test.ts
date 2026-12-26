@@ -1,4 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import {
   adminCatalogResponseSchema,
   archiveObjectKey,
@@ -13,6 +16,7 @@ import {
 import type { FastifyInstance } from 'fastify';
 import type { RowDataPacket } from 'mysql2/promise';
 import { afterEach, describe, expect, it } from 'vitest';
+import { loadMigrations, migrate } from '../src/db/migrate.js';
 import {
   envelope,
   GENEROUS_RATE_LIMITS,
@@ -86,8 +90,15 @@ async function executionSync(agent: TestAgent, overrides: object = {}): Promise<
   await barrier(agent);
 }
 
-async function world(options: { local?: boolean } = {}): Promise<World> {
-  const context = await startBrowserApp({ pairingRateLimits: GENEROUS_RATE_LIMITS });
+async function world(
+  options: { local?: boolean; migrationsDirectory?: string } = {},
+): Promise<World> {
+  const context = await startBrowserApp(
+    { pairingRateLimits: GENEROUS_RATE_LIMITS },
+    {},
+    {},
+    options.migrationsDirectory,
+  );
   worlds.push(context);
   await context.app.listen({ host: '127.0.0.1', port: 0 });
   const admin = await signedInAdmin(context);
@@ -124,7 +135,8 @@ async function world(options: { local?: boolean } = {}): Promise<World> {
       [paired.agentId, versionId],
     );
   }
-  await executionSync(agent);
+  // The current application must not process execution sync on the pre-upgrade fixture schema.
+  if (!options.migrationsDirectory) await executionSync(agent);
   return { context, admin, agent, paired, repository, versionId };
 }
 
@@ -260,6 +272,98 @@ async function errorCode(response: { json: <T>() => T }): Promise<string> {
 }
 
 describe('options', () => {
+  it.each([false, true])(
+    'offers local 86Box launch with a current copy, including historical sessions (upgrade: %s)',
+    async (upgrade) => {
+      const migrationsDirectory = upgrade
+        ? await mkdtemp(join(tmpdir(), 'emucat-launch-0050-'))
+        : undefined;
+      let w: World;
+      try {
+        if (migrationsDirectory) {
+          for (const { version, sql } of await loadMigrations()) {
+            if (version < '0051') await writeFile(join(migrationsDirectory, `${version}.sql`), sql);
+          }
+        }
+        w = await world({ ...(migrationsDirectory ? { migrationsDirectory } : {}) });
+      } finally {
+        if (migrationsDirectory) await rm(migrationsDirectory, { recursive: true, force: true });
+      }
+      const names = ['Legacy 86Box', 'Another 86Box'];
+      const capabilities = {
+        ...CAPABILITIES,
+        emulators: [{ emulatorType: '86box', launchable: true, problem: null }],
+      };
+      const { pool } = w.context;
+      for (const [index, vmName] of names.entries()) {
+        await insertVm(pool, { emulatorType: '86box', vmName });
+        const master = randomUUID();
+        await pool.execute(
+          `INSERT INTO vm_versions (id, emulator_type, vm_name, kind, repository_id, archive_key,
+           archive_sha256, archive_size_bytes) VALUES (?, '86box', ?, 'master', ?, ?, ?, 4096)`,
+          [
+            master,
+            vmName,
+            w.repository.id,
+            archiveObjectKey({ emulatorType: '86box', vmName }, master),
+            ARCHIVE_SHA256,
+          ],
+        );
+        await pool.execute(
+          `INSERT INTO agent_vm_state (agent_id, emulator_type, vm_name, execution_state, local_source_version_id)
+         VALUES (?, '86box', ?, 'idle', ?)`,
+          [w.paired.agentId, vmName, master],
+        );
+        if (index === 0) {
+          await pool.execute(
+            `INSERT INTO vm_sessions
+           (id, agent_id, request_id, emulator_type, vm_name, mode, execution_state, ended_at)
+           VALUES (?, ?, ?, '86box', ?, 'local', 'stopped', UTC_TIMESTAMP(3))`,
+            [randomUUID(), w.paired.agentId, randomUUID(), vmName],
+          );
+        }
+      }
+      if (upgrade) {
+        expect((await migrate(w.context.database.options)).applied).toEqual([
+          '0051_dry_run_version_migration',
+        ]);
+      } else {
+        expect((await migrate(w.context.database.options)).applied).toEqual([]);
+      }
+      await executionSync(w.agent, { capabilities });
+      for (const [index, vmName] of names.entries()) {
+        const options = executionOptionsResponseSchema.parse(
+          (
+            await w.admin.get(`/admin/vms/86box/${encodeURIComponent(vmName)}/execution-options`)
+          ).json(),
+        );
+        expect(options.agents[0]).toMatchObject({
+          activeSession: null,
+          local: { present: true },
+          launch: { eligible: true, reason: null, problem: null },
+        });
+        if (index === 0) expect(options.agents[0]?.lastSession?.state).toBe('stopped');
+      }
+      // An unverified exit is still active; only the other VM may start.
+      await pool.execute(
+        `INSERT INTO vm_sessions
+         (id, agent_id, request_id, emulator_type, vm_name, mode, execution_state)
+         VALUES (?, ?, ?, '86box', ?, 'local', 'unknown')`,
+        [randomUUID(), w.paired.agentId, randomUUID(), names[0]!],
+      );
+      for (const [index, vmName] of names.entries()) {
+        const options = executionOptionsResponseSchema.parse(
+          (
+            await w.admin.get(`/admin/vms/86box/${encodeURIComponent(vmName)}/execution-options`)
+          ).json(),
+        );
+        expect(options.agents[0]?.launch).toMatchObject(
+          index === 0 ? { eligible: false, reason: 'session_active' } : { eligible: true },
+        );
+      }
+    },
+  );
+
   it('offers all three modes, and says for each agent why a remote one cannot start', async () => {
     const w = await world();
     const response = await w.admin.get('/admin/vms/qemu/Win98/execution-options');

@@ -422,7 +422,7 @@ export class ExecutionCoordinator {
     }
     if (vm.emulatorType === '86box') {
       const [rows] = await this.pool.execute<RowDataPacket[]>(
-        "SELECT emulator_package_id, local_restore_generation FROM virtual_machines WHERE emulator_type = '86box' AND vm_name = ?",
+        "SELECT emulator_package_id FROM virtual_machines WHERE emulator_type = '86box' AND vm_name = ?",
         [vm.vmName],
       );
       const bound = (rows[0]?.emulator_package_id as string | null | undefined) ?? null;
@@ -661,7 +661,7 @@ export class ExecutionCoordinator {
     const [bindings] =
       vm.emulatorType === '86box'
         ? await this.pool.execute<RowDataPacket[]>(
-            "SELECT emulator_package_id FROM virtual_machines WHERE emulator_type = '86box' AND vm_name = ?",
+            "SELECT emulator_package_id, local_restore_generation FROM virtual_machines WHERE emulator_type = '86box' AND vm_name = ?",
             [vm.vmName],
           )
         : [[]];
