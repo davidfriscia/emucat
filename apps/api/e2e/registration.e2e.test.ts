@@ -1148,6 +1148,11 @@ describe.runIf(process.platform === 'win32')('registration with nothing simulate
             payload: { force: true, confirmVmName: sourceName },
           });
           expect(stop.statusCode, stop.body).toBe(202);
+          await waitFor(
+            async () => (await readLaunch()).state === 'stopped',
+            'the migrated VM to stop before removing its test directory',
+            30_000,
+          );
         }
         return;
       }
