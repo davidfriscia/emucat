@@ -297,6 +297,28 @@ describe('migration runner', () => {
           master,
           workspace,
         ]);
+        const fixture = await db.getConnection();
+        try {
+          await fixture.beginTransaction();
+          await fixture.execute(
+            `UPDATE vm_workspaces SET state='publish_failed', dry_run_completion_id=?,
+               dry_run_migration='change' WHERE id=?`,
+            [randomUUID(), workspace],
+          );
+          await expect(
+            fixture.execute('UPDATE vm_workspaces SET abandoned_at=UTC_TIMESTAMP(3) WHERE id=?', [
+              workspace,
+            ]),
+          ).rejects.toThrow('ck_workspace_dry_run_migration');
+          await fixture.execute(
+            `UPDATE vm_workspaces SET state='discarding', abandoned_at=UTC_TIMESTAMP(3)
+             WHERE id=?`,
+            [workspace],
+          );
+        } finally {
+          await fixture.rollback();
+          fixture.release();
+        }
         await expect(
           reserveMigration(db, workspace!, request, 'change', administrator, () => true),
         ).resolves.toBeNull();

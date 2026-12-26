@@ -24,7 +24,10 @@ ALTER TABLE vm_workspaces
     AND (NOT dry_run_master_attested OR (dry_run_master_id IS NOT NULL AND dry_run_master_id = base_version_id))
     AND (dry_run_migration IS NULL OR (
       dry_run_migration IN ('change', 'apply') AND dry_run_master_id IS NOT NULL
-      AND NOT dry_run_clone_tested AND abandoned_at IS NULL
+      AND NOT dry_run_clone_tested
+      AND (abandoned_at IS NULL OR (
+        dry_run_migration_committed_at IS NULL AND state IN ('discarding', 'discarded', 'failed', 'lost')
+      ))
       AND (dry_run_migration <> 'apply' OR dry_run_master_attested)
     ))
     AND (NOT dry_run_migration_committing OR (
