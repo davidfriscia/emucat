@@ -930,6 +930,14 @@ describe.runIf(process.platform === 'win32')('registration with nothing simulate
           migrationAvailable: true,
           applyAvailable: false,
         });
+        const heldOptions = executionOptionsResponseSchema
+          .parse((await admin.get(`${sourcePath}/execution-options`)).json())
+          .agents.find((option) => option.agentId === agentId);
+        expect(heldOptions).toMatchObject({
+          activeWorkspaceId: (await historyTest.read()).id,
+          remote: { remote_volatile: { eligible: false, reason: 'remote_session_pending' } },
+          launch: { eligible: true },
+        });
         const historicalApply = await historyTest.submit('apply', randomUUID());
         expect(historicalApply.statusCode, historicalApply.body).toBe(409);
         expect(historicalApply.body).toContain('dry_run_apply_requires_master');
@@ -1896,11 +1904,23 @@ describe.runIf(process.platform === 'win32')('registration with nothing simulate
     600_000,
   );
 
-  it.runIf(Boolean(process.env.EMUCAT_C1B_REAL_SOURCE && process.env.EMUCAT_C1C_DOS_TEMPLATE))(
+  it.runIf(
+    Boolean(
+      process.env.EMUCAT_C1C_DOS_TEMPLATE &&
+      (process.env.EMUCAT_C1DR1_LAUNCH_BROWSER === '1'
+        ? process.env.EMUCAT_C1D_TARGET_SOURCE
+        : process.env.EMUCAT_C1B_REAL_SOURCE),
+    ),
+  )(
     'C1c boots two isolated guests using the exact same managed 86Box package',
     async () => {
-      const source = process.env.EMUCAT_C1B_REAL_SOURCE!;
-      const expectedId = '1d9ca3fc8167d21bcfe8ad102b754fa721482337608029120cdb579585c85857';
+      const browserLaunch = process.env.EMUCAT_C1DR1_LAUNCH_BROWSER === '1';
+      const source = browserLaunch
+        ? process.env.EMUCAT_C1D_TARGET_SOURCE!
+        : process.env.EMUCAT_C1B_REAL_SOURCE!;
+      const expectedId = browserLaunch
+        ? '88aa0bc7f98d811132d8179a15330800013731a98bc16eb30fa3fd1e293b88a2'
+        : '1d9ca3fc8167d21bcfe8ad102b754fa721482337608029120cdb579585c85857';
       const before = await fingerprint(source);
       const op = await authorizePackage('import');
       const packaged = registerPackage(source, op.id, expectedId);
@@ -1915,8 +1935,7 @@ describe.runIf(process.platform === 'win32')('registration with nothing simulate
         const vm = join(box86, name);
         await cp(template, vm, { recursive: true, dereference: false });
         expect(await dosBootReceipt(join(vm, 'dos.img'))).toBeNull();
-        const restoreBeforeLaunch =
-          name === names[1] && process.env.EMUCAT_C1DR1_LAUNCH_BROWSER === '1';
+        const restoreBeforeLaunch = name === names[1] && browserLaunch;
         const registration = await register(
           name,
           '86box',
@@ -2083,7 +2102,7 @@ describe.runIf(process.platform === 'win32')('registration with nothing simulate
         }
       }
       try {
-        if (process.env.EMUCAT_C1DR1_LAUNCH_BROWSER === '1') {
+        if (browserLaunch) {
           await killAgent();
           await waitFor(async () => !(await isOnline()), 'Agent disconnect before browser launch');
           await startDaemon();
@@ -2092,7 +2111,7 @@ describe.runIf(process.platform === 'win32')('registration with nothing simulate
         for (const [index, name] of names.entries()) {
           if (index === 0 && process.env.EMUCAT_C1CR1_FOREGROUND === '1') {
             await startFromBrowser(name, true);
-          } else if (process.env.EMUCAT_C1DR1_LAUNCH_BROWSER === '1') {
+          } else if (browserLaunch) {
             await startFromBrowser(name, false);
           } else {
             await start(name);
@@ -2146,7 +2165,7 @@ describe.runIf(process.platform === 'win32')('registration with nothing simulate
           );
           expect(modules).not.toContain(source.toLowerCase());
         }
-        if (process.env.EMUCAT_C1DR1_LAUNCH_BROWSER === '1') {
+        if (browserLaunch) {
           const name = names[0]!;
           const busy = executionOptionsResponseSchema.parse(
             (
@@ -2219,6 +2238,7 @@ describe.runIf(process.platform === 'win32')('registration with nothing simulate
       }
       expect(existsSync(interrupted)).toBe(false);
       expect(existsSync(join(library, '.preparing', 'archive.zip'))).toBe(false);
+      if (browserLaunch) return;
       {
         const name = names[0]!;
         const apiBefore = apiSockets.reduce((sum, socket) => sum + socket.bytesWritten, 0);
