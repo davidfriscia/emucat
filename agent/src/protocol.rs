@@ -145,6 +145,8 @@ pub enum Message {
     ServerVmStop(VmStopRequest),
     #[serde(rename = "server.vm_execution_ack")]
     ServerVmExecutionAck(VmExecutionAck),
+    #[serde(rename = "server.vm_recover")]
+    ServerVmRecover(VmExecutionAck),
     #[serde(rename = "server.vm_verify")]
     ServerVmVerify(VmVerifyRequest),
     #[serde(rename = "server.vm_verify_ack")]
@@ -297,6 +299,8 @@ pub struct CloneTestedSource {
     pub workspace_id: Uuid,
     pub vm_name: VmName,
     pub version_id: Uuid,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub apply_migration: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -433,6 +437,8 @@ pub struct RegistrationSync {
     pub clones: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dry_run_clone: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dry_run_migration: Option<bool>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -588,6 +594,8 @@ pub struct RestoreRequest {
     /// Absent for a Milestone 7 working copy, which is `manual`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workspace_purpose: Option<WorkspacePurpose>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dry_run_master: Option<bool>,
     /// Replace the persistent local copy, which must exist (decision 0040). Never with `workspace_id`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub replace: Option<RestoreReplace>,
@@ -973,6 +981,7 @@ fn is_known_type(message_type: &str) -> bool {
             | "server.vm_launch"
             | "server.vm_stop"
             | "server.vm_execution_ack"
+            | "server.vm_recover"
             | "server.vm_verify"
             | "server.vm_verify_ack"
             | "server.workspace_discard"
@@ -1148,6 +1157,8 @@ pub struct ExecutionEmulator {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ExecutionCapabilities {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_recovery: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub qemu_screenshot: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

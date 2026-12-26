@@ -60,6 +60,8 @@ pub struct WorkspaceRecord {
     /// `remote_snapshot` mode and preserved by hand.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub purpose: Option<WorkspacePurpose>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dry_run_master: Option<bool>,
 }
 
 /// Whether a working copy may be run in a mode: a remote session only in its own mode, and a Milestone 7

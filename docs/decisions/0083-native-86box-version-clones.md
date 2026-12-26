@@ -13,8 +13,9 @@ decision makes an exception only for an explicit cross-package clone.
   missing attachment references; do not reinterpret them as paths on the server or workstation.
   No package transfer or emulator process is needed to register the clone.
 - Commit a new private VM with one master, the selected immutable binding, copied display
-  name and description, an empty Gallery and informational provenance. No other snapshot, tag,
-  note, publication or operational reference to the original is created.
+  name and description, and informational provenance. [0084](0084-native-session-exit-and-clone-gallery.md)
+  supersedes the original empty-Gallery rule. No other snapshot, VM tag, note, publication or operational
+  reference to the original is created.
 - Ordinary clones still inherit the original binding and keep their existing metadata behavior.
   The Start API still cannot override a binding. A previously supported managed Agent can
   start this VM through C1c without understanding how it was cloned.

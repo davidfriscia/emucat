@@ -236,7 +236,7 @@ impl ExecutionManager {
             captures: Mutex::default(),
             stopping,
         });
-        manager.reconcile();
+        manager.reconcile(None);
         Ok(manager)
     }
 
@@ -442,14 +442,25 @@ impl ExecutionManager {
         });
     }
 
+    fn job_exit_verified(&self, job_id: Uuid) -> bool {
+        use std::io::Read;
+        let path = process::managed_job_receipt(&self.config.state_dir, job_id);
+        let mut bytes = Vec::new();
+        matches!(
+            fs::File::open(path).and_then(|file| file.take(37).read_to_end(&mut bytes)),
+            Ok(36)
+        ) && bytes == job_id.to_string().as_bytes()
+    }
+
     /// What became of each process an earlier run started. A process is only ever recognized by its
     /// recorded identity, and an identity that cannot be checked leaves the session `unknown`.
-    fn reconcile(self: &Arc<Self>) {
+    fn reconcile(self: &Arc<Self>, only: Option<Uuid>) {
         let journals: Vec<Journal> = self
             .journals
             .lock()
             .expect("poisoned")
             .values()
+            .filter(|journal| only.is_none_or(|id| journal.request.session_id == id))
             .filter(|journal| {
                 journal.is_active()
                     || journal
@@ -495,6 +506,10 @@ impl ExecutionManager {
                 .and_then(|value| value.job_id)
             {
                 None => None,
+                Some(job_id) if self.job_exit_verified(job_id) => {
+                    self.record_recovered_exit(session_id);
+                    continue;
+                }
                 Some(job_id) => match process::reopen_managed_job(job_id) {
                     Ok(Some(job)) if matches!(job.is_empty(), Ok(true)) => {
                         self.record_recovered_exit(session_id);
@@ -510,6 +525,7 @@ impl ExecutionManager {
                         self.record_recovered_exit(session_id);
                         continue;
                     }
+
                     Ok(None) => {
                         self.job_unknown(session_id, "Cannot prove the temporary emulator's process group has ended. The package and VM working copy are retained.".into());
                         continue;
@@ -625,6 +641,7 @@ impl ExecutionManager {
 
     pub fn capabilities(&self) -> ExecutionCapabilities {
         ExecutionCapabilities {
+            session_recovery: process::supported().then_some(true),
             qemu_screenshot: Some(true),
             volatile_emulator: process::supported().then_some(true),
             dry_run: cfg!(all(windows, target_arch = "x86_64")).then_some(true),
@@ -660,7 +677,7 @@ impl ExecutionManager {
 
     /// What a new connection must say. Sessions in `unknown` are looked at again first.
     pub fn sync_message(self: &Arc<Self>, verifications: Vec<Uuid>) -> Message {
-        self.reconcile();
+        self.reconcile(None);
         let sessions = {
             let journals = self.journals.lock().expect("poisoned");
             journals.values().cloned().collect::<Vec<_>>()
@@ -677,7 +694,25 @@ impl ExecutionManager {
     }
 
     /// Ends that have not been acknowledged. Sent again on each heartbeat.
-    pub fn pending_reports(&self) -> Vec<Message> {
+    pub fn pending_reports(self: &Arc<Self>) -> Vec<Message> {
+        let unknown: Vec<(Uuid, Uuid)> = self
+            .journals
+            .lock()
+            .expect("poisoned")
+            .values()
+            .filter(|journal| journal.state == AgentExecutionState::Unknown)
+            .filter_map(|journal| {
+                Some((
+                    journal.request.session_id,
+                    journal.temporary_emulator.as_ref()?.job_id?,
+                ))
+            })
+            .collect();
+        for (session, job) in unknown {
+            if self.job_exit_verified(job) {
+                self.reconcile(Some(session));
+            }
+        }
         let journals: Vec<Journal> = self
             .journals
             .lock()
@@ -725,6 +760,14 @@ impl ExecutionManager {
             ),
             Message::ServerVmStop(request) => self.stop(request),
             Message::ServerVmExecutionAck(ack) => self.acknowledged(&ack),
+            Message::ServerVmRecover(request)
+                if self.journal(request.session_id).is_some_and(|journal| {
+                    journal.state == AgentExecutionState::Unknown
+                        && journal.temporary_emulator.is_some()
+                }) =>
+            {
+                self.reconcile(Some(request.session_id));
+            }
             _ => {}
         }
     }
@@ -1169,6 +1212,7 @@ impl ExecutionManager {
             } else {
                 None
             };
+            let state_dir = this.config.state_dir.clone();
             let planned = blocking(move || {
                 let plan = if let Some(payload) = payload.as_ref() {
                     if dry_run {
@@ -1196,7 +1240,11 @@ impl ExecutionManager {
                     "Starting an emulator"
                 );
                 let started = if let Some(job_id) = job_id {
-                    process::spawn_managed_job(&plan.spawn, job_id)
+                    process::spawn_managed_job_with_witness(
+                        &plan.spawn,
+                        job_id,
+                        Some((&state_dir, session_id)),
+                    )
                 } else if dry_run {
                     return Err(LaunchError {
                         kind: crate::launcher::LaunchErrorKind::ExecutableInvalid,
@@ -1614,8 +1662,16 @@ impl ExecutionManager {
                 return;
             }
         }
+        if let Err(error) = fs::remove_file(self.journal_path(session_id))
+            && error.kind() != std::io::ErrorKind::NotFound
+        {
+            tracing::warn!(%session_id, %error, "Cannot remove the acknowledged session journal");
+            return;
+        }
         self.journals.lock().expect("poisoned").remove(&session_id);
-        let _ = fs::remove_file(self.journal_path(session_id));
+        if let Some(job) = journal.temporary_emulator.and_then(|temp| temp.job_id) {
+            let _ = fs::remove_file(process::managed_job_receipt(&self.config.state_dir, job));
+        }
     }
 }
 

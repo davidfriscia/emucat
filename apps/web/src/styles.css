@@ -776,6 +776,14 @@ h2,
 .version-toolbar {
   margin-left: calc(1.5rem + 0.375rem - 0.4rem);
 }
+.version-toolbar .icon-toolbar-group {
+  min-width: 0;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+.version-toolbar .icon-button {
+  flex: 0 0 auto;
+}
 .version-description {
   white-space: pre-wrap;
   overflow-wrap: anywhere;

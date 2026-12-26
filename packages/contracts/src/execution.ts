@@ -135,6 +135,7 @@ export const executionSyncPayloadSchema = z.object({
     qemuScreenshot: z.boolean().optional(),
     volatileEmulator: z.boolean().optional(),
     dryRun: z.boolean().optional(),
+    sessionRecovery: z.boolean().optional(),
   }),
   /** Verifications the agent has not closed yet. */
   verifications: z.array(z.uuid()).max(256),
@@ -401,6 +402,8 @@ export const vmSessionSchema = z.object({
   emulatorPackageId: packageMetadataSchema.shape.packageId.optional(),
   emulatorExecution: emulatorExecutionSchema.optional(),
   dryRun: z.literal(true).optional(),
+  recoveryAvailable: z.literal(true).optional(),
+  recoveryAbandonedAt: z.iso.datetime().optional(),
   packagePlacement: packagePlacementSchema.optional(),
   packageTransport: packageTransportSchema.optional(),
   preparation: z.string().max(120).optional(),

@@ -24,7 +24,10 @@ import {
 } from '@emucat/contracts';
 import { Camera, HardDrive, Info, Play, ShieldCheck, type LucideIcon } from 'lucide-react';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useLocation } from 'react-router';
 import {
+  abandonUnverifiedDryRun,
+  abandonUnverifiedSession,
   createWorkspace,
   discardWorkspace,
   dismissSession,
@@ -33,6 +36,8 @@ import {
   fetchVmSessions,
   fetchWorkspaces,
   launchVm,
+  migrateDryRunVersion,
+  recoverSession,
   resumeWorkspace,
   retryPublication,
   stopSession,
@@ -40,7 +45,7 @@ import {
 } from '../api';
 import { usePolledData } from '../usePolledData';
 import { formatBytes, formatTime } from './Agents';
-import { ConfirmByName } from './Dialogs';
+import { ConfirmDestructive } from './Dialogs';
 import { useModalDialog } from './Gallery';
 import { restoreStateText, versionNamer, type VersionNamer } from './Restore';
 import { shortId, SNAPSHOT_STATE_TEXT, versionLabel } from './Snapshots';
@@ -228,7 +233,10 @@ function contentText(local: ExecutionAgentOption['local']): string {
 export function SessionCard({ session, onChange }: { session: VmSession; onChange: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
-  const [confirming, setConfirming] = useState<'force' | 'dismiss' | null>(null);
+  const [recoveryRequestedAt, setRecoveryRequestedAt] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState<'force' | 'dismiss' | 'abandon-recovery' | null>(
+    null,
+  );
   const active = isSessionActive(session.state);
   const virtualbox = session.emulatorType === 'virtualbox';
   const temporary = session.emulatorExecution === 'volatile' || session.dryRun === true;
@@ -242,6 +250,20 @@ export function SessionCard({ session, onChange }: { session: VmSession; onChang
     setError(null);
     try {
       await stopSession(session.id, { force: false });
+      onChange();
+    } catch (failure) {
+      setError(failure);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const recover = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await recoverSession(session.id);
+      setRecoveryRequestedAt(isSessionActive(result.state) ? session.updatedAt : null);
       onChange();
     } catch (failure) {
       setError(failure);
@@ -342,11 +364,44 @@ export function SessionCard({ session, onChange }: { session: VmSession; onChang
           </div>
         ) : null}
         <FormError error={error} />
+        {session.recoveryAbandonedAt && !session.dryRun ? (
+          <p role="status" className="small">
+            This session was abandoned. Its files and reservation stay protected until the Agent
+            verifies exit.
+          </p>
+        ) : null}
+        {session.state === 'unknown' && recoveryRequestedAt === session.updatedAt ? (
+          <p role="status" className="small">
+            Verification requested. The session remains protected until the Agent reports a result.
+          </p>
+        ) : null}
         {session.emulatorType === 'qemu' || session.emulatorType === 'virtualbox' ? (
           <CaptureScreenshot key={session.id} session={session} />
         ) : null}
         {active ? (
           <div className="d-flex flex-wrap gap-2">
+            {session.state === 'unknown' && session.recoveryAvailable ? (
+              <button
+                type="button"
+                className="btn btn-sm btn-outline-primary"
+                disabled={busy || !session.agentOnline}
+                onClick={() => void recover()}
+              >
+                Recover Session
+              </button>
+            ) : null}
+            {session.state === 'unknown' &&
+            temporary &&
+            !session.dryRun &&
+            !session.recoveryAbandonedAt ? (
+              <button
+                type="button"
+                className="btn btn-sm btn-outline-danger"
+                onClick={() => setConfirming('abandon-recovery')}
+              >
+                Abandon Session…
+              </button>
+            ) : null}
             {canStop ? (
               <button
                 type="button"
@@ -387,10 +442,22 @@ export function SessionCard({ session, onChange }: { session: VmSession; onChang
           </div>
         ) : null}
       </div>
+      {confirming === 'abandon-recovery' ? (
+        <ConfirmDestructive
+          title={`Abandon this session of ${session.vmName}`}
+          explanation="This does not stop the emulator or remove any uncertain files. No working copy from this session will be published. EmuCat retains the lock until the Agent verifies exit."
+          action="Abandon Session"
+          onClose={() => setConfirming(null)}
+          onConfirm={async () => {
+            await abandonUnverifiedSession(session.id);
+            setConfirming(null);
+            onChange();
+          }}
+        />
+      ) : null}
       {confirming === 'force' ? (
-        <ConfirmByName
+        <ConfirmDestructive
           title={virtualbox ? `Power off ${session.vmName}` : `Force ${session.vmName} to stop`}
-          vmName={session.vmName}
           explanation={
             virtualbox
               ? 'VirtualBox powers the machine off at once, like pulling the plug. Anything the guest has not written to disk is lost, and its file systems may need checking. The machine and its disks are never deleted.'
@@ -399,23 +466,22 @@ export function SessionCard({ session, onChange }: { session: VmSession; onChang
           action={virtualbox ? 'Power off' : 'Force stop'}
           cancelLabel="Keep it running"
           onClose={() => setConfirming(null)}
-          onConfirm={async (typed) => {
-            await stopSession(session.id, { force: true, confirmVmName: typed });
+          onConfirm={async () => {
+            await stopSession(session.id, { force: true, confirmVmName: session.vmName });
             setConfirming(null);
             onChange();
           }}
         />
       ) : null}
       {confirming === 'dismiss' ? (
-        <ConfirmByName
+        <ConfirmDestructive
           title={`Dismiss this session of ${session.vmName}`}
-          vmName={session.vmName}
           explanation="The agent cannot tell whether this emulator runs. Check that computer first: once dismissed, restores, removals and verifications of this VM are allowed again, even if it is still running."
           action="Dismiss"
           cancelLabel="Keep it running"
           onClose={() => setConfirming(null)}
-          onConfirm={async (typed) => {
-            await dismissSession(session.id, typed);
+          onConfirm={async () => {
+            await dismissSession(session.id, session.vmName);
             setConfirming(null);
             onChange();
           }}
@@ -543,7 +609,11 @@ function remoteOutcome(workspace: RemoteSession, nameVersion: VersionNamer): str
   switch (workspace.state) {
     case 'discarded':
       if (workspace.purpose === 'dry_run')
-        return workspace.snapshotVersionId ? 'Clone completed' : 'Dry Run discarded';
+        return workspace.dryRun?.migrated
+          ? 'Emulator version changed'
+          : workspace.snapshotVersionId
+            ? 'Clone completed'
+            : 'Dry Run discarded';
       if (workspace.snapshotVersionId)
         return `Published as ${nameVersion(workspace.snapshotVersionId)}`;
       if (workspace.abandonedAt) return 'Snapshot abandoned';
@@ -574,17 +644,38 @@ export function RemoteSessionCard({
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
-  const [confirming, setConfirming] = useState<'resume' | 'abandon' | 'discard' | null>(null);
+  const [confirming, setConfirming] = useState<
+    'resume' | 'abandon' | 'discard' | 'abandon-test' | null
+  >(null);
+  const [migrationAction, setMigrationAction] = useState<'change' | 'apply' | null>(null);
+  const migrationRequest = useRef<{ action: 'change' | 'apply'; requestId: string } | null>(null);
   const purpose = workspace.purpose as RemoteSessionMode;
   const testing = workspace.purpose === 'dry_run';
   const label = testing ? 'Dry Run' : MODE_TEXT[purpose];
   const decisionReady =
+    !workspace.abandonedAt &&
     (workspace.state === 'held' || workspace.state === 'publish_failed') &&
     (!workspace.session || ['exited', 'stopped', 'failed'].includes(workspace.session.state));
   const snapshot = purpose === 'remote_snapshot';
   const base = nameVersion(workspace.baseVersionId);
   const restore = workspace.restore;
   const publication = workspace.snapshot;
+  const migration = workspace.dryRun?.migration;
+  const migrationReady =
+    decisionReady &&
+    workspace.dryRun?.migrationAvailable &&
+    workspace.session?.startedAt &&
+    ['exited', 'stopped'].includes(workspace.session.state);
+
+  const migrate = async (action: 'change' | 'apply') => {
+    const existingId = workspace.dryRun?.migrationRequestId;
+    if (migrationRequest.current?.action !== action) {
+      migrationRequest.current = { action, requestId: existingId ?? crypto.randomUUID() };
+    }
+    await migrateDryRunVersion(workspace.id, migrationRequest.current);
+    setMigrationAction(null);
+    onChange();
+  };
 
   const retry = async () => {
     setBusy(true);
@@ -600,14 +691,23 @@ export function RemoteSessionCard({
   };
 
   return (
-    <article className="card mb-2" aria-label={`${label} session on ${workspace.agentName}`}>
+    <article
+      className="card mb-2"
+      id={`workspace-${workspace.id}`}
+      tabIndex={-1}
+      aria-label={`${label} session on ${workspace.agentName}`}
+    >
       <div className="card-body">
         <div className="d-flex flex-wrap align-items-center gap-1 mb-2">
           <span className={`badge ${workspaceBadge(workspace.state)}`}>
             {testing && workspace.state === 'publishing'
-              ? 'Creating clone'
+              ? migration
+                ? 'Applying emulator migration'
+                : 'Creating clone'
               : testing && workspace.state === 'publish_failed'
-                ? 'Clone failed — Retry available'
+                ? migration
+                  ? 'Migration failed — Retry available'
+                  : 'Clone failed — Retry available'
                 : testing && decisionReady
                   ? 'Stopped — Awaiting decision'
                   : WORKSPACE_STATE_TEXT[workspace.state]}
@@ -626,7 +726,9 @@ export function RemoteSessionCard({
           , from a temporary copy. Requested {formatTime(workspace.createdAt)}
           {workspace.requestedByDisplayName ? ` by ${workspace.requestedByDisplayName}` : ''}.{' '}
           {testing
-            ? 'The test copy stays here until you decide. The original VM is not updated.'
+            ? workspace.dryRun?.migrated
+              ? 'The VM now uses the package tested in this Dry Run.'
+              : 'The test copy stays here until you decide. The original VM is not updated by the test itself.'
             : snapshot
               ? `When it ends, it becomes a new snapshot whose parent is ${base}.`
               : 'When it ends, every change is discarded.'}
@@ -636,14 +738,22 @@ export function RemoteSessionCard({
             Source VM: {workspace.vmName}.{' '}
             {workspace.dryRun.sourcePackageId ? (
               <>
-                Original package:{' '}
+                Original 86Box {workspace.dryRun.sourcePackageVersion ?? 'package'}
+                {workspace.dryRun.sourcePackageVariant
+                  ? ` (${workspace.dryRun.sourcePackageVariant})`
+                  : ''}
+                :{' '}
                 <code title={workspace.dryRun.sourcePackageId}>
                   {shortId(workspace.dryRun.sourcePackageId)}
                 </code>
                 .{' '}
               </>
             ) : null}
-            Tested package:{' '}
+            Tested 86Box {workspace.dryRun.targetPackageVersion ?? 'package'}
+            {workspace.dryRun.targetPackageVariant
+              ? ` (${workspace.dryRun.targetPackageVariant})`
+              : ''}
+            :{' '}
             <code title={workspace.dryRun.targetPackageId}>
               {shortId(workspace.dryRun.targetPackageId)}
             </code>
@@ -687,7 +797,14 @@ export function RemoteSessionCard({
             of {base}.
           </div>
         ) : null}
-        {testing && workspace.snapshotVersionId && publication ? (
+        {workspace.dryRun?.migrated ? (
+          <p role="status" className="small">
+            Emulator version changed.{' '}
+            {migration === 'apply'
+              ? 'The tested copy is now the master. Sync existing local copies before starting them.'
+              : 'The master archive was not changed.'}
+          </p>
+        ) : testing && workspace.snapshotVersionId && publication ? (
           <p role="status" className="small">
             Clone published: {publication.vmName}.
           </p>
@@ -696,6 +813,14 @@ export function RemoteSessionCard({
           <p className="small text-body-secondary mb-2">
             The snapshot was abandoned {formatTime(workspace.abandonedAt)}: its changes were not
             published.
+          </p>
+        ) : null}
+        {workspace.abandonedAt && testing ? (
+          <p role="status" className="small">
+            This test was abandoned and cannot be published.
+            {isWorkspaceActive(workspace.state)
+              ? ' Its files remain protected until the Agent verifies exit.'
+              : ''}
           </p>
         ) : null}
         {workspace.error && workspace.state !== 'discarded' ? (
@@ -745,10 +870,71 @@ export function RemoteSessionCard({
               Resume…
             </button>
           ) : null}
-          {testing && decisionReady ? (
-            <DryRunCloneCompletion workspace={workspace} onChange={onChange} />
+          {testing && decisionReady && !migration ? (
+            <div className="border rounded p-2" role="group" aria-label="Create a new VM">
+              <div className="small fw-semibold mb-1">Create a new VM</div>
+              <DryRunCloneCompletion workspace={workspace} onChange={onChange} />
+            </div>
           ) : null}
-          {(workspace.state === 'held' && !snapshot && !testing) || (testing && decisionReady) ? (
+          {migrationReady && !migration ? (
+            <div className="border rounded p-2" role="group" aria-label="Update the existing VM">
+              <div className="small fw-semibold mb-1">Update the existing VM</div>
+              <div className="d-flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  className="btn btn-sm btn-outline-primary"
+                  onClick={() => setMigrationAction('change')}
+                >
+                  Change Emulator Version…
+                </button>
+                {workspace.dryRun?.applyAvailable ? (
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-outline-primary"
+                    onClick={() => setMigrationAction('apply')}
+                  >
+                    Apply Tested VM &amp; Change Version…
+                  </button>
+                ) : null}
+              </div>
+            </div>
+          ) : migrationReady && migration && workspace.state === 'publish_failed' ? (
+            <button
+              type="button"
+              className="btn btn-sm btn-primary"
+              disabled={busy}
+              onClick={() => {
+                setBusy(true);
+                setError(null);
+                void migrate(migration)
+                  .catch(setError)
+                  .finally(() => setBusy(false));
+              }}
+            >
+              Retry migration
+            </button>
+          ) : null}
+          {testing && !workspace.abandonedAt && workspace.session?.state === 'unknown' ? (
+            <button
+              type="button"
+              className="btn btn-sm btn-outline-danger"
+              onClick={() => setConfirming('abandon-test')}
+            >
+              Abandon Dry Run…
+            </button>
+          ) : null}
+          {testing && decisionReady ? (
+            <div className="border rounded p-2" role="group" aria-label="Discard test changes">
+              <div className="small fw-semibold mb-1">Discard test changes</div>
+              <button
+                type="button"
+                className="btn btn-sm btn-outline-danger"
+                onClick={() => setConfirming('discard')}
+              >
+                Discard…
+              </button>
+            </div>
+          ) : workspace.state === 'held' && !snapshot && !testing ? (
             <button
               type="button"
               className="btn btn-sm btn-outline-danger"
@@ -758,11 +944,44 @@ export function RemoteSessionCard({
             </button>
           ) : null}
         </div>
+        {migrationAction ? (
+          <ConfirmDestructive
+            title={
+              migrationAction === 'apply'
+                ? 'Apply Tested VM & Change Version'
+                : 'Change Emulator Version'
+            }
+            explanation={
+              migrationAction === 'apply'
+                ? 'The stopped test copy replaces this VM’s master. Existing local copies must be synced explicitly. The VM and all snapshots will use the tested package; snapshots were not individually verified.'
+                : 'The master archive stays unchanged and the test changes are discarded. The master and every snapshot will use the tested package, even if only one archive was tested. This does not certify all versions.'
+            }
+            action={
+              migrationAction === 'apply'
+                ? 'Apply Tested VM & Change Version'
+                : 'Change Emulator Version'
+            }
+            onClose={() => setMigrationAction(null)}
+            onConfirm={() => migrate(migrationAction)}
+          />
+        ) : null}
+        {confirming === 'abandon-test' ? (
+          <ConfirmDestructive
+            title={`Abandon this Dry Run of ${workspace.vmName}`}
+            explanation="The tested changes can no longer be published. EmuCat keeps the session locked and retains its files until the Agent can verify that the emulator and its descendants have stopped."
+            action="Abandon Dry Run"
+            onClose={() => setConfirming(null)}
+            onConfirm={async () => {
+              await abandonUnverifiedDryRun(workspace.id);
+              setConfirming(null);
+              onChange();
+            }}
+          />
+        ) : null}
       </div>
       {confirming === 'resume' ? (
-        <ConfirmByName
+        <ConfirmDestructive
           title={`Resume this session of ${workspace.vmName}`}
-          vmName={workspace.vmName}
           explanation={
             snapshot
               ? 'The agent cannot say whether the emulator still runs. Check that computer first: once resumed, the temporary copy is published as a snapshot, then removed. Publishing a copy the emulator still writes to can capture it half-written.'
@@ -770,30 +989,31 @@ export function RemoteSessionCard({
           }
           action="Resume"
           onClose={() => setConfirming(null)}
-          onConfirm={async (typed) => {
-            await resumeWorkspace(workspace.id, typed);
+          onConfirm={async () => {
+            await resumeWorkspace(workspace.id, workspace.vmName);
             setConfirming(null);
             onChange();
           }}
         />
       ) : null}
       {confirming === 'abandon' || confirming === 'discard' ? (
-        <ConfirmByName
+        <ConfirmDestructive
           title={
             confirming === 'abandon'
               ? `Abandon the snapshot of ${workspace.vmName}`
               : `Discard this session of ${workspace.vmName}`
           }
-          vmName={workspace.vmName}
           explanation={
             confirming === 'abandon'
               ? 'The temporary copy is deleted without being published. Everything this session changed is lost for good. No existing version is affected.'
-              : 'The temporary copy is deleted. Check first that the emulator no longer runs on that computer.'
+              : testing
+                ? 'The temporary copy and all changes made during the test are permanently removed. The source VM and its snapshots are not changed.'
+                : 'The temporary copy is deleted. Check first that the emulator no longer runs on that computer.'
           }
           action={confirming === 'abandon' ? 'Abandon snapshot' : 'Discard'}
           onClose={() => setConfirming(null)}
-          onConfirm={async (typed) => {
-            await discardWorkspace(workspace.id, typed);
+          onConfirm={async () => {
+            await discardWorkspace(workspace.id, workspace.vmName);
             setConfirming(null);
             onChange();
           }}
@@ -960,9 +1180,11 @@ function eligibility(
 export function VmExecutionSection({
   vm,
   preselect = null,
+  onMigration,
 }: {
   vm: VmIdentity;
   preselect?: RunPreselection | null;
+  onMigration?: (receipt: string) => void;
 }) {
   const { emulatorType, vmName } = vm;
   const loadOptions = useCallback(
@@ -1025,8 +1247,35 @@ export function VmExecutionSection({
   const history = sessions.data?.sessions ?? [];
   const sessionList = workspaces.data?.workspaces ?? [];
   const remoteSessions = sessionList.filter((item) => item.purpose !== 'manual');
+  const migrationReceipt = remoteSessions.find((item) => item.dryRun?.migrated)?.dryRun
+    ?.migrationRequestId;
+  useEffect(() => {
+    if (migrationReceipt) onMigration?.(migrationReceipt);
+  }, [migrationReceipt, onMigration]);
   const activeRemote = remoteSessions.filter((item) => isWorkspaceActive(item.state));
+  const workspaceAnchor = useLocation().hash.slice(1);
+  const targetWorkspace = remoteSessions.find(
+    (workspace) => `workspace-${workspace.id}` === workspaceAnchor,
+  );
+  const focusedWorkspace = useRef<string | null>(null);
+  useEffect(() => {
+    if (!workspaceAnchor) focusedWorkspace.current = null;
+    if (!targetWorkspace || focusedWorkspace.current === workspaceAnchor) return;
+    const card = document.getElementById(workspaceAnchor);
+    if (card) {
+      focusedWorkspace.current = workspaceAnchor;
+      card.focus({ preventScroll: true });
+      card.scrollIntoView?.({ block: 'start' });
+    }
+  }, [targetWorkspace, workspaceAnchor]);
   const endedRemote = remoteSessions.filter((item) => !isWorkspaceActive(item.state)).slice(0, 5);
+  if (
+    targetWorkspace &&
+    !isWorkspaceActive(targetWorkspace.state) &&
+    !endedRemote.includes(targetWorkspace)
+  ) {
+    endedRemote.push(targetWorkspace);
+  }
   const purposeOf = new Map<string, WorkspacePurpose>(
     sessionList.map((item) => [item.id, item.purpose]),
   );
@@ -1357,10 +1606,14 @@ export function VmExecutionSection({
                 </thead>
                 <tbody>
                   {endedRemote.map((item) => (
-                    <tr key={item.id}>
+                    <tr key={item.id} id={`workspace-${item.id}`} tabIndex={-1}>
                       <td>{formatTime(item.createdAt)}</td>
                       <td>{item.agentName}</td>
-                      <td>{MODE_TEXT[item.purpose as RemoteSessionMode]}</td>
+                      <td>
+                        {item.purpose === 'dry_run'
+                          ? 'Dry Run'
+                          : MODE_TEXT[item.purpose as RemoteSessionMode]}
+                      </td>
                       <td>{nameVersion(item.baseVersionId)}</td>
                       <td>
                         {remoteOutcome(item, nameVersion)}

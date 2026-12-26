@@ -3,6 +3,7 @@ import {
   createWorkspaceRequestSchema,
   createDryRunRequestSchema,
   cloneDryRunOriginalRequestSchema,
+  migrateDryRunRequestSchema,
   localRemasterPreviewQuerySchema,
   localRemasterRequestSchema,
   promoteSnapshotRequestSchema,
@@ -40,7 +41,7 @@ import {
   type VmSession,
 } from '@emucat/contracts';
 import type { FastifyInstance } from 'fastify';
-import type { z } from 'zod';
+import { z } from 'zod';
 import {
   noStore,
   requireAdmin,
@@ -364,6 +365,30 @@ export function registerAdminVersionRoutes(
           },
         );
       }
+
+      api.post(
+        '/workspaces/:workspaceId/migrate-emulator-version',
+        { schema: { params: workspacePathParamsSchema, body: migrateDryRunRequestSchema } },
+        async (request, reply): Promise<RemoteSession> => {
+          const { workspaceId } = request.params as z.infer<typeof workspacePathParamsSchema>;
+          const result = await workspaces.migrateDryRunWorkspace(
+            workspaceId,
+            request.body as z.infer<typeof migrateDryRunRequestSchema>,
+            sessionOf(request).user.id,
+          );
+          reply.status(202);
+          return result;
+        },
+      );
+
+      api.post(
+        '/workspaces/:workspaceId/abandon-unverified-test',
+        { schema: { params: workspacePathParamsSchema, body: z.strictObject({}) } },
+        async (request): Promise<RemoteSession> => {
+          const { workspaceId } = request.params as z.infer<typeof workspacePathParamsSchema>;
+          return workspaces.abandonUnverifiedDryRun(workspaceId);
+        },
+      );
 
       api.post(
         '/workspaces/:workspaceId/snapshot',

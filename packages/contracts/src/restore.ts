@@ -169,6 +169,7 @@ const localPathSchema = z.string().min(1).max(1024);
  * derives the destination from its own configuration, and refuses a request with any other field.
  */
 export const restoreRequestPayloadSchema = z.strictObject({
+  dryRunMaster: z.literal(true).optional(),
   operationId: z.uuid(),
   emulatorType: filesystemEmulatorTypeSchema,
   vmName: vmNameSchema,

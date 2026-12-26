@@ -45,6 +45,11 @@ stay in view as alerts, never only behind Info or a tooltip.
   always opened. An icon never turns a confirmed action into an immediate one.
 - **Destructive actions.** `danger`: neutral at rest, danger colours on hover and focus only. The confirmation dialog
   carries the warning.
+- **Confirmation.** Never ask users to type a VM name or confirmation word. Ordinary non-destructive
+  actions do not need a second confirmation. For destructive or irreversible actions, identify the
+  affected resource and the consequence, then ask for one deliberate click. If a form already makes
+  the action explicit, explain its consequence there rather than opening another dialog. Keep
+  authorization, identity and concurrency checks on the server and Agent.
 - **Busy.** `loading` shows a spinner and sets `aria-busy`.
 - **Size.** At least 32 px, 44 px on coarse pointers (`@media (pointer: coarse)`).
 

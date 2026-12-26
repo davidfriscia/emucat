@@ -1395,6 +1395,16 @@ impl RestoreManager {
                 "Only a working copy has a purpose",
             ));
         }
+        if request.dry_run_master.is_some()
+            && (request.dry_run_master != Some(true)
+                || request.workspace_purpose != Some(crate::protocol::WorkspacePurpose::DryRun)
+                || request.emulator_type != crate::emulators::EmulatorType::Box86)
+        {
+            return Err(failure(
+                "invalid_request",
+                "Only a managed Dry Run can attest a master source",
+            ));
+        }
         // A working copy's directory is created here, empty, the first time. Its parent is under the
         // state directory, which is never inside a base path.
         if request.workspace_id.is_some() {
@@ -1576,6 +1586,7 @@ impl RestoreManager {
                     source_version_id: request.version_id,
                     manifest_sha256: Some(inspected.manifest_sha256.clone()),
                     purpose: request.workspace_purpose,
+                    dry_run_master: request.dry_run_master,
                 },
             )
             .map_err(|error| {
@@ -2143,6 +2154,7 @@ impl RestoreManager {
             expected_uncompressed_bytes: None,
             workspace_id: None,
             workspace_purpose: None,
+            dry_run_master: None,
             replace: None,
         };
         let obtained = self

@@ -298,6 +298,7 @@ export function VmGeneralPage() {
   const { emulatorLibraryEnabled } = useAuth();
   const { hash } = useLocation();
   const [visibilityError, setVisibilityError] = useState<unknown>(null);
+  const [migrationReceipt, setMigrationReceipt] = useState('');
   // Links to a version used to point at this page; the versions are now in their own section.
   if (hash.startsWith('#version-')) {
     return <Navigate to={`${vmSectionRoute(identity, 'versions')}${hash}`} replace />;
@@ -362,13 +363,17 @@ export function VmGeneralPage() {
       </section>
       <div className="vm-admin-panels">
         {emulatorLibraryEnabled && identity.emulatorType === '86box' && (
-          <Box86Binding key={identity.vmName} name={identity.vmName} />
+          <Box86Binding key={`${identity.vmName}:${migrationReceipt}`} name={identity.vmName} />
         )}
         {identity.emulatorType === 'virtualbox' ? (
           // Run in place only: never restored, and no remote mode (decision 0045).
           <VirtualBoxExecutionSection vm={identity} />
         ) : (
-          <VmExecutionSection vm={identity} preselect={preselect} />
+          <VmExecutionSection
+            vm={identity}
+            preselect={preselect}
+            onMigration={setMigrationReceipt}
+          />
         )}
       </div>
     </>

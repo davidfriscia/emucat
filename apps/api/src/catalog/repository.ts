@@ -594,6 +594,7 @@ export async function getAdminVm(pool: Pool, vm: VmIdentity): Promise<AdminVmDet
     `SELECT ${ADMIN_VM_COLUMNS}, vm.description,
        (SELECT COUNT(*) FROM vm_versions AS version
          WHERE version.emulator_type = vm.emulator_type AND version.vm_name = vm.vm_name
+           AND version.retired_at IS NULL
            AND NOT EXISTS (SELECT 1 FROM vm_version_deletions AS deletion
              WHERE deletion.version_id = version.id))
          AS version_count
@@ -835,13 +836,15 @@ export async function deleteMedia(
     const keys = [row.original_key, row.jpeg_key, row.thumbnail_key].filter(
       (key): key is string => typeof key === 'string',
     );
+    const unreferenced: string[] = [];
     for (const key of new Set(keys)) {
       const [others] = await connection.execute<RowDataPacket[]>(
-        'SELECT 1 FROM vm_media WHERE jpeg_key = ? OR thumbnail_key = ? OR original_key = ? LIMIT 1',
+        'SELECT 1 FROM vm_media WHERE jpeg_key = ? OR thumbnail_key = ? OR original_key = ? LIMIT 1 FOR UPDATE',
         [key, key, key],
       );
-      if (others.length === 0) await removeFile(key);
+      if (others.length === 0) unreferenced.push(key);
     }
+    for (const key of unreferenced) await removeFile(key);
   });
 }
 

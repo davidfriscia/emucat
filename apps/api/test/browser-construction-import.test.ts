@@ -238,7 +238,7 @@ it('preserves populated B4 through the current schema and enforces immutable con
           async (table) =>
             (
               await pool.query(
-                `SELECT t.*${beforeBinding && table === 'virtual_machines' ? ', NULL AS emulator_package_id' : ''} FROM ${table} AS t`,
+                `SELECT t.*${beforeBinding && table === 'virtual_machines' ? ', NULL AS emulator_package_id, 0 AS local_restore_generation' : ''} FROM ${table} AS t`,
               )
             )[0],
         ),
@@ -275,6 +275,7 @@ it('preserves populated B4 through the current schema and enforces immutable con
       '0048_dry_run_completion',
       '0049_tested_workspace_clone',
       '0050_c1d_session_receipts',
+      '0051_dry_run_version_migration',
     ]);
     expect(await snapshot()).toEqual(before);
     const storageIdentities = async () => {

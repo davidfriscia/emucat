@@ -591,6 +591,7 @@ impl Machine {
                 source_version_id: Uuid::new_v4(),
                 manifest_sha256: None,
                 purpose,
+                dry_run_master: None,
             },
         )
         .unwrap();
@@ -722,6 +723,7 @@ impl Machine {
                 source_version_id: Uuid::new_v4(),
                 manifest_sha256: None,
                 purpose: Some(purpose),
+                dry_run_master: None,
             },
         )
         .unwrap();

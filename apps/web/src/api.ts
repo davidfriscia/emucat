@@ -2141,6 +2141,45 @@ export function dismissSession(sessionId: string, confirmVmName: string): Promis
   });
 }
 
+export function recoverSession(sessionId: string): Promise<VmSession> {
+  return requestJson(`/admin/sessions/${sessionId}/recover`, vmSessionSchema, {
+    method: 'POST',
+    body: {},
+  });
+}
+
+export function abandonUnverifiedSession(sessionId: string): Promise<VmSession> {
+  return requestJson(`/admin/sessions/${sessionId}/abandon-recovery`, vmSessionSchema, {
+    method: 'POST',
+    body: {},
+  });
+}
+
+export function abandonUnverifiedDryRun(workspaceId: string): Promise<RemoteSession> {
+  return requestJson(
+    `/admin/workspaces/${workspaceId}/abandon-unverified-test`,
+    remoteSessionSchema,
+    {
+      method: 'POST',
+      body: {},
+    },
+  );
+}
+
+export function migrateDryRunVersion(
+  workspaceId: string,
+  request: { requestId: string; action: 'change' | 'apply' },
+): Promise<RemoteSession> {
+  return requestJson(
+    `/admin/workspaces/${workspaceId}/migrate-emulator-version`,
+    remoteSessionSchema,
+    {
+      method: 'POST',
+      body: request,
+    },
+  );
+}
+
 export function verifyLocalCopy(request: VerifyRequest): Promise<VmVerification> {
   return requestJson('/admin/verifications', vmVerificationSchema, {
     method: 'POST',

@@ -996,18 +996,15 @@ export function DeleteMachineDialog({
   onClose: () => void;
   onStarted: (operation: VirtualBoxOperation) => void;
 }) {
-  const [typed, setTyped] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [requestId] = useState(() => crypto.randomUUID());
-  const first = useRef<HTMLInputElement>(null);
+  const first = useRef<HTMLButtonElement>(null);
   const id = useId();
-  // Exactly, including case: this is VirtualBox's name, not a catalog name.
-  const matches = typed === machine.name;
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (!matches) return;
+    if (busy) return;
     setBusy(true);
     setError(null);
     try {
@@ -1015,7 +1012,7 @@ export function DeleteMachineDialog({
         await deleteFromVirtualBox(vm, {
           agentId: machine.agentId,
           machineUuid: machine.uuid,
-          confirmMachineName: typed,
+          confirmMachineName: machine.name,
           requestId,
         }),
       );
@@ -1044,23 +1041,17 @@ export function DeleteMachineDialog({
           ? `${vm.vmName} is then no longer linked to a machine; import a version into VirtualBox to run it again.`
           : 'This machine is not the one linked to the VM, which is not changed.'}
       </p>
-      <label htmlFor={`${id}-name`} className="form-label small">
-        Type <span className="virtualbox-name">{machine.name}</span> exactly to confirm
-      </label>
-      <input
-        id={`${id}-name`}
-        ref={first}
-        className="form-control mb-3"
-        autoComplete="off"
-        value={typed}
-        onChange={(event) => setTyped(event.target.value)}
-      />
       <FormError error={error} />
       <div className="d-flex flex-wrap gap-2">
-        <button type="submit" className="btn btn-danger" disabled={busy || !matches}>
+        <button type="submit" className="btn btn-danger" disabled={busy}>
           {busy ? 'Working…' : 'Delete from VirtualBox'}
         </button>
-        <button type="button" className="btn btn-outline-secondary theme-button" onClick={onClose}>
+        <button
+          ref={first}
+          type="button"
+          className="btn btn-outline-secondary theme-button"
+          onClick={onClose}
+        >
           Cancel
         </button>
       </div>

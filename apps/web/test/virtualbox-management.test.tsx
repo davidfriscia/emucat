@@ -303,7 +303,7 @@ describe('the machine of a VirtualBox VM', () => {
     );
   });
 
-  it('deletes from VirtualBox only once the exact name is typed', async () => {
+  it('confirms VirtualBox deletion and sends the exact machine identity', async () => {
     const api = routes({
       [`POST ${MANAGEMENT_PATH}/delete`]: new Reply(
         202,
@@ -318,13 +318,8 @@ describe('the machine of a VirtualBox VM', () => {
     expect(dialog.getByRole('alert').textContent).toMatch(/cannot be undone/);
     expect(dialog.getByText(/Every version, OVA and screenshot of xenix-386 is kept/)).toBeTruthy();
     const confirm = dialog.getByRole('button', { name: 'Delete from VirtualBox' });
-    const input = dialog.getByLabelText(/exactly to confirm/);
-    // The catalog name, or the right name in the wrong case, is not enough.
-    for (const typed of ['xenix-386', 'xenix 386', 'Xenix 386 ']) {
-      fireEvent.change(input, { target: { value: typed } });
-      expect(disabled(confirm), typed).toBe(true);
-    }
-    fireEvent.change(input, { target: { value: 'Xenix 386' } });
+    expect(dialog.queryByRole('textbox')).toBeNull();
+    expect(api.callsTo('POST', `${MANAGEMENT_PATH}/delete`)).toHaveLength(0);
     fireEvent.click(confirm);
     await waitFor(() => expect(api.callsTo('POST', `${MANAGEMENT_PATH}/delete`)).toHaveLength(1));
     const body = api.callsTo('POST', `${MANAGEMENT_PATH}/delete`)[0]?.body as Record<
@@ -350,9 +345,6 @@ describe('the machine of a VirtualBox VM', () => {
     const view = await machineSection();
     fireEvent.click(view.getByRole('button', { name: 'Delete from VirtualBox…' }));
     const dialog = within(await screen.findByRole('dialog'));
-    fireEvent.change(dialog.getByLabelText(/exactly to confirm/), {
-      target: { value: 'Xenix 386' },
-    });
     fireEvent.click(dialog.getByRole('button', { name: 'Delete from VirtualBox' }));
     expect(await dialog.findByText(/not powered off/)).toBeTruthy();
   });

@@ -22,6 +22,7 @@ import type { FastifyBaseLogger } from 'fastify';
 import type { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { removalIneligible } from '../cleanup/local-removals.js';
 import { lockUsableVersion, NOT_DELETED } from '../cleanup/version-deletions.js';
+import { guardMigration } from '../workspaces/version-migration.js';
 import { ApiError } from '../errors.js';
 import { managedPackage } from '../managed-86box.js';
 import { filesystemOnly } from '../virtualbox/policy.js';
@@ -29,6 +30,7 @@ import { filesystemOnly } from '../virtualbox/policy.js';
 /** What the coordinator needs from the hub, which owns the sockets. */
 export interface RestoreLink {
   isOnline(agentId: string): boolean;
+  isDryRunMigrationCapable?(agentId: string): boolean;
   /** What the agent said it can do on this connection. `null` until it has said, or if it never will. */
   restoreCapabilities(agentId: string): RestoreSyncPayload['capabilities'] | null;
   send(agentId: string, message: Pick<ServerMessage, 'type' | 'payload'>): boolean;
@@ -46,6 +48,7 @@ interface OperationRow extends RowDataPacket {
   version_id: string;
   workspace_id: string | null;
   workspace_purpose: string | null;
+  dry_run_master_attested: number | null;
   replace_existing: number;
   replaced_version_id: string | null;
   discard_local_changes: number;
@@ -78,7 +81,7 @@ const OPERATION_QUERY = `
   SELECT op.id, op.agent_id, a.name AS agent_name, op.repository_id, r.name AS repository_name,
          u.display_name AS requested_by_display_name,
          op.emulator_type, op.vm_name, op.version_id, op.workspace_id,
-         w.purpose AS workspace_purpose, op.replace_existing, op.replaced_version_id,
+         w.purpose AS workspace_purpose, w.dry_run_master_attested, op.replace_existing, op.replaced_version_id,
          op.discard_local_changes, op.state,
          op.archive_key, op.archive_sha256, op.archive_size_bytes,
          op.expected_manifest_sha256, op.expected_uncompressed_bytes,
@@ -169,7 +172,7 @@ function isDuplicateEntry(error: unknown): boolean {
   return (error as { code?: string }).code === 'ER_DUP_ENTRY';
 }
 
-function requestFor(row: OperationRow): RestoreRequestPayload {
+function requestFor(row: OperationRow, migrationCapable = false): RestoreRequestPayload {
   return {
     operationId: row.id,
     emulatorType: filesystemOnly(row.emulator_type, 'Restoring'),
@@ -182,6 +185,7 @@ function requestFor(row: OperationRow): RestoreRequestPayload {
     manifestSha256: row.expected_manifest_sha256,
     expectedUncompressedBytes: toNumber(row.expected_uncompressed_bytes),
     ...(row.workspace_id ? { workspaceId: row.workspace_id } : {}),
+    ...(row.dry_run_master_attested && migrationCapable ? { dryRunMaster: true as const } : {}),
     ...(row.workspace_purpose === 'remote_volatile' ||
     row.workspace_purpose === 'remote_snapshot' ||
     row.workspace_purpose === 'dry_run'
@@ -435,6 +439,7 @@ export class RestoreCoordinator {
       );
       const agent = agents[0];
       if (!agent || !agent.paired_at) throw new ApiError(404, 'agent_not_found', 'Agent not found');
+      const generation = await guardMigration(connection, { emulatorType, vmName });
 
       // Scoped to the VM, so that a version of another VM cannot be named. The name that goes to the
       // agent is the one stored here, whatever capitalization the request used.
@@ -494,8 +499,10 @@ export class RestoreCoordinator {
       if (reason) throw new ApiError(409, reason, INELIGIBLE_TEXT[reason]);
       if (replace) this.checkReplacement(replace, states[0]);
 
+      let dryRunMasterAttested = false;
       if (workspace) {
         let dryRunSourcePackage: string | null = null;
+        let dryRunMaster: string | null = null;
         if (workspace.purpose === 'dry_run') {
           if (!workspace.targetPackageId || emulatorType !== '86box') {
             throw new ApiError(
@@ -517,14 +524,22 @@ export class RestoreCoordinator {
               'Dry Run requires a managed source and a different package.',
             );
           await managedPackage(connection, workspace.targetPackageId, agentId, true);
+          const [masters] = await connection.execute<RowDataPacket[]>(
+            "SELECT id FROM vm_versions WHERE emulator_type = '86box' AND vm_name = ? AND master_marker = 1 LOCK IN SHARE MODE",
+            [canonicalName],
+          );
+          dryRunMaster = (masters[0]?.id as string | undefined) ?? null;
+          dryRunMasterAttested =
+            dryRunMaster === versionId && this.link.isDryRunMigrationCapable?.(agentId) === true;
         }
         try {
           await connection.execute(
             `INSERT INTO vm_workspaces
                (id, agent_id, requested_by_user_id, request_id, emulator_type, vm_name, purpose,
                 base_version_id, source_version_id, launch_on_ready, volatile_emulator,
-                dry_run_package_id, dry_run_source_package_id, dry_run_archive_sha256)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, TRUE, ?, ?, ?, ?)`,
+                dry_run_package_id, dry_run_source_package_id, dry_run_archive_sha256,
+                dry_run_master_id, dry_run_master_attested)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, TRUE, ?, ?, ?, ?, ?, ?)`,
             [
               workspace.workspaceId,
               agentId,
@@ -539,6 +554,8 @@ export class RestoreCoordinator {
               workspace.targetPackageId ?? null,
               dryRunSourcePackage,
               workspace.purpose === 'dry_run' ? version.archive_sha256 : null,
+              dryRunMaster,
+              dryRunMasterAttested,
             ],
           );
         } catch (error) {
@@ -567,6 +584,7 @@ export class RestoreCoordinator {
         ...(workspace
           ? { workspaceId: workspace.workspaceId, workspacePurpose: workspace.purpose }
           : {}),
+        ...(dryRunMasterAttested ? { dryRunMaster: true as const } : {}),
         ...(replace
           ? {
               replace: {
@@ -582,8 +600,8 @@ export class RestoreCoordinator {
              (id, agent_id, repository_id, requested_by_user_id, emulator_type, vm_name, version_id,
               archive_key, archive_sha256, archive_size_bytes, expected_manifest_sha256,
               expected_uncompressed_bytes, workspace_id, replace_existing, replaced_version_id,
-              discard_local_changes)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+              discard_local_changes, local_restore_generation)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
             operationId,
             agentId,
@@ -601,6 +619,7 @@ export class RestoreCoordinator {
             replace !== null,
             replace?.expectedVersionId ?? null,
             replace?.discardLocalChanges ?? false,
+            generation,
           ],
         );
       } catch (error) {
@@ -769,7 +788,14 @@ export class RestoreCoordinator {
     for (const row of active) {
       if (listed.has(row.id)) continue;
       if (row.state === 'queued') {
-        this.dispatch(agentId, requestFor(row));
+        const migrationCapable = this.link.isDryRunMigrationCapable?.(agentId) === true;
+        if (row.workspace_id && row.dry_run_master_attested && !migrationCapable) {
+          await this.pool.execute(
+            'UPDATE vm_workspaces SET dry_run_master_attested = FALSE WHERE id = ?',
+            [row.workspace_id],
+          );
+        }
+        this.dispatch(agentId, requestFor(row, migrationCapable));
       } else if (row.state === 'committing') {
         // The agent has been answered. What it reported is here, and only recording it is left.
         await this.commit(row.id);
@@ -962,7 +988,7 @@ export class RestoreCoordinator {
   private async commitIn(connection: PoolConnection, operationId: string): Promise<string | null> {
     const [rows] = await connection.execute<RowDataPacket[]>(
       `SELECT agent_id, emulator_type, vm_name, version_id, workspace_id, state, manifest_sha256,
-              local_directory, cancel_requested_at
+              local_directory, cancel_requested_at, local_restore_generation
        FROM restore_operations WHERE id = ? FOR UPDATE`,
       [operationId],
     );
@@ -982,18 +1008,47 @@ export class RestoreCoordinator {
          WHERE id = ? AND state IN ('preparing', 'failed')`,
         [row.local_directory, workspaceId],
       );
-    } else
+    } else {
+      const [vms] = await connection.execute<RowDataPacket[]>(
+        `SELECT local_restore_generation FROM virtual_machines
+         WHERE emulator_type = ? AND vm_name = ? FOR UPDATE`,
+        [row.emulator_type, row.vm_name],
+      );
+      if (vms[0]?.local_restore_generation !== row.local_restore_generation) {
+        await connection.execute(
+          `UPDATE agent_vm_state SET execution_state = 'unknown', content_status = 'unverified',
+             local_restore_generation = ?
+           WHERE agent_id = ? AND emulator_type = ? AND vm_name = ?`,
+          [row.local_restore_generation, row.agent_id, row.emulator_type, row.vm_name],
+        );
+        await connection.execute(
+          `UPDATE restore_operations SET state = 'partial_success', error_code = 'local_copy_stale',
+             error_message = 'The VM migrated while this restore was unresolved. Sync the local copy explicitly.',
+             finished_at = UTC_TIMESTAMP(3) WHERE id = ?`,
+          [operationId],
+        );
+        return null;
+      }
       await connection.execute(
         `INSERT INTO agent_vm_state
          (agent_id, emulator_type, vm_name, local_source_version_id, execution_state,
-          content_status, last_verified_at, last_verified_sha256)
-       VALUES (?, ?, ?, ?, 'idle', 'verified', UTC_TIMESTAMP(3), ?)
+          content_status, last_verified_at, last_verified_sha256, local_restore_generation)
+       VALUES (?, ?, ?, ?, 'idle', 'verified', UTC_TIMESTAMP(3), ?, ?)
        ON DUPLICATE KEY UPDATE local_source_version_id = VALUES(local_source_version_id),
          execution_state = 'idle', content_status = 'verified',
          last_verified_at = VALUES(last_verified_at),
-         last_verified_sha256 = VALUES(last_verified_sha256)`,
-        [row.agent_id, row.emulator_type, row.vm_name, row.version_id, row.manifest_sha256],
+         last_verified_sha256 = VALUES(last_verified_sha256),
+         local_restore_generation = VALUES(local_restore_generation)`,
+        [
+          row.agent_id,
+          row.emulator_type,
+          row.vm_name,
+          row.version_id,
+          row.manifest_sha256,
+          row.local_restore_generation,
+        ],
       );
+    }
     if (row.cancel_requested_at || isRestoreTerminal(state)) {
       await connection.execute(
         `UPDATE restore_operations

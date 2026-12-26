@@ -410,6 +410,11 @@ classDiagram
 - **Screenshots are not VM state** ([0051](decisions/0051-screenshots-are-not-vm-state.md)): they are excluded from
   archives, never block a transfer or removal, and are not restored.
 - **A clone shares nothing** operational with its source ([0052](decisions/0052-vm-clones.md)).
+  Independent clone Galleries may reference the same immutable image files
+  ([0084](decisions/0084-native-session-exit-and-clone-gallery.md)).
+- **A managed 86Box VM has one exact package binding.** Only an accounted-for Dry Run migration can
+  change it. Apply moves the master and binding atomically and requires older local copies to be
+  explicitly synced ([0085](decisions/0085-native-86box-version-migration.md)).
 - **Notes belong to the identity**: no version operation touches them; a clone starts with none.
 
 ## 5. System architecture

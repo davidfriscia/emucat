@@ -289,6 +289,7 @@ export const cloneTestedRequestPayloadSchema = z
       workspaceId: z.uuid(),
       vmName: vmNameSchema,
       versionId: z.uuid(),
+      applyMigration: z.literal(true).optional(),
     }),
   })
   .refine(
@@ -383,6 +384,7 @@ export const registrationSyncPayloadSchema = z.object({
    */
   clones: z.boolean().optional(),
   dryRunClone: z.boolean().optional(),
+  dryRunMigration: z.boolean().optional(),
 });
 export type RegistrationSyncPayload = z.infer<typeof registrationSyncPayloadSchema>;
 

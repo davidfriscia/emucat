@@ -29,6 +29,7 @@ import {
 } from '@emucat/contracts';
 import { randomUUID } from 'node:crypto';
 import { managedPackage } from '../managed-86box.js';
+import { guardMigration } from '../workspaces/version-migration.js';
 import type { FastifyBaseLogger } from 'fastify';
 import type { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { lockUsableVersion, NOT_DELETED } from '../cleanup/version-deletions.js';
@@ -75,6 +76,7 @@ interface SessionRow extends RowDataPacket {
   emulator_package_id: string | null;
   volatile_emulator: number;
   dry_run: number;
+  recovery_abandoned_at: Date | null;
   package_placement: VmSession['packagePlacement'] | null;
   package_transport: VmSession['packageTransport'] | null;
   execution_state: VmSessionState;
@@ -95,7 +97,7 @@ interface SessionRow extends RowDataPacket {
 const SESSION_QUERY = `
   SELECT s.id, s.agent_id, a.name AS agent_name, u.display_name AS requested_by_display_name,
          s.emulator_type, s.vm_name, s.source_version_id, s.workspace_id, s.mode, s.emulator_package_id,
-         s.volatile_emulator, s.dry_run, s.package_placement, s.package_transport,
+         s.volatile_emulator, s.dry_run, s.package_placement, s.package_transport, s.recovery_abandoned_at,
          s.execution_state, s.pid,
          s.process_started_at, s.started_at, s.ended_at, s.exit_code, s.stop_requested_at,
          s.force_requested_at, s.graceful_stop_available, s.error_code, s.error_message,
@@ -155,7 +157,7 @@ const PREPARATION_CODES = new Set([
   'starting_managed_vm',
 ]);
 
-function toSession(row: SessionRow, online: boolean): VmSession {
+function toSession(row: SessionRow, online: boolean, canRecover = false): VmSession {
   const error =
     row.error_code &&
     !INFORMATIONAL_CODES.has(row.error_code) &&
@@ -174,6 +176,12 @@ function toSession(row: SessionRow, online: boolean): VmSession {
     ...(row.emulator_package_id ? { emulatorPackageId: row.emulator_package_id } : {}),
     ...(row.volatile_emulator ? { emulatorExecution: 'volatile' as const } : {}),
     ...(row.dry_run ? { dryRun: true as const } : {}),
+    ...(row.recovery_abandoned_at
+      ? { recoveryAbandonedAt: row.recovery_abandoned_at.toISOString() }
+      : {}),
+    ...(canRecover && (row.volatile_emulator || row.dry_run)
+      ? { recoveryAvailable: true as const }
+      : {}),
     ...(row.package_placement ? { packagePlacement: row.package_placement } : {}),
     ...(row.package_transport ? { packageTransport: row.package_transport } : {}),
     ...(row.execution_state === 'starting' &&
@@ -414,7 +422,7 @@ export class ExecutionCoordinator {
     }
     if (vm.emulatorType === '86box') {
       const [rows] = await this.pool.execute<RowDataPacket[]>(
-        "SELECT emulator_package_id FROM virtual_machines WHERE emulator_type = '86box' AND vm_name = ?",
+        "SELECT emulator_package_id, local_restore_generation FROM virtual_machines WHERE emulator_type = '86box' AND vm_name = ?",
         [vm.vmName],
       );
       const bound = (rows[0]?.emulator_package_id as string | null | undefined) ?? null;
@@ -659,7 +667,7 @@ export class ExecutionCoordinator {
         : [[]];
     const boundId = (bindings[0]?.emulator_package_id as string | null | undefined) ?? null;
     const [agents] = await this.pool.execute<RowDataPacket[]>(
-      `SELECT a.id, a.name, s.local_source_version_id, s.execution_state, s.content_status,
+      `SELECT a.id, a.name, s.local_source_version_id, s.execution_state, s.content_status, s.local_restore_generation,
               s.last_verified_at
        FROM agents AS a
        LEFT JOIN agent_vm_state AS s ON s.agent_id = a.id AND s.emulator_type = ? AND s.vm_name = ?
@@ -692,6 +700,14 @@ export class ExecutionCoordinator {
       }
       const launch =
         packageProblem ??
+        (facts.localPresent &&
+        vm.emulatorType === '86box' &&
+        Number(agent.local_restore_generation) !== Number(bindings[0]?.local_restore_generation)
+          ? {
+              reason: 'operation_in_progress' as const,
+              problem: 'Sync this local copy before starting it after emulator migration.',
+            }
+          : null) ??
         this.launchIneligible(agentId, vm.emulatorType, facts, source, boundId !== null);
       const verify = this.verifyIneligible(agentId, vm.emulatorType, hasMaster, facts);
       const state = (agent.execution_state as string | null) ?? null;
@@ -705,7 +721,7 @@ export class ExecutionCoordinator {
          ORDER BY v.created_at DESC LIMIT 1`,
         [agentId, vm.emulatorType, vm.vmName],
       );
-      const latest = active[0] ? toSession(active[0], this.link.isOnline(agentId)) : null;
+      const latest = active[0] ? this.describeSession(active[0]) : null;
       const remoteFacts = await this.remoteFacts(agentId, vm);
       const remote = (mode: RemoteSessionMode) => {
         const refused =
@@ -833,6 +849,7 @@ export class ExecutionCoordinator {
       );
       const agent = agents[0];
       if (!agent || !agent.paired_at) throw new ApiError(404, 'agent_not_found', 'Agent not found');
+      const generation = await guardMigration(connection, { emulatorType, vmName });
       const [vms] = await connection.execute<RowDataPacket[]>(
         "SELECT vm_name, emulator_package_id FROM virtual_machines WHERE execution_model = 'native' AND emulator_type = ? AND vm_name = ? FOR UPDATE",
         [emulatorType, vmName],
@@ -848,7 +865,8 @@ export class ExecutionCoordinator {
       if (workspaceId) {
         // A working copy has its own directory: what matters is that it is ready, not the local copy.
         const [workspaces] = await connection.execute<RowDataPacket[]>(
-          `SELECT state, purpose, base_version_id, source_version_id, volatile_emulator, dry_run_package_id FROM vm_workspaces
+          `SELECT state, purpose, base_version_id, source_version_id, volatile_emulator,
+                  dry_run_package_id, dry_run_source_package_id FROM vm_workspaces
            WHERE id = ? AND agent_id = ? AND emulator_type = ? AND vm_name = ? FOR UPDATE`,
           [workspaceId, agentId, emulatorType, canonicalName],
         );
@@ -878,6 +896,13 @@ export class ExecutionCoordinator {
           );
         }
         if (dryRun) {
+          if (binding !== workspace.dry_run_source_package_id) {
+            throw new ApiError(
+              409,
+              'dry_run_source_changed',
+              'The original emulator package has changed.',
+            );
+          }
           packageId = String(workspace.dry_run_package_id);
           this.requireDryRun(agentId, binding, packageId);
         }
@@ -911,10 +936,17 @@ export class ExecutionCoordinator {
         ) as string;
       } else {
         const [states] = await connection.execute<RowDataPacket[]>(
-          `SELECT local_source_version_id FROM agent_vm_state
+          `SELECT local_source_version_id, local_restore_generation FROM agent_vm_state
            WHERE agent_id = ? AND emulator_type = ? AND vm_name = ?`,
           [agentId, emulatorType, canonicalName],
         );
+        if (states[0] && Number(states[0].local_restore_generation) !== generation) {
+          throw new ApiError(
+            409,
+            'local_copy_stale',
+            'Sync this local copy before starting it after emulator migration.',
+          );
+        }
         versionId = (states[0]?.local_source_version_id as string | null | undefined) ?? null;
       }
       try {
@@ -1026,8 +1058,8 @@ export class ExecutionCoordinator {
   }
 
   /**
-   * A graceful stop asks the emulator to close; a forced one ends it, and needs the VM's name typed
-   * again. Neither is queued for an agent that is away: a stop arriving later could surprise someone.
+   * A graceful stop asks the emulator to close; a forced one ends it after confirmation.
+   * Neither is queued for an agent that is away: a stop arriving later could surprise someone.
    */
   async stop(
     sessionId: string,
@@ -1054,7 +1086,7 @@ export class ExecutionCoordinator {
       throw new ApiError(
         400,
         'confirmation_mismatch',
-        'Type the VM’s name to confirm a forced stop.',
+        'The VM identity for this forced stop no longer matches. Refresh and review the session.',
       );
     }
     if (!this.link.isOnline(session.agentId)) {
@@ -1096,11 +1128,53 @@ export class ExecutionCoordinator {
     return this.requireSession(sessionId);
   }
 
-  /**
-   * An administrator says that a session the agent cannot account for is over. Only `unknown` and
-   * never-started sessions can be dismissed, and only with the VM's name typed again, since this is
-   * what lets destructive work on the VM go ahead.
-   */
+  async recover(sessionId: string): Promise<VmSession> {
+    const session = await this.requireSession(sessionId);
+    if (!session.emulatorExecution && !session.dryRun) {
+      throw new ApiError(409, 'session_not_recoverable', 'This session does not require recovery.');
+    }
+    if (session.state !== 'unknown') return session;
+    if (!session.agentOnline) throw new ApiError(409, 'agent_offline', 'This agent is offline.');
+    if (!session.recoveryAvailable) {
+      throw new ApiError(
+        409,
+        'agent_cannot_recover',
+        'Reconnect an Agent that supports session recovery.',
+      );
+    }
+    if (!this.link.send(session.agentId, { type: 'server.vm_recover', payload: { sessionId } })) {
+      throw new ApiError(409, 'agent_offline', 'This agent is offline.');
+    }
+    return session;
+  }
+
+  async abandonUnverified(sessionId: string): Promise<VmSession> {
+    const session = await this.requireSession(sessionId);
+    if (session.recoveryAbandonedAt) return session;
+    const [result] = await this.pool.execute<import('mysql2/promise').ResultSetHeader>(
+      `UPDATE vm_sessions s LEFT JOIN vm_workspaces w ON w.id = s.workspace_id
+       SET s.recovery_abandoned_at = COALESCE(s.recovery_abandoned_at, UTC_TIMESTAMP(3)),
+           w.abandoned_at = COALESCE(w.abandoned_at, UTC_TIMESTAMP(3))
+       WHERE s.id = ? AND s.volatile_emulator AND NOT s.dry_run AND s.execution_state = 'unknown'
+         AND (s.workspace_id IS NULL OR (
+           w.session_id = s.id AND w.purpose IN ('remote_volatile', 'remote_snapshot')
+           AND w.state IN ('running', 'held') AND w.snapshot_operation_id IS NULL
+         ))`,
+      [sessionId],
+    );
+    const abandoned = await this.requireSession(sessionId);
+    if (!result.affectedRows && !abandoned.recoveryAbandonedAt) {
+      throw new ApiError(
+        409,
+        'session_not_abandonable',
+        'This managed session no longer has an unverified execution.',
+      );
+    }
+    this.notifyWorkspace(abandoned.workspaceId);
+    return abandoned;
+  }
+
+  /** An administrator confirms the end of an unknown or never-started legacy session. */
   async dismiss(sessionId: string, confirmVmName: string): Promise<VmSession> {
     const session = await this.requireSession(sessionId);
     if (session.emulatorExecution === 'volatile' || session.dryRun) {
@@ -1118,7 +1192,11 @@ export class ExecutionCoordinator {
       );
     }
     if (vmNameKey(confirmVmName) !== vmNameKey(session.vmName)) {
-      throw new ApiError(400, 'confirmation_mismatch', 'Type the VM’s name to confirm.');
+      throw new ApiError(
+        400,
+        'confirmation_mismatch',
+        'The VM identity does not match this session.',
+      );
     }
     await this.pool.execute(
       `UPDATE vm_sessions
@@ -1131,7 +1209,7 @@ export class ExecutionCoordinator {
     if (session.emulatorType !== 'virtualbox') {
       this.link.send(session.agentId, { type: 'server.vm_execution_ack', payload: { sessionId } });
     }
-    // Typing the name here is the confirmation a held remote session would otherwise ask for.
+    // Explicit confirmation here replaces the one a held remote session would otherwise ask for.
     this.notifyWorkspace(session.workspaceId, true);
     return this.requireSession(sessionId);
   }
@@ -1140,9 +1218,16 @@ export class ExecutionCoordinator {
     const [rows] = await this.pool.execute<SessionRow[]>(`${SESSION_QUERY} WHERE s.id = ?`, [
       sessionId,
     ]);
-    return rows[0] ? toSession(rows[0], this.link.isOnline(rows[0].agent_id)) : null;
+    return rows[0] ? this.describeSession(rows[0]) : null;
   }
 
+  private describeSession(row: SessionRow): VmSession {
+    return toSession(
+      row,
+      this.link.isOnline(row.agent_id),
+      this.link.executionCapabilities(row.agent_id)?.sessionRecovery === true,
+    );
+  }
   private async requireSession(sessionId: string): Promise<VmSession> {
     const session = await this.getSession(sessionId);
     if (!session) throw new ApiError(404, 'session_not_found', 'Session not found');
@@ -1175,7 +1260,7 @@ export class ExecutionCoordinator {
       `${SESSION_QUERY} ${where} ORDER BY s.created_at DESC LIMIT ${limit}`,
       values,
     );
-    return rows.map((row) => toSession(row, this.link.isOnline(row.agent_id)));
+    return rows.map((row) => this.describeSession(row));
   }
 
   async verify(input: VerifyRequest, userId: string): Promise<VmVerification> {
@@ -1432,8 +1517,8 @@ export class ExecutionCoordinator {
       this.log.error({ agentId, sessionId }, 'A session status that names another VM');
       return;
     }
-    if (!isSessionActive(row.execution_state) && terminal) {
-      this.ack(agentId, sessionId);
+    if (!isSessionActive(row.execution_state) && (terminal || row.recovery_abandoned_at)) {
+      if (terminal) this.ack(agentId, sessionId);
       return;
     }
 
@@ -1445,7 +1530,8 @@ export class ExecutionCoordinator {
              started_at = COALESCE(?, started_at), ended_at = ?, exit_code = ?,
              stop_requested_at = IF(? AND stop_requested_at IS NULL, UTC_TIMESTAMP(3), stop_requested_at),
              graceful_stop_available = ?, screenshot_available = ?, error_code = ?, error_message = ?,
-             package_placement = COALESCE(?, package_placement), package_transport = COALESCE(?, package_transport)
+             package_placement = COALESCE(?, package_placement), package_transport = COALESCE(?, package_transport),
+             updated_at = UTC_TIMESTAMP(3)
          WHERE id = ? AND agent_id = ?`,
         [
           payload.state,

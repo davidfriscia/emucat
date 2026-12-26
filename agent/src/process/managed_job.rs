@@ -1,10 +1,14 @@
 use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
-use std::io;
+use std::io::{self, Read, Write};
 use std::mem::{size_of, size_of_val};
 use std::os::windows::ffi::OsStrExt;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+use std::os::windows::process::CommandExt;
+use std::path::Path;
+use std::process::{Command, Stdio};
 use std::ptr::{null, null_mut};
+use std::time::Duration;
 
 use uuid::Uuid;
 use windows_sys::Win32::Foundation::{
@@ -59,6 +63,69 @@ impl Job {
     pub(super) const fn handle(&self) -> HANDLE {
         self.0
     }
+
+    pub(super) fn watch(state: &Path, id: Uuid, session: Uuid) -> io::Result<()> {
+        crate::emulator_package::checked_directory(&state.join("executions"))
+            .map_err(io::Error::other)?;
+        let job = Job::reopen(id)?.ok_or(io::ErrorKind::NotFound)?;
+        // The parent starts the witness only after the initial process is assigned to this Job.
+        if job.is_empty()? {
+            return Err(io::Error::other("Cannot witness an empty launch Job"));
+        }
+        io::stdout().write_all(b"1")?;
+        io::stdout().flush()?;
+        while !job.is_empty()? {
+            std::thread::sleep(Duration::from_millis(200));
+        }
+        let path = super::managed_job_receipt(state, id);
+        let journal = state.join("executions").join(format!("{session}.journal"));
+        // Keep the Job queryable while the receipt cannot be persisted.
+        for _ in 0..60 {
+            if matches!(journal.try_exists(), Ok(false)) {
+                return Ok(());
+            }
+            if Self::write_exit_receipt(&path, id).is_ok() {
+                if matches!(journal.try_exists(), Ok(false)) {
+                    let _ = std::fs::remove_file(&path);
+                }
+                return Ok(());
+            }
+            std::thread::sleep(Duration::from_secs(1));
+        }
+        Err(io::Error::other(
+            "Cannot persist the managed Job exit receipt",
+        ))
+    }
+
+    fn start_witness(state: &Path, id: Uuid, session: Uuid) -> io::Result<()> {
+        let mut child = Command::new(std::env::current_exe()?)
+            .arg("__watch-managed-job")
+            .arg(state)
+            .arg(id.to_string())
+            .arg(session.to_string())
+            .creation_flags(CREATE_NO_WINDOW)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()?;
+        let mut pipe = child
+            .stdout
+            .take()
+            .ok_or_else(|| io::Error::other("Missing Job witness pipe"))?;
+        let (send, receive) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let mut ready = [0];
+            let _ = send.send(pipe.read_exact(&mut ready).map(|()| ready == *b"1"));
+        });
+        if matches!(receive.recv_timeout(Duration::from_secs(5)), Ok(Ok(true))) {
+            return Ok(());
+        }
+        let _ = child.kill();
+        let _ = child.wait();
+        Err(io::Error::other(
+            "The managed Job exit witness did not start",
+        ))
+    }
     fn new(id: Uuid) -> io::Result<Self> {
         let name = name(id);
         let handle = unsafe { CreateJobObjectW(null(), name.as_ptr()) };
@@ -83,6 +150,15 @@ impl Job {
             )
         })?;
         Ok(job)
+    }
+
+    fn write_exit_receipt(path: &Path, id: Uuid) -> io::Result<()> {
+        let staged = path.with_extension("job-exited.tmp");
+        let mut file = std::fs::File::create(&staged)?;
+        file.write_all(id.to_string().as_bytes())?;
+        file.sync_all()?;
+        drop(file);
+        std::fs::rename(staged, path)
     }
 
     pub(super) fn reopen(id: Uuid) -> io::Result<Option<Self>> {
@@ -229,6 +305,7 @@ pub(super) fn spawn<T>(
     id: Uuid,
     system_path: &OsStr,
     removed_environment: &[&str],
+    witness: Option<(&Path, Uuid)>,
     initialize: impl FnOnce(HANDLE, u32) -> io::Result<T>,
 ) -> io::Result<(T, Job)> {
     if request.qmp_stdio {
@@ -292,6 +369,9 @@ pub(super) fn spawn<T>(
         )
     })
     .and_then(|()| {
+        if let Some((state, session)) = witness {
+            Job::start_witness(state, id, session)?;
+        }
         if unsafe { ResumeThread(thread.as_raw_handle()) } == u32::MAX {
             return Err(io::Error::last_os_error());
         }

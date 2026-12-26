@@ -8,6 +8,7 @@ import {
   type CreateWorkspaceRequest,
   type CreateDryRunRequest,
   type CloneDryRunOriginalRequest,
+  type MigrateDryRunRequest,
   type RegistrationOperation,
   type RemoteSession,
   type RemoteSessionMode,
@@ -27,6 +28,7 @@ import { filesystemOnly } from '../virtualbox/policy.js';
 import type { ExecutionCoordinator } from '../execution/coordinator.js';
 import type { RegistrationCoordinator } from '../registration/coordinator.js';
 import type { RestoreCoordinator } from '../restore/coordinator.js';
+import { reserveMigration, type MigrationAction } from './version-migration.js';
 
 export interface WorkspaceLink {
   isOnline(agentId: string): boolean;
@@ -101,11 +103,19 @@ interface WorkspaceRow extends RowDataPacket {
   launch_on_ready: number;
   volatile_emulator: number;
   dry_run_package_id: string | null;
+  source_package_version: string | null;
+  source_package_variant: string | null;
+  target_package_version: string | null;
+  target_package_variant: string | null;
   dry_run_source_package_id: string | null;
   dry_run_archive_sha256: string | null;
   dry_run_completion_id: string | null;
   dry_run_clone_name: string | null;
   dry_run_clone_tested: number;
+  dry_run_master_id: string | null;
+  dry_run_master_attested: number;
+  dry_run_migration: MigrationAction | null;
+  dry_run_migration_committed_at: Date | null;
   restore_operation_id: string | null;
   local_directory: string | null;
   error_code: string | null;
@@ -124,6 +134,9 @@ const WORKSPACE_QUERY = `
          w.abandoned_at, w.may_have_changes, w.launch_on_ready, w.volatile_emulator,
          w.dry_run_package_id, w.dry_run_source_package_id, w.dry_run_archive_sha256, w.dry_run_completion_id, w.dry_run_clone_name,
          w.dry_run_clone_tested,
+         w.dry_run_master_id, w.dry_run_master_attested, w.dry_run_migration, w.dry_run_migration_committed_at,
+         original.emulator_version AS source_package_version, original.variant AS source_package_variant,
+         target.emulator_version AS target_package_version, target.variant AS target_package_variant,
          w.local_directory, w.error_code,
          w.error_message, w.created_at, w.updated_at, w.finished_at,
          (SELECT op.id FROM restore_operations AS op WHERE op.workspace_id = w.id
@@ -133,6 +146,8 @@ const WORKSPACE_QUERY = `
              AND reg.state IN ('cleaning_local', 'succeeded', 'partial_success')) AS snapshot_version_id
   FROM vm_workspaces AS w
   JOIN agents AS a ON a.id = w.agent_id
+  LEFT JOIN emulator_packages AS original ON original.package_id = w.dry_run_source_package_id
+  LEFT JOIN emulator_packages AS target ON target.package_id = w.dry_run_package_id
   LEFT JOIN users AS u ON u.id = w.requested_by_user_id`;
 
 function toWorkspace(row: WorkspaceRow, online: boolean): VmWorkspace {
@@ -290,8 +305,30 @@ export class WorkspaceCoordinator {
               ...(row.dry_run_source_package_id
                 ? { sourcePackageId: row.dry_run_source_package_id }
                 : {}),
+              ...(row.source_package_version
+                ? { sourcePackageVersion: row.source_package_version }
+                : {}),
+              ...(row.source_package_variant
+                ? { sourcePackageVariant: row.source_package_variant }
+                : {}),
+              ...(row.target_package_version
+                ? { targetPackageVersion: row.target_package_version }
+                : {}),
+              ...(row.target_package_variant
+                ? { targetPackageVariant: row.target_package_variant }
+                : {}),
               archiveSha256: row.dry_run_archive_sha256,
               ...(row.dry_run_clone_name ? { cloneName: row.dry_run_clone_name } : {}),
+              migrationAvailable:
+                Boolean(row.dry_run_master_id) && this.registrations.canMigrate(row.agent_id),
+              applyAvailable: Boolean(row.dry_run_master_attested),
+              ...(row.dry_run_migration && row.dry_run_completion_id
+                ? {
+                    migration: row.dry_run_migration,
+                    migrationRequestId: row.dry_run_completion_id,
+                  }
+                : {}),
+              ...(row.dry_run_migration_committed_at ? { migrated: true as const } : {}),
             },
           }
         : {}),
@@ -427,7 +464,8 @@ export class WorkspaceCoordinator {
     try {
       await connection.beginTransaction();
       const [rows] = await connection.execute<RowDataPacket[]>(
-        `SELECT w.purpose, w.state, w.dry_run_completion_id, w.dry_run_clone_name, w.dry_run_clone_tested,
+        `SELECT w.purpose, w.state, w.abandoned_at, w.dry_run_migration,
+                w.dry_run_completion_id, w.dry_run_clone_name, w.dry_run_clone_tested,
                 w.requested_by_user_id, w.session_id, s.execution_state
          FROM vm_workspaces w LEFT JOIN vm_sessions s ON s.id = w.session_id
          WHERE w.id = ? FOR UPDATE`,
@@ -436,6 +474,20 @@ export class WorkspaceCoordinator {
       const row = rows[0];
       if (!row || row.purpose !== 'dry_run') {
         throw new ApiError(404, 'dry_run_unavailable', 'Dry Run not found.');
+      }
+      if (row.abandoned_at) {
+        throw new ApiError(
+          409,
+          'dry_run_abandoned',
+          'This Dry Run was abandoned and cannot be published.',
+        );
+      }
+      if (row.dry_run_migration) {
+        throw new ApiError(
+          409,
+          'dry_run_completion_in_progress',
+          'This Dry Run already has a migration request.',
+        );
       }
       if (row.dry_run_completion_id === input.requestId) {
         if (row.dry_run_clone_name !== input.vmName || Boolean(row.dry_run_clone_tested) !== tested)
@@ -472,6 +524,46 @@ export class WorkspaceCoordinator {
     }
     this.kick(workspaceId);
     return this.require(workspaceId);
+  }
+
+  async migrateDryRunWorkspace(
+    workspaceId: string,
+    input: MigrateDryRunRequest,
+    userId: string,
+  ): Promise<RemoteSession> {
+    const queued = await reserveMigration(
+      this.pool,
+      workspaceId,
+      input.requestId,
+      input.action,
+      userId,
+      (agentId) => this.registrations.canMigrate(agentId) && this.execution.dryRunCapable(agentId),
+    );
+    if (queued) await this.registrations.dispatchTestedClone(queued.operationId, queued.agentId);
+    this.kick(workspaceId);
+    return this.require(workspaceId);
+  }
+
+  /** Irreversibly fence publication, without lifting the execution or workspace reservation. */
+  async abandonUnverifiedDryRun(workspaceId: string): Promise<RemoteSession> {
+    const [result] = await this.pool.execute<ResultSetHeader>(
+      `UPDATE vm_workspaces w JOIN vm_sessions s ON s.id = w.session_id
+       SET w.abandoned_at = COALESCE(w.abandoned_at, UTC_TIMESTAMP(3)),
+           s.recovery_abandoned_at = COALESCE(s.recovery_abandoned_at, UTC_TIMESTAMP(3))
+       WHERE w.id = ? AND w.purpose = 'dry_run' AND w.state IN ('running', 'held')
+         AND w.dry_run_completion_id IS NULL AND s.execution_state = 'unknown'`,
+      [workspaceId],
+    );
+    const row = await this.requireRow(workspaceId);
+    if (result.affectedRows === 0 && !(row.purpose === 'dry_run' && row.abandoned_at)) {
+      throw new ApiError(
+        409,
+        'dry_run_cannot_abandon',
+        'This Dry Run no longer has an unverified execution without a completion request.',
+      );
+    }
+    this.kick(workspaceId);
+    return this.describe(row);
   }
 
   private async sameRequest(
@@ -583,7 +675,11 @@ export class WorkspaceCoordinator {
       );
     }
     if (vmNameKey(confirmVmName) !== vmNameKey(row.vm_name)) {
-      throw new ApiError(400, 'confirmation_mismatch', 'Type the VM’s name to confirm.');
+      throw new ApiError(
+        400,
+        'confirmation_mismatch',
+        'The VM identity does not match this session.',
+      );
     }
     const session = row.session_id ? await this.execution.getSession(row.session_id) : null;
     if (session && isSessionActive(session.state)) {
@@ -613,10 +709,9 @@ export class WorkspaceCoordinator {
   }
 
   /**
-   * Asks the agent to remove a working copy. For a Milestone 7 one, as before: unpreserved changes need
-   * the VM's name typed. For a remote session, this is how an administrator abandons a snapshot that could
-   * not be published, or gives up a held one, and the name is always typed. Refused while anything runs or
-   * works on the VM there; the agent checks again. An agent that is away is asked when it returns.
+   * Asks the agent to remove a working copy. A confirmation includes the affected VM identity.
+   * Refused while anything runs or works on the VM there; the agent checks again.
+   * An agent that is away is asked when it returns.
    */
   async discard(workspaceId: string, confirmVmName: string | undefined): Promise<RemoteSession> {
     const before = await this.requireRow(workspaceId);
@@ -666,15 +761,15 @@ export class WorkspaceCoordinator {
           400,
           'confirmation_required',
           state === 'publish_failed'
-            ? 'This snapshot was never published, and abandoning it loses this session’s changes. Type the VM’s name to abandon it.'
-            : 'Type the VM’s name to confirm that its emulator no longer runs, and to remove this session’s files.',
+            ? 'Confirm abandoning this unpublished snapshot. The session’s changes will be lost.'
+            : 'Confirm that the emulator no longer runs before removing this session’s files.',
         );
       }
       if (!automatic && row.may_have_changes && !named) {
         throw new ApiError(
           400,
           'confirmation_required',
-          'This working copy may hold changes that are not in any snapshot. Type the VM’s name to discard them.',
+          'Confirm discarding this working copy. It may hold changes that are not in any snapshot.',
         );
       }
       // Unknown sessions count: an emulator that may be running must not lose its files.
@@ -862,6 +957,9 @@ export class WorkspaceCoordinator {
     if (outcome === 'active') {
       // The agent reported the session again: whatever was decided, it may be running.
       return row.state === 'held' ? this.move(row, 'held', 'running') : false;
+    }
+    if (row.abandoned_at && (outcome === 'ended' || outcome === 'never_started')) {
+      return this.move(row, row.state, 'discarding');
     }
     if (row.purpose === 'dry_run') {
       return row.state === 'held'

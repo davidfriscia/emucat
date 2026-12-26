@@ -2,22 +2,14 @@ import { useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useModalDialog } from './Gallery';
 import { FormError } from './States';
 
-/** Whether what was typed is the VM's name. Names are compared as the server compares them. */
-export function nameMatches(typed: string, vmName: string): boolean {
-  return typed.trim().toLowerCase() === vmName.toLowerCase();
-}
-
 /**
- * A small confirmation, so that every consequential action is a deliberate one. With `confirmName`, that
- * name has to be typed first. Focus goes in when it opens and Escape closes it; the opener puts the focus
- * back, because only the opener knows where it was.
+ * A single click confirms a consequential action. Focus starts on Cancel for destructive actions.
  */
 export function ConfirmDialog({
   title,
   children,
   action,
   danger = false,
-  confirmName,
   cancelLabel = 'Cancel',
   onConfirm,
   onClose,
@@ -26,26 +18,23 @@ export function ConfirmDialog({
   children: ReactNode;
   action: string;
   danger?: boolean;
-  confirmName?: string | undefined;
   cancelLabel?: string;
-  onConfirm: (typed: string | undefined) => Promise<void>;
+  onConfirm: () => Promise<void>;
   onClose: () => void;
 }) {
   const dialog = useRef<HTMLDivElement>(null);
-  const first = useRef<HTMLInputElement & HTMLButtonElement>(null);
-  const [typed, setTyped] = useState('');
+  const first = useRef<HTMLButtonElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   useModalDialog(dialog, first, onClose);
-  const matches = confirmName === undefined || nameMatches(typed, confirmName);
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (!matches) return;
+    if (busy) return;
     setBusy(true);
     setError(null);
     try {
-      await onConfirm(confirmName === undefined ? undefined : typed.trim());
+      await onConfirm();
     } catch (failure) {
       setError(failure);
       setBusy(false);
@@ -67,32 +56,18 @@ export function ConfirmDialog({
           </h2>
           <div className="small mb-3">{children}</div>
           <FormError error={error} />
-          {confirmName !== undefined ? (
-            <>
-              <label htmlFor="confirm-vm-name" className="form-label">
-                Type <span className="vm-identity">{confirmName}</span> to confirm
-              </label>
-              <input
-                id="confirm-vm-name"
-                ref={first}
-                className="form-control mb-3"
-                autoComplete="off"
-                value={typed}
-                onChange={(event) => setTyped(event.target.value)}
-              />
-            </>
-          ) : null}
           <div className="d-flex flex-wrap gap-2">
             <button
               type="submit"
-              ref={confirmName === undefined ? first : undefined}
+              ref={danger ? undefined : first}
               className={`btn ${danger ? 'btn-danger' : 'btn-primary'}`}
-              disabled={busy || !matches}
+              disabled={busy}
             >
               {busy ? 'Working…' : action}
             </button>
             <button
               type="button"
+              ref={danger ? first : undefined}
               className="btn btn-outline-secondary theme-button"
               onClick={onClose}
             >
@@ -105,10 +80,9 @@ export function ConfirmDialog({
   );
 }
 
-/** The typed confirmation that destructive actions need, with the warning in a danger alert. */
-export function ConfirmByName({
+/** A destructive action with its consequences in a danger alert. */
+export function ConfirmDestructive({
   title,
-  vmName,
   explanation,
   action,
   cancelLabel = 'Cancel',
@@ -116,11 +90,10 @@ export function ConfirmByName({
   onClose,
 }: {
   title: string;
-  vmName: string;
   explanation: string;
   action: string;
   cancelLabel?: string;
-  onConfirm: (typed: string) => Promise<void>;
+  onConfirm: () => Promise<void>;
   onClose: () => void;
 }) {
   return (
@@ -128,10 +101,9 @@ export function ConfirmByName({
       title={title}
       action={action}
       danger
-      confirmName={vmName}
       cancelLabel={cancelLabel}
       onClose={onClose}
-      onConfirm={(typed) => onConfirm(typed ?? '')}
+      onConfirm={onConfirm}
     >
       <div className="alert alert-danger small mb-0" role="alert">
         {explanation}

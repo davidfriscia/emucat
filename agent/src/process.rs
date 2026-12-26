@@ -70,9 +70,35 @@ pub struct SpawnRequest {
 }
 
 pub use crate::qmp::QmpChannel;
+#[cfg(all(test, windows))]
+use platform::spawn_managed_job;
 pub(crate) use platform::{
-    ManagedJob, managed_boot_marker, managed_uptime, reopen_managed_job, spawn_managed_job,
+    ManagedJob, managed_boot_marker, managed_uptime, reopen_managed_job,
+    spawn_managed_job_with_witness,
 };
+
+/// Internal worker, launched by the Agent with an existing private state directory and Job ID.
+pub fn watch_managed_job(
+    state: &Path,
+    job_id: uuid::Uuid,
+    session_id: uuid::Uuid,
+) -> io::Result<()> {
+    #[cfg(windows)]
+    {
+        managed_job::Job::watch(state, job_id, session_id)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (state, job_id, session_id);
+        Err(io::ErrorKind::Unsupported.into())
+    }
+}
+
+pub(crate) fn managed_job_receipt(state: &Path, job_id: uuid::Uuid) -> PathBuf {
+    state
+        .join("executions")
+        .join(format!("{job_id}.job-exited"))
+}
 pub use platform::{
     ProcessHandle, close_windows, managed_window_ready, reattach, spawn, spawn_managed,
 };
@@ -279,14 +305,29 @@ mod platform {
         spawn_inner(request, true)
     }
 
-    pub(crate) fn spawn_managed_job(
+    #[cfg(test)]
+    pub(super) fn spawn_managed_job(
         request: &SpawnRequest,
         id: uuid::Uuid,
     ) -> Result<(ProcessHandle, Option<QmpChannel>), ProcessError> {
+        spawn_managed_job_with_witness(request, id, None)
+    }
+
+    pub(crate) fn spawn_managed_job_with_witness(
+        request: &SpawnRequest,
+        id: uuid::Uuid,
+        witness: Option<(&Path, uuid::Uuid)>,
+    ) -> Result<(ProcessHandle, Option<QmpChannel>), ProcessError> {
         let system = managed_search_path()?;
-        let (mut primary, job) =
-            super::managed_job::spawn(request, id, &system, QT_OVERRIDES, ProcessHandle::from_raw)
-                .map_err(ProcessError::Spawn)?;
+        let (mut primary, job) = super::managed_job::spawn(
+            request,
+            id,
+            &system,
+            QT_OVERRIDES,
+            witness,
+            ProcessHandle::from_raw,
+        )
+        .map_err(ProcessError::Spawn)?;
         primary.job = Some(job);
         Ok((primary, None))
     }
@@ -784,9 +825,10 @@ mod platform {
     ) -> Result<(ProcessHandle, Option<QmpChannel>), ProcessError> {
         spawn(request)
     }
-    pub(crate) fn spawn_managed_job(
+    pub(crate) fn spawn_managed_job_with_witness(
         _request: &SpawnRequest,
         _id: uuid::Uuid,
+        _witness: Option<(&std::path::Path, uuid::Uuid)>,
     ) -> Result<(ProcessHandle, Option<QmpChannel>), ProcessError> {
         Err(ProcessError::Unsupported)
     }

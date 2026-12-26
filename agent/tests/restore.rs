@@ -1255,6 +1255,7 @@ impl Harness {
             expected_uncompressed_bytes: Some(self.manifest.total_uncompressed_bytes),
             workspace_id: None,
             workspace_purpose: None,
+            dry_run_master: None,
             replace: None,
         }
     }

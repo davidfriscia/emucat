@@ -331,7 +331,6 @@ export function LocalRemasterDialog({
   const [acknowledgedFor, setAcknowledgedFor] = useState<string | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
-  const [typed, setTyped] = useState('');
   const { emulatorType, vmName } = vm;
   const preview = loaded?.agentId === agentId ? loaded.preview : null;
   const loadError = failed?.agentId === agentId ? failed.error : null;
@@ -351,10 +350,7 @@ export function LocalRemasterDialog({
   }, [emulatorType, vmName, agentId]);
 
   const conflicts = (preview?.lineageConflicts.length ?? 0) > 0;
-  // The exact name, as the server compares it: this replaces everything.
-  const named = typed === vmName;
-  const ready =
-    preview !== null && preview.refusal === null && (!conflicts || acknowledged) && named;
+  const ready = preview !== null && preview.refusal === null && (!conflicts || acknowledged);
 
   const submit = async () => {
     if (!preview || !ready) return;
@@ -365,7 +361,7 @@ export function LocalRemasterDialog({
         agentId,
         requestId,
         expectedRevision: preview.revision,
-        confirmVmName: typed,
+        confirmVmName: preview.vmName,
         ...(conflicts ? { acknowledgeLineageConflicts: true } : {}),
       });
       onStarted(operation);
@@ -419,16 +415,6 @@ export function LocalRemasterDialog({
       ) : loadError ? null : (
         <p role="status">Checking the local copy and the version history…</p>
       )}
-      <label htmlFor="local-remaster-name" className="form-label">
-        Type <span className="vm-identity">{vm.vmName}</span> to confirm
-      </label>
-      <input
-        id="local-remaster-name"
-        className="form-control mb-3"
-        autoComplete="off"
-        value={typed}
-        onChange={(event) => setTyped(event.target.value)}
-      />
       <FormError error={error} />
       <DialogButtons action="Replace the history" busy={busy} disabled={!ready} onClose={onClose} />
     </RemasterDialog>

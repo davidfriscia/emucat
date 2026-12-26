@@ -399,7 +399,7 @@ describe('a running session', () => {
     );
   });
 
-  it('forces a stop only once the VM’s name is typed', async () => {
+  it('forces a stop only after a click confirmation', async () => {
     const api = base({
       [`GET ${OPTIONS_PATH}`]: running,
       [`POST /admin/sessions/${SESSION_ID}/stop`]: session({ forceRequested: true }),
@@ -408,15 +408,13 @@ describe('a running session', () => {
     fireEvent.click(await view.findByRole('button', { name: 'Force stop…' }));
     const dialog = within(await screen.findByRole('dialog', { name: 'Force Win98 to stop' }));
     const confirm = dialog.getByRole('button', { name: 'Force stop' });
-    expect(disabled(confirm)).toBe(true);
-    fireEvent.change(dialog.getByLabelText(/to confirm/), { target: { value: 'Win95' } });
-    expect(disabled(confirm)).toBe(true);
-    fireEvent.change(dialog.getByLabelText(/to confirm/), { target: { value: 'win98' } });
+    expect(dialog.queryByRole('textbox')).toBeNull();
+    expect(api.callsTo('POST', `/admin/sessions/${SESSION_ID}/stop`)).toHaveLength(0);
     fireEvent.click(confirm);
     await waitFor(() =>
       expect(api.callsTo('POST', `/admin/sessions/${SESSION_ID}/stop`)[0]?.body).toEqual({
         force: true,
-        confirmVmName: 'win98',
+        confirmVmName: 'Win98',
       }),
     );
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
@@ -443,7 +441,6 @@ describe('a running session', () => {
     expect(view.queryByRole('button', { name: 'Stop' })).toBeNull();
     fireEvent.click(view.getByRole('button', { name: 'Dismiss…' }));
     const dialog = within(await screen.findByRole('dialog'));
-    fireEvent.change(dialog.getByLabelText(/to confirm/), { target: { value: 'Win98' } });
     fireEvent.click(dialog.getByRole('button', { name: 'Dismiss' }));
     await waitFor(() =>
       expect(api.callsTo('POST', `/admin/sessions/${SESSION_ID}/dismiss`)[0]?.body).toEqual({
@@ -545,6 +542,117 @@ describe('the catalog', () => {
 });
 
 describe('remote modes', () => {
+  it('focuses a Dry Run directly from its durable workspace link', async () => {
+    remoteBase([
+      remoteSession({
+        purpose: 'dry_run',
+        emulatorType: '86box',
+        state: 'held',
+        session: session({ state: 'exited', endedAt: PAST, dryRun: true }),
+      }),
+    ]);
+    renderAt(`${VM_PATH}#workspace-${WORKSPACE_ID}`);
+    const card = await screen.findByRole('article', { name: 'Dry Run session on Study PC' });
+    await waitFor(() => expect(document.activeElement).toBe(card));
+    expect(within(card).getByText('Stopped — Awaiting decision')).toBeTruthy();
+    fireEvent.click(within(card).getByRole('button', { name: 'Discard…' }));
+    const confirm = within(
+      await screen.findByRole('dialog', { name: 'Discard this session of Win98' }),
+    );
+    expect(confirm.queryByRole('textbox')).toBeNull();
+    expect(confirm.getByText(/permanently removed/)).toBeTruthy();
+  });
+
+  it.each([true, false])('offers Apply only for a master Dry Run (master: %s)', async (master) => {
+    const held = remoteSession({
+      purpose: 'dry_run',
+      emulatorType: '86box',
+      state: 'held',
+      dryRun: {
+        targetPackageId: 'a'.repeat(64),
+        archiveSha256: 'b'.repeat(64),
+        migrationAvailable: true,
+        applyAvailable: master,
+      },
+      session: session({ state: 'exited', endedAt: PAST, startedAt: PAST, dryRun: true }),
+    });
+    const api = remoteBase([held], {
+      [`POST /admin/workspaces/${WORKSPACE_ID}/migrate-emulator-version`]: held,
+    });
+    const view = await section();
+    expect(await view.findByRole('button', { name: 'Change Emulator Version…' })).toBeTruthy();
+    const apply = view.queryByRole('button', { name: 'Apply Tested VM & Change Version…' });
+    if (!master) {
+      expect(apply).toBeNull();
+      return;
+    }
+    expect(apply).not.toBeNull();
+    fireEvent.click(apply!);
+    const dialog = within(
+      await screen.findByRole('dialog', { name: 'Apply Tested VM & Change Version' }),
+    );
+    expect(dialog.getByText(/must be synced explicitly/)).toBeTruthy();
+    fireEvent.click(dialog.getByRole('button', { name: 'Apply Tested VM & Change Version' }));
+    await waitFor(() =>
+      expect(
+        api.callsTo('POST', `/admin/workspaces/${WORKSPACE_ID}/migrate-emulator-version`)[0]?.body,
+      ).toMatchObject({ action: 'apply', requestId: expect.any(String) }),
+    );
+  });
+
+  it('requests verification for an unknown Dry Run without sending a stop', async () => {
+    const unknown = session({
+      emulatorType: '86box',
+      state: 'unknown',
+      dryRun: true,
+      recoveryAvailable: true,
+    });
+    const api = remoteBase(
+      [
+        remoteSession({
+          purpose: 'dry_run',
+          emulatorType: '86box',
+          state: 'held',
+          session: unknown,
+        }),
+      ],
+      { [`POST /admin/sessions/${SESSION_ID}/recover`]: unknown },
+    );
+    const view = await section();
+    fireEvent.click(await view.findByRole('button', { name: 'Recover Session' }));
+    expect(await view.findByText(/Verification requested/)).toBeTruthy();
+    expect(api.callsTo('POST', `/admin/sessions/${SESSION_ID}/recover`)[0]?.body).toEqual({});
+    expect(api.callsTo('POST', `/admin/sessions/${SESSION_ID}/stop`)).toHaveLength(0);
+  });
+
+  it('abandons an unknown Dry Run without requesting working copy removal', async () => {
+    const test = remoteSession({
+      purpose: 'dry_run',
+      emulatorType: '86box',
+      state: 'held',
+      session: session({ emulatorType: '86box', state: 'unknown', dryRun: true }),
+    });
+    const api = remoteBase([test], {
+      [`POST /admin/workspaces/${WORKSPACE_ID}/abandon-unverified-test`]: {
+        ...test,
+        abandonedAt: PAST,
+      },
+    });
+    const view = await section();
+    fireEvent.click(await view.findByRole('button', { name: 'Abandon Dry Run…' }));
+    const dialog = within(
+      await screen.findByRole('dialog', { name: 'Abandon this Dry Run of Win98' }),
+    );
+    expect(dialog.getByText(/retains its files/)).toBeTruthy();
+    fireEvent.click(dialog.getByRole('button', { name: 'Abandon Dry Run' }));
+    await waitFor(() =>
+      expect(
+        api.callsTo('POST', `/admin/workspaces/${WORKSPACE_ID}/abandon-unverified-test`),
+      ).toHaveLength(1),
+    );
+    expect(api.callsTo('POST', `/admin/workspaces/${WORKSPACE_ID}/discard`)).toHaveLength(0);
+  });
+
   it('chooses a version, says per agent why a mode cannot start, and needs no local copy', async () => {
     base({
       [`GET ${OPTIONS_PATH}`]: {
@@ -696,8 +804,7 @@ describe('remote modes', () => {
     );
     expect(dialog.getByText(/lost for good/)).toBeTruthy();
     const confirm = dialog.getByRole('button', { name: 'Abandon snapshot' });
-    expect(disabled(confirm)).toBe(true);
-    fireEvent.change(dialog.getByLabelText(/to confirm/), { target: { value: 'Win98' } });
+    expect(dialog.queryByRole('textbox')).toBeNull();
     fireEvent.click(confirm);
     await waitFor(() =>
       expect(api.callsTo('POST', `/admin/workspaces/${WORKSPACE_ID}/discard`)[0]?.body).toEqual({
@@ -706,7 +813,7 @@ describe('remote modes', () => {
     );
   });
 
-  it('resumes a held session only once the VM name is typed', async () => {
+  it('confirms a held session before it resumes', async () => {
     const api = remoteBase(
       [
         remoteSession({
@@ -728,11 +835,10 @@ describe('remote modes', () => {
     const dialog = within(
       await screen.findByRole('dialog', { name: 'Resume this session of Win98' }),
     );
-    fireEvent.change(dialog.getByLabelText(/to confirm/), { target: { value: 'win98' } });
     fireEvent.click(dialog.getByRole('button', { name: 'Resume' }));
     await waitFor(() =>
       expect(api.callsTo('POST', `/admin/workspaces/${WORKSPACE_ID}/resume`)[0]?.body).toEqual({
-        confirmVmName: 'win98',
+        confirmVmName: 'Win98',
       }),
     );
   });

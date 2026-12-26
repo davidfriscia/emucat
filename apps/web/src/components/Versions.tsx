@@ -478,6 +478,22 @@ function VersionItem({
                   disabledReason={availableReason}
                   onClick={() => onClone(node)}
                 />
+                <IconButton
+                  icon={FolderOpen}
+                  label={`View the archive contents of ${name}`}
+                  tooltip="View contents"
+                  aria-haspopup="dialog"
+                  disabled={!node.available}
+                  disabledReason={availableReason}
+                  onClick={() => onViewContents(node)}
+                />
+              </ToolbarGroup>
+            </>
+          ) : null}
+          {!node.deletion && (onCloneToVersion || onDryRun) ? (
+            <>
+              <ToolbarSeparator />
+              <ToolbarGroup label="Emulator compatibility">
                 {onCloneToVersion ? (
                   <IconButton
                     icon={CopyPlus}
@@ -500,15 +516,6 @@ function VersionItem({
                     onClick={() => onDryRun(node)}
                   />
                 ) : null}
-                <IconButton
-                  icon={FolderOpen}
-                  label={`View the archive contents of ${name}`}
-                  tooltip="View contents"
-                  aria-haspopup="dialog"
-                  disabled={!node.available}
-                  disabledReason={availableReason}
-                  onClick={() => onViewContents(node)}
-                />
               </ToolbarGroup>
             </>
           ) : null}
@@ -649,6 +656,16 @@ function VersionInfo({
             <span className="vm-identity">None (root)</span>
           )}
         </dd>
+        {node.historicalParentVersionId ? (
+          <>
+            <dt>Original parent</dt>
+            <dd>
+              Retired master{' '}
+              <code className="vm-identity info-copyable">{node.historicalParentVersionId}</code>.
+              The archive was not changed by migration.
+            </dd>
+          </>
+        ) : null}
         <dt>Children</dt>
         <dd>{childCount === 0 ? 'None' : childCount === 1 ? 'One' : `${childCount} branches`}</dd>
         {node.createdByAgentName ? (
@@ -888,10 +905,9 @@ function WorkspaceCard({
           title="Discard this working copy"
           action="Discard"
           danger
-          confirmName={workspace.mayHaveChanges ? vmName : undefined}
           onClose={() => setConfirm(null)}
-          onConfirm={async (typed) => {
-            await discardWorkspace(workspace.id, typed);
+          onConfirm={async () => {
+            await discardWorkspace(workspace.id, workspace.mayHaveChanges ? vmName : undefined);
             setConfirm(null);
             onChange();
           }}

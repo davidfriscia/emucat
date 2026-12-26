@@ -515,6 +515,7 @@ async fn real_qemu_keeps_its_human_monitor_in_every_mode() {
                 source_version_id: Uuid::new_v4(),
                 manifest_sha256: None,
                 purpose: Some(purpose),
+                dry_run_master: None,
             },
         )
         .unwrap();

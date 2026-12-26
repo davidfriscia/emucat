@@ -155,6 +155,26 @@ export function registerAdminExecutionRoutes(
       );
 
       api.post(
+        '/sessions/:sessionId/recover',
+        { schema: { params: vmSessionPathParamsSchema, body: z.strictObject({}) } },
+        async (request, reply): Promise<VmSession> => {
+          const { sessionId } = request.params as z.infer<typeof vmSessionPathParamsSchema>;
+          const result = await execution.recover(sessionId);
+          reply.status(202);
+          return result;
+        },
+      );
+
+      api.post(
+        '/sessions/:sessionId/abandon-recovery',
+        { schema: { params: vmSessionPathParamsSchema, body: z.strictObject({}) } },
+        async (request): Promise<VmSession> => {
+          const { sessionId } = request.params as z.infer<typeof vmSessionPathParamsSchema>;
+          return execution.abandonUnverified(sessionId);
+        },
+      );
+
+      api.post(
         '/sessions/:sessionId/dismiss',
         { schema: { params: vmSessionPathParamsSchema, body: dismissSessionRequestSchema } },
         async (request): Promise<VmSession> => {

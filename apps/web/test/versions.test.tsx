@@ -630,7 +630,7 @@ describe('manual working copies', () => {
     ).toBeTruthy();
   });
 
-  it('asks for the VM’s name before discarding changes that may not be preserved', async () => {
+  it('confirms before discarding changes that may not be preserved', async () => {
     const api = base({
       [`GET ${VM_PATH}/workspaces`]: { workspaces: [workspace()] },
       [`POST /admin/workspaces/${WORKSPACE}/discard`]: workspace({ state: 'discarding' }),
@@ -640,15 +640,14 @@ describe('manual working copies', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Discard this working copy' });
     expect(within(dialog).getByText(/will be lost/)).toBeTruthy();
     const confirm = within(dialog).getByRole('button', { name: 'Discard' }) as HTMLButtonElement;
-    expect(confirm.disabled).toBe(true);
-    fireEvent.change(within(dialog).getByLabelText(/to confirm/), { target: { value: 'win98' } });
+    expect(within(dialog).queryByRole('textbox')).toBeNull();
     expect(confirm.disabled).toBe(false);
     fireEvent.click(confirm);
     await waitFor(() =>
       expect(api.callsTo('POST', `/admin/workspaces/${WORKSPACE}/discard`)).toHaveLength(1),
     );
     expect(api.callsTo('POST', `/admin/workspaces/${WORKSPACE}/discard`)[0]?.body).toEqual({
-      confirmVmName: 'win98',
+      confirmVmName: 'Win98',
     });
   });
 
@@ -1201,10 +1200,7 @@ describe('remastering from a local copy', () => {
     const confirm = within(dialog).getByRole('button', {
       name: 'Replace the history',
     }) as HTMLButtonElement;
-    const name = within(dialog).getByLabelText(/to confirm/);
-    fireEvent.change(name, { target: { value: 'win98' } });
-    expect(confirm.disabled).toBe(true);
-    fireEvent.change(name, { target: { value: 'Win98' } });
+    expect(within(dialog).queryByRole('textbox')).toBeNull();
     expect(confirm.disabled).toBe(false);
     fireEvent.click(confirm);
     await waitFor(() => expect(api.callsTo('POST', `${VM_PATH}/remaster/local`)).toHaveLength(1));

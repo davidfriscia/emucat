@@ -88,5 +88,7 @@ file for a new decision. To change one, add a new record that supersedes it.
 | [0081](0081-emulator-package-transport-parity.md)               | Native package workflow and transport parity                                   |
 | [0082](0082-managed-86box-execution.md)                         | Immutable VM package bindings and managed 86Box execution                      |
 | [0083](0083-native-86box-version-clones.md)                     | Clone a managed 86Box archive into a new VM with a different immutable package |
+| [0084](0084-native-session-exit-and-clone-gallery.md)           | Verify native process-group exit and inherit independent clone Galleries       |
+| [0085](0085-native-86box-version-migration.md)                  | Allow exact-package migration only after an accounted-for native Dry Run       |
 
 [tech-licensing]: 0071-separate-technical-development-and-licensing.md

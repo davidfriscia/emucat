@@ -82,6 +82,7 @@ export async function buildApp(dependencies: AppDependencies): Promise<FastifyIn
             isSnapshotCapable: (agentId) => hub.isSnapshotCapable(agentId),
             isVirtualBoxCapable: (agentId) => hub.isVirtualBoxCapable(agentId),
             isCloneCapable: (agentId) => hub.isCloneCapable(agentId),
+            isDryRunMigrationCapable: (agentId) => hub.isDryRunMigrationCapable(agentId),
             activeConnectionId: (agentId) => hub.activeConnectionId(agentId),
             latestDiscovery: (agentId) => hub.discovery.get(agentId),
             send: (agentId, message) => hub.sendToAgent(agentId, message),
@@ -132,6 +133,7 @@ export async function buildApp(dependencies: AppDependencies): Promise<FastifyIn
           {
             isOnline: (agentId) => hub.isOnline(agentId),
             restoreCapabilities: (agentId) => hub.restoreCapabilities(agentId),
+            isDryRunMigrationCapable: (agentId) => hub.isDryRunMigrationCapable(agentId),
             send: (agentId, message) => hub.sendToAgent(agentId, message),
           },
           app.log,

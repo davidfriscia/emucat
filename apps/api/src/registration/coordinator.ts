@@ -41,6 +41,7 @@ import { lockUsableVersion } from '../cleanup/version-deletions.js';
 import { ApiError } from '../errors.js';
 import { commitCloneIn } from '../clones/commit.js';
 import { managedPackage } from '../managed-86box.js';
+import { commitMigrationIn, guardMigration } from '../workspaces/version-migration.js';
 import { filesystemOnly } from '../virtualbox/policy.js';
 import { recordHealthResult } from './repositories.js';
 
@@ -55,6 +56,7 @@ export interface AgentLink {
   isVirtualBoxCapable(agentId: string): boolean;
   /** Whether this connection's agent said it can clone versions into new VMs (decision 0052). */
   isCloneCapable?(agentId: string): boolean;
+  isDryRunMigrationCapable?(agentId: string): boolean;
   activeConnectionId(agentId: string): string | null;
   latestDiscovery(agentId: string): DiscoveryRecord | null;
   send(agentId: string, message: Pick<ServerMessage, 'type' | 'payload'>): boolean;
@@ -102,6 +104,8 @@ interface OperationRow extends RowDataPacket {
   clone_source_archive_size_bytes: number | string | null;
   clone_source_manifest_sha256: string | null;
   clone_workspace_id: string | null;
+  dry_run_migration_workspace_id: string | null;
+  migration_source_version_id: string | null;
   archive_key: string;
   progress_done_bytes: number | string | null;
   progress_total_bytes: number | string | null;
@@ -135,7 +139,8 @@ const OPERATION_QUERY = `
          op.import_size_bytes, op.import_sha256, op.import_source_name,
          op.clone_source_vm_name, op.clone_source_version_id, op.clone_source_archive_key,
          op.clone_source_archive_sha256, op.clone_source_archive_size_bytes,
-         op.clone_source_manifest_sha256, op.clone_workspace_id,
+         op.clone_source_manifest_sha256, op.clone_workspace_id, op.dry_run_migration_workspace_id,
+         migration.base_version_id AS migration_source_version_id,
          op.progress_done_bytes, op.progress_total_bytes,
          op.archive_size_bytes, op.archive_sha256, op.manifest_version, op.manifest_sha256,
          op.file_count, op.total_uncompressed_bytes, op.local_copy,
@@ -149,6 +154,7 @@ const OPERATION_QUERY = `
   LEFT JOIN users AS u ON u.id = op.requested_by_user_id
   LEFT JOIN users AS ack ON ack.id = op.acknowledged_by_user_id
   LEFT JOIN vm_versions AS parent ON parent.id = op.parent_version_id
+  LEFT JOIN vm_workspaces AS migration ON migration.id = op.dry_run_migration_workspace_id
   LEFT JOIN vm_version_deletions AS deletion ON deletion.version_id = op.version_id`;
 
 const ACTIVE_STATES = [
@@ -262,6 +268,8 @@ type CloneColumns = Partial<
     | 'clone_source_archive_size_bytes'
     | 'clone_source_manifest_sha256'
     | 'clone_workspace_id'
+    | 'dry_run_migration_workspace_id'
+    | 'migration_source_version_id'
   >
 >;
 
@@ -315,12 +323,13 @@ function requestFor(
   > &
     CloneColumns,
 ): RequestMessage {
-  if (row.mode === 'clone' && row.clone_workspace_id) {
-    if (
-      !row.clone_source_vm_name ||
-      !row.clone_source_version_id ||
-      row.emulator_type !== '86box'
-    ) {
+  const testedWorkspace = row.clone_workspace_id ?? row.dry_run_migration_workspace_id;
+  if (testedWorkspace) {
+    const sourceName = row.dry_run_migration_workspace_id ? row.vm_name : row.clone_source_vm_name;
+    const sourceVersion = row.dry_run_migration_workspace_id
+      ? row.migration_source_version_id
+      : row.clone_source_version_id;
+    if (!sourceName || !sourceVersion || row.emulator_type !== '86box') {
       throw new Error('A tested-state clone requires a Dry Run source');
     }
     return {
@@ -336,9 +345,10 @@ function requestFor(
           archiveKey: row.archive_key,
         },
         source: {
-          workspaceId: row.clone_workspace_id,
-          vmName: row.clone_source_vm_name,
-          versionId: row.clone_source_version_id,
+          workspaceId: testedWorkspace,
+          vmName: sourceName,
+          versionId: sourceVersion,
+          ...(row.dry_run_migration_workspace_id ? { applyMigration: true as const } : {}),
         },
       },
     };
@@ -443,11 +453,13 @@ export class RegistrationCoordinator {
    */
   onWorkspaceSnapshot: ((workspaceId: string) => void) | null = null;
 
-  private async notifyWorkspace(operationId: string): Promise<void> {
+  private async notifyWorkspace(operationId: string, migrationOnly = false): Promise<void> {
     if (!this.onWorkspaceSnapshot) return;
     const [rows] = await this.pool.execute<RowDataPacket[]>(
-      'SELECT workspace_id FROM registration_operations WHERE id = ?',
-      [operationId],
+      `SELECT COALESCE(workspace_id, dry_run_migration_workspace_id) AS workspace_id
+       FROM registration_operations WHERE id = ?
+         AND (NOT ? OR dry_run_migration_workspace_id IS NOT NULL)`,
+      [operationId, migrationOnly],
     );
     const workspaceId = rows[0]?.workspace_id as string | null | undefined;
     if (workspaceId) this.onWorkspaceSnapshot(workspaceId);
@@ -738,6 +750,7 @@ export class RegistrationCoordinator {
         throw new ApiError(404, 'agent_not_found', 'Agent not found');
       }
       if (agents[0].revoked_at) throw refuseSnapshot('agent_revoked');
+      const generation = await guardMigration(connection, vm);
 
       // Scoped to the VM: a version of another VM is simply not found.
       const [versions] = await connection.execute<RowDataPacket[]>(
@@ -798,7 +811,7 @@ export class RegistrationCoordinator {
         if (!workspace) throw new ApiError(404, 'workspace_not_found', 'Working copy not found');
         // A Remote Volatile copy is never published, and a Remote Snapshot one only by its own lifecycle,
         // once its session has ended (decision 0040). A Milestone 7 one is preserved by hand when ready.
-        if (workspace.purpose === 'remote_volatile') {
+        if (workspace.purpose === 'remote_volatile' || workspace.purpose === 'dry_run') {
           throw new ApiError(
             409,
             'workspace_purpose_mismatch',
@@ -825,13 +838,20 @@ export class RegistrationCoordinator {
         );
       } else {
         const [states] = await connection.execute<RowDataPacket[]>(
-          `SELECT execution_state, local_source_version_id FROM agent_vm_state
+          `SELECT execution_state, local_source_version_id, local_restore_generation FROM agent_vm_state
            WHERE agent_id = ? AND emulator_type = ? AND vm_name = ?`,
           [agentId, vm.emulatorType, canonicalName],
         );
         const state = states[0];
         if (!state || state.execution_state === 'absent')
           throw refuseSnapshot('local_copy_missing');
+        if (Number(state.local_restore_generation) !== generation) {
+          throw new ApiError(
+            409,
+            'local_copy_stale',
+            'Sync this local copy before publishing changes after emulator migration.',
+          );
+        }
         if (state.execution_state === 'error') throw refuseSnapshot('local_copy_unsafe');
         // Discovery saw it disappear and come back: it may be another directory with the same name, so
         // what is recorded about it proves nothing until a verification says otherwise.
@@ -1395,9 +1415,16 @@ export class RegistrationCoordinator {
 
   async dispatchTestedClone(operationId: string, agentId: string): Promise<void> {
     const row = await this.rowFor(agentId, operationId);
-    if (row?.state === 'queued' && row.clone_workspace_id) {
+    if (
+      row?.state === 'queued' &&
+      (row.clone_workspace_id || (row.dry_run_migration_workspace_id && this.canMigrate(agentId)))
+    ) {
       this.dispatch(requestFor(row), agentId);
     }
+  }
+
+  canMigrate(agentId: string): boolean {
+    return this.link.isOnline(agentId) && this.link.isDryRunMigrationCapable?.(agentId) === true;
   }
 
   private dispatch(request: RequestMessage, agentId: string): boolean {
@@ -1430,8 +1457,20 @@ export class RegistrationCoordinator {
       [agentId, ...ACTIVE_STATES],
     );
     for (const row of active) {
+      if (row.state === 'committing' && row.dry_run_migration_workspace_id) {
+        // The archive receipt was recorded before the server restarted. Finish the SQL switch,
+        // even if the Agent has not replayed that result yet.
+        this.ack(agentId, await this.commit(row.id));
+        continue;
+      }
       if (listed.has(row.id)) continue;
       if (
+        row.state === 'queued' &&
+        row.dry_run_migration_workspace_id &&
+        !payload.dryRunMigration
+      ) {
+        await this.markFailed(row.id, 'agent_cannot_migrate');
+      } else if (
         row.state === 'queued' &&
         row.mode === 'clone' &&
         (row.clone_workspace_id ? payload.dryRunClone !== true : payload.clones !== true)
@@ -1569,6 +1608,20 @@ export class RegistrationCoordinator {
         deletePublished: payload.versionId === row.version_id,
       };
     }
+    if (row.dry_run_migration_workspace_id && row.state === 'committing') {
+      if (
+        payload.versionId !== row.version_id ||
+        payload.archiveKey !== row.archive_key ||
+        payload.archiveSha256 !== row.archive_sha256 ||
+        payload.archiveSizeBytes !== Number(row.archive_size_bytes) ||
+        payload.manifest?.manifestSha256 !== row.manifest_sha256
+      ) {
+        // Do not overwrite a verified receipt or authorize deletion on a conflicting replay.
+        this.log.error({ agentId, operationId }, 'Ignored a conflicting migration archive receipt');
+        return { operationId, outcome: 'rejected' };
+      }
+      return this.commit(operationId);
+    }
 
     // Only the identities this server issued count, and only the kind of archive this VM has: a ZIP with
     // its manifest, or an OVA without one. Neither can stand in for the other.
@@ -1598,7 +1651,8 @@ export class RegistrationCoordinator {
        SET state = 'committing', archive_size_bytes = ?, archive_sha256 = ?, manifest_version = ?,
            manifest_sha256 = ?, file_count = ?, total_uncompressed_bytes = ?
        WHERE id = ? AND agent_id <=> ? AND state NOT IN ('succeeded', 'failed', 'cancelled',
-         'partial_success', 'cleaning_local')`,
+         'partial_success', 'cleaning_local')
+         AND (dry_run_migration_workspace_id IS NULL OR state <> 'committing')`,
       [
         payload.archiveSizeBytes,
         payload.archiveSha256,
@@ -1625,7 +1679,7 @@ export class RegistrationCoordinator {
       await connection.beginTransaction();
       const outcome = await this.commitIn(connection, operationId);
       await connection.commit();
-      if (outcome.outcome === 'rejected') await this.notifyWorkspace(operationId);
+      await this.notifyWorkspace(operationId, outcome.outcome === 'committed');
       if (outcome.outcome === 'committed') {
         await this.notifyVirtualBox(operationId);
         await this.notifyRemaster(operationId);
@@ -1733,6 +1787,17 @@ export class RegistrationCoordinator {
       return committed;
     }
     if (row.mode === 'remaster') {
+      if (row.dry_run_migration_workspace_id) {
+        await connection.query('SAVEPOINT commit_migration');
+        try {
+          await commitMigrationIn(connection, row);
+        } catch (error) {
+          if (!(error instanceof ApiError)) throw error;
+          await connection.query('ROLLBACK TO SAVEPOINT commit_migration');
+          return refuse('failed', error.code, error.message);
+        }
+        return committed;
+      }
       // The new master replaces every version of the VM, in this transaction (decision 0048).
       const problem = this.remasters
         ? await this.remasters.commitIn(connection, row)

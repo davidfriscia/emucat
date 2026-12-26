@@ -43,6 +43,7 @@ export type VersionHolder = z.infer<typeof versionHolderSchema>;
  * needs to choose a version, and what the agent verified about it.
  */
 export const versionNodeSchema = z.object({
+  historicalParentVersionId: z.uuid().optional(),
   id: z.uuid(),
   kind: versionKindSchema,
   parentVersionId: z.uuid().nullable(),

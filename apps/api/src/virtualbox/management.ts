@@ -852,7 +852,7 @@ export class VirtualBoxManagement {
       if (confirmMachineName !== knownName) {
         throw conflict(
           'confirmation_mismatch',
-          'The name typed is not this machine’s name in VirtualBox. Type it exactly, including case.',
+          'The VirtualBox machine name no longer matches. Refresh and review the machine before deleting it.',
         );
       }
       if (knownState !== 'powered_off') {

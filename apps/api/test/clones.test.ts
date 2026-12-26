@@ -246,7 +246,7 @@ describe('cloning a managed 86Box VM to a different package', () => {
         displayName: 'A test PC',
         description: 'A descriptive note',
         visibility: 'private',
-        mediaCount: 0,
+        mediaCount: 1,
         versionCount: 1,
         clonedFrom: { sourceVmName: source.vmName, sourceVersionId: sourceVersion.id },
       });
@@ -334,7 +334,7 @@ describe('cloning a managed 86Box VM to a different package', () => {
 describe('cloning a version on the server', () => {
   it('clones the master into a new, private, independent VM with its own archive, with no agent', async () => {
     const { w } = await archivedWorld();
-    // What the source has that a clone must never inherit.
+    // VM tags and metadata stay with the source; Gallery entries are independent.
     const tagId = randomUUID();
     await w.context.pool.execute(
       "INSERT INTO tags (id, name, normalized_name) VALUES (?, 'retro', 'retro')",
@@ -345,9 +345,13 @@ describe('cloning a version on the server', () => {
       [tagId],
     );
     await w.context.pool.execute(
-      "UPDATE virtual_machines SET display_name = 'Windows 98', description = 'Source notes' WHERE vm_name = 'Win95'",
+      "UPDATE virtual_machines SET display_name = 'Windows 98', description = 'Source notes', visibility = 'public' WHERE vm_name = 'Win95'",
     );
-    await insertMedia(w.context, { vmName: 'Win95' }, { isMain: true });
+    const screenshot = await insertMedia(w.context, { vmName: 'Win95' }, { isMain: true });
+    await w.context.pool.execute(
+      "INSERT INTO vm_media_tags (media_id, emulator_type, vm_name, tag_id) VALUES (?, 'qemu', 'Win95', ?)",
+      [screenshot.id, tagId],
+    );
 
     const operation = await clone(w, w.masterId, 'Win95 - Office');
     expect(operation).toMatchObject({
@@ -398,7 +402,7 @@ describe('cloning a version on the server', () => {
       displayName: null,
       description: null,
       visibility: 'private',
-      mediaCount: 0,
+      mediaCount: 1,
       versionCount: 1,
       tags: [],
     });
@@ -422,7 +426,7 @@ describe('cloning a version on the server', () => {
         created_by_agent_id: null,
       },
     ]);
-    for (const table of ['agent_vm_state', 'vm_sessions', 'vm_media', 'vm_tags']) {
+    for (const table of ['agent_vm_state', 'vm_sessions', 'vm_tags']) {
       expect(
         await rows(w, `SELECT 1 FROM ${table} WHERE vm_name = 'Win95 - Office'`),
         table,
@@ -432,11 +436,34 @@ describe('cloning a version on the server', () => {
     const source = adminVmDetailSchema.parse((await w.admin.get('/admin/vms/qemu/Win95')).json());
     expect(source).toMatchObject({
       displayName: 'Windows 98',
+      visibility: 'public',
       mediaCount: 1,
       versionCount: 1,
       clonedFrom: null,
     });
     expect(source.tags.map((tag) => tag.name)).toEqual(['retro']);
+    const [cloned] = await rows(
+      w,
+      `SELECT media.id, media.jpeg_key, media.thumbnail_key, media.is_main, tags.tag_id
+       FROM vm_media AS media JOIN vm_media_tags AS tags ON tags.media_id = media.id
+       WHERE media.vm_name = 'Win95 - Office'`,
+    );
+    expect(cloned).toMatchObject({
+      jpeg_key: screenshot.jpegKey,
+      thumbnail_key: screenshot.thumbnailKey,
+      is_main: 1,
+      tag_id: tagId,
+    });
+    expect(cloned?.id).not.toBe(screenshot.id);
+    const deleted = await w.admin.request({
+      method: 'DELETE',
+      url: `/admin/vms/qemu/Win95%20-%20Office/media/${cloned?.id}`,
+    });
+    expect(deleted.statusCode, deleted.body).toBe(200);
+    expect(deleted.json()).toEqual({ media: [] });
+    expect(await readFile(join(w.context.storageRoot, screenshot.jpegKey), 'utf8')).toBe(
+      `full:${screenshot.id}`,
+    );
   });
 
   it('clones an archive whose entries carry the agent’s two ZIP64 records (F-4)', async () => {
@@ -502,10 +529,38 @@ describe('cloning a version on the server', () => {
   it('clones a snapshot from its exact archive, and records which one', async () => {
     const { w } = await archivedWorld();
     const snapshotId = await insertSnapshot(w, w.masterId, 'After Office Installation');
+    const older = await insertMedia(w.context, { vmName: 'Win95' }, { filename: 'older.png' });
+    const latest = await insertMedia(w.context, { vmName: 'Win95' }, { filename: 'latest.png' });
+    const future = await insertMedia(
+      w.context,
+      { vmName: 'Win95' },
+      {
+        filename: 'future.png',
+        isMain: true,
+      },
+    );
+    await w.context.pool.execute(
+      `UPDATE vm_media m JOIN vm_versions v ON v.id = ?
+       SET m.created_at = DATE_SUB(v.created_at, INTERVAL 1 MINUTE),
+           m.captured_at = CASE WHEN m.id = ? THEN DATE_ADD(v.created_at, INTERVAL 1 MINUTE)
+                                WHEN m.id = ? THEN DATE_SUB(v.created_at, INTERVAL 3 MINUTE)
+                                ELSE DATE_SUB(v.created_at, INTERVAL 2 MINUTE) END
+       WHERE m.id IN (?, ?, ?)`,
+      [snapshotId, future.id, older.id, older.id, latest.id, future.id],
+    );
     const operation = await clone(w, snapshotId, 'Win95-Office');
     const done = await finished(w, operation.id);
     expect(done.state, JSON.stringify(done.error)).toBe('succeeded');
     expect(done.archive?.fileCount).toBe(4);
+    expect(
+      await rows(
+        w,
+        `SELECT original_filename, is_main FROM vm_media WHERE vm_name = 'Win95-Office' ORDER BY sort_order`,
+      ),
+    ).toEqual([
+      { original_filename: 'older.png', is_main: 0 },
+      { original_filename: 'latest.png', is_main: 1 },
+    ]);
     const vm = adminVmDetailSchema.parse(
       (await w.admin.get('/admin/vms/qemu/Win95-Office')).json(),
     );

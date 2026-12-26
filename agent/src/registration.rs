@@ -403,6 +403,7 @@ impl AgentOperations {
             virtualbox_operations: self.management.sync_entries(),
             clones: true,
             dry_run_clone: cfg!(all(windows, target_arch = "x86_64")).then_some(true),
+            dry_run_migration: cfg!(all(windows, target_arch = "x86_64")).then_some(true),
         })];
         messages.push(self.restores.sync_message());
         // Leftovers of a removed copy are deleted again on each connection, off the connection's task.
@@ -545,7 +546,8 @@ impl AgentOperations {
             | Message::ServerVmLaunchManaged(_)
             | Message::ServerManagedPackageCheck(_)
             | Message::ServerVmStop(_)
-            | Message::ServerVmExecutionAck(_)) => self.execution.handle(message),
+            | Message::ServerVmExecutionAck(_)
+            | Message::ServerVmRecover(_)) => self.execution.handle(message),
             Message::ServerWorkspaceDiscard(discard) => self.discard_workspace(discard),
             _ => {}
         }
@@ -951,14 +953,14 @@ impl Inner {
             tracing::debug!(%operation_id, "Ignored a repeated registration request");
             return;
         }
-        if tested_source
-            .as_ref()
-            .is_some_and(|source| request.vm_name.key() == source.vm_name.key())
-        {
+        if tested_source.as_ref().is_some_and(|source| {
+            (request.vm_name.key() == source.vm_name.key())
+                != (source.apply_migration == Some(true))
+        }) {
             self.send(Message::AgentRegistrationError(RegistrationFailure {
                 operation_id,
                 code: "invalid_request".into(),
-                message: "A tested-state clone requires a new VM identity.".into(),
+                message: "A tested-state clone needs a new VM identity; a version migration must keep its identity.".into(),
             }));
             return;
         }
@@ -1139,6 +1141,8 @@ impl Inner {
                     .filter(|record| {
                         record.purpose == Some(crate::protocol::WorkspacePurpose::DryRun)
                             && record.source_version_id == source.version_id
+                            && (source.apply_migration != Some(true)
+                                || record.dry_run_master == Some(true))
                     })
                     .ok_or_else(|| {
                         failure(

@@ -7,6 +7,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { databaseAgentAuthenticator, hashToken } from '../src/auth/agent-auth.js';
 import { loadMigrations, migrate, migrationLockName, MigrationError } from '../src/db/migrate.js';
 import { databaseReadiness } from '../src/readiness.js';
+import { reserveMigration } from '../src/workspaces/version-migration.js';
 import { BROWSER_FIXTURE_NAME, seedBrowserVm } from './browser-vm-fixture.js';
 import { createTestDatabase, type TestDatabase } from './test-database.js';
 
@@ -149,6 +150,7 @@ describe('migration runner', () => {
           '0048_dry_run_completion',
           '0049_tested_workspace_clone',
           '0050_c1d_session_receipts',
+          '0051_dry_run_version_migration',
         ]);
         const after = await Promise.all([db.query(vms), db.query(receipt)]);
         expect(after.map(([results]) => results)).toEqual(before.map(([results]) => results));
@@ -160,6 +162,152 @@ describe('migration runner', () => {
             'UPDATE registration_operations SET emulator_package_id = NULL, clone_to_emulator_version = TRUE',
           ),
         ).rejects.toThrow('ck_clone_to_emulator_version');
+      } finally {
+        await db.end();
+      }
+    });
+
+    it('upgrades populated 0050 data without reclassifying existing Dry Runs or dropping receipts', async () => {
+      for (const migration of (await loadMigrations()).filter(({ version }) => version < '0051')) {
+        await writeFile(join(directory, `${migration.version}.sql`), migration.sql);
+      }
+      expect((await migrate(scratch.options, directory)).applied.at(-1)).toBe(
+        '0050_c1d_session_receipts',
+      );
+      const db = scratch.createPool();
+      const [repository, agent, master, snapshot, workspace, session, media] = [
+        randomUUID(),
+        randomUUID(),
+        randomUUID(),
+        randomUUID(),
+        randomUUID(),
+        randomUUID(),
+        randomUUID(),
+      ] as const;
+      try {
+        await db.execute(
+          "INSERT INTO repositories (id,name,kind) VALUES (?, '0050 fixture', 'sftp')",
+          [repository],
+        );
+        await db.execute(
+          "INSERT INTO agents (id,name,platform,architecture) VALUES (?, '0050 fixture', 'windows', 'x86_64')",
+          [agent],
+        );
+        for (const [packageId, variant] of [
+          [hash('a'), 'Original'],
+          [hash('b'), 'Tested'],
+        ] as const) {
+          await db.execute(
+            `INSERT INTO emulator_packages
+              (package_id,emulator_version,repository_id,variant,archive_sha256,archive_size_bytes,
+               expanded_size_bytes,file_count,state,verification,verified_at)
+             VALUES (?, '4.2.1', ?, ?, ?, 100, 200, 2, 'ready', 'verified', UTC_TIMESTAMP(3))`,
+            [packageId, repository, variant, hash('c')],
+          );
+        }
+        await db.execute(
+          `INSERT INTO virtual_machines (emulator_type,vm_name,emulator_package_id)
+           VALUES ('86box','Managed',?),('86box','Unbound',NULL)`,
+          [hash('a')],
+        );
+        for (const [id, kind, parent, snapshotName] of [
+          [master, 'master', null, null],
+          [snapshot, 'snapshot', master, 'Historical'],
+        ] as const) {
+          await db.execute(
+            `INSERT INTO vm_versions (id,emulator_type,vm_name,kind,parent_version_id,snapshot_name,
+               repository_id,archive_key,archive_sha256,archive_size_bytes)
+             VALUES (?,'86box','Managed',?,?,?,?,?,?,1)`,
+            [id, kind, parent, snapshotName, repository, `${id}.zip`, hash('d')],
+          );
+        }
+        await db.execute(
+          `INSERT INTO vm_workspaces (id,agent_id,emulator_type,vm_name,base_version_id,source_version_id,
+             purpose,state,dry_run_package_id,dry_run_source_package_id,dry_run_archive_sha256)
+           VALUES (?,?,'86box','Managed',?,?,'dry_run','held',?,?,?)`,
+          [workspace, agent, snapshot, snapshot, hash('b'), hash('a'), hash('d')],
+        );
+        await db.execute(
+          `INSERT INTO vm_sessions (id,agent_id,emulator_type,vm_name,source_version_id,workspace_id,
+             execution_state,mode,dry_run,emulator_package_id,package_placement,package_transport)
+           VALUES (?,?,'86box','Managed',?,?,'unknown','remote_volatile',TRUE,?,'temporary','sftp')`,
+          [session, agent, snapshot, workspace, hash('b')],
+        );
+        await db.execute('UPDATE vm_workspaces SET session_id = ? WHERE id = ?', [
+          session,
+          workspace,
+        ]);
+        await db.execute(
+          `INSERT INTO vm_media (id,emulator_type,vm_name,original_filename,original_sha256,
+             original_size_bytes,jpeg_key,thumbnail_key,width_px,height_px,is_main)
+           VALUES (?,'86box','Managed','fixture.png',?,1,'fixture/full.jpg','fixture/thumb.jpg',64,48,TRUE)`,
+          [media, hash('e')],
+        );
+        const selections = [
+          'SELECT vm_name,emulator_package_id FROM virtual_machines ORDER BY vm_name',
+          'SELECT id,archive_key,parent_version_id,archive_sha256 FROM vm_versions ORDER BY id',
+          'SELECT id,state,session_id,dry_run_archive_sha256 FROM vm_workspaces',
+          'SELECT id,execution_state,package_placement,package_transport FROM vm_sessions',
+          'SELECT id,original_filename,is_main,jpeg_key FROM vm_media',
+        ];
+        const inspect = () =>
+          Promise.all(selections.map(async (query) => (await db.query(query))[0]));
+        const before = await inspect();
+        expect((await migrate(scratch.options)).applied).toEqual([
+          '0051_dry_run_version_migration',
+        ]);
+        expect(await inspect()).toEqual(before);
+        expect(
+          (await db.query('SELECT dry_run_master_id,dry_run_migration FROM vm_workspaces'))[0],
+        ).toEqual([{ dry_run_master_id: null, dry_run_migration: null }]);
+        await expect(
+          db.execute("UPDATE virtual_machines SET emulator_package_id=? WHERE vm_name='Managed'", [
+            hash('b'),
+          ]),
+        ).rejects.toThrow('binding is immutable');
+        await expect(
+          db.execute(
+            "UPDATE virtual_machines SET local_restore_generation=1 WHERE vm_name='Managed'",
+          ),
+        ).rejects.toThrow('binding is immutable');
+        const administrator = randomUUID();
+        await db.execute(
+          `INSERT INTO users (id,username,display_name,role,password_hash)
+           VALUES (?,'migration-admin','Migration admin','admin','fixture')`,
+          [administrator],
+        );
+        await db.execute('INSERT INTO agent_repositories (agent_id,repository_id) VALUES (?,?)', [
+          agent,
+          repository,
+        ]);
+        await db.execute(
+          `UPDATE vm_sessions SET execution_state='exited', started_at=UTC_TIMESTAMP(3),
+             ended_at=UTC_TIMESTAMP(3) WHERE id=?`,
+          [session],
+        );
+        await db.execute(
+          'UPDATE vm_workspaces SET requested_by_user_id=?, dry_run_master_id=? WHERE id=?',
+          [administrator, snapshot, workspace],
+        );
+        const request = randomUUID();
+        await expect(
+          reserveMigration(db, workspace!, request, 'change', administrator, () => true),
+        ).rejects.toMatchObject({ code: 'dry_run_source_changed' });
+        await db.execute('UPDATE vm_workspaces SET dry_run_master_id=? WHERE id=?', [
+          master,
+          workspace,
+        ]);
+        await expect(
+          reserveMigration(db, workspace!, request, 'change', administrator, () => true),
+        ).resolves.toBeNull();
+        expect(
+          (
+            await db.query(
+              "SELECT emulator_package_id,local_restore_generation FROM virtual_machines WHERE vm_name='Managed'",
+            )
+          )[0],
+        ).toEqual([{ emulator_package_id: hash('b'), local_restore_generation: 0 }]);
+        expect((await db.query(selections[1]!))[0]).toEqual(before[1]);
       } finally {
         await db.end();
       }
@@ -348,7 +496,7 @@ describe('migration runner', () => {
               'SELECT emulator_type, vm_name, execution_model, owner_user_id FROM browser_vms',
             ),
             db.query(
-              `SELECT v.*${beforeBinding ? ', NULL AS emulator_package_id' : ''} FROM virtual_machines AS v`,
+              `SELECT v.*${beforeBinding ? ', NULL AS emulator_package_id, 0 AS local_restore_generation' : ''} FROM virtual_machines AS v`,
             ),
           ]).then((queries) => queries.map(([rows]) => rows));
         const before = await vmSnapshot(true);
@@ -381,6 +529,7 @@ describe('migration runner', () => {
           '0048_dry_run_completion',
           '0049_tested_workspace_clone',
           '0050_c1d_session_receipts',
+          '0051_dry_run_version_migration',
         ]);
         expect(await vmSnapshot()).toEqual(before);
         const [identity] = await db.query(
@@ -429,7 +578,7 @@ describe('migration runner', () => {
             [
               'SELECT * FROM browser_reference_bindings',
               'SELECT emulator_type, vm_name, execution_model, owner_user_id FROM browser_vms',
-              `SELECT v.*${beforeBinding ? ', NULL AS emulator_package_id' : ''} FROM virtual_machines AS v`,
+              `SELECT v.*${beforeBinding ? ', NULL AS emulator_package_id, 0 AS local_restore_generation' : ''} FROM virtual_machines AS v`,
             ].map(async (statement) => (await db.query(statement))[0]),
           );
         const before = await snapshot(true);
@@ -461,6 +610,7 @@ describe('migration runner', () => {
           '0048_dry_run_completion',
           '0049_tested_workspace_clone',
           '0050_c1d_session_receipts',
+          '0051_dry_run_version_migration',
         ]);
         expect(await snapshot()).toEqual(before);
         await db.execute('DELETE FROM browser_reference_bindings WHERE vm_name = ?', [
@@ -569,7 +719,7 @@ describe('migration runner', () => {
               async (table) =>
                 (
                   await db.query(
-                    `SELECT t.*${beforeBinding && table === 'virtual_machines' ? ', NULL AS emulator_package_id' : ''} FROM ${table} AS t`,
+                    `SELECT t.*${beforeBinding && table === 'virtual_machines' ? ', NULL AS emulator_package_id, 0 AS local_restore_generation' : ''} FROM ${table} AS t`,
                   )
                 )[0],
             ),
@@ -593,6 +743,7 @@ describe('migration runner', () => {
           '0048_dry_run_completion',
           '0049_tested_workspace_clone',
           '0050_c1d_session_receipts',
+          '0051_dry_run_version_migration',
         ]);
         expect(await snapshot()).toEqual(before);
         const [[legacyNvram]] = await db.query<RowDataPacket[]>(

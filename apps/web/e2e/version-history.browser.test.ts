@@ -150,6 +150,48 @@ afterAll(async () => {
 });
 
 describe('Version History, captured for comparison', () => {
+  it('keeps the managed actions visible and independently clickable', async () => {
+    answer('GET /auth/session', () => ({ ...SESSION, emulatorLibraryEnabled: true }));
+    answer('GET /admin/managed-86box/vms/DOS622', () => ({ packageId: 'a'.repeat(64) }));
+    try {
+      for (const width of [1440, 1024, 390]) {
+        const page = await open({ width, scenario: 'branches' });
+        const toolbar = card(page, SNAP_D).locator('.version-toolbar');
+        const clone = toolbar.getByRole('button', { name: /to an emulator version$/ });
+        const dry = toolbar.getByRole('button', { name: /^Dry Run / });
+        await dry.scrollIntoViewIfNeeded();
+        await shot(page, `managed-actions-${width}`, false);
+        const cloneBounds = await clone.boundingBox();
+        const dryBounds = await dry.boundingBox();
+        if (!cloneBounds || !dryBounds)
+          throw new Error('Expected both managed actions to be laid out');
+        expect(
+          cloneBounds.x + cloneBounds.width <= dryBounds.x ||
+            cloneBounds.y + cloneBounds.height <= dryBounds.y,
+        ).toBe(true);
+        for (const button of [clone, dry]) {
+          const bounds = await button.boundingBox();
+          if (!bounds) throw new Error('Expected a visible managed action');
+          expect(bounds.x).toBeGreaterThanOrEqual(0);
+          expect(bounds.x + bounds.width).toBeLessThanOrEqual(width);
+          expect(bounds.width).toBeGreaterThanOrEqual(32);
+          expect(bounds.height).toBeGreaterThanOrEqual(32);
+          expect(
+            await button.evaluate((element) => {
+              const box = element.getBoundingClientRect();
+              return element.contains(
+                document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2),
+              );
+            }),
+          ).toBe(true);
+        }
+        await page.context().close();
+      }
+    } finally {
+      answer('GET /auth/session', () => SESSION);
+    }
+  });
+
   it('captures each scenario at the same size, whatever the design', async () => {
     for (const [name, options] of [
       ['1-master-only', { scenario: 'single' }],

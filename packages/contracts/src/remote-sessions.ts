@@ -22,12 +22,26 @@ export const remoteSessionSchema = vmWorkspaceSchema.extend({
     .object({
       targetPackageId: packageDigestSchema,
       sourcePackageId: packageDigestSchema.optional(),
+      sourcePackageVersion: z.string().optional(),
+      sourcePackageVariant: z.string().optional(),
+      targetPackageVersion: z.string().optional(),
+      targetPackageVariant: z.string().optional(),
       archiveSha256: packageDigestSchema,
       cloneName: z.string().optional(),
+      migrationAvailable: z.boolean().optional(),
+      applyAvailable: z.boolean().optional(),
+      migration: z.enum(['change', 'apply']).optional(),
+      migrationRequestId: z.uuid().optional(),
+      migrated: z.literal(true).optional(),
     })
     .optional(),
 });
 export type RemoteSession = z.infer<typeof remoteSessionSchema>;
+export const migrateDryRunRequestSchema = z.strictObject({
+  requestId: z.uuid(),
+  action: z.enum(['change', 'apply']),
+});
+export type MigrateDryRunRequest = z.infer<typeof migrateDryRunRequestSchema>;
 
 export const remoteSessionListResponseSchema = z.object({
   workspaces: z.array(remoteSessionSchema),

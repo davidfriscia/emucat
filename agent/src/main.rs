@@ -24,6 +24,26 @@ use emucat_agent::{logging, platform, protocol, shutdown};
 use uuid::Uuid;
 
 fn main() -> ExitCode {
+    let mut args = std::env::args_os().skip(1);
+    if args.next().is_some_and(|arg| arg == "__watch-managed-job") {
+        let state = args.next().map(std::path::PathBuf::from);
+        let job = args
+            .next()
+            .and_then(|arg| arg.into_string().ok())
+            .and_then(|id| Uuid::parse_str(&id).ok());
+        let session = args
+            .next()
+            .and_then(|arg| arg.into_string().ok())
+            .and_then(|id| Uuid::parse_str(&id).ok());
+        return match (state, job, session, args.next()) {
+            (Some(state), Some(job), Some(session), None)
+                if emucat_agent::process::watch_managed_job(&state, job, session).is_ok() =>
+            {
+                ExitCode::SUCCESS
+            }
+            _ => ExitCode::FAILURE,
+        };
+    }
     let cli = Cli::parse();
     if let Some(Command::ImportOva {
         file,

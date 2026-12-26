@@ -7,7 +7,7 @@ import type {
 } from '@emucat/contracts';
 import type { Pool, RowDataPacket } from 'mysql2/promise';
 import { tagsOfVmVersions } from '../catalog/tags.js';
-import { graphRevision, type GraphVersion } from './graph.js';
+import { graphRevision, historyParent, historyParentJoins, type GraphVersion } from './graph.js';
 
 /** Whether each version could be deleted now. Without one, nothing is offered for deletion. */
 export interface DeletabilitySource {
@@ -30,7 +30,8 @@ export async function versionTree(
   // leaves are deleted, so what remains is still a tree (decision 0041). A version a remaster made obsolete
   // leaves it at once, and its cleanup is the remaster's to show (decision 0048).
   const [all] = await pool.execute<RowDataPacket[]>(
-    `SELECT version.id, version.vm_name, version.kind, version.parent_version_id,
+    `SELECT version.id, version.vm_name, version.kind, ${historyParent} AS parent_version_id,
+            version.parent_version_id AS archived_parent_version_id,
             version.snapshot_name, version.title, version.description, version.promoted_at,
             version.retired_at, version.created_at, version.archive_size_bytes,
             version.archive_sha256, r.name AS repository_name, r.enabled AS repository_enabled,
@@ -40,6 +41,7 @@ export async function versionTree(
             d.requested_at AS deletion_requested_at, d.attempts AS deletion_attempts,
             d.error_code AS deletion_error_code, d.error_message AS deletion_error_message
      FROM vm_versions AS version
+     ${historyParentJoins}
      JOIN repositories AS r ON r.id = version.repository_id
      LEFT JOIN agents AS a ON a.id = version.created_by_agent_id
      LEFT JOIN users AS u ON u.id = version.created_by_user_id
@@ -56,13 +58,17 @@ export async function versionTree(
           id: row.id as string,
           kind: row.kind as GraphVersion['kind'],
           parentVersionId: (row.parent_version_id as string | null) ?? null,
+          ...(row.archived_parent_version_id &&
+          row.archived_parent_version_id !== row.parent_version_id
+            ? { historicalParentVersionId: row.archived_parent_version_id as string }
+            : {}),
           retired: row.retired_at !== null,
           deletion: (row.deletion_state as GraphVersion['deletion']) ?? null,
         }) as GraphVersion,
     ),
   );
   // What is drawn: live versions, and leaves still being deleted whose parent is drawn too.
-  const live = all.filter((row) => row.deletion_state === null || row.deletion_state === undefined);
+  const live = all.filter((row) => row.deletion_state == null && row.retired_at == null);
   const drawn = new Set(live.map((row) => row.id as string));
   const leaving = all.filter(
     (row) => row.deletion_state === 'deleting' && row.deletion_remaster_id === null,

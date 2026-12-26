@@ -625,6 +625,7 @@ async fn run_session<F: Future<Output = ()>>(
                         | Message::ServerManagedPackageCheck(_)
                         | Message::ServerVmStop(_)
                         | Message::ServerVmExecutionAck(_)
+                        | Message::ServerVmRecover(_)
                         | Message::ServerVmVerify(_)
                         | Message::ServerVmVerifyAck(_)
                         | Message::ServerWorkspaceDiscard(_)

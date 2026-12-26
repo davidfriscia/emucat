@@ -39,7 +39,7 @@ import {
   type GalleryItem,
 } from '../components/Gallery';
 import { EmptyState, ErrorState, FormError, LoadingState } from '../components/States';
-import { ConfirmByName } from '../components/Dialogs';
+import { ConfirmDestructive } from '../components/Dialogs';
 import { TagList } from '../components/TagList';
 import { VmVersionHistory } from '../components/Versions';
 import { useBrowserVmRouteIdentity, useVmRouteIdentity } from '../navigation';
@@ -635,9 +635,8 @@ function BrowserVmContent({ vm, reload }: { vm: BrowserVmDetail; reload: () => v
         </section>
       )}
       {deleting && (
-        <ConfirmByName
+        <ConfirmDestructive
           title="Delete browser VM"
-          vmName={vm.vmName}
           explanation="This permanently removes this VM and its screenshots. Shared hardware, firmware and software remain available."
           action="Delete browser VM"
           onClose={() => {

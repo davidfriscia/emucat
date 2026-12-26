@@ -38,6 +38,7 @@ import { AgentHub } from '../src/agents/hub.js';
 import { SshRepositoryAccess } from '../src/repository-access/ssh.js';
 import { GENEROUS_RATE_LIMITS, waitFor } from '../test/agent-helpers.js';
 import {
+  insertMedia,
   signedInAdmin,
   ADMIN_PASSWORD,
   startBrowserApp,
@@ -769,6 +770,8 @@ describe.runIf(process.platform === 'win32')('registration with nothing simulate
     async () => {
       const originalPackage = process.env.EMUCAT_C1B_REAL_SOURCE!;
       const targetPackage = process.env.EMUCAT_C1D_TARGET_SOURCE!;
+      const orphanBaseline = process.env.EMUCAT_C1D_ORPHAN_BASELINE === '1';
+      const orphanRecovery = process.env.EMUCAT_C1D_ORPHAN_RECOVERY === '1';
       const originalFingerprint = await fingerprint(originalPackage);
       const targetFingerprint = await fingerprint(targetPackage);
       const source = await inspectPackageSource(originalPackage);
@@ -801,6 +804,354 @@ describe.runIf(process.platform === 'win32')('registration with nothing simulate
       const sourcePath = `/admin/vms/86box/${encodeURIComponent(sourceName)}`;
       const library = join(directory, 'state', 'emulator-packages', '86box');
       const installedPackage = join(library, target.packageId);
+      if (process.env.EMUCAT_C1DR1_MIGRATION === '1') {
+        const gallery = await insertMedia(
+          context,
+          { emulatorType: '86box', vmName: sourceName },
+          { isMain: true },
+        );
+        const metadata = async () => {
+          const [rows] = await context.pool.execute<RowDataPacket[]>(
+            `SELECT vm.vm_name, vm.display_name, vm.description, vm.visibility, vm.registered_by_user_id,
+                    vm.created_at, media.id, media.is_main, media.jpeg_key
+             FROM virtual_machines vm JOIN vm_media media
+                ON media.emulator_type = vm.emulator_type AND media.vm_name = vm.vm_name
+             WHERE vm.emulator_type = '86box' AND vm.vm_name = ?`,
+            [sourceName],
+          );
+          return rows;
+        };
+        const originalMetadata = await metadata();
+        expect(originalMetadata).toHaveLength(1);
+        expect(originalMetadata[0]?.id).toBe(gallery.id);
+        const snapshotResponse = await admin.request({
+          method: 'POST',
+          url: `${sourcePath}/snapshots`,
+          payload: { agentId, parentVersionId: registration.versionId, requestId: randomUUID() },
+        });
+        expect(snapshotResponse.statusCode, snapshotResponse.body).toBe(202);
+        const snapshot = await finished(
+          registrationOperationSchema.parse(snapshotResponse.json()).id,
+        );
+        expect(snapshot.state, JSON.stringify(snapshot.error)).toBe('succeeded');
+        const beforeArchive = sftp.exec(`sha256sum '/srv/sftp/repo/${registration.archiveKey}'`);
+        const beforeSnapshot = sftp.exec(`sha256sum '/srv/sftp/repo/${snapshot.archiveKey}'`);
+        const vmState = async () => {
+          const [rows] = await context.pool.execute<RowDataPacket[]>(
+            `SELECT vm.emulator_package_id, vm.local_restore_generation, v.id AS master_id
+             FROM virtual_machines vm JOIN vm_versions v
+               ON v.emulator_type = vm.emulator_type AND v.vm_name = vm.vm_name AND v.master_marker = 1
+             WHERE vm.emulator_type = '86box' AND vm.vm_name = ?`,
+            [sourceName],
+          );
+          return rows[0];
+        };
+        const stoppedTest = async (
+          versionId: string,
+          targetPackageId: string,
+          checkGuestBoot = true,
+          normal = false,
+        ) => {
+          const created = await admin.request({
+            method: 'POST',
+            url: `${sourcePath}/${normal ? 'workspaces' : 'dry-runs'}`,
+            payload: {
+              agentId,
+              versionId,
+              requestId: randomUUID(),
+              ...(normal ? { mode: 'remote_volatile' } : { targetPackageId }),
+            },
+          });
+          expect(created.statusCode, created.body).toBe(202);
+          const { id } = remoteSessionSchema.parse(created.json());
+          const read = async () =>
+            remoteSessionSchema.parse((await admin.get(`/admin/workspaces/${id}`)).json());
+          const session = await waitFor(
+            async () => {
+              const state = await read();
+              if (state.state === 'failed' || state.session?.state === 'failed')
+                throw new Error(JSON.stringify(state.session?.error ?? state.error));
+              return state.session?.state === 'running' ? state.session : null;
+            },
+            'the migration Dry Run window',
+            120_000,
+          );
+          expect(session.emulatorPackageId).toBe(targetPackageId);
+          expect(session.dryRun).toBe(normal ? undefined : true);
+          const path = join(directory, 'state', 'workspaces', id, sourceName);
+          try {
+            if (checkGuestBoot) {
+              expect(
+                await waitFor(
+                  () => dosBootReceipt(join(path, 'dos.img')),
+                  'the migration test guest receipt',
+                  45_000,
+                ),
+              ).toMatch(/DOS.*Version/i);
+            }
+          } finally {
+            const stop = await admin.request({
+              method: 'POST',
+              url: `/admin/sessions/${session.id}/stop`,
+              payload: { force: true, confirmVmName: sourceName },
+            });
+            expect(stop.statusCode, stop.body).toBe(202);
+          }
+          await waitFor(
+            async () => (await read()).state === (normal ? 'discarded' : 'held'),
+            normal ? 'normal run cleanup' : 'the stopped migration Dry Run',
+          );
+          const submit = (action: 'change' | 'apply', requestId: string) =>
+            admin.request({
+              method: 'POST',
+              url: `/admin/workspaces/${id}/migrate-emulator-version`,
+              payload: { action, requestId },
+            });
+          return { read, submit, path };
+        };
+        const verifyArchives = () => {
+          expect(sftp.exec(`sha256sum '/srv/sftp/repo/${registration.archiveKey}'`)).toBe(
+            beforeArchive,
+          );
+          expect(sftp.exec(`sha256sum '/srv/sftp/repo/${snapshot.archiveKey}'`)).toBe(
+            beforeSnapshot,
+          );
+        };
+        const historyTest = await stoppedTest(snapshot.versionId, target.packageId);
+        expect((await historyTest.read()).dryRun).toMatchObject({
+          migrationAvailable: true,
+          applyAvailable: false,
+        });
+        const historicalApply = await historyTest.submit('apply', randomUUID());
+        expect(historicalApply.statusCode, historicalApply.body).toBe(409);
+        expect(historicalApply.body).toContain('dry_run_apply_requires_master');
+        const changeId = randomUUID();
+        const changed = await historyTest.submit('change', changeId);
+        expect(changed.statusCode, changed.body).toBe(202);
+        expect((await historyTest.submit('change', changeId)).statusCode).toBe(202);
+        await waitFor(
+          async () => (await historyTest.read()).state === 'discarded',
+          'binding-only migration cleanup',
+        );
+        expect(await vmState()).toEqual({
+          emulator_package_id: target.packageId,
+          local_restore_generation: 0,
+          master_id: registration.versionId,
+        });
+        verifyArchives();
+        expect(await fingerprint(join(box86, sourceName))).toEqual(before);
+        await stoppedTest(snapshot.versionId, target.packageId, true, true);
+
+        // The version change is an explicit decision, not a claim that the old target booted this guest.
+        const downgrade = await stoppedTest(snapshot.versionId, source.packageId, false);
+        const changedBack = await downgrade.submit('change', randomUUID());
+        expect(changedBack.statusCode, changedBack.body).toBe(202);
+        await waitFor(
+          async () => (await downgrade.read()).state === 'discarded',
+          'downgrade cleanup',
+        );
+        expect(await vmState()).toEqual({
+          emulator_package_id: source.packageId,
+          local_restore_generation: 0,
+          master_id: registration.versionId,
+        });
+        const masterTest = await stoppedTest(registration.versionId, target.packageId);
+        expect((await masterTest.read()).dryRun).toMatchObject({
+          migrationAvailable: true,
+          applyAvailable: true,
+        });
+        const configuration = join(masterTest.path, '86box.cfg');
+        const config = await readFile(configuration, 'utf8');
+        const memory = /^mem_size\s*=\s*32768\s*$/m.test(config) ? '16384' : '32768';
+        const edited = config.match(/^mem_size\s*=/m)
+          ? config.replace(/^mem_size\s*=.*$/m, `mem_size = ${memory}`)
+          : config.replace('[Machine]', `[Machine]\r\nmem_size = ${memory}`);
+        expect(edited).not.toBe(config);
+        await writeFile(configuration, edited);
+        const testDisk = join(masterTest.path, 'dos.img');
+        const previousBoot = await dosBootReceipt(testDisk, 'EMUVER  TXT', 'PREVVER TXT');
+        expect(previousBoot).toMatch(/DOS.*Version/i);
+        expect(await dosBootReceipt(testDisk)).toBeNull();
+
+        const applyId = randomUUID();
+        const stage = '/srv/sftp/repo/archives/.staging';
+        const stageMode = sftp.exec(`stat -c %a ${stage}`);
+        expect(stageMode).toMatch(/^[0-7]{3,4}$/);
+        sftp.exec(`chmod a-w ${stage}`);
+        try {
+          const originalSend = AgentHub.prototype.sendToAgent;
+          const pause = vi.spyOn(AgentHub.prototype, 'sendToAgent').mockImplementation(function (
+            this: AgentHub,
+            id,
+            message,
+          ) {
+            if (id === agentId && message.type === 'server.clone_tested_request') return true;
+            return originalSend.call(this, id, message);
+          });
+          try {
+            const queued = await masterTest.submit('apply', applyId);
+            expect(queued.statusCode, queued.body).toBe(202);
+            expect((await masterTest.read()).state).toBe('publishing');
+            const competitors = await Promise.all([
+              admin.request({
+                method: 'POST',
+                url: '/admin/sessions',
+                payload: {
+                  agentId,
+                  emulatorType: '86box',
+                  vmName: sourceName,
+                  mode: 'local',
+                  requestId: randomUUID(),
+                },
+              }),
+              admin.request({
+                method: 'POST',
+                url: `${sourcePath}/snapshots`,
+                payload: { agentId, parentVersionId: snapshot.versionId, requestId: randomUUID() },
+              }),
+              masterTest.submit('change', randomUUID()),
+            ]);
+            for (const op of competitors) expect(op.statusCode, op.body).toBe(409);
+          } finally {
+            pause.mockRestore();
+          }
+          await killAgent();
+          await waitFor(
+            async () => !(await isOnline()),
+            'migration Agent disconnect with a queued request',
+          );
+          await startDaemon();
+          await waitFor(
+            async () => (await masterTest.read()).state === 'publish_failed',
+            'the failed staged migration',
+          );
+          expect((await vmState())?.master_id).toBe(registration.versionId);
+          expect((await vmState())?.emulator_package_id).toBe(source.packageId);
+          expect(await readFile(configuration, 'utf8')).toBe(edited);
+        } finally {
+          sftp.exec(`chmod ${stageMode} ${stage}`);
+        }
+        await killAgent();
+        await waitFor(async () => !(await isOnline()), 'migration Agent disconnect');
+        await startDaemon();
+        expect((await masterTest.read()).dryRun?.migrationRequestId).toBe(applyId);
+        const applied = await masterTest.submit('apply', applyId);
+        expect(applied.statusCode, applied.body).toBe(202);
+        const migrated = await waitFor(
+          async () => {
+            const workspace = await masterTest.read();
+            if (workspace.state === 'publish_failed')
+              throw new Error(JSON.stringify(workspace.error));
+            return workspace.state === 'discarded' && workspace.dryRun?.migrated ? workspace : null;
+          },
+          'the staged master and package to commit together',
+          90_000,
+        );
+        const newMaster = migrated.snapshotVersionId;
+        expect(newMaster).toBeTruthy();
+        expect(await vmState()).toEqual({
+          emulator_package_id: target.packageId,
+          local_restore_generation: 1,
+          master_id: newMaster,
+        });
+        expect((await masterTest.submit('apply', applyId)).statusCode).toBe(202);
+        verifyArchives();
+        expect(await metadata()).toEqual(originalMetadata);
+        expect(await fingerprint(join(box86, sourceName))).toEqual(before);
+        const versions = (await admin.get(`${sourcePath}/versions`)).json();
+        expect(versions.rootVersionId).toBe(newMaster);
+        expect(versions.versions.map((v: { id: string }) => v.id)).toEqual(
+          expect.arrayContaining([snapshot.versionId, newMaster]),
+        );
+        const start = () =>
+          admin.request({
+            method: 'POST',
+            url: '/admin/sessions',
+            payload: {
+              agentId,
+              emulatorType: '86box',
+              vmName: sourceName,
+              mode: 'local',
+              requestId: randomUUID(),
+            },
+          });
+        const staleStart = await start();
+        expect(staleStart.statusCode, staleStart.body).toBe(409);
+        expect(staleStart.body).toContain('local_copy_stale');
+        const staleSave = await admin.request({
+          method: 'POST',
+          url: `${sourcePath}/snapshots`,
+          payload: { agentId, parentVersionId: snapshot.versionId, requestId: randomUUID() },
+        });
+        expect(staleSave.statusCode, staleSave.body).toBe(409);
+        expect(staleSave.body).toContain('local_copy_stale');
+        const syncing = await admin.request({
+          method: 'POST',
+          url: '/admin/restores',
+          payload: {
+            agentId,
+            vmName: sourceName,
+            emulatorType: '86box',
+            versionId: newMaster,
+            replace: { expectedVersionId: snapshot.versionId, discardLocalChanges: true },
+          },
+        });
+        expect(syncing.statusCode, syncing.body).toBe(202);
+        const syncId = restoreOperationSchema.parse(syncing.json()).id;
+        await waitFor(
+          async () => {
+            const receipt = restoreOperationSchema.parse(
+              (await admin.get(`/admin/restores/${syncId}`)).json(),
+            );
+            if (receipt.state === 'failed') throw new Error(JSON.stringify(receipt.error));
+            return receipt.state === 'succeeded';
+          },
+          'explicit Sync of the persistent copy',
+          90_000,
+        );
+        expect(await readFile(join(box86, sourceName, '86box.cfg'), 'utf8')).toMatch(
+          new RegExp(`^mem_size = ${memory}`, 'm'),
+        );
+        const syncedDisk = join(box86, sourceName, 'dos.img');
+        expect(await dosBootReceipt(syncedDisk, 'PREVVER TXT')).toBe(previousBoot);
+        expect(await dosBootReceipt(syncedDisk)).toBeNull();
+        const launched = await start();
+        expect(launched.statusCode, launched.body).toBe(202);
+        const launchedId = vmSessionSchema.parse(launched.json()).id;
+        const readLaunch = async () =>
+          vmSessionSchema.parse((await admin.get(`/admin/sessions/${launchedId}`)).json());
+        try {
+          const running = await waitFor(
+            async () => {
+              const status = await readLaunch();
+              if (status.state === 'failed') throw new Error(JSON.stringify(status.error));
+              return status.state === 'running' ? status : null;
+            },
+            'the explicitly synced VM to start',
+            120_000,
+          );
+          expect(running).toMatchObject({
+            emulatorPackageId: target.packageId,
+            versionId: newMaster,
+          });
+          expect(
+            await waitFor(
+              () => dosBootReceipt(syncedDisk),
+              'a fresh boot from the migrated master',
+              45_000,
+            ),
+          ).toMatch(/DOS.*Version/i);
+        } finally {
+          const stop = await admin.request({
+            method: 'POST',
+            url: `/admin/sessions/${launchedId}/stop`,
+            payload: { force: true, confirmVmName: sourceName },
+          });
+          expect(stop.statusCode, stop.body).toBe(202);
+        }
+        return;
+      }
+      let sourceMediaId: string | null = null;
       const checkDryRun = async (
         installed: boolean,
         completion: 'discard' | 'original' | 'tested',
@@ -890,28 +1241,144 @@ describe.runIf(process.platform === 'win32')('registration with nothing simulate
           if (completion === 'discard') {
             await killAgent();
             await waitFor(async () => !(await isOnline()), 'the old Agent to disconnect');
-            await startDaemon();
-            await waitFor(
-              async () => {
-                const state = (await status()).session;
-                return state?.state === 'running' && state.pid === started.pid;
-              },
-              'Dry Run to retain its original process after Agent restart',
-              30_000,
-            );
+            if (orphanBaseline || orphanRecovery) {
+              if (started.pid === null || !started.processStartedAt) {
+                throw new Error('Expected the Agent to report the exact test process identity');
+              }
+              execFileSync(
+                'powershell.exe',
+                [
+                  '-NoProfile',
+                  '-Command',
+                  `$p = Get-Process -Id ([int]$env:EMUCAT_FIXTURE_PID)
+                   $null = $p.Handle
+                   $root = [IO.Path]::GetFullPath($env:EMUCAT_FIXTURE_AGENT_ROOT).TrimEnd('\\') + '\\'
+                   $expected = [DateTimeOffset]::Parse($env:EMUCAT_FIXTURE_PROCESS_STARTED)
+                   $actual = [DateTimeOffset]$p.StartTime
+                   if (-not $p.Path -or -not $p.Path.StartsWith($root, [StringComparison]::OrdinalIgnoreCase) -or
+                       $expected.ToUnixTimeMilliseconds() -ne $actual.ToUnixTimeMilliseconds()) { throw 'Test process identity changed' }
+                   if (-not $p.CloseMainWindow()) { throw 'Cannot close the test VM window' }
+                   if (-not $p.WaitForExit(20000)) { throw 'Test VM did not exit' }`,
+                ],
+                {
+                  env: {
+                    ...process.env,
+                    EMUCAT_FIXTURE_PID: String(started.pid),
+                    EMUCAT_FIXTURE_AGENT_ROOT: directory,
+                    EMUCAT_FIXTURE_PROCESS_STARTED: started.processStartedAt,
+                  },
+                },
+              );
+              const journal = JSON.parse(
+                await readFile(
+                  join(directory, 'state', 'executions', `${started.id}.journal`),
+                  'utf8',
+                ),
+              ) as { temporaryEmulator: { allocationId: string; jobId: string } };
+              const allocation = join(
+                directory,
+                'state',
+                'execution-packages',
+                journal.temporaryEmulator.allocationId,
+              );
+              expect(existsSync(allocation)).toBe(true);
+              if (orphanRecovery) {
+                const receipt = join(
+                  directory,
+                  'state',
+                  'executions',
+                  `${journal.temporaryEmulator.jobId}.job-exited`,
+                );
+                await waitFor(() => existsSync(receipt), 'the Agent-independent exit receipt');
+              }
+              await startDaemon();
+              const orphan = await waitFor(
+                async () => {
+                  const current = await status();
+                  return (
+                    orphanBaseline
+                      ? current.session?.state === 'unknown'
+                      : current.state === 'held' && current.session?.state === 'exited'
+                  )
+                    ? current
+                    : null;
+                },
+                'the ended session after Agent restart',
+                30_000,
+              );
+              expect(existsSync(testRoot)).toBe(true);
+              if (orphanBaseline) {
+                expect(orphan.session?.error?.code).toBe('process_state_unknown');
+                expect(existsSync(allocation)).toBe(true);
+                if (process.env.EMUCAT_C1D_ORPHAN_ABANDON === '1') {
+                  const recover = await admin.request({
+                    method: 'POST',
+                    url: `/admin/sessions/${started.id}/recover`,
+                    payload: {},
+                  });
+                  expect(recover.statusCode, recover.body).toBe(409);
+                  expect(recover.json().error.code).toBe('agent_cannot_recover');
+                  const abandon = () =>
+                    admin.request({
+                      method: 'POST',
+                      url: `/admin/workspaces/${requested.id}/abandon-unverified-test`,
+                      payload: {},
+                    });
+                  const abandoned = await abandon();
+                  expect(abandoned.statusCode, abandoned.body).toBe(200);
+                  expect(remoteSessionSchema.parse(abandoned.json()).abandonedAt).not.toBeNull();
+                  expect(remoteSessionSchema.parse((await abandon()).json()).abandonedAt).toBe(
+                    remoteSessionSchema.parse(abandoned.json()).abandonedAt,
+                  );
+                  const clone = await admin.request({
+                    method: 'POST',
+                    url: `/admin/workspaces/${requested.id}/clone-tested`,
+                    payload: { requestId: randomUUID(), vmName: 'Abandoned Test Must Not Clone' },
+                  });
+                  expect(clone.statusCode, clone.body).toBe(409);
+                  expect(clone.json().error.code).toBe('dry_run_abandoned');
+                  expect((await status()).session?.state).toBe('unknown');
+                  expect(existsSync(testRoot)).toBe(true);
+                  expect(existsSync(allocation)).toBe(true);
+                }
+                console.info(
+                  'C1d-DEF-01 reproduced: emulator exited offline in the same boot; session unknown, working copy and temporary package retained',
+                );
+                return;
+              }
+              await waitFor(() => !existsSync(allocation), 'temporary emulator package cleanup');
+            } else {
+              await startDaemon();
+              await waitFor(
+                async () => {
+                  const state = (await status()).session;
+                  return state?.state === 'running' && state.pid === started.pid;
+                },
+                'Dry Run to retain its original process after Agent restart',
+                30_000,
+              );
+            }
           }
         } finally {
-          const stop = await admin.request({
-            method: 'POST',
-            url: `/admin/sessions/${started.id}/stop`,
-            payload: { force: true, confirmVmName: sourceName },
-          });
-          expect(stop.statusCode, stop.body).toBe(202);
-          await waitFor(
-            async () => (await status()).state === 'held',
-            'the Dry Run to await a decision',
-            45_000,
-          );
+          if (
+            ['requested', 'starting', 'running', 'stopping', 'unknown'].includes(
+              (await status()).session?.state ?? '',
+            )
+          ) {
+            const stop = await admin.request({
+              method: 'POST',
+              url: `/admin/sessions/${started.id}/stop`,
+              payload: { force: true, confirmVmName: sourceName },
+            });
+            expect(stop.statusCode, stop.body).toBe(202);
+          }
+          if (!orphanBaseline) {
+            await waitFor(
+              async () => (await status()).state === 'held',
+              'the Dry Run to await a decision',
+              45_000,
+            );
+          }
         }
         const work = join(directory, 'state', 'workspaces', requested.id);
         expect(existsSync(work)).toBe(true);
@@ -1067,6 +1534,15 @@ describe.runIf(process.platform === 'win32')('registration with nothing simulate
             mode: 'clone',
             cloneSource: { versionId: registration.versionId },
           });
+          const [inherited] = await context.pool.execute<RowDataPacket[]>(
+            `SELECT child.id, child.is_main
+             FROM vm_media child JOIN vm_media source ON child.jpeg_key = source.jpeg_key
+             WHERE source.id = ? AND child.emulator_type = '86box' AND child.vm_name = ?`,
+            [sourceMediaId, newName],
+          );
+          expect(inherited).toHaveLength(1);
+          expect(inherited[0]).toMatchObject({ is_main: 1 });
+          expect(inherited[0]?.id).not.toBe(sourceMediaId);
           const restore = await admin.request({
             method: 'POST',
             url: '/admin/restores',
@@ -1163,10 +1639,14 @@ describe.runIf(process.platform === 'win32')('registration with nothing simulate
           'SELECT id FROM vm_media WHERE emulator_type = ? AND vm_name = ?',
           ['86box', sourceName],
         );
-        expect(media).toEqual([]);
+        expect(media).toEqual(sourceMediaId ? [{ id: sourceMediaId }] : []);
         expect(await fingerprint(join(box86, sourceName))).toEqual(before);
       };
       await checkDryRun(false, 'discard');
+      if (orphanBaseline) return;
+      sourceMediaId = (
+        await insertMedia(context, { emulatorType: '86box', vmName: sourceName }, { isMain: true })
+      ).id;
       const submitted = await cloneToPackageFromBrowser(sourceName, target.packageId, cloneName);
       expect(submitted.cloneSource?.versionId).toBe(registration.versionId);
       const clone = await finished(submitted.id);

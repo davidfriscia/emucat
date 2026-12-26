@@ -323,6 +323,10 @@ export const serverMessageSchema = z.discriminatedUnion('type', [
     type: z.literal('server.vm_execution_ack'),
     payload: vmExecutionAckPayloadSchema,
   }),
+  envelopeSchema.extend({
+    type: z.literal('server.vm_recover'),
+    payload: vmExecutionAckPayloadSchema,
+  }),
   envelopeSchema.extend({ type: z.literal('server.vm_verify'), payload: vmVerifyPayloadSchema }),
   envelopeSchema.extend({
     type: z.literal('server.vm_verify_ack'),

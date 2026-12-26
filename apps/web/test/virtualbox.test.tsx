@@ -457,8 +457,7 @@ describe('running a VirtualBox VM', () => {
     const dialog = within(await screen.findByRole('dialog', { name: 'Power off xenix-386' }));
     expect(dialog.getByText(/never deleted/)).toBeTruthy();
     const confirm = dialog.getByRole('button', { name: 'Power off' });
-    expect(disabled(confirm)).toBe(true);
-    fireEvent.change(dialog.getByLabelText(/to confirm/), { target: { value: 'xenix-386' } });
+    expect(dialog.queryByRole('textbox')).toBeNull();
     fireEvent.click(confirm);
     await waitFor(() =>
       expect(api.callsTo('POST', `/admin/sessions/${SESSION_ID}/stop`)[0]?.body).toEqual({

@@ -182,6 +182,7 @@ interface Connection {
   snapshotCapable: boolean;
   /** Whether `agent.registration_sync` said this agent can clone versions into new VMs (decision 0052). */
   cloneCapable: boolean;
+  dryRunMigrationCapable: boolean;
   /** Whether `agent.restore_sync` listed working copies, which only agents that keep them do. */
   workspacesSupported: boolean;
   /** Whether `agent.registration_sync` said this agent can export and run VirtualBox machines. */
@@ -301,6 +302,10 @@ export class AgentHub {
     return this.active.get(agentId)?.cloneCapable ?? false;
   }
 
+  isDryRunMigrationCapable(agentId: string): boolean {
+    return this.active.get(agentId)?.dryRunMigrationCapable ?? false;
+  }
+
   workspacesSupported(agentId: string): boolean {
     return this.active.get(agentId)?.workspacesSupported ?? false;
   }
@@ -413,6 +418,7 @@ export class AgentHub {
       executionCapabilities: null,
       snapshotCapable: false,
       cloneCapable: false,
+      dryRunMigrationCapable: false,
       workspacesSupported: false,
       virtualboxCapable: false,
       virtualboxManagementCapable: false,
@@ -761,6 +767,7 @@ export class AgentHub {
           connection.registrationCapable = true;
           connection.snapshotCapable = message.payload.snapshots === true;
           connection.cloneCapable = message.payload.clones === true;
+          connection.dryRunMigrationCapable = message.payload.dryRunMigration === true;
           connection.virtualboxCapable = message.payload.virtualbox === true;
           connection.virtualboxManagementCapable =
             connection.virtualboxCapable && message.payload.virtualboxManagement === true;

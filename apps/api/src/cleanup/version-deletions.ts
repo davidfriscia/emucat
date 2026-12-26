@@ -16,6 +16,7 @@ import type { FastifyBaseLogger } from 'fastify';
 import type { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { ApiError } from '../errors.js';
 import type { CleanupLink } from './local-removals.js';
+import { guardMigration } from '../workspaces/version-migration.js';
 
 /** "Record has changed since last read": a locking read found a row newer than the read view. */
 const ER_CHECKREAD = 1020;
@@ -31,15 +32,27 @@ export async function lockUsableVersion(
   versionId: string,
 ): Promise<void> {
   try {
+    const [identities] = await connection.execute<RowDataPacket[]>(
+      'SELECT emulator_type, vm_name FROM vm_versions WHERE id = ?',
+      [versionId],
+    );
+    if (identities[0]?.emulator_type === '86box') {
+      await guardMigration(connection, {
+        emulatorType: '86box',
+        vmName: identities[0].vm_name as string,
+      });
+    }
     const [versions] = await connection.execute<RowDataPacket[]>(
-      'SELECT emulator_type, vm_name FROM vm_versions WHERE id = ? LOCK IN SHARE MODE',
+      'SELECT emulator_type, vm_name, retired_at FROM vm_versions WHERE id = ? LOCK IN SHARE MODE',
       [versionId],
     );
     const [tombstones] = await connection.execute<RowDataPacket[]>(
       'SELECT 1 FROM vm_version_deletions WHERE version_id = ? LOCK IN SHARE MODE',
       [versionId],
     );
-    if (tombstones.length > 0) throw new ApiError(409, 'version_deleted', VERSION_DELETED_TEXT);
+    if (tombstones.length > 0 || versions[0]?.retired_at) {
+      throw new ApiError(409, 'version_deleted', VERSION_DELETED_TEXT);
+    }
     // While a local copy is exported to replace every version of this VM, none gains a new reference: its
     // commit makes them all obsolete (decision 0048). The export took every version's lock exclusively
     // before it was recorded, so either it saw this reference, or this sees it.
@@ -67,7 +80,8 @@ export async function lockUsableVersion(
 
 /** `NOT EXISTS` clause leaving out versions that are deleted or being deleted. */
 export const NOT_DELETED = (alias: string) =>
-  `NOT EXISTS (SELECT 1 FROM vm_version_deletions AS deletion WHERE deletion.version_id = ${alias}.id)`;
+  `(${alias}.retired_at IS NULL AND NOT EXISTS
+    (SELECT 1 FROM vm_version_deletions AS deletion WHERE deletion.version_id = ${alias}.id))`;
 
 interface DeletionRow extends RowDataPacket {
   version_id: string;
@@ -314,6 +328,7 @@ export class VersionDeletionCoordinator {
     const connection = await this.pool.getConnection();
     try {
       await connection.beginTransaction();
+      await guardMigration(connection, vm);
       // First, and exclusively: every creator of a reference to this version takes it shared first.
       const [versions] = await connection.execute<RowDataPacket[]>(
         `SELECT version.id, version.kind, version.emulator_type, version.vm_name,

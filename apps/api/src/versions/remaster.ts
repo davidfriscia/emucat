@@ -17,6 +17,7 @@ import type { FastifyBaseLogger } from 'fastify';
 import type { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
 import type { VersionDeletionCoordinator } from '../cleanup/version-deletions.js';
 import { ApiError } from '../errors.js';
+import { guardMigration } from '../workspaces/version-migration.js';
 import {
   describeVersion,
   hasArchiveIntegrity,
@@ -364,8 +365,10 @@ export class RemasterCoordinator implements RemasterCommitter {
     }
 
     const [states] = await executor.execute<RowDataPacket[]>(
-      `SELECT execution_state, local_source_version_id, content_status FROM agent_vm_state
-       WHERE agent_id = ? AND emulator_type = ? AND vm_name = ?${shared}`,
+      `SELECT s.execution_state, s.local_source_version_id, s.content_status, s.local_restore_generation,
+              vm.local_restore_generation AS required_generation
+       FROM agent_vm_state s JOIN virtual_machines vm ON vm.emulator_type = s.emulator_type AND vm.vm_name = s.vm_name
+       WHERE s.agent_id = ? AND s.emulator_type = ? AND s.vm_name = ?${shared}`,
       [agentId, vm.emulatorType, graph.vmName],
     );
     const state = states[0];
@@ -389,7 +392,10 @@ export class RemasterCoordinator implements RemasterCommitter {
       }
     } else if (!state || state.execution_state === 'absent') {
       first('local_source_missing');
-    } else if (state.execution_state !== 'idle') {
+    } else if (
+      state.execution_state !== 'idle' ||
+      state.local_restore_generation !== state.required_generation
+    ) {
       // `unknown` means discovery saw it vanish and come back, `error` that an operation left it unsafe, and the
       // rest that something is working on it. Only an idle copy is exported.
       first('source_not_exportable');
@@ -496,6 +502,7 @@ export class RemasterCoordinator implements RemasterCommitter {
     try {
       await connection.beginTransaction();
       await this.lockVm(connection, vm);
+      await guardMigration(connection, vm);
       const assessment = await this.assess(connection, vm, { kind: 'snapshot', versionId }, true);
       const { graph, master, removed, retained, conflicts } = assessment;
       const promoted = assessment.promoted as GraphVersion;
@@ -531,10 +538,10 @@ export class RemasterCoordinator implements RemasterCommitter {
       );
       await connection.execute(
         `UPDATE vm_versions
-         SET kind = 'master', parent_version_id = NULL, promoted_at = UTC_TIMESTAMP(3),
-             promoted_from_parent_version_id = ?
+         SET promoted_from_parent_version_id = parent_version_id,
+             kind = 'master', parent_version_id = NULL, promoted_at = UTC_TIMESTAMP(3)
          WHERE id = ?`,
-        [promoted.parentVersionId, promoted.id],
+        [promoted.id],
       );
       await this.tombstone(connection, id, removed, userId);
       await connection.commit();
@@ -584,6 +591,7 @@ export class RemasterCoordinator implements RemasterCommitter {
         input.agentId,
       ]);
       await this.lockVm(connection, vm);
+      await guardMigration(connection, vm);
       const assessment = await this.assess(
         connection,
         vm,

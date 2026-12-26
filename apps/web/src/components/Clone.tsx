@@ -13,7 +13,7 @@ import {
   type VmIdentity,
 } from '@emucat/contracts';
 import { useCallback, useId, useRef, useState, type FormEvent } from 'react';
-import { Link } from 'react-router';
+import { Link, useNavigate } from 'react-router';
 import {
   cloneDryRunWorkspace,
   cloneVm,
@@ -150,6 +150,7 @@ export function DryRunDialog({
 }) {
   const dialog = useRef<HTMLDivElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
+  const navigate = useNavigate();
   const ids = useId();
   useModalDialog(dialog, cancel, onClose);
   const [targetPackageId, selectPackage] = useState('');
@@ -157,7 +158,6 @@ export function DryRunDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [request, setRequest] = useState<string>();
-  const [started, setStarted] = useState(false);
   const { emulatorType, vmName } = vm;
   const load = useCallback(
     (signal: AbortSignal) => fetchExecutionOptions({ emulatorType, vmName }, signal),
@@ -177,8 +177,14 @@ export function DryRunDialog({
     const requestId = request ?? crypto.randomUUID();
     setRequest(requestId);
     try {
-      await startDryRun(vm, { agentId: selected, targetPackageId, versionId: node.id, requestId });
-      setStarted(true);
+      const workspace = await startDryRun(vm, {
+        agentId: selected,
+        targetPackageId,
+        versionId: node.id,
+        requestId,
+      });
+      onClose();
+      void navigate(`${adminVmRoute(vm)}#workspace-${workspace.id}`);
     } catch (failure) {
       setError(failure);
     } finally {
@@ -215,67 +221,59 @@ export function DryRunDialog({
             saved into the original VM or its Gallery. A usable emulator window does not prove guest
             boot or compatibility. Keep writable attachments inside the test copy.
           </p>
-          {started ? (
-            <p role="status">
-              Dry Run requested. <Link to={adminVmRoute(vm)}>View session status</Link>
-            </p>
-          ) : (
-            <>
-              <Box86PackagePicker
-                id={`${ids}-target`}
-                value={targetPackageId}
-                onChange={(value) => {
-                  selectPackage(value);
-                  setRequest(undefined);
-                }}
-                excludeBinding={sourcePackageId}
-              />
-              <label className="form-label mt-2" htmlFor={`${ids}-agent`}>
-                Agent
-              </label>
-              <select
-                id={`${ids}-agent`}
-                className="form-select"
-                value={selected}
-                onChange={(event) => {
-                  selectAgent(event.target.value);
-                  setRequest(undefined);
-                }}
-              >
-                {!choices.length && <option value="">No supported Agent online</option>}
-                {choices.map((agent) => (
-                  <option key={agent.agentId} value={agent.agentId}>
-                    {agent.agentName}
-                  </option>
-                ))}
-              </select>
-              {state.status === 'loading' ? (
-                <LoadingState label="Checking for Dry Run capability" />
-              ) : null}
-              {state.status === 'error' ? <FormError error={state.error} /> : null}
-              {state.status === 'success' && !choices.length ? (
-                <p className="small">Connect an updated managed Windows x64 Agent.</p>
-              ) : null}
-            </>
-          )}
+          <>
+            <Box86PackagePicker
+              id={`${ids}-target`}
+              value={targetPackageId}
+              onChange={(value) => {
+                selectPackage(value);
+                setRequest(undefined);
+              }}
+              excludeBinding={sourcePackageId}
+            />
+            <label className="form-label mt-2" htmlFor={`${ids}-agent`}>
+              Agent
+            </label>
+            <select
+              id={`${ids}-agent`}
+              className="form-select"
+              value={selected}
+              onChange={(event) => {
+                selectAgent(event.target.value);
+                setRequest(undefined);
+              }}
+            >
+              {!choices.length && <option value="">No supported Agent online</option>}
+              {choices.map((agent) => (
+                <option key={agent.agentId} value={agent.agentId}>
+                  {agent.agentName}
+                </option>
+              ))}
+            </select>
+            {state.status === 'loading' ? (
+              <LoadingState label="Checking for Dry Run capability" />
+            ) : null}
+            {state.status === 'error' ? <FormError error={state.error} /> : null}
+            {state.status === 'success' && !choices.length ? (
+              <p className="small">Connect an updated managed Windows x64 Agent.</p>
+            ) : null}
+          </>
           <FormError error={error} />
           <div className="d-flex gap-2 mt-3">
-            {!started && (
-              <button
-                type="submit"
-                className="btn btn-primary"
-                disabled={busy || !targetPackageId || !selected}
-              >
-                {busy ? 'Starting…' : 'Start Dry Run'}
-              </button>
-            )}
+            <button
+              type="submit"
+              className="btn btn-primary"
+              disabled={busy || !targetPackageId || !selected}
+            >
+              {busy ? 'Starting…' : 'Start Dry Run'}
+            </button>
             <button
               type="button"
               className="btn btn-outline-secondary"
               ref={cancel}
               onClick={onClose}
             >
-              {started ? 'Close' : 'Cancel'}
+              Cancel
             </button>
           </div>
         </form>
@@ -397,9 +395,9 @@ export function CloneVmDialog({
           </dl>
           <p id={`${ids}-explanation`} className="small mb-3">
             The clone is a new, independent {vm.emulatorType} VM with exactly the files and
-            configuration of this version, as its own master. It has its own history, storage and
-            screenshots, and is private. It does not get this VM’s snapshots, tags, notes or
-            screenshots, and keeps working if this VM is later deleted. This VM is not changed.
+            configuration of this version, as its own master. It is private and inherits eligible
+            screenshots. It does not get this VM’s snapshots, VM tags or notes, and keeps working if
+            this VM is later deleted. This VM is not changed.
           </p>
           {sourcePackageId ? (
             <>

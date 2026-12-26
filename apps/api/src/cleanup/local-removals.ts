@@ -15,6 +15,7 @@ import type { FastifyBaseLogger } from 'fastify';
 import type { Pool, RowDataPacket } from 'mysql2/promise';
 import { ApiError } from '../errors.js';
 import { filesystemOnly } from '../virtualbox/policy.js';
+import { guardMigration } from '../workspaces/version-migration.js';
 
 /** What the coordinator needs from the hub, which owns the sockets. */
 export interface CleanupLink {
@@ -171,6 +172,7 @@ export class LocalCopyRemovalCoordinator {
       const agent = agents[0];
       if (!agent || !agent.paired_at) throw new ApiError(404, 'agent_not_found', 'Agent not found');
       if (agent.revoked_at) throw refuse('agent_revoked');
+      await guardMigration(connection, { emulatorType, vmName });
       const [vms] = await connection.execute<RowDataPacket[]>(
         "SELECT vm_name FROM virtual_machines WHERE execution_model = 'native' AND emulator_type = ? AND vm_name = ?",
         [emulatorType, vmName],

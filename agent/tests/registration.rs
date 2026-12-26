@@ -1664,6 +1664,7 @@ fn working_copy(world: &World, name: &str, source: Uuid) -> (Uuid, PathBuf) {
             source_version_id: source,
             manifest_sha256: None,
             purpose: None,
+            dry_run_master: None,
         },
     )
     .unwrap();

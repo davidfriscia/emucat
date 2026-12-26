@@ -37,11 +37,20 @@ export interface VersionGraph {
   revision: string;
 }
 
+// A replaced master is retained as an archive receipt, not exposed as another current root.
+// Preserve the real parent in SQL. Project only branches rooted at a retired master to the live root.
+export const historyParent = `IF(previous.retired_at IS NOT NULL, live_master.id, version.parent_version_id)`;
+export const historyParentJoins = `
+  LEFT JOIN vm_versions AS previous ON previous.id = version.parent_version_id
+  LEFT JOIN vm_versions AS live_master ON live_master.emulator_type = version.emulator_type
+    AND live_master.vm_name = version.vm_name AND live_master.master_marker = 1`;
+
 const SELECT_GRAPH = `
-  SELECT version.id, version.vm_name, version.kind, version.parent_version_id, version.snapshot_name,
+  SELECT version.id, version.vm_name, version.kind, ${historyParent} AS parent_version_id, version.snapshot_name,
          version.title, version.created_at, version.retired_at, version.repository_id,
          version.archive_key, version.archive_sha256, version.archive_size_bytes, d.state AS deletion
   FROM vm_versions AS version
+  ${historyParentJoins}
   LEFT JOIN vm_version_deletions AS d ON d.version_id = version.id
   WHERE version.emulator_type = ? AND version.vm_name = ?
   ORDER BY version.id`;
@@ -88,13 +97,10 @@ export async function loadGraph(
     archiveSizeBytes: Number(row.archive_size_bytes),
     deletion: (row.deletion as GraphVersion['deletion']) ?? null,
   }));
-  const active = all.filter((version) => version.deletion === null);
+  const active = all.filter((version) => version.deletion === null && !version.retired);
   const masters = active.filter((version) => version.kind === 'master' && !version.retired);
   const master = masters.length === 1 ? (masters[0] as GraphVersion) : null;
-  const consistent =
-    master !== null &&
-    active.every((version) => !version.retired) &&
-    remasterPlan(active, master.id) !== null;
+  const consistent = master !== null && remasterPlan(active, master.id) !== null;
   return {
     vmName: (rows[0]?.vm_name as string | undefined) ?? vm.vmName,
     all,
