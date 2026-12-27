@@ -4,19 +4,39 @@
  * script, so that every answer a real agent could give, repeat, lose or get wrong can be arranged.
  */
 import { randomUUID } from 'node:crypto';
+import { mkdir, stat, symlink, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import {
   archiveObjectKey,
   executionOptionsResponseSchema,
   localCopyRemovalSchema,
+  localCopyRemovePayloadSchema,
+  PROTOCOL_VERSION,
   restoreOptionsResponseSchema,
   versionDeletionSchema,
+  vmDeletionStatusSchema,
   type LocalCopyRemoval,
+  type LocalCopyRemovePayload,
   type VersionDeletion,
 } from '@emucat/contracts';
 import type { RowDataPacket } from 'mysql2/promise';
 import { afterEach, describe, expect, it } from 'vitest';
-import { envelope, TestAgent, waitFor, wsUrl } from './agent-helpers.js';
+import { readVmDeletionInventory } from '../src/cleanup/vm-deletion-inventory.js';
+import { LocalCopyRemovalCoordinator } from '../src/cleanup/local-removals.js';
+import { purgeNativeVmDeletion } from '../src/cleanup/vm-deletion-purge.js';
+import { cleanVmServerMedia as cleanNativeVmServerMedia } from '../src/cleanup/vm-deletion-server-media.js';
 import {
+  reserveNativeVmDeletion,
+  retireVmDeletionCopy,
+  stageNativeVmArchives,
+} from '../src/cleanup/vm-deletion-reservations.js';
+import { withTransaction } from '../src/db/pool.js';
+import { deleteCreatedBrowserVm } from '../src/browser-workbench/vm-creator.js';
+import { insertMedia, insertVm, TestClient } from './browser-app.js';
+import { BROWSER_FIXTURE_NAME, seedBrowserVm } from './browser-vm-fixture.js';
+import { envelope, pairAgent, TestAgent, waitFor, wsUrl } from './agent-helpers.js';
+import {
+  barrier,
   closeWorlds,
   complete,
   errorCode,
@@ -33,6 +53,871 @@ import {
 afterEach(closeWorlds);
 
 const CLEANUP: Capabilities = { removeLocal: true, deleteArchives: true };
+
+describe('whole VM deletion inventory and reservation', () => {
+  it('records exact archive and Gallery identities and retains offline Agent copies in the inventory', async () => {
+    const w = await world();
+    const vm = { emulatorType: 'qemu', vmName: 'Win98' } as const;
+    const screenshot = await insertMedia(w.context, vm);
+    w.agent.close();
+    const inventory = await withTransaction(w.context.pool, (db) =>
+      readVmDeletionInventory(db, {
+        ...vm,
+        vmName: 'win98',
+      }),
+    );
+    expect(inventory).toMatchObject({
+      vm,
+      kind: 'native',
+      archives: [
+        {
+          versionId: w.masterId,
+          repositoryId: w.repository.id,
+          key: archiveObjectKey(vm, w.masterId),
+        },
+      ],
+      copies: [{ agentId: w.paired.agentId, expectedVersionId: w.masterId }],
+      mediaCandidates: [screenshot.jpegKey, screenshot.thumbnailKey].sort(),
+    });
+    expect(await stateRow(w)).toMatchObject({ local_source_version_id: w.masterId });
+  });
+  it('records one immutable manifest and hides the VM and Gallery without removing bytes', async () => {
+    const w = await world();
+    const pool = w.context.pool;
+    const vm = { emulatorType: 'qemu', vmName: 'Win98' } as const;
+    const [users] = await pool.execute<RowDataPacket[]>(
+      "SELECT id FROM users WHERE role = 'admin' LIMIT 1",
+    );
+    const owner = users[0]?.id as string;
+    const requestId = randomUUID();
+    await pool.execute(
+      "UPDATE virtual_machines SET visibility='public' WHERE emulator_type='qemu' AND vm_name='Win98'",
+    );
+    const media = await insertMedia(w.context, vm);
+    const anonymous = new TestClient(w.context.app);
+    expect((await anonymous.get('/catalog/vms/qemu/Win98')).statusCode).toBe(200);
+    const reserved = await reserveNativeVmDeletion(pool, vm, requestId, owner);
+    expect(reserved.state).toBe('reserved');
+    expect(
+      await reserveNativeVmDeletion(pool, { ...vm, vmName: 'win98' }, requestId, owner),
+    ).toEqual(reserved);
+    const [stored] = await pool.execute<RowDataPacket[]>(
+      'SELECT manifest FROM vm_deletion_reservations WHERE id=?',
+      [reserved.id],
+    );
+    const manifest: unknown =
+      typeof stored[0]?.manifest === 'string'
+        ? JSON.parse(stored[0].manifest)
+        : stored[0]?.manifest;
+    expect(manifest).toMatchObject({
+      vm,
+      copies: [{ agentId: w.paired.agentId }],
+      archives: [{ versionId: w.masterId }],
+    });
+    expect(await stateRow(w)).toMatchObject({ local_source_version_id: w.masterId });
+    expect((await anonymous.get('/catalog/vms/qemu/Win98')).statusCode).toBe(404);
+    expect((await anonymous.get(`/catalog/media/${media.id}/full`)).statusCode).toBe(404);
+    expect((await w.admin.get(`/admin/vms/qemu/Win98/media/${media.id}/original`)).statusCode).toBe(
+      404,
+    );
+    const watcher = await w.context.app.inject({
+      url: '/api/v1/agent/media/vms',
+      headers: {
+        authorization: `Bearer ${w.paired.credential}`,
+        'x-emucat-protocol-version': String(PROTOCOL_VERSION),
+      },
+    });
+    expect(watcher.statusCode, watcher.body).toBe(200);
+    expect(watcher.json()).toMatchObject({ vms: [] });
+    expect((await w.admin.get('/admin/vms/qemu/Win98')).statusCode).toBe(404);
+    expect((await w.admin.get('/admin/vms/qemu/Win98/notes')).statusCode).toBe(404);
+    expect((await w.admin.get('/admin/vms/qemu/Other')).statusCode).toBe(200);
+    await expect(
+      pool.execute('DELETE FROM vm_deletion_reservations WHERE id=?', [reserved.id]),
+    ).rejects.toThrow('must be retained');
+  });
+
+  it('does not reopen a terminal session or allow new writes after the deletion fence', async () => {
+    const w = await world();
+    const pool = w.context.pool;
+    const [users] = await pool.execute<RowDataPacket[]>(
+      "SELECT id FROM users WHERE role = 'admin' LIMIT 1",
+    );
+    const owner = users[0]?.id as string;
+    const sessionId = randomUUID();
+    await pool.execute(
+      `INSERT INTO vm_sessions
+           (id, agent_id, request_id, emulator_type, vm_name, mode, execution_state, ended_at)
+           VALUES (?, ?, ?, 'qemu', 'Win98', 'local', 'stopped', UTC_TIMESTAMP(3))`,
+      [sessionId, w.paired.agentId, randomUUID()],
+    );
+    await reserveNativeVmDeletion(
+      pool,
+      { emulatorType: 'qemu', vmName: 'Win98' },
+      randomUUID(),
+      owner,
+    );
+    expect((await w.admin.get(`/admin/sessions/${sessionId}`)).statusCode).toBe(404);
+    const listing = await w.admin.get('/admin/sessions?vmName=Win98');
+    expect(listing.statusCode, listing.body).toBe(200);
+    expect(listing.json()).toMatchObject({ sessions: [] });
+    await expect(
+      pool.execute("UPDATE vm_sessions SET execution_state='running', ended_at=NULL WHERE id=?", [
+        sessionId,
+      ]),
+    ).rejects.toMatchObject({ errno: 30053 });
+    const launch = await w.admin.request({
+      method: 'POST',
+      url: '/admin/sessions',
+      payload: {
+        agentId: w.paired.agentId,
+        emulatorType: 'qemu',
+        vmName: 'Win98',
+        mode: 'local',
+        requestId: randomUUID(),
+      },
+    });
+
+    expect(launch.statusCode, launch.body).toBe(409);
+    expect(await errorCode(launch)).toBe('vm_deleting');
+    await expect(
+      pool.execute(
+        "UPDATE virtual_machines SET display_name='changed' WHERE emulator_type='qemu' AND vm_name='Win98'",
+      ),
+    ).rejects.toMatchObject({ errno: 30053 });
+    await expect(
+      pool.execute(
+        "UPDATE agent_vm_state SET local_source_version_id = NULL WHERE emulator_type = 'qemu' AND vm_name = 'Win98'",
+      ),
+    ).rejects.toMatchObject({ errno: 30053 });
+  });
+
+  it('retains offline copies, waits for strict capability, and distinguishes leftovers from removal', async () => {
+    const w = await cleanupWorld();
+    const { pool } = w.context;
+    const vm = { emulatorType: 'qemu', vmName: 'Win98' } as const;
+    const second = await pairAgent(w.context.app, w.admin);
+    const secondAgent = await TestAgent.connect(wsUrl(w.context.app), second.credential);
+    await secondAgent.hello();
+    await pool.execute(
+      `INSERT INTO agent_vm_state (agent_id, emulator_type, vm_name, local_source_version_id, execution_state)
+       VALUES (?, 'qemu', 'Win98', ?, 'idle')`,
+      [second.agentId, w.masterId],
+    );
+    const [users] = await pool.execute<RowDataPacket[]>(
+      "SELECT id FROM users WHERE role = 'admin' LIMIT 1",
+    );
+    w.agent.close();
+    const reserved = await reserveNativeVmDeletion(pool, vm, randomUUID(), users[0]?.id as string);
+    const readTask = async () => {
+      const [rows] = await pool.execute<RowDataPacket[]>(
+        `SELECT t.expected_version_id, t.removal_id, op.state, op.cleanup_pending, d.state AS reservation_state
+           FROM vm_deletion_local_tasks t
+           JOIN vm_deletion_reservations d ON d.id = t.reservation_id
+           LEFT JOIN local_copy_removals op ON op.id = t.removal_id
+           WHERE t.reservation_id = ? AND t.agent_id = ?`,
+        [reserved.id, w.paired.agentId],
+      );
+      return rows[0];
+    };
+    await resync(
+      { ...w, agent: secondAgent, paired: second },
+      {
+        ...CLEANUP,
+        removeProvenLocal: true,
+      },
+    );
+    const secondCommand = (await secondAgent.next('server.local_copy_remove')).payload;
+    secondAgent.send(removed(secondCommand.operationId));
+    await secondAgent.next('server.local_copy_remove_ack');
+    const associated = await w.admin.request({
+      method: 'PUT',
+      url: `/admin/repositories/${w.repository.id}/agents/${second.agentId}`,
+    });
+    expect(associated.statusCode, associated.body).toBe(200);
+    await stageNativeVmArchives(pool, vm, reserved.id);
+    const archive = await secondAgent.next('server.archive_delete');
+    secondAgent.send(archiveResult(archive, 'deleted'));
+    await barrier(secondAgent);
+    expect((await w.admin.get(`/admin/vm-deletions/${reserved.id}`)).json()).toMatchObject({
+      pendingArchives: 0,
+      state: 'deleting',
+    });
+    expect(await readTask()).toMatchObject({ expected_version_id: w.masterId, removal_id: null });
+    w.agent = await TestAgent.connect(wsUrl(w.context.app), w.paired.credential);
+    await w.agent.hello();
+    await resync(w, CLEANUP);
+    await nothing(w.agent, 'server.local_copy_remove');
+    expect(await readTask()).toMatchObject({ removal_id: null });
+
+    await resync(w, { ...CLEANUP, removeProvenLocal: true });
+    const { payload } = await w.agent.next('server.local_copy_remove');
+    expect(payload).toMatchObject({
+      emulatorType: 'qemu',
+      vmName: 'Win98',
+      expectedVersionId: w.masterId,
+      discardLocalChanges: true,
+      requireProvenLineage: true,
+    });
+    w.agent.send(removed(payload.operationId, { cleanupPending: true }));
+    await w.agent.next('server.local_copy_remove_ack');
+    expect(await readTask()).toMatchObject({
+      removal_id: payload.operationId,
+      state: 'succeeded',
+      cleanup_pending: 1,
+    });
+    w.agent.send(removed(payload.operationId));
+    await w.agent.next('server.local_copy_remove_ack');
+    expect(await readTask()).toMatchObject({
+      cleanup_pending: 0,
+      reservation_state: 'deleting',
+    });
+  });
+
+  it('does not dispatch cleanup for a copy without a proven version', async () => {
+    const w = await cleanupWorld({ ...CLEANUP, removeProvenLocal: true });
+    const { pool } = w.context;
+    await pool.execute('UPDATE agent_vm_state SET local_source_version_id = NULL');
+    const [users] = await pool.execute<RowDataPacket[]>(
+      "SELECT id FROM users WHERE role = 'admin' LIMIT 1",
+    );
+    const reserved = await reserveNativeVmDeletion(
+      pool,
+      { emulatorType: 'qemu', vmName: 'Win98' },
+      randomUUID(),
+      users[0]?.id as string,
+    );
+    await resync(w, { ...CLEANUP, removeProvenLocal: true });
+    await nothing(w.agent, 'server.local_copy_remove');
+    const [tasks] = await pool.execute<RowDataPacket[]>(
+      'SELECT expected_version_id, removal_id FROM vm_deletion_local_tasks WHERE reservation_id = ?',
+      [reserved.id],
+    );
+    expect(tasks).toEqual([{ expected_version_id: null, removal_id: null }]);
+  });
+
+  it('requests only media cleanup from a former copy holder', async () => {
+    const w = await cleanupWorld();
+    const { pool } = w.context;
+    const old = await requestRemoval(w);
+    await w.agent.next('server.local_copy_remove');
+    w.agent.send(removed(old.id));
+    await w.agent.next('server.local_copy_remove_ack');
+    await barrier(w.agent);
+    expect(await stateRow(w)).toBeUndefined();
+    const [users] = await pool.execute<RowDataPacket[]>(
+      "SELECT id FROM users WHERE role = 'admin' LIMIT 1",
+    );
+    const vm = { emulatorType: 'qemu', vmName: 'Win98' } as const;
+    const sessionId = await insertSession(w);
+    await pool.execute(
+      "UPDATE vm_sessions SET execution_state = 'stopped', ended_at = UTC_TIMESTAMP(3) WHERE id = ?",
+      [sessionId],
+    );
+    const captureId = randomUUID();
+    await pool.execute(
+      `INSERT INTO qemu_captures (id, request_id, session_id, agent_id, emulator_type, vm_name, mode, state)
+       VALUES (?, ?, ?, ?, 'qemu', 'Win98', 'local', 'completed')`,
+      [captureId, randomUUID(), sessionId, w.paired.agentId],
+    );
+    const reserved = await reserveNativeVmDeletion(pool, vm, randomUUID(), users[0]?.id as string);
+    await stageNativeVmArchives(pool, vm, reserved.id);
+    await resync(w, { ...CLEANUP, removeProvenLocal: true });
+    const { payload } = await w.agent.next('server.local_copy_remove');
+    expect(payload).toMatchObject({
+      mediaOnly: true,
+      requireProvenLineage: true,
+      expectedVersionId: null,
+      captureIds: [captureId],
+    });
+    w.agent.send(removed(payload.operationId, { localDirectory: null }));
+    await w.agent.next('server.local_copy_remove_ack');
+    await stageNativeVmArchives(pool, vm, reserved.id);
+    expect(await stateRow(w)).toBeUndefined();
+  });
+
+  it('requires a version-bound discard receipt rather than a missing workspace listing', async () => {
+    const w = await cleanupWorld();
+    const { pool } = w.context;
+    const vm = { emulatorType: 'qemu', vmName: 'Win98' } as const;
+    const workspaceId = randomUUID();
+    await pool.execute(
+      `INSERT INTO vm_workspaces
+        (id, agent_id, emulator_type, vm_name, base_version_id, source_version_id, state, purpose)
+       VALUES (?, ?, 'qemu', 'Win98', ?, ?, 'ready', 'manual')`,
+      [workspaceId, w.paired.agentId, w.masterId, w.masterId],
+    );
+    const [users] = await pool.execute<RowDataPacket[]>(
+      "SELECT id FROM users WHERE role = 'admin' LIMIT 1",
+    );
+    const deletion = await reserveNativeVmDeletion(pool, vm, randomUUID(), users[0]?.id as string);
+    await resync(w, CLEANUP);
+    await nothing(w.agent, 'server.workspace_discard');
+    const checkState = async (state: string) => {
+      const [rows] = await pool.execute<RowDataPacket[]>(
+        'SELECT state FROM vm_workspaces WHERE id = ?',
+        [workspaceId],
+      );
+      expect(rows[0]?.state).toBe(state);
+    };
+    await checkState('discarding');
+    await stageNativeVmArchives(pool, vm, deletion.id);
+    await resync(w, { ...CLEANUP, removeProvenWorkspace: true });
+    const command = (await w.agent.next('server.workspace_discard')).payload;
+    expect(command).toMatchObject({ workspaceId, expectedVersionId: w.masterId, ...vm });
+
+    for (const expectedVersionId of [undefined, randomUUID(), w.masterId]) {
+      w.agent.send(
+        envelope('agent.workspace_discard_result', {
+          workspaceId,
+          removed: true,
+          code: null,
+          message: null,
+          ...(expectedVersionId ? { expectedVersionId } : {}),
+        }),
+      );
+      await barrier(w.agent);
+      await checkState(expectedVersionId === w.masterId ? 'discarded' : 'discarding');
+    }
+  });
+
+  it('allows retry after a pre-move refusal but not after an unconfirmed move', async () => {
+    const w = await cleanupWorld({ ...CLEANUP, removeProvenLocal: true });
+    const { pool, app } = w.context;
+    const agentId = w.paired.agentId;
+    const [users] = await pool.execute<RowDataPacket[]>(
+      "SELECT id FROM users WHERE role = 'admin' LIMIT 1",
+    );
+    const reserved = await reserveNativeVmDeletion(
+      pool,
+      { emulatorType: 'qemu', vmName: 'Win98' },
+      randomUUID(),
+      users[0]?.id as string,
+    );
+    const offline = new LocalCopyRemovalCoordinator(
+      pool,
+      {
+        isOnline: () => false,
+        restoreCapabilities: () => null,
+        send: () => false,
+      },
+      app.log,
+    );
+    await resync(w, { ...CLEANUP, removeProvenLocal: true });
+    const first = (await w.agent.next('server.local_copy_remove')).payload;
+    w.agent.send(
+      removed(first.operationId, {
+        removed: false,
+        code: 'operation_in_progress',
+        message: 'Nothing was removed',
+      }),
+    );
+    await w.agent.next('server.local_copy_remove_ack');
+    await barrier(w.agent);
+    await offline.retryDeletionCopy(reserved.id, agentId);
+    const commands: LocalCopyRemovePayload[] = [];
+    const ready = new LocalCopyRemovalCoordinator(
+      pool,
+      {
+        isOnline: (id) => id === agentId,
+        restoreCapabilities: () => ({
+          emulators: [],
+          repositoryIds: [],
+          cacheMaxBytes: 0,
+          cacheUsedBytes: 0,
+          removeLocal: true,
+          removeProvenLocal: true,
+        }),
+        send: (_id, command) => {
+          if (command.type !== 'server.local_copy_remove') return false;
+          commands.push(localCopyRemovePayloadSchema.parse(command.payload));
+          return true;
+        },
+      },
+      app.log,
+    );
+    await ready.sweepDeletionCopies();
+    const [second] = commands;
+    if (!second) throw new Error('Expected queued cleanup to be dispatched');
+    expect(second.operationId).not.toBe(first.operationId);
+    expect(second.expectedVersionId).toBe(first.expectedVersionId);
+    w.agent.send(
+      removed(second.operationId, {
+        removed: false,
+        code: 'local_copy_unsafe',
+        message: 'Directory identity changed',
+      }),
+    );
+    await w.agent.next('server.local_copy_remove_ack');
+    await expect(offline.retryDeletionCopy(reserved.id, agentId)).rejects.toMatchObject({
+      code: 'vm_deletion_retry_unavailable',
+    });
+    expect(await stateRow(w)).toMatchObject({ local_source_version_id: w.masterId });
+  });
+
+  it('purges the VM only after all its archive and local copy receipts are confirmed', async () => {
+    const w = await cleanupWorld({ ...CLEANUP, removeProvenLocal: true });
+    const snapshotId = await leaf(w);
+    const childId = await leaf(w, snapshotId);
+    const vm = { emulatorType: 'qemu', vmName: 'Win98' } as const;
+    const {
+      pool,
+      dependencies: { notes, storage },
+    } = w.context;
+    if (!notes) throw new Error('Expected configured notes storage');
+    const historical = await insertSession(w, childId);
+    await pool.execute(
+      "UPDATE vm_sessions SET execution_state = 'stopped', ended_at = UTC_TIMESTAMP(3) WHERE id = ?",
+      [historical],
+    );
+    await pool.execute(
+      `INSERT INTO vm_clone_provenance
+         (emulator_type, vm_name, source_vm_name, source_version_id, source_version_kind, operation_id)
+       VALUES ('qemu', 'Other', 'Win98', ?, 'snapshot', ?)`,
+      [childId, randomUUID()],
+    );
+    const [users] = await pool.execute<RowDataPacket[]>(
+      "SELECT id FROM users WHERE role = 'admin' LIMIT 1",
+    );
+    const requestId = randomUUID();
+    const owner = users[0]?.id as string;
+    const reserved = await reserveNativeVmDeletion(pool, vm, requestId, owner);
+    await stageNativeVmArchives(pool, vm, reserved.id);
+    await stageNativeVmArchives(pool, vm, reserved.id);
+
+    const commands = [
+      (await w.agent.next('server.archive_delete')).payload,
+      (await w.agent.next('server.archive_delete')).payload,
+      (await w.agent.next('server.archive_delete')).payload,
+    ];
+    expect(commands.map((command) => command.versionId).sort()).toEqual(
+      [w.masterId, snapshotId, childId].sort(),
+    );
+    await expect(purgeNativeVmDeletion(pool, vm, reserved.id)).rejects.toMatchObject({
+      code: 'vm_deletion_cleanup_pending',
+    });
+    for (const command of commands) {
+      expect(command).toMatchObject({
+        repositoryId: w.repository.id,
+        archiveKey: archiveObjectKey(vm, command.versionId),
+      });
+      w.agent.send(
+        envelope('agent.archive_delete_result', {
+          versionId: command.versionId,
+          operationId: command.operationId,
+          outcome: 'deleted',
+          code: null,
+          message: null,
+        }),
+      );
+    }
+    await waitFor(async () => {
+      const [rows] = await pool.execute<RowDataPacket[]>(
+        "SELECT COUNT(*) AS n FROM vm_version_deletions WHERE vm_deletion_id = ? AND state = 'deleted'",
+        [reserved.id],
+      );
+      return Number(rows[0]?.n) === 3;
+    });
+    expect(await cleanNativeVmServerMedia(pool, reserved.id, storage, notes)).toBe('finished');
+    await expect(purgeNativeVmDeletion(pool, vm, reserved.id)).rejects.toMatchObject({
+      code: 'vm_deletion_cleanup_pending',
+    });
+    await resync(w, { ...CLEANUP, removeProvenLocal: true });
+    const { operationId } = (await w.agent.next('server.local_copy_remove')).payload;
+    w.agent.send(removed(operationId));
+    await w.agent.next('server.local_copy_remove_ack');
+    await purgeNativeVmDeletion(pool, vm, reserved.id);
+    await purgeNativeVmDeletion(pool, vm, reserved.id);
+    const [receipts] = await pool.execute<RowDataPacket[]>(
+      `SELECT d.state, d.completed_at, t.removal_confirmed_at,
+         (SELECT COUNT(*) FROM vm_versions WHERE emulator_type = 'qemu' AND vm_name = 'Win98') AS versions,
+         (SELECT COUNT(*) FROM registration_operations WHERE emulator_type = 'qemu' AND vm_name = 'Win98') AS registrations,
+         (SELECT COUNT(*) FROM vm_sessions WHERE emulator_type = 'qemu' AND vm_name = 'Win98') AS sessions,
+         (SELECT COUNT(*) FROM local_copy_removals WHERE emulator_type = 'qemu' AND vm_name = 'Win98') AS removals,
+         (SELECT COUNT(*) FROM virtual_machines WHERE emulator_type = 'qemu' AND vm_name = 'Win98') AS vms,
+         (SELECT COUNT(*) FROM vm_version_deletions WHERE vm_deletion_id = d.id) AS archives
+       FROM vm_deletion_reservations d JOIN vm_deletion_local_tasks t ON t.reservation_id = d.id
+       WHERE d.id = ?`,
+      [reserved.id],
+    );
+    expect(receipts[0]).toMatchObject({
+      state: 'completed',
+      completed_at: expect.any(Date),
+      removal_confirmed_at: expect.any(Date),
+      versions: 0,
+      registrations: 0,
+      sessions: 0,
+      removals: 0,
+      vms: 0,
+      archives: 3,
+    });
+    const [clone] = await pool.execute<RowDataPacket[]>(
+      "SELECT source_version_id FROM vm_clone_provenance WHERE emulator_type = 'qemu' AND vm_name = 'Other'",
+    );
+    expect(clone[0]?.source_version_id).toBe(childId);
+    expect((await w.admin.get('/admin/vms/qemu/Other')).statusCode).toBe(200);
+    await insertVm(pool, vm);
+    expect(await reserveNativeVmDeletion(pool, vm, requestId, owner)).toEqual({
+      id: reserved.id,
+      state: 'completed',
+    });
+    await stageNativeVmArchives(pool, vm, reserved.id);
+    await purgeNativeVmDeletion(pool, vm, reserved.id);
+    expect((await w.admin.get('/admin/vms/qemu/Win98')).statusCode).toBe(200);
+  });
+
+  it('resumes the reserved deletion phases after the API and Agent reconnect', async () => {
+    const w = await cleanupWorld();
+    const vm = { emulatorType: 'qemu', vmName: 'Win98' } as const;
+    const { pool, storageRoot } = w.context;
+    const media = await insertMedia(w.context, vm);
+    const request = {
+      method: 'POST' as const,
+      url: '/admin/vms/qemu/Win98/deletion',
+      payload: { requestId: randomUUID() },
+    };
+    const accepted = await w.admin.request(request);
+    expect(accepted.statusCode, accepted.body).toBe(202);
+    const reserved = vmDeletionStatusSchema.parse(accepted.json());
+    expect(reserved).toMatchObject({ state: 'reserved', agents: [{ state: 'queued' }] });
+    expect((await w.admin.request(request)).json()).toMatchObject({ id: reserved.id });
+    expect(
+      (await new TestClient(w.context.app).get(`/admin/vm-deletions/${reserved.id}`)).statusCode,
+    ).toBe(401);
+    w.agent.close();
+    await w.context.app.close();
+
+    const restarted = await w.context.buildAnother({
+      vmDeletionSweepMs: 75,
+      versionDeletions: { sweepIntervalMs: 50, retryBaseMs: 300, retryMaxMs: 1_000 },
+    });
+    await restarted.listen({ host: '127.0.0.1', port: 0 });
+    const agent = await TestAgent.connect(wsUrl(restarted), w.paired.credential);
+    await agent.hello();
+    await resync({ ...w, agent }, { ...CLEANUP, removeProvenLocal: true });
+    const removal = await agent.next('server.local_copy_remove');
+    agent.send(removed(removal.payload.operationId));
+    await agent.next('server.local_copy_remove_ack');
+    const archive = await agent.next('server.archive_delete');
+    agent.send(archiveResult(archive, 'deleted'));
+    await waitFor(async () => {
+      const [rows] = await pool.execute<RowDataPacket[]>(
+        'SELECT state FROM vm_deletion_reservations WHERE id = ?',
+        [reserved.id],
+      );
+      return rows[0]?.state === 'completed';
+    });
+    await expect(stat(join(storageRoot, media.jpegKey))).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it('records a retired revoked Agent without claiming physical deletion', async () => {
+    const w = await cleanupWorld();
+    const vm = { emulatorType: 'qemu', vmName: 'Win98' } as const;
+    const {
+      pool,
+      dependencies: { notes, storage },
+    } = w.context;
+    if (!notes) throw new Error('Expected configured notes storage');
+    const [users] = await pool.execute<RowDataPacket[]>(
+      "SELECT id FROM users WHERE role = 'admin' LIMIT 1",
+    );
+    const owner = users[0]?.id as string;
+    const workspaceId = randomUUID();
+    await pool.execute(
+      `INSERT INTO vm_workspaces
+        (id, agent_id, emulator_type, vm_name, base_version_id, source_version_id, state, purpose)
+       VALUES (?, ?, 'qemu', 'Win98', ?, ?, 'ready', 'manual')`,
+      [workspaceId, w.paired.agentId, w.masterId, w.masterId],
+    );
+    const reserved = await reserveNativeVmDeletion(pool, vm, randomUUID(), owner);
+    const retire = () =>
+      retireVmDeletionCopy(pool, reserved.id, w.paired.agentId, owner, 'Machine retired');
+    await expect(retire()).rejects.toMatchObject({ code: 'vm_deletion_retirement_unavailable' });
+    const revoked = await w.admin.request({
+      method: 'POST',
+      url: `/admin/agents/${w.paired.agentId}/revoke`,
+    });
+    expect(revoked.statusCode, revoked.body).toBe(200);
+    await waitFor(async () => {
+      const [rows] = await pool.execute<RowDataPacket[]>(
+        'SELECT state FROM vm_workspaces WHERE id = ?',
+        [workspaceId],
+      );
+      return rows[0]?.state === 'lost';
+    });
+    await stageNativeVmArchives(pool, vm, reserved.id);
+    await retire();
+    await stageNativeVmArchives(pool, vm, reserved.id);
+
+    const paired = await pairAgent(w.context.app, w.admin);
+    const access = await w.admin.request({
+      method: 'PUT',
+      url: `/admin/repositories/${w.repository.id}/agents/${paired.agentId}`,
+    });
+    expect(access.statusCode, access.body).toBe(200);
+    const agent = await TestAgent.connect(wsUrl(w.context.app), paired.credential);
+    await agent.hello();
+    await resync({ ...w, agent, paired }, CLEANUP);
+    const attempt = await agent.next('server.archive_delete');
+    agent.send(archiveResult(attempt, 'deleted'));
+    await barrier(agent);
+    expect(await cleanNativeVmServerMedia(pool, reserved.id, storage, notes)).toBe('finished');
+    await purgeNativeVmDeletion(pool, vm, reserved.id);
+
+    const [tasks] = await pool.execute<RowDataPacket[]>(
+      `SELECT d.state, t.retirement_reason, t.retired_by_user_id, t.retired_at, t.removal_confirmed_at
+       FROM vm_deletion_reservations d JOIN vm_deletion_local_tasks t ON t.reservation_id = d.id
+       WHERE d.id = ?`,
+      [reserved.id],
+    );
+    expect(tasks[0]).toMatchObject({
+      state: 'completed_unconfirmed',
+      retirement_reason: 'Machine retired',
+      retired_by_user_id: owner,
+      retired_at: expect.any(Date),
+      removal_confirmed_at: null,
+    });
+  });
+
+  it('deletes only the archived OVA for an unlinked VirtualBox VM', async () => {
+    const w = await cleanupWorld({ ...CLEANUP, deleteVirtualBoxArchives: true });
+    const vm = { emulatorType: 'virtualbox', vmName: 'Archive only' } as const;
+    const {
+      pool,
+      dependencies: { notes, storage },
+    } = w.context;
+    if (!notes) throw new Error('Expected configured notes storage');
+    await insertVm(pool, vm);
+    const id = randomUUID();
+    const key = archiveObjectKey(vm, id);
+    await pool.execute(
+      `INSERT INTO vm_versions (id, emulator_type, vm_name, kind, repository_id, archive_key,
+         archive_sha256, archive_size_bytes, created_by_agent_id)
+       VALUES (?, 'virtualbox', ?, 'master', ?, ?, ?, 4096, ?)`,
+      [id, vm.vmName, w.repository.id, key, 'a'.repeat(64), w.paired.agentId],
+    );
+    const request = await w.admin.request({
+      method: 'POST',
+      url: '/admin/vms/virtualbox/Archive%20only/deletion',
+      payload: { requestId: randomUUID() },
+    });
+    expect(request.statusCode, request.body).toBe(202);
+    const accepted = vmDeletionStatusSchema.parse(request.json());
+    expect(accepted.agents).toEqual([]);
+    await stageNativeVmArchives(pool, vm, accepted.id);
+    const command = await w.agent.next('server.archive_delete');
+    expect(command.payload).toMatchObject({
+      emulatorType: 'virtualbox',
+      versionId: id,
+      archiveKey: key,
+    });
+    w.agent.send(archiveResult(command, 'deleted'));
+    await barrier(w.agent);
+    expect(await cleanNativeVmServerMedia(pool, accepted.id, storage, notes)).toBe('finished');
+    await purgeNativeVmDeletion(pool, vm, accepted.id);
+    expect((await w.admin.get(`/admin/vm-deletions/${accepted.id}`)).json()).toMatchObject({
+      state: 'completed',
+    });
+  });
+
+  it('retries Gallery and notes cleanup without deleting a neighboring VM’s shared files', async () => {
+    const w = await cleanupWorld();
+    const vm = { emulatorType: 'qemu', vmName: 'Win98' } as const;
+    const {
+      pool,
+      storageRoot,
+      dependencies: { notes, storage },
+    } = w.context;
+    if (!notes) throw new Error('Expected configured notes storage');
+    const shared = await insertMedia(w.context, vm);
+    const own = await insertMedia(w.context, vm);
+    await insertMedia(
+      w.context,
+      { vmName: 'Other' },
+      {
+        jpegKey: shared.jpegKey,
+        thumbnailKey: shared.thumbnailKey,
+        writeFiles: false,
+      },
+    );
+    await notes.write(vm, 'Private fixture', (await notes.read(vm)).etag);
+    const [users] = await pool.execute<RowDataPacket[]>(
+      "SELECT id FROM users WHERE role = 'admin' LIMIT 1",
+    );
+    await pool.execute("DELETE FROM agent_vm_state WHERE vm_name = 'Win98'");
+    const reserved = await reserveNativeVmDeletion(pool, vm, randomUUID(), users[0]?.id as string);
+    await stageNativeVmArchives(pool, vm, reserved.id);
+    await expect(cleanNativeVmServerMedia(pool, reserved.id, storage, notes)).rejects.toMatchObject(
+      { code: 'vm_deletion_cleanup_pending' },
+    );
+    const command = (await w.agent.next('server.archive_delete')).payload;
+    w.agent.send(
+      envelope('agent.archive_delete_result', {
+        versionId: command.versionId,
+        operationId: command.operationId,
+        outcome: 'deleted',
+        code: null,
+        message: null,
+      }),
+    );
+    await waitFor(async () => {
+      const [rows] = await pool.execute<RowDataPacket[]>(
+        'SELECT state FROM vm_version_deletions WHERE version_id = ?',
+        [w.masterId],
+      );
+      return rows[0]?.state === 'deleted';
+    });
+
+    await expect(
+      cleanNativeVmServerMedia(
+        pool,
+        reserved.id,
+        {
+          remove: async (key) => {
+            await storage.remove(key);
+            throw new Error('Interrupted file cleanup');
+          },
+        },
+        notes,
+      ),
+    ).rejects.toThrow('Interrupted file cleanup');
+    const [media] = await pool.execute<RowDataPacket[]>(
+      "SELECT id FROM vm_media WHERE vm_name = 'Win98'",
+    );
+    expect(media).toHaveLength(2);
+    expect(await cleanNativeVmServerMedia(pool, reserved.id, storage, notes)).toBe('more');
+    expect(await cleanNativeVmServerMedia(pool, reserved.id, storage, notes)).toBe('finished');
+    expect(await cleanNativeVmServerMedia(pool, reserved.id, storage, notes)).toBe('finished');
+    await expect(stat(join(storageRoot, own.jpegKey))).rejects.toMatchObject({ code: 'ENOENT' });
+    await expect(stat(join(storageRoot, shared.jpegKey))).resolves.toBeDefined();
+    await expect(stat(join(storageRoot, shared.thumbnailKey))).resolves.toBeDefined();
+    expect((await notes.read(vm)).exists).toBe(false);
+  });
+
+  it('refuses to remove a media file through a directory junction or symlink', async () => {
+    const w = await world();
+    const {
+      storageRoot,
+      dependencies: { storage },
+    } = w.context;
+    const unrelated = join(storageRoot, 'unrelated');
+    await mkdir(unrelated);
+    await mkdir(join(storageRoot, 'media'));
+    const protectedPath = join(unrelated, 'image.jpg');
+    await writeFile(protectedPath, 'Do not remove');
+    await symlink(
+      unrelated,
+      join(storageRoot, 'media', 'elsewhere'),
+      process.platform === 'win32' ? 'junction' : 'dir',
+    );
+    await expect(storage.remove('media/elsewhere/image.jpg')).rejects.toThrow(
+      'not a real directory',
+    );
+    await expect(stat(protectedPath)).resolves.toBeDefined();
+  });
+  it('refuses an uncertain session even though a different registered VM remains eligible for inventory', async () => {
+    const w = await world();
+    await w.context.pool.execute(
+      `INSERT INTO vm_sessions
+       (id, agent_id, request_id, emulator_type, vm_name, mode, execution_state)
+       VALUES (?, ?, ?, 'qemu', 'Win98', 'local', 'unknown')`,
+      [randomUUID(), w.paired.agentId, randomUUID()],
+    );
+    const read = (vmName: string) =>
+      withTransaction(w.context.pool, (db) =>
+        readVmDeletionInventory(db, { emulatorType: 'qemu', vmName }),
+      );
+    await expect(read('Win98')).rejects.toMatchObject({ code: 'vm_deletion_busy' });
+    await expect(read('Other')).resolves.toMatchObject({ kind: 'native' });
+  });
+
+  it('scopes browser server disk inventory by storage identity and never includes personal floppies', async () => {
+    const w = await world();
+    const pool = w.context.pool;
+    const [users] = await pool.execute<RowDataPacket[]>(
+      "SELECT id FROM users WHERE role = 'admin' LIMIT 1",
+    );
+    const owner = users[0]?.id as string;
+    await seedBrowserVm(pool, owner);
+    const [vms] = await pool.execute<RowDataPacket[]>(
+      'SELECT storage_id FROM browser_vms WHERE emulator_type = ? AND vm_name = ?',
+      ['pcjs', BROWSER_FIXTURE_NAME],
+    );
+    const storageId = vms[0]?.storage_id as string;
+    const fileId = randomUUID();
+    const revision = randomUUID();
+    const sha = 'a'.repeat(64);
+    await pool.execute(
+      `INSERT INTO browser_server_media
+        (owner_id, kind, media_id, vm_id, revision, metadata, file_id, sha256, byte_length)
+       VALUES (?, 'hard-disk', ?, ?, ?, '{}', ?, ?, 512),
+              (?, 'personal-floppy', ?, NULL, ?, '{}', ?, ?, 512)`,
+      [
+        owner,
+        storageId,
+        storageId,
+        revision,
+        fileId,
+        sha,
+        owner,
+        randomUUID(),
+        randomUUID(),
+        randomUUID(),
+        sha,
+      ],
+    );
+    const inventory = await withTransaction(pool, (db) =>
+      readVmDeletionInventory(db, { emulatorType: 'pcjs', vmName: BROWSER_FIXTURE_NAME }),
+    );
+    expect(inventory).toMatchObject({
+      kind: 'browser',
+      storageId,
+      needsExecutionFence: true,
+      serverDisks: [{ ownerId: owner, fileId, revision, sha256: sha }],
+    });
+  });
+
+  it('does not delete a Browser VM while its Workbench lease or disk write is active', async () => {
+    const w = await world();
+    const {
+      pool,
+      dependencies: { storage },
+    } = w.context;
+    const [[user]] = await pool.execute<RowDataPacket[]>(
+      "SELECT id FROM users WHERE role = 'admin' LIMIT 1",
+    );
+    const owner = user?.id as string;
+    await seedBrowserVm(pool, owner);
+    const vm = { emulatorType: 'pcjs', vmName: BROWSER_FIXTURE_NAME } as const;
+    const [[row]] = await pool.execute<RowDataPacket[]>(
+      'SELECT storage_id FROM browser_vms WHERE emulator_type = ? AND vm_name = ?',
+      [vm.emulatorType, vm.vmName],
+    );
+    const storageId = row?.storage_id as string;
+    const token = randomUUID();
+    await pool.execute(
+      `INSERT INTO browser_generated_workbench_leases (vm_id, token, epoch, expires_at)
+       VALUES (?, ?, 1, TIMESTAMPADD(SECOND, 90, UTC_TIMESTAMP(3)))`,
+      [storageId, token],
+    );
+    const remove = () => deleteCreatedBrowserVm(pool, owner, vm, storage);
+    await expect(remove()).rejects.toMatchObject({ code: 'browser_vm_busy' });
+    await pool.execute('DELETE FROM browser_generated_workbench_leases WHERE vm_id = ?', [
+      storageId,
+    ]);
+    await pool.execute(
+      `INSERT INTO browser_generated_disk_writes (vm_id, token, expires_at)
+       VALUES (?, ?, TIMESTAMPADD(SECOND, 90, UTC_TIMESTAMP(3)))`,
+      [storageId, token],
+    );
+    await expect(remove()).rejects.toMatchObject({ code: 'browser_vm_busy' });
+    await pool.execute(
+      'UPDATE browser_generated_disk_writes SET expires_at = UTC_TIMESTAMP(3) WHERE vm_id = ?',
+      [storageId],
+    );
+    await expect(remove()).rejects.toMatchObject({ code: 'browser_vm_not_deletable' });
+  });
+});
 
 async function cleanupWorld(capabilities: Capabilities = CLEANUP, retryBaseMs = 60_000) {
   return world(

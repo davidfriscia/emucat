@@ -248,6 +248,8 @@ import {
   type VmVisibility,
   localCopyRemovalListResponseSchema,
   localCopyRemovalSchema,
+  vmDeletionStatusSchema,
+  type VmDeletionStatus,
   versionDeletionListResponseSchema,
   versionDeletionSchema,
   type CreateLocalCopyRemovalRequest,
@@ -770,8 +772,11 @@ export async function changeBrowserVmVisibility(vm: BrowserVmIdentity, visibilit
   });
 }
 
-export async function removeBrowserVm(vm: BrowserVmIdentity) {
-  await send(relative(browserVmApiPath(vm)), { method: 'DELETE' });
+export async function removeBrowserVm(vm: BrowserVmIdentity, requestId: string) {
+  return requestJson(`${relative(browserVmApiPath(vm))}/deletion`, vmDeletionStatusSchema, {
+    method: 'POST',
+    body: { requestId },
+  });
 }
 
 async function browserDigest(bytes: ArrayBuffer): Promise<string> {
@@ -1053,7 +1058,7 @@ export function applyVmHardwareRevision(vm: BrowserVmIdentity, body: CommitVmHar
 
 export async function maintainVmHardwareLease(
   vm: BrowserVmIdentity,
-  revision: number,
+  revision: number | null,
   token: string,
   epoch: number,
   method: 'PUT' | 'DELETE',
@@ -2359,6 +2364,54 @@ export function fetchLocalCopyRemovals(
     `/admin/local-copy-removals${queryString(filter)}`,
     localCopyRemovalListResponseSchema,
     { signal },
+  );
+}
+
+export function deleteNativeVm(vm: VmIdentity, requestId: string): Promise<VmDeletionStatus> {
+  return requestJson(`${relative(adminVmApiPath(vm))}/deletion`, vmDeletionStatusSchema, {
+    method: 'POST',
+    body: { requestId },
+  });
+}
+
+export function fetchVmDeletion(
+  id: string,
+  signal?: AbortSignal,
+  browser = false,
+): Promise<VmDeletionStatus> {
+  return requestJson(
+    `/${browser ? 'browser' : 'admin'}/vm-deletions/${encodeURIComponent(id)}`,
+    vmDeletionStatusSchema,
+    {
+      signal,
+    },
+  );
+}
+
+export function retryVmDeletion(
+  id: string,
+  agentId?: string,
+  browser = false,
+): Promise<VmDeletionStatus> {
+  return requestJson(
+    `/${browser ? 'browser' : 'admin'}/vm-deletions/${encodeURIComponent(id)}/retry`,
+    vmDeletionStatusSchema,
+    {
+      method: 'POST',
+      body: agentId ? { agentId } : {},
+    },
+  );
+}
+
+export function retireVmDeletionAgent(
+  id: string,
+  agentId: string,
+  reason: string,
+): Promise<VmDeletionStatus> {
+  return requestJson(
+    `/admin/vm-deletions/${encodeURIComponent(id)}/agents/${encodeURIComponent(agentId)}/retire`,
+    vmDeletionStatusSchema,
+    { method: 'POST', body: { reason } },
   );
 }
 

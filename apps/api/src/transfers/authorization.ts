@@ -6,6 +6,7 @@ import {
   REPOSITORY_STAGING_PREFIX,
 } from '@emucat/contracts';
 import type { Pool, RowDataPacket } from 'mysql2/promise';
+import { vmNotDeleting } from '../cleanup/vm-deletion-reservations.js';
 import { ApiError } from '../errors.js';
 
 /**
@@ -145,7 +146,8 @@ export class RelayAuthorization {
     const operationId = operationOfStagingKey(key);
     if (operationId) {
       const [own] = await this.pool.execute<RowDataPacket[]>(
-        'SELECT 1 FROM registration_operations WHERE id = ? AND agent_id = ? AND repository_id = ?',
+        `SELECT 1 FROM registration_operations op WHERE id = ? AND agent_id = ? AND repository_id = ?
+         AND ${vmNotDeleting('op')}`,
         [operationId, agentId, repositoryId],
       );
       if (own[0]) return { expectedSizeBytes: null, expectedSha256: null };
@@ -153,8 +155,8 @@ export class RelayAuthorization {
     }
     if (isStagingKey(key)) throw notAllowed();
     const [versions] = await this.pool.execute<RowDataPacket[]>(
-      `SELECT archive_size_bytes, archive_sha256 FROM vm_versions
-       WHERE repository_id = ? AND archive_key = ?`,
+      `SELECT archive_size_bytes, archive_sha256 FROM vm_versions v
+       WHERE repository_id = ? AND archive_key = ? AND ${vmNotDeleting('v')}`,
       [repositoryId, key],
     );
     if (versions[0]) {
@@ -164,12 +166,14 @@ export class RelayAuthorization {
       };
     }
     const [operations] = await this.pool.execute<RowDataPacket[]>(
-      `SELECT archive_size_bytes, archive_sha256 FROM registration_operations
-       WHERE agent_id = ? AND repository_id = ? AND archive_key = ?
+      `SELECT archive_size_bytes, archive_sha256 FROM registration_operations op
+       WHERE agent_id = ? AND repository_id = ? AND archive_key = ? AND ${vmNotDeleting('op')}
        UNION ALL
-       SELECT clone_source_archive_size_bytes, clone_source_archive_sha256 FROM registration_operations
+       SELECT clone_source_archive_size_bytes, clone_source_archive_sha256 FROM registration_operations op
        WHERE agent_id = ? AND repository_id = ? AND clone_source_archive_key = ?
          AND clone_workspace_id IS NULL
+         AND EXISTS (SELECT 1 FROM vm_versions source
+           WHERE source.id = op.clone_source_version_id AND ${vmNotDeleting('source')})
        LIMIT 1`,
       [agentId, repositoryId, key, agentId, repositoryId, key],
     );

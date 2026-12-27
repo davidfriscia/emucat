@@ -1969,6 +1969,7 @@ async fn a_working_copy_is_listed_and_discarded_only_when_asked() {
             workspace_id: workspace,
             emulator_type: EmulatorType::Qemu,
             vm_name: VmName::new("Other").unwrap(),
+            expected_version_id: None,
         },
     ));
     let refused = discard_result(&operations).await;
@@ -1981,6 +1982,7 @@ async fn a_working_copy_is_listed_and_discarded_only_when_asked() {
             workspace_id: workspace,
             emulator_type: EmulatorType::Qemu,
             vm_name: VmName::new("win98").unwrap(),
+            expected_version_id: None,
         },
     ));
     let removed = discard_result(&operations).await;
@@ -1993,6 +1995,7 @@ async fn a_working_copy_is_listed_and_discarded_only_when_asked() {
             workspace_id: workspace,
             emulator_type: EmulatorType::Qemu,
             vm_name: VmName::new("Win98").unwrap(),
+            expected_version_id: None,
         },
     ));
     assert!(discard_result(&operations).await.removed);
@@ -2016,7 +2019,43 @@ fn discard_of(name: &str, workspace: Uuid) -> Message {
         workspace_id: workspace,
         emulator_type: EmulatorType::Qemu,
         vm_name: VmName::new(name).unwrap(),
+        expected_version_id: None,
     })
+}
+
+#[tokio::test]
+async fn whole_vm_discard_requires_and_retains_the_exact_workspace_record() {
+    let world = World::new();
+    let version = Uuid::new_v4();
+    let (id, root) = working_copy(&world, "Win98", version);
+    let operations = world.start();
+    let command = |workspace_id, expected_version_id| {
+        Message::ServerWorkspaceDiscard(emucat_agent::protocol::WorkspaceDiscard {
+            workspace_id,
+            emulator_type: EmulatorType::Qemu,
+            vm_name: VmName::new("Win98").unwrap(),
+            expected_version_id: Some(expected_version_id),
+        })
+    };
+    operations.handle(command(id, Uuid::new_v4()));
+    assert_eq!(
+        discard_result(&operations).await.code.as_deref(),
+        Some("workspace_lineage_unknown")
+    );
+    assert!(root.exists());
+
+    for _ in 0..2 {
+        operations.handle(command(id, version));
+        let result = discard_result(&operations).await;
+        assert!(result.removed, "{result:?}");
+        assert_eq!(result.expected_version_id, Some(version));
+        assert!(!root.exists());
+    }
+    operations.handle(command(Uuid::new_v4(), version));
+    assert_eq!(
+        discard_result(&operations).await.code.as_deref(),
+        Some("workspace_lineage_unknown")
+    );
 }
 
 #[tokio::test]

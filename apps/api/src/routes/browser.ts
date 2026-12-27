@@ -97,6 +97,7 @@ export interface BrowserDependencies {
   remoteSessions?: Partial<RemoteSessionOptions>;
   /** How snapshot deletions retry. Tests shorten the delays. */
   versionDeletions?: Partial<VersionDeletionOptions>;
+  vmDeletionSweepMs?: number;
   /** Version reporting and the deployment service. Defaults to none configured. */
   deployment?: DeploymentDependencies;
   /** The server's own repository connection (decision 0055). Without it, nothing the server does itself works. */

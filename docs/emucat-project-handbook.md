@@ -21,6 +21,11 @@ The [C1d working-tree checkpoint](native-emulation/c1/c1d-implementation.md) add
 or discard decisions ([ADR 0083](decisions/0083-native-86box-version-clones.md)).
 It is not a deployment release; see the validation report for unqualified cases.
 
+The [C1e implementation checkpoint](native-emulation/c1/c1e-implementation.md) maps the native
+Info and Run & Verify entry points, explicit notes publication and the distributed-deletion
+development work. The local checkpoint includes separate native and owner-only
+Browser deletion paths, but is not deployable.
+
 The native implementation assessment below remains distinct from the [approved B0.5 browser architecture](browser-emulation/README.md).
 The browser closeout was checked against `develop` at `4a3e81ca26007e26cf95299eee73949fc8ba8c2f`;
 it did not re-assess all implemented subsystems or authorize B1.

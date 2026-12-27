@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { type ReadStream } from 'node:fs';
-import { mkdir, open, readdir, rename, rm, stat } from 'node:fs/promises';
+import { lstat, mkdir, open, readdir, rename, rm, stat } from 'node:fs/promises';
 import { dirname, isAbsolute, join, posix, relative, resolve, sep, win32 } from 'node:path';
 
 export class InvalidStorageKeyError extends Error {
@@ -85,7 +85,20 @@ export function fileMediaStorage(root: string): MediaStorage {
       }
     },
     async remove(key) {
-      await rm(resolveStorageKey(root, key), { force: true });
+      const path = resolveStorageKey(root, key);
+      let directory = resolve(root);
+      try {
+        for (const segment of ['', ...key.split('/').slice(0, -1)]) {
+          directory = join(directory, segment);
+          if (!(await lstat(directory)).isDirectory()) {
+            throw new InvalidStorageKeyError('A media storage directory is not a real directory');
+          }
+        }
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
+        throw error;
+      }
+      await rm(path, { force: true });
     },
     async stagingPath(suffix) {
       const directory = resolveStorageKey(root, MEDIA_STAGING_KEY);

@@ -155,7 +155,9 @@ describe('version deletions', () => {
 
   it('only names a version of its own VM', async () => {
     const snapshot = await addVersion('Win98', 'snapshot', master);
-    await expect(insertDeletion(snapshot, 'Other')).rejects.toThrow(/foreign key/i);
+    await expect(insertDeletion(snapshot, 'Other')).rejects.toThrow(
+      /does not identify an existing version/,
+    );
   });
 
   it('is final: never undone, removed or pointed elsewhere', async () => {

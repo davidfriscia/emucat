@@ -2369,6 +2369,163 @@ describe.runIf(process.platform === 'win32')('registration with nothing simulate
     480_000,
   );
 
+  it.runIf(Boolean(process.env.EMUCAT_C1D_TARGET_SOURCE))(
+    'C1e boots the exact managed master from one Version History action',
+    async () => {
+      const source = process.env.EMUCAT_C1D_TARGET_SOURCE!;
+      const packageId = '88aa0bc7f98d811132d8179a15330800013731a98bc16eb30fa3fd1e293b88a2';
+      const authorize = await authorizePackage('import');
+      const packaged = registerPackage(source, authorize.id, packageId);
+      expect(await packaged.exited, packaged.output().slice(-3000)).toBe(0);
+      await killAgent();
+      await writeConfig(true);
+      await startDaemon();
+
+      const name = 'C1e Synthetic Boot';
+      const root = join(box86, name);
+      await mkdir(root, { recursive: true });
+      // A boot sector with no operating-system data. It writes C1EBOOT! to sector two using BIOS INT 13h.
+      const bootDisk = Buffer.alloc(360 * 1024);
+      Buffer.from(
+        'fa31c08ed0bc007c8ed88ec0fbbb007ec7074331c747024542c747044f4fc747065421b80103b9020031d2cd13ebfe',
+        'hex',
+      ).copy(bootDisk);
+      bootDisk.writeUInt16LE(0xaa55, 510);
+      await writeFile(join(root, 'boot.img'), bootDisk);
+      await writeFile(
+        join(root, '86box.cfg'),
+        [
+          '[Machine]',
+          'machine = ibmpc82',
+          'cpu_family = 8088',
+          'cpu_speed = 4772728',
+          'cpu_multi = 1',
+          'mem_size = 640',
+          '[Video]',
+          'gfxcard = cga',
+          '[Floppy and CD-ROM drives]',
+          'fdd_01_type = 525_2dd',
+          'fdd_01_fn = boot.img',
+          'fdd_02_type = none',
+          '',
+        ].join('\n'),
+      );
+      const registered = await register(name, '86box', 'copy', packageId);
+      const master = await finished(registered.id);
+      expect(master.state).toBe('succeeded');
+      const path = adminVmRoute({ emulatorType: '86box', vmName: name });
+      const web = resolve(import.meta.dirname, '../../web');
+      const vite = spawn(
+        process.execPath,
+        [join(web, 'node_modules', 'vite', 'bin', 'vite.js'), '--host', '127.0.0.1', '--port', '0'],
+        {
+          cwd: web,
+          env: { ...process.env, NO_COLOR: '1', VITE_API_PROXY_TARGET: `http://127.0.0.1:${port}` },
+          stdio: ['ignore', 'pipe', 'pipe'],
+        },
+      );
+      let output = '';
+      vite.stdout.on('data', (data) => (output += String(data)));
+      vite.stderr.on('data', (data) => (output += String(data)));
+      let sessionId: string | undefined;
+      try {
+        const url = await waitFor(
+          () => /Local:\s+(http:\/\/127\.0\.0\.1:\d+)/.exec(output)?.[1],
+          'Vite',
+          30_000,
+        );
+        const browser = await chromium
+          .launch({ channel: 'msedge' })
+          .catch(() => chromium.launch({ channel: 'chrome' }));
+        let workspaceId: string;
+        try {
+          const page = await browser.newPage();
+          await page.goto(`${url}${path}/versions`);
+          await page.getByLabel('Username').fill('admin');
+          await page.getByLabel('Password').fill(ADMIN_PASSWORD);
+          await page.getByRole('button', { name: 'Sign in' }).click();
+          let dispatched = 0;
+          const direct = (request: { method(): string; url(): string }) =>
+            request.method() === 'POST' && request.url().endsWith('/workspaces');
+          page.on('request', (request) => {
+            if (direct(request)) dispatched++;
+          });
+          const issued = page.waitForResponse((response) => direct(response.request()));
+          await page
+            .locator(`li[aria-labelledby="version-${master.versionId}"]`)
+            .getByRole('button', { name: /in Remote Volatile$/ })
+            .click();
+          const response = await issued;
+          expect(response.status(), await response.text()).toBe(202);
+          const workspace = remoteSessionSchema.parse(await response.json());
+          expect(workspace.baseVersionId).toBe(master.versionId);
+          workspaceId = workspace.id;
+          await page.waitForURL('**/run#vm-execution-heading');
+          await page.reload();
+          await page.getByLabel('Version', { exact: true }).waitFor();
+          expect(dispatched).toBe(1);
+        } finally {
+          await browser.close();
+        }
+        const workspace = await waitFor(
+          async () => {
+            const current = remoteSessionSchema.parse(
+              (await admin.get(`/admin/workspaces/${workspaceId}`)).json(),
+            );
+            if (current.state === 'failed') throw new Error(JSON.stringify(current.error));
+            return current.state === 'running' && current.sessionId ? current : null;
+          },
+          'managed 86Box to start',
+          90_000,
+        );
+        sessionId = workspace.sessionId ?? undefined;
+        const running = vmSessionSchema.parse(
+          (await admin.get(`/admin/sessions/${sessionId}`)).json(),
+        );
+        expect(running).toMatchObject({ emulatorPackageId: packageId, mode: 'remote_volatile' });
+        const guestImage = join(workspace.localDirectory!, 'boot.img');
+        await waitFor(
+          async () => {
+            const image = await open(guestImage, 'r');
+            try {
+              const marker = Buffer.alloc(8);
+              await image.read(marker, 0, 8, 512);
+              return marker.toString('ascii') === 'C1EBOOT!';
+            } finally {
+              await image.close();
+            }
+          },
+          '86Box guest BIOS to write the boot receipt',
+          60_000,
+        );
+        expect((await readFile(join(root, 'boot.img'))).subarray(512, 520)).toEqual(
+          Buffer.alloc(8),
+        );
+      } finally {
+        vite.kill();
+        if (sessionId) {
+          const stopped = await admin.request({
+            method: 'POST',
+            url: `/admin/sessions/${sessionId}/stop`,
+            payload: { force: true, confirmVmName: name },
+          });
+          expect(stopped.statusCode, stopped.body).toBe(202);
+          await waitFor(
+            async () => {
+              const session = vmSessionSchema.parse(
+                (await admin.get(`/admin/sessions/${sessionId}`)).json(),
+              );
+              return ['stopped', 'exited'].includes(session.state);
+            },
+            'the disposable guest process to exit',
+            30_000,
+          );
+        }
+      }
+    },
+    240_000,
+  );
+
   it.runIf(Boolean(process.env.EMUCAT_C1B_REAL_SOURCE))(
     'C1b-R1 registers and verifies the real 86Box directory through the browser',
     async () => {
@@ -2413,6 +2570,7 @@ describe.runIf(process.platform === 'win32')('registration with nothing simulate
           await page.getByLabel('Username').fill('admin');
           await page.getByLabel('Password').fill(ADMIN_PASSWORD);
           await page.getByRole('button', { name: 'Sign in' }).click();
+          await page.getByRole('button', { name: 'Register Package', exact: true }).click();
           await page.getByLabel('Target repository').selectOption(repositoryId);
           await page.getByLabel('Windows x64 Agent').selectOption(agentId);
           await page.getByLabel(/Use the Agent/).uncheck();
@@ -2429,7 +2587,35 @@ describe.runIf(process.platform === 'win32')('registration with nothing simulate
           await card.getByText(/discord_game_sdk\.dll.*gsdll64\.dll/).waitFor();
           const packageId = '1d9ca3fc8167d21bcfe8ad102b754fa721482337608029120cdb579585c85857';
           await card.getByText(packageId, { exact: true }).waitFor();
-          await card.getByRole('button', { name: 'Register package' }).click();
+          if (outsideLan) {
+            const sockets = new Set<Socket>();
+            let accepted = false;
+            // Accept TCP but withhold the SSH banner; the Agent's configured timeout must drive fallback.
+            const stalled = createServer((socket) => {
+              accepted = true;
+              sockets.add(socket);
+              socket.once('close', () => sockets.delete(socket));
+            });
+            await new Promise<void>((ready, fail) => {
+              stalled.once('error', fail);
+              stalled.listen(agentSftpPort, '127.0.0.1', ready);
+            });
+            try {
+              await card.getByRole('button', { name: 'Register package' }).click();
+              const connecting = card
+                .getByRole('status')
+                .filter({ hasText: 'Connecting to repository' });
+              await connecting.waitFor({ timeout: 60_000 });
+              await waitFor(() => accepted, 'the Agent to reach the stalled SSH handshake', 30_000);
+              expect(await connecting.textContent()).toContain('Preparing');
+              await connecting.waitFor({ state: 'hidden', timeout: 90_000 });
+            } finally {
+              for (const socket of sockets) socket.destroy();
+              await new Promise<void>((done) => stalled.close(() => done()));
+            }
+          } else {
+            await card.getByRole('button', { name: 'Register package' }).click();
+          }
           await page.goto(url); // Server and Agent own the operation, not this page.
           const registered = await waitFor(
             async () => {
@@ -2449,22 +2635,36 @@ describe.runIf(process.platform === 'win32')('registration with nothing simulate
           );
           expect(registered.transport).toBe(outsideLan ? 'relay' : 'sftp');
           await page.goto(`${url}/admin/emulator-library`);
-          await card
-            .getByRole('link', { name: '86Box 4.2.1 package details' })
-            .waitFor({ timeout: 240_000 });
-          await card
-            .getByText(
-              outsideLan ? /Integrity verified · HTTPS relay/ : /Integrity verified · Direct SFTP/,
-            )
+          const history = page
+            .locator('details')
+            .filter({ has: page.getByText(/^Operation history \(/) });
+          const historySummary = history.getByText(/^Operation history \(/);
+          await historySummary.waitFor({ timeout: 60_000 });
+          expect(await history.getAttribute('open')).toBeNull();
+          await historySummary.click();
+          const importRow = history.getByRole('row').filter({ hasText: /^import/ });
+          await importRow.getByText('Completed', { exact: true }).click();
+          await importRow
+            .getByText(outsideLan ? 'HTTPS relay' : 'Direct SFTP', { exact: true })
             .waitFor();
-          await card.getByRole('link', { name: '86Box 4.2.1 package details' }).click();
+          await importRow.getByRole('link', { name: '4.2.1', exact: true }).click();
           await page.getByLabel('Windows x64 Agent').selectOption(agentId);
           const verification = page
             .locator('article')
             .filter({ has: page.getByRole('heading', { name: 'Verify package' }) });
-          const verifiedLink = verification.getByRole('link', {
-            name: '86Box 4.2.1 package details',
-          });
+          const confirmedVerification = async () =>
+            waitFor(
+              async () => {
+                const list = await admin.get(packageOps);
+                expect(list.statusCode, list.body).toBe(200);
+                return list
+                  .json<{ operations: unknown[] }>()
+                  .operations.map((job) => packageOperationSchema.parse(job))
+                  .find((job) => job.kind === 'verify' && job.state === 'succeeded');
+              },
+              'package verification to finish',
+              120_000,
+            );
           if (outsideLan) {
             // Refuse the database receipt after repository verification, then restore direct
             // reachability on the same configured endpoint before retrying the same operation.
@@ -2498,16 +2698,14 @@ describe.runIf(process.platform === 'win32')('registration with nothing simulate
             });
             try {
               await verification.getByRole('button', { name: 'Retry or reconcile' }).click();
-              await verifiedLink.waitFor({ timeout: 120_000 });
-              await verification.getByText(/Integrity verified · Direct SFTP/).waitFor();
-              expect(await verification.count()).toBe(1);
+              expect((await confirmedVerification()).transport).toBe('sftp');
             } finally {
               for (const socket of sockets) socket.destroy();
               await new Promise<void>((done) => bridge.close(() => done()));
             }
           } else {
             await page.getByRole('button', { name: 'Verify integrity' }).click();
-            await verifiedLink.waitFor({ timeout: 120_000 });
+            expect((await confirmedVerification()).transport).toBe('sftp');
           }
           const key = `emulator-packages/86box/${packageId}.zip`;
           expect(sftp.exec(`sha256sum '/srv/sftp/repo/${key}' | cut -d' ' -f1`)).toBe(

@@ -90,6 +90,7 @@ file for a new decision. To change one, add a new record that supersedes it.
 | [0083](0083-native-86box-version-clones.md)                     | Clone a managed 86Box archive into a new VM with a different immutable package |
 | [0084](0084-native-session-exit-and-clone-gallery.md)           | Verify native process-group exit and inherit independent clone Galleries       |
 | [0085](0085-native-86box-version-migration.md)                  | Allow exact-package migration only after an accounted-for native Dry Run       |
-| [0086](0086-publish-saved-vm-notes-explicitly.md)               | Allow explicit publication of a saved native VM notes revision                 |
+| [0086](0086-publish-saved-vm-notes-explicitly.md)               | Explicit persistent visibility for native VM notes                             |
+| [0087](0087-fence-whole-vm-deletion-before-cleanup.md)          | Fence whole-VM deletion before distributed cleanup                             |
 
 [tech-licensing]: 0071-separate-technical-development-and-licensing.md

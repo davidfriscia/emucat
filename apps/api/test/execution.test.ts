@@ -327,6 +327,7 @@ describe('options', () => {
         expect((await migrate(w.context.database.options)).applied).toEqual([
           '0051_dry_run_version_migration',
           '0052_vm_notes_publication',
+          '0053_vm_deletion_reservations',
         ]);
       } else {
         expect((await migrate(w.context.database.options)).applied).toEqual([]);

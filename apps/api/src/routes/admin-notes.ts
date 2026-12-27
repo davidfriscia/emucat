@@ -13,6 +13,7 @@ import { noStore, requireAdmin, requireSameOrigin, requireSession } from '../aut
 import { ApiError } from '../errors.js';
 import { NotesError } from '../notes/storage.js';
 import { withTransaction } from '../db/pool.js';
+import { vmNotDeleting } from '../cleanup/vm-deletion-reservations.js';
 import type { BrowserDependencies } from './browser.js';
 
 const NOTES_MAX_BODY_BYTES = 4 * 1024 * 1024;
@@ -33,7 +34,9 @@ export function registerAdminNotesRoutes(
   /** The VM as the catalog spells it. Lookup ignores case, as everywhere. */
   const canonical = async (db: PoolConnection, vm: VmIdentity): Promise<VmIdentity> => {
     const [rows] = await db.execute<RowDataPacket[]>(
-      "SELECT emulator_type, vm_name FROM virtual_machines WHERE execution_model = 'native' AND emulator_type = ? AND vm_name = ? FOR UPDATE",
+      `SELECT emulator_type, vm_name FROM virtual_machines vm
+       WHERE execution_model = 'native' AND emulator_type = ? AND vm_name = ?
+         AND ${vmNotDeleting('vm')} FOR UPDATE`,
       [vm.emulatorType, vm.vmName],
     );
     const row = rows[0];
@@ -49,10 +52,10 @@ export function registerAdminNotesRoutes(
     note: VmNotes,
   ): Promise<VmNotes> => {
     const [rows] = await db.execute<RowDataPacket[]>(
-      'SELECT 1 FROM public_vm_notes WHERE emulator_type = ? AND vm_name = ? AND note_etag = ?',
-      [vm.emulatorType, vm.vmName, note.etag],
+      'SELECT 1 FROM public_vm_notes WHERE emulator_type = ? AND vm_name = ?',
+      [vm.emulatorType, vm.vmName],
     );
-    return { ...note, visibility: note.exists && rows.length > 0 ? 'public' : 'private' };
+    return { ...note, visibility: rows.length > 0 ? 'public' : 'private' };
   };
   const revoke = (db: PoolConnection, vm: VmIdentity) =>
     db.execute('DELETE FROM public_vm_notes WHERE emulator_type = ? AND vm_name = ?', [
@@ -145,9 +148,7 @@ export function registerAdminNotesRoutes(
           try {
             const saved = await withTransaction(pool, async (db) => {
               const vm = await canonical(db, request.params as VmIdentity);
-              const next = await storage().write(vm, markdown, expected);
-              if (next.etag !== expected) await revoke(db, vm);
-              return visibility(db, vm, next);
+              return visibility(db, vm, await storage().write(vm, markdown, expected));
             });
             return answer(reply, saved);
           } catch (error) {
@@ -175,9 +176,9 @@ export function registerAdminNotesRoutes(
                 if (!note.exists)
                   throw new ApiError(409, 'notes_empty', 'Save notes before making them public.');
                 await db.execute(
-                  `INSERT INTO public_vm_notes (emulator_type, vm_name, note_etag) VALUES (?, ?, ?)
-                 ON DUPLICATE KEY UPDATE note_etag = VALUES(note_etag)`,
-                  [vm.emulatorType, vm.vmName, note.etag],
+                  `INSERT INTO public_vm_notes (emulator_type, vm_name) VALUES (?, ?)
+                   ON DUPLICATE KEY UPDATE vm_name = VALUES(vm_name)`,
+                  [vm.emulatorType, vm.vmName],
                 );
               }
               return { ...note, visibility: selected };
@@ -197,9 +198,7 @@ export function registerAdminNotesRoutes(
           try {
             const cleared = await withTransaction(pool, async (db) => {
               const vm = await canonical(db, request.params as VmIdentity);
-              const next = await storage().clear(vm, expected);
-              await revoke(db, vm);
-              return { ...next, visibility: 'private' as const };
+              return visibility(db, vm, await storage().clear(vm, expected));
             });
             return answer(reply, cleared);
           } catch (error) {

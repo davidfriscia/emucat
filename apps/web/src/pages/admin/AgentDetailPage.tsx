@@ -559,10 +559,28 @@ function RegistrationWorkspace({ agent }: { agent: AgentSummary }) {
             The server cannot be reached right now. Still trying.
           </div>
         ) : null}
-        {isRunning ? (
-          <div className="alert alert-info" role="status">
-            <span className="spinner-border spinner-border-sm me-2" aria-hidden="true" />
-            The agent is scanning. This page updates by itself.
+        {starting || operation ? (
+          <div className="mb-2">
+            <AgentActivity
+              operation="Discovery"
+              agent={agent.name}
+              phase={
+                starting
+                  ? 'dispatching'
+                  : operation?.status === 'completed'
+                    ? 'completed'
+                    : operation?.status === 'failed'
+                      ? 'failed'
+                      : !agent.online
+                        ? 'interrupted'
+                        : 'waiting'
+              }
+              detail={
+                isRunning && agent.online
+                  ? 'This page updates when the Agent reports the scan result.'
+                  : undefined
+              }
+            />
           </div>
         ) : null}
         {operation?.status === 'failed' ? (
@@ -754,3 +772,4 @@ export function AgentDetailPage() {
     </>
   );
 }
+import { AgentActivity } from '../../components/operations/AgentActivity';

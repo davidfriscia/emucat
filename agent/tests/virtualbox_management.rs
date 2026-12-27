@@ -613,6 +613,7 @@ fn delete(machine: &str, name: &str) -> VirtualBoxDelete {
         operation_id: Uuid::new_v4(),
         machine_uuid: uuid(machine),
         machine_name: name.to_owned(),
+        require_owned_storage: None,
     }
 }
 

@@ -44,6 +44,7 @@ import { InfoPopover } from '../../../components/ui/Popover';
 import { StatusChip } from '../../../components/ui/StatusChip';
 import { vmSectionRoute } from '../../../navigation';
 import { useVmManage } from './VmManageLayout';
+import { NativeVmDeletionAction } from './VmDeletionPage';
 
 /**
  * General (decision 0060): the VM's toolbar (publication, its operations, its information), the metadata editor, and
@@ -369,6 +370,7 @@ export function VmGeneralPage() {
         <Box86Binding key={identity.vmName} name={identity.vmName} />
       )}
       <VmNotesSection vm={identity} title={title} focusHeading={hash === '#vm-notes-heading'} />
+      <NativeVmDeletionAction vm={identity} />
     </>
   );
 }

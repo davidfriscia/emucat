@@ -10,6 +10,7 @@ import {
   type BrowserNvramTarget,
   type BrowserRawNvram,
   type BrowserRawNvramTarget,
+  type PersistentMedia,
   type WorkbenchNvramSave,
 } from '@emucat/contracts';
 import { readFile } from 'node:fs/promises';
@@ -578,6 +579,81 @@ it('preserves the previous revision when a real Chromium renderer crashes before
         { deploy, account, media, revision: first.revision! },
       ),
     ).toBe(11);
+  } finally {
+    await context.close();
+  }
+});
+
+it('deletes only the requested VM’s local disk and NVRAM, and refuses an active tab', async () => {
+  const id = randomUUID();
+  const disk: PersistentMedia = {
+    kind: 'hard-disk',
+    vmId: id,
+    slot: 0,
+    binding: 'a'.repeat(64),
+    chs: [40, 2, 9, 512],
+  };
+  const neighbor: PersistentMedia = { ...disk, vmId: randomUUID() };
+  const target: BrowserNvramTarget = {
+    codec: PCX86_NVRAM_CODEC,
+    vmId: id,
+    definitionDigest: 'b9dab88ea3768d788dbac6feaa95b29f1610291742b0fc7e8fdcab99cdb46b2f',
+    biosSha256: '834ce0ae3865e1be69c81eaedf32e7d663b4927c29dcea38748659bf15da4d43',
+  };
+  const nvram: BrowserNvram = {
+    codec: target.codec,
+    definitionDigest: target.definitionDigest,
+    biosSha256: target.biosSha256,
+    value: 1,
+    sha256: '',
+  };
+  nvram.sha256 = createHash('sha256').update(nvramDigestInput(target, nvram)).digest('hex');
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage();
+    await open(page);
+    const result = await page.evaluate(
+      async ({ fixture, disk, neighbor, target, nvram }) => {
+        const repo = new window.LocalMediaRepository(fixture.deploy, fixture.account);
+        const other = new window.LocalMediaRepository(fixture.deploy, fixture.otherAccount);
+        const bytes = new Uint8Array(368_640).buffer;
+        await repo.save(disk, bytes, null);
+        await repo.save(neighbor, bytes, null);
+        await repo.save(fixture.media, bytes, null);
+        await other.save(disk, bytes, null);
+        await repo.saveNvram({
+          target,
+          record: nvram,
+          expected: null,
+          attempt: crypto.randomUUID(),
+        });
+        const active = await navigator.locks.request(`emucat-workbench-lease-${disk.vmId}`, () =>
+          repo.deleteVm(disk.vmId).then(
+            () => 'incorrectly erased',
+            (error: { code?: string }) => error.code,
+          ),
+        );
+        await repo.deleteVm(disk.vmId);
+        await repo.deleteVm(disk.vmId);
+        return {
+          active,
+          disk: (await repo.discover(disk)).state,
+          nvram: await repo.discoverNvram(target),
+          neighbor: (await repo.discover(neighbor)).state,
+          other: (await other.discover(disk)).state,
+          personal: (await repo.discover(fixture.media)).state,
+        };
+      },
+      { fixture, disk, neighbor, target, nvram },
+    );
+    expect(result).toEqual({
+      active: 'conflict',
+      disk: 'absent',
+      nvram: null,
+      neighbor: 'available',
+      other: 'available',
+      personal: 'available',
+    });
   } finally {
     await context.close();
   }

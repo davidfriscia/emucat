@@ -13,6 +13,7 @@ export function ConfirmDialog({
   danger = false,
   cancelLabel = 'Cancel',
   agent,
+  showActivity = false,
   onConfirm,
   onClose,
 }: {
@@ -22,6 +23,7 @@ export function ConfirmDialog({
   danger?: boolean;
   cancelLabel?: string;
   agent?: string | undefined;
+  showActivity?: boolean;
   onConfirm: () => Promise<void>;
   onClose: () => void;
 }) {
@@ -59,7 +61,7 @@ export function ConfirmDialog({
           </h2>
           <div className="small mb-3">{children}</div>
           <FormError error={error} />
-          {busy && agent ? (
+          {busy && (agent || showActivity) ? (
             <div className="mb-2">
               <AgentActivity operation={action} agent={agent} phase="dispatching" />
             </div>
@@ -95,6 +97,7 @@ export function ConfirmDestructive({
   action,
   cancelLabel = 'Cancel',
   agent,
+  showActivity,
   onConfirm,
   onClose,
 }: {
@@ -103,6 +106,7 @@ export function ConfirmDestructive({
   action: string;
   cancelLabel?: string;
   agent?: string | undefined;
+  showActivity?: boolean | undefined;
   onConfirm: () => Promise<void>;
   onClose: () => void;
 }) {
@@ -113,6 +117,7 @@ export function ConfirmDestructive({
       danger
       cancelLabel={cancelLabel}
       agent={agent}
+      showActivity={showActivity ?? false}
       onClose={onClose}
       onConfirm={onConfirm}
     >

@@ -1,3 +1,4 @@
+import { AgentActivity } from './operations/AgentActivity';
 import {
   defaultVirtualBoxTargetName,
   isVirtualBoxOperationActive,
@@ -327,6 +328,7 @@ function OperationItem({
   const machine = importedMachine(operation, data);
   const linked = data.source?.machineUuid === operation.machineUuid;
   const active = isVirtualBoxOperationActive(operation.state);
+  const agent = data.agents.find((candidate) => candidate.agentId === operation.agentId);
   return (
     <li className="card mb-2">
       <div className="card-body py-2 small">
@@ -340,6 +342,21 @@ function OperationItem({
             {operation.requestedByDisplayName ? `, by ${operation.requestedByDisplayName}` : ''}
           </span>
         </div>
+        <AgentActivity
+          operation={KIND_TEXT[operation.kind]}
+          agent={operation.agentName}
+          phase={
+            operation.state === 'uncertain' || (active && agent?.online === false)
+              ? 'interrupted'
+              : operation.state === 'failed'
+                ? 'failed'
+                : operation.state === 'succeeded'
+                  ? 'completed'
+                  : operation.state === 'queued'
+                    ? 'waiting'
+                    : 'working'
+          }
+        />
         {operation.kind === 'import' && operation.targetName ? (
           <div>
             As <span className="virtualbox-name">{operation.targetName}</span>
@@ -1042,6 +1059,7 @@ export function DeleteMachineDialog({
           : 'This machine is not the one linked to the VM, which is not changed.'}
       </p>
       <FormError error={error} />
+      {busy && <AgentActivity operation="Delete from VirtualBox" phase="dispatching" />}
       <div className="d-flex flex-wrap gap-2">
         <button type="submit" className="btn btn-danger" disabled={busy}>
           {busy ? 'Working…' : 'Delete from VirtualBox'}
@@ -1249,6 +1267,13 @@ export function ImportIntoVirtualBoxDialog({
         is not repeated automatically.
       </p>
       <FormError error={error} />
+      {busy && (
+        <AgentActivity
+          operation="Import into VirtualBox"
+          agent={agent?.agentName}
+          phase="dispatching"
+        />
+      )}
       <div className="d-flex flex-wrap gap-2">
         <button
           type="submit"

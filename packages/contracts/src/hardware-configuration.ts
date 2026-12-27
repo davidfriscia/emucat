@@ -299,7 +299,7 @@ export const commitVmHardware = z.strictObject({
   diskDisposition: z.enum(['keep', 'detach']),
 });
 export const workbenchLeaseInput = z.strictObject({
-  revision: hardwareRevision,
+  revision: hardwareRevision.nullable(),
   token: z.uuid(),
   epoch: hardwareRevision.default(1),
 });

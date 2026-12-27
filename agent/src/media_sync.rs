@@ -466,6 +466,10 @@ pub trait MediaPreservation: Send + Sync {
     fn detach_pending(&self, _vm: &VmIdentity, _root: &Path) -> DetachReport {
         DetachReport::default()
     }
+
+    fn purge_vm_queue(&self, _vm: &VmIdentity) -> Result<(), String> {
+        Err("The media synchronizer cannot verify removal of this VM's queued media".to_owned())
+    }
 }
 
 /// What became of a removed directory's screenshots.
@@ -1733,6 +1737,152 @@ impl MediaPreservation for MediaSync {
         self.wake.notify_one();
         report
     }
+
+    fn purge_vm_queue(&self, vm: &VmIdentity) -> Result<(), String> {
+        const BATCH_SIZE: usize = 512;
+        if !safe_media_directory(&self.config.state_dir)?
+            || !safe_media_directory(&self.config.state_dir.join("media"))?
+        {
+            return Err("The media queue location is no longer available".to_owned());
+        }
+        let queue_path = crate::media_queue::queue_path(&self.config.state_dir);
+        for (path, damaged) in [
+            (queue_path.clone(), false),
+            (queue_path.with_extension("damaged"), true),
+        ] {
+            match std::fs::symlink_metadata(path) {
+                Ok(metadata)
+                    if !damaged
+                        && metadata.is_file()
+                        && !crate::discovery::is_link_like(&metadata) => {}
+                Ok(_) => return Err("The media ownership queue is unsafe or damaged".to_owned()),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => {
+                    return Err(format!("Cannot inspect the media ownership queue: {error}"));
+                }
+            }
+        }
+        let mut state = self.lock();
+        let owns = |entry: &QueueEntry| {
+            entry.emulator_type == vm.emulator_type && entry.vm_name.key() == vm.vm_name.key()
+        };
+        if state
+            .queue
+            .entries()
+            .any(|entry| owns(entry) && entry.state == EntryState::Uploading)
+        {
+            return Err("A screenshot upload is still being reconciled".to_owned());
+        }
+        let mut entries: Vec<_> = state
+            .queue
+            .entries()
+            .filter(|entry| owns(entry))
+            .take(BATCH_SIZE + 1)
+            .cloned()
+            .collect();
+        let more = entries.len() > BATCH_SIZE;
+        entries.truncate(BATCH_SIZE);
+        {
+            let names: BTreeSet<_> = entries
+                .iter()
+                .filter_map(|entry| entry.spool.as_deref())
+                .collect();
+            let shared: BTreeSet<_> = state
+                .queue
+                .entries()
+                .filter(|entry| !owns(entry))
+                .filter_map(|entry| entry.spool.as_deref())
+                .filter(|name| names.contains(name))
+                .collect();
+            for entry in &entries {
+                if let Some(name) = &entry.spool
+                    && !shared.contains(name.as_str())
+                {
+                    remove_owned_spool(&self.config.state_dir, name, entry.stamp)?;
+                }
+            }
+        }
+        for entry in entries {
+            state
+                .queue
+                .remove(vm.emulator_type, &vm.vm_name, &entry.key_path());
+        }
+        state
+            .queue
+            .save()
+            .map_err(|error| format!("Cannot persist media cleanup: {error}"))?;
+        if more {
+            return Err("More queued files remain for this VM".to_owned());
+        }
+        Ok(())
+    }
+}
+
+fn safe_media_directory(path: &Path) -> Result<bool, String> {
+    match std::fs::symlink_metadata(path) {
+        Ok(metadata) if metadata.is_dir() && !crate::discovery::is_link_like(&metadata) => Ok(true),
+        Ok(_) => Err("A media storage directory is not a real directory".to_owned()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(format!("Cannot inspect media storage: {error}")),
+    }
+}
+
+/// No synchronizer may mean no media queue, but a retained or damaged queue is not an empty one.
+pub fn verify_no_managed_media(state_dir: &Path) -> Result<(), String> {
+    if !safe_media_directory(state_dir)? || !safe_media_directory(&state_dir.join("media"))? {
+        return Ok(());
+    }
+    let queue = crate::media_queue::queue_path(state_dir);
+    for path in [queue.clone(), queue.with_extension("damaged")] {
+        match std::fs::symlink_metadata(path) {
+            Ok(_) => {
+                return Err("Enable the media synchronizer to verify queued VM media".to_owned());
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(format!("Cannot inspect managed media: {error}")),
+        }
+    }
+    let spool = spool_dir(state_dir);
+    if safe_media_directory(&spool)?
+        && std::fs::read_dir(spool)
+            .map_err(|error| format!("Cannot inspect the media spool: {error}"))?
+            .next()
+            .is_some()
+    {
+        return Err("Enable the media synchronizer to verify queued VM media".to_owned());
+    }
+    Ok(())
+}
+
+fn valid_spool_name(name: &str) -> bool {
+    name.strip_suffix(".img")
+        .and_then(|stem| Uuid::parse_str(stem).ok())
+        .is_some_and(|id| name == format!("{id}.img"))
+}
+
+fn remove_owned_spool(state_dir: &Path, name: &str, stamp: MediaStamp) -> Result<(), String> {
+    if !valid_spool_name(name) {
+        return Err("A queued screenshot has an invalid spool identity".to_owned());
+    }
+    let spool = spool_dir(state_dir);
+    if !safe_media_directory(state_dir)?
+        || !safe_media_directory(&state_dir.join("media"))?
+        || !safe_media_directory(&spool)?
+    {
+        return Ok(());
+    }
+    let path = spool.join(name);
+    match std::fs::symlink_metadata(&path) {
+        Ok(metadata)
+            if metadata.is_file()
+                && !crate::discovery::is_link_like(&metadata)
+                && MediaStamp::of(&metadata) == stamp => {}
+        Ok(_) => return Err("A queued screenshot is unsafe or has changed identity".to_owned()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(format!("Cannot inspect a queued screenshot: {error}")),
+    }
+    std::fs::remove_file(path)
+        .map_err(|error| format!("Cannot remove a queued screenshot: {error}"))
 }
 
 /// Entries that are sent without the VM being listed or scannable: requested captures, and copies in the
@@ -1822,12 +1972,26 @@ fn spool_bytes(state_dir: &Path) -> u64 {
 /// Copies no entry refers to were made just before a crash, or outlived their entry. They are only
 /// screenshots, and their entry is what would have uploaded them.
 fn remove_orphaned_spool(state_dir: &Path, referenced: &BTreeSet<String>) {
-    let Ok(entries) = std::fs::read_dir(spool_dir(state_dir)) else {
+    let spool = spool_dir(state_dir);
+    for dir in [state_dir, &state_dir.join("media"), &spool] {
+        match safe_media_directory(dir) {
+            Ok(true) => {}
+            Ok(false) => return,
+            Err(reason) => {
+                tracing::warn!(%reason, "Cannot reconcile the screenshot spool");
+                return;
+            }
+        }
+    }
+    let Ok(entries) = std::fs::read_dir(spool) else {
         return;
     };
     for entry in entries.filter_map(Result::ok) {
         let name = entry.file_name().to_string_lossy().into_owned();
-        if !referenced.contains(&name) {
+        if !referenced.contains(&name)
+            && (valid_spool_name(&name)
+                || name.strip_suffix(".partial").is_some_and(valid_spool_name))
+        {
             let _ = std::fs::remove_file(entry.path());
         }
     }

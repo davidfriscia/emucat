@@ -21,6 +21,7 @@ use crate::protocol::{ExecutionMode, WorkspacePurpose};
 
 const RECORD_SUFFIX: &str = ".workspace.json";
 const REMOVING_PREFIX: &str = ".removing-";
+const REMOVING_OWNED_PREFIX: &str = ".removing-owned-";
 
 /// Where working copies live, for a state directory.
 pub fn workspaces_dir(state_dir: &Path) -> PathBuf {
@@ -206,9 +207,50 @@ pub fn discard(
     emulator_type: EmulatorType,
     vm_name: &VmName,
 ) -> Result<(), DiscardError> {
+    discard_checked(state_dir, workspace_id, emulator_type, vm_name, None)
+}
+
+/// Whole-VM cleanup must prove the workspace's ownership even after a lost response.
+pub fn discard_owned(
+    state_dir: &Path,
+    workspace_id: Uuid,
+    emulator_type: EmulatorType,
+    vm_name: &VmName,
+    expected_version_id: Uuid,
+) -> Result<(), DiscardError> {
+    discard_checked(
+        state_dir,
+        workspace_id,
+        emulator_type,
+        vm_name,
+        Some(expected_version_id),
+    )
+}
+
+fn discard_checked(
+    state_dir: &Path,
+    workspace_id: Uuid,
+    emulator_type: EmulatorType,
+    vm_name: &VmName,
+    expected_version_id: Option<Uuid>,
+) -> Result<(), DiscardError> {
     let directory = workspaces_dir(state_dir);
     let base = workspace_base(state_dir, workspace_id);
-    let removing = directory.join(format!("{REMOVING_PREFIX}{workspace_id}"));
+    let prefix = if expected_version_id.is_some() {
+        REMOVING_OWNED_PREFIX
+    } else {
+        REMOVING_PREFIX
+    };
+    let removing = directory.join(format!("{prefix}{workspace_id}"));
+    if expected_version_id.is_some()
+        && !fs::symlink_metadata(state_dir)
+            .is_ok_and(|metadata| !is_link_like(&metadata) && metadata.is_dir())
+    {
+        return Err(DiscardError {
+            code: "workspace_unsafe",
+            message: "The Agent state directory is not a real directory".to_owned(),
+        });
+    }
     if !workspaces_dir_is_safe(state_dir) {
         return Err(DiscardError {
             code: "workspace_unsafe",
@@ -217,12 +259,32 @@ pub fn discard(
                     .to_owned(),
         });
     }
-    if let Some(record) = read_record(state_dir, workspace_id)
-        && (record.emulator_type != emulator_type || record.vm_name.key() != vm_name.key())
+    if expected_version_id.is_some()
+        && !fs::symlink_metadata(record_path(state_dir, workspace_id))
+            .is_ok_and(|metadata| !is_link_like(&metadata) && metadata.is_file())
     {
+        return Err(DiscardError {
+            code: "workspace_lineage_unknown",
+            message: "The working copy has no verifiable ownership record".to_owned(),
+        });
+    }
+    let record = read_record(state_dir, workspace_id);
+    if record.as_ref().is_some_and(|record| {
+        record.emulator_type != emulator_type || record.vm_name.key() != vm_name.key()
+    }) {
         return Err(DiscardError {
             code: "workspace_mismatch",
             message: "This working copy holds another VM".to_owned(),
+        });
+    }
+    if expected_version_id.is_some_and(|expected| {
+        !record
+            .as_ref()
+            .is_some_and(|record| record.source_version_id == expected)
+    }) {
+        return Err(DiscardError {
+            code: "workspace_lineage_unknown",
+            message: "The working copy does not have the expected recorded version".to_owned(),
         });
     }
     match fs::symlink_metadata(&base) {
@@ -244,10 +306,17 @@ pub fn discard(
             });
         }
     }
-    finish_removal(&removing).map_err(|error| DiscardError {
+    let incomplete = |error| DiscardError {
         code: "workspace_incomplete",
         message: format!("Removing the working copy stopped partway: {error}"),
-    })?;
+    };
+    finish_removal(&removing).map_err(incomplete)?;
+    // Keep the exact workspace record so the same command can prove ownership on reconnect.
+    if expected_version_id.is_some() {
+        finish_removal(&directory.join(format!("{REMOVING_PREFIX}{workspace_id}")))
+            .map_err(incomplete)?;
+        return Ok(());
+    }
     match fs::remove_file(record_path(state_dir, workspace_id)) {
         Ok(()) => Ok(()),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),

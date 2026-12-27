@@ -376,6 +376,7 @@ export const registrationSyncPayloadSchema = z.object({
    * them (decision 0046). Older agents do not say, and are never sent those messages.
    */
   virtualboxManagement: z.boolean().optional(),
+  virtualboxOwnedDelete: z.boolean().optional(),
   /** The imports and deletions this agent has journals for. */
   virtualboxOperations: z.array(virtualBoxOperationSyncEntrySchema).max(256).optional(),
   /**

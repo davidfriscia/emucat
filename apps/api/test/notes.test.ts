@@ -64,7 +64,7 @@ function save(
 }
 
 describe('VM notes', () => {
-  it('serves only an explicitly published revision while its VM is also public', async () => {
+  it('keeps explicit visibility across saves and clears, with both publication gates enforced', async () => {
     const anonymous = new TestClient(context.app);
     const publicPath = '/catalog/vms/86box/Windows%2095/notes';
     const note = vmNotesSchema.parse((await save('Release notes', notesEtag(''))).json());
@@ -92,9 +92,19 @@ describe('VM notes', () => {
     expect((await publish('private', note.etag)).statusCode).toBe(200);
     expect((await anonymous.get(publicPath)).statusCode).toBe(404);
     expect((await publish('public', note.etag)).statusCode).toBe(200);
-    const updated = await save('Another revision', note.etag);
-    expect(updated.json()).toMatchObject({ visibility: 'private' });
+    const updated = vmNotesSchema.parse((await save('Another revision', note.etag)).json());
+    expect(updated.visibility).toBe('public');
+    expect((await anonymous.get(publicPath)).json()).toEqual({ markdown: 'Another revision' });
+    const cleared = await admin.request({
+      method: 'DELETE',
+      url: url('86box', 'Windows 95'),
+      headers: { 'if-match': updated.etag },
+    });
+    expect(cleared.json()).toMatchObject({ visibility: 'public', exists: false });
     expect((await anonymous.get(publicPath)).statusCode).toBe(404);
+    const savedAgain = await save('Visible again', notesEtag(''));
+    expect(savedAgain.json()).toMatchObject({ visibility: 'public' });
+    expect((await anonymous.get(publicPath)).json()).toEqual({ markdown: 'Visible again' });
   });
 
   it('starts empty, then creates, reads, updates and clears one Markdown file', async () => {

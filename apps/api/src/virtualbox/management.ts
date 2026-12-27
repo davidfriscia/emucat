@@ -31,6 +31,7 @@ export interface VirtualBoxManagementLink {
   isOnline(agentId: string): boolean;
   isVirtualBoxCapable(agentId: string): boolean;
   isVirtualBoxManagementCapable(agentId: string): boolean;
+  isVirtualBoxOwnedDeleteCapable(agentId: string): boolean;
   activeConnectionId(agentId: string): string | null;
   latestDiscovery(agentId: string): DiscoveryRecord | null;
   send(agentId: string, message: Pick<ServerMessage, 'type' | 'payload'>): boolean;
@@ -773,6 +774,7 @@ export class VirtualBoxManagement {
     vm: VmIdentity,
     input: VirtualBoxDeleteRequest,
     userId: string | null,
+    deletionTaskId?: string,
   ): Promise<VirtualBoxOperation> {
     const vmName = await this.requireVirtualBoxVm(vm);
     const { agentId, machineUuid, confirmMachineName, requestId } = input;
@@ -789,6 +791,12 @@ export class VirtualBoxManagement {
       return toOperation(repeated);
     }
     this.requireAgent(agentId, true);
+    if (deletionTaskId && !this.link.isVirtualBoxOwnedDeleteCapable(agentId)) {
+      throw conflict(
+        'agent_cannot_verify_virtualbox_storage',
+        'This Agent must be updated before whole-VM VirtualBox cleanup.',
+      );
+    }
 
     const operationId = randomUUID();
     let machineName: string;
@@ -866,9 +874,19 @@ export class VirtualBoxManagement {
       await connection.execute(
         `INSERT INTO virtualbox_operations
            (id, request_id, kind, state, agent_id, requested_by_user_id, vm_name, machine_uuid,
-            machine_name, machine_state)
-         VALUES (?, ?, 'delete', 'queued', ?, ?, ?, ?, ?, ?)`,
-        [operationId, requestId, agentId, userId, vmName, machineUuid, knownName, knownState],
+            machine_name, machine_state, deletion_task_id)
+         VALUES (?, ?, 'delete', 'queued', ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          operationId,
+          requestId,
+          agentId,
+          userId,
+          vmName,
+          machineUuid,
+          knownName,
+          knownState,
+          deletionTaskId ?? null,
+        ],
       );
       await connection.commit();
     } catch (error) {
@@ -884,11 +902,31 @@ export class VirtualBoxManagement {
       connection.release();
     }
     this.log.warn({ operationId, vmName, agentId, machineUuid }, 'VirtualBox deletion requested');
-    this.link.send(agentId, {
-      type: 'server.virtualbox_delete',
-      payload: { operationId, machineUuid, machineName },
-    });
+    this.dispatchDelete(agentId, operationId, machineUuid, machineName, Boolean(deletionTaskId));
     return this.require(operationId);
+  }
+
+  async deleteOwnedMachine(
+    vm: VmIdentity,
+    task: { id: string; agentId: string; uuid: string; name: string; retry: boolean },
+    userId: string | null,
+  ): Promise<void> {
+    if (
+      !this.link.isOnline(task.agentId) ||
+      !this.link.isVirtualBoxOwnedDeleteCapable(task.agentId)
+    )
+      return;
+    await this.deleteMachine(
+      vm,
+      {
+        agentId: task.agentId,
+        machineUuid: task.uuid,
+        confirmMachineName: task.name,
+        requestId: task.retry ? randomUUID() : task.id,
+      },
+      userId,
+      task.id,
+    );
   }
 
   // What an agent reports. Its identity comes from its connection, and nowhere else.
@@ -918,15 +956,33 @@ export class VirtualBoxManagement {
         },
       });
     } else {
-      this.link.send(agentId, {
-        type: 'server.virtualbox_delete',
-        payload: {
-          operationId: row.id as string,
-          machineUuid: row.machine_uuid as string,
-          machineName: row.machine_name as string,
-        },
-      });
+      this.dispatchDelete(
+        agentId,
+        row.id as string,
+        row.machine_uuid as string,
+        row.machine_name as string,
+        Boolean(row.deletion_task_id),
+      );
     }
+  }
+
+  private dispatchDelete(
+    agentId: string,
+    operationId: string,
+    machineUuid: string,
+    machineName: string,
+    owned: boolean,
+  ): void {
+    if (owned && !this.link.isVirtualBoxOwnedDeleteCapable(agentId)) return;
+    this.link.send(agentId, {
+      type: 'server.virtualbox_delete',
+      payload: {
+        operationId,
+        machineUuid,
+        machineName,
+        ...(owned ? { requireOwnedStorage: true } : {}),
+      },
+    });
   }
 
   private ack(agentId: string, operationId: string): void {
@@ -960,6 +1016,7 @@ export class VirtualBoxManagement {
     for (const row of active) {
       const id = row.id as string;
       if (listed.has(id)) continue;
+      if (row.deletion_task_id && !this.link.isVirtualBoxOwnedDeleteCapable(agentId)) continue;
       if (entries === null) {
         if (row.state === 'queued') await this.finish(id, 'failed', 'management_unavailable');
         else await this.finish(id, 'uncertain', 'agent_lost_operation');
@@ -1066,7 +1123,11 @@ export class VirtualBoxManagement {
           operationId,
         ],
       );
-      if (payload.kind === 'delete' && succeeded) {
+      if (
+        payload.kind === 'delete' &&
+        succeeded &&
+        (!row.deletion_task_id || payload.filesRemoved === true)
+      ) {
         // VirtualBox no longer lists the machine. If it was this VM's, the VM has none now; the catalog entry,
         // its versions and its screenshots stay.
         const [sources] = await connection.execute<RowDataPacket[]>(
@@ -1076,23 +1137,32 @@ export class VirtualBoxManagement {
         const linked = sources[0]?.vm_name as string | undefined;
         if (linked) {
           await this.removeSourceIn(connection, linked, agentId);
-          await connection.execute(
-            `INSERT INTO virtualbox_operations
+          if (!row.deletion_task_id)
+            await connection.execute(
+              `INSERT INTO virtualbox_operations
                (id, request_id, kind, state, agent_id, requested_by_user_id, vm_name, machine_uuid,
                 machine_name, previous_machine_uuid, finished_at)
              VALUES (?, ?, 'unlink', 'succeeded', ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(3))`,
-            [
-              randomUUID(),
-              randomUUID(),
-              agentId,
-              row.requested_by_user_id,
-              linked,
-              row.machine_uuid,
-              row.machine_name,
-              row.machine_uuid,
-            ],
-          );
+              [
+                randomUUID(),
+                randomUUID(),
+                agentId,
+                row.requested_by_user_id,
+                linked,
+                row.machine_uuid,
+                row.machine_name,
+                row.machine_uuid,
+              ],
+            );
           rewatch = true;
+        }
+        if (row.deletion_task_id) {
+          await connection.execute(
+            `UPDATE vm_deletion_virtualbox_tasks SET removal_confirmed_at = UTC_TIMESTAMP(3)
+             WHERE id = ? AND agent_id = ? AND machine_uuid = ? AND removal_confirmed_at IS NULL
+               AND retired_at IS NULL`,
+            [row.deletion_task_id, agentId, row.machine_uuid],
+          );
         }
       }
       await connection.commit();

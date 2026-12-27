@@ -157,11 +157,19 @@ function Operations({
                         ? 'completed'
                         : !online
                           ? 'interrupted'
-                          : operation.state === 'prepared'
-                            ? 'working'
-                            : 'waiting'
+                          : progress?.phase === 'connecting'
+                            ? 'preparing'
+                            : operation.state === 'prepared'
+                              ? 'working'
+                              : 'waiting'
                   }
-                  detail={workflow?.phase ? phaseLabels[workflow.phase] : undefined}
+                  detail={
+                    progress
+                      ? phaseLabels[progress.phase]
+                      : workflow?.phase
+                        ? phaseLabels[workflow.phase]
+                        : undefined
+                  }
                   transport={progress?.transport ?? undefined}
                 />
                 {workflow?.error && <p role="alert">{workflowErrors[workflow.error]}</p>}
@@ -346,6 +354,7 @@ function Operations({
                             <code className="text-break">{op.package.archiveSha256}</code>
                           </p>
                         ) : null}
+                        {op.transport && <p className="mb-0">{transportLabel(op.transport)}</p>}
                         {op.lastError ? <p>{errors[op.lastError]}</p> : null}
                       </details>
                     </td>

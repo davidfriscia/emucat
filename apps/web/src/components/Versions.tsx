@@ -59,6 +59,7 @@ import { DeleteSnapshotDialog, deletionReasonText } from './Cleanup';
 import { ArchiveExplorerDialog } from './ArchiveExplorer';
 import { CloneVmDialog, DryRunDialog } from './Clone';
 import { ConfirmDialog } from './Dialogs';
+import { AgentActivity } from './operations/AgentActivity';
 import { VmLaunchDialog, WORKSPACE_STATE_TEXT, type RunPreselection } from './Execution';
 import {
   EditVersionDetailsDialog,
@@ -890,6 +891,7 @@ function WorkspaceCard({
         <ConfirmDialog
           title="Preserve as a new snapshot"
           action="Create snapshot"
+          agent={workspace.agentName}
           onClose={() => setConfirm(null)}
           onConfirm={async () => {
             const operation = await preserveWorkspace(workspace.id, preserveRequest);
@@ -908,6 +910,7 @@ function WorkspaceCard({
         <ConfirmDialog
           title="Discard this working copy"
           action="Discard"
+          agent={workspace.agentName}
           danger
           onClose={() => setConfirm(null)}
           onConfirm={async () => {
@@ -1062,6 +1065,7 @@ function VersionHistory({
   const [deleting, setDeleting] = useState<VersionNode | null>(null);
   const [importing, setImporting] = useState<VersionNode | null>(null);
   const [retryError, setRetryError] = useState<unknown>(null);
+  const [retryingDeletion, setRetryingDeletion] = useState(false);
   const [editing, setEditing] = useState<VersionNode | null>(null);
   const [tagging, setTagging] = useState<VersionNode | null>(null);
   const [promoting, setPromoting] = useState<VersionNode | null>(null);
@@ -1154,12 +1158,16 @@ function VersionHistory({
     setRunning({ versionId: node.id, mode, token: runToken.current });
   };
   const retryDelete = async (node: VersionNode) => {
+    if (retryingDeletion) return;
+    setRetryingDeletion(true);
     setRetryError(null);
     try {
       await retrySnapshotDeletion(identity, node.id);
       refresh();
     } catch (failure) {
       setRetryError(failure);
+    } finally {
+      setRetryingDeletion(false);
     }
   };
   // A remaster in progress, or the one started from this page, is followed until it ends.
@@ -1227,6 +1235,9 @@ function VersionHistory({
         <RemasterProgress key={remasterId} remasterId={remasterId} onChanged={refresh} />
       ))}
       <FormError error={retryError} />
+      {retryingDeletion && (
+        <AgentActivity operation="Retry snapshot archive deletion" phase="dispatching" />
+      )}
       {!built.ok ? (
         <div className="alert alert-danger small" role="alert">
           The version history is inconsistent ({built.problem.replaceAll('_', ' ')}), so it is not

@@ -12,6 +12,7 @@ import {
 } from '@emucat/contracts';
 import type { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { ApiError } from '../errors.js';
+import { vmNotDeleting } from '../cleanup/vm-deletion-reservations.js';
 import { findGeneratedBinding } from './generated-machine.js';
 
 type Database = Pool | PoolConnection;
@@ -36,7 +37,8 @@ export class BrowserNvramStore {
     const [[row]] = await db.execute<Master[]>(
       `SELECT n.revision, n.target, n.record FROM browser_nvram n
        JOIN browser_vms v ON v.storage_id = n.vm_id
-       WHERE n.vm_id = ? AND n.definition_digest = UNHEX(?) AND n.codec = ? AND v.owner_user_id = ?`,
+       WHERE n.vm_id = ? AND n.definition_digest = UNHEX(?) AND n.codec = ? AND v.owner_user_id = ?
+         AND ${vmNotDeleting('v')}`,
       [target.vmId, target.definitionDigest, target.codec, owner],
     );
     if (!row) return null;
@@ -77,8 +79,9 @@ export class BrowserNvramStore {
       await db.beginTransaction();
       // The hardware revision path takes the same primary-key lock.
       const [[locked]] = await db.execute<(RowDataPacket & { id: string })[]>(
-        `SELECT storage_id AS id FROM browser_vms
-         WHERE emulator_type = ? AND vm_name = ? AND owner_user_id = ? FOR UPDATE`,
+        `SELECT storage_id AS id FROM browser_vms v
+         WHERE emulator_type = ? AND vm_name = ? AND owner_user_id = ?
+           AND ${vmNotDeleting('v')} FOR UPDATE`,
         [vm.emulatorType, vm.vmName, owner],
       );
       if (locked?.id !== target.vmId) throw notFound();

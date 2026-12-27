@@ -120,15 +120,34 @@ export function CaptureScreenshot({ session }: { session: VmSession }) {
         Screenshots are public while this VM is public.
         {status.data?.reason ? ` ${status.data.reason}` : ''}
       </p>
-      <div role="status" aria-live="polite" className="small">
-        {busy || capture?.state === 'requested' || capture?.state === 'capturing'
-          ? 'Capturing screenshot'
-          : capture?.state === 'uploading'
-            ? 'Uploading screenshot'
-            : capture?.state === 'completed'
+      {(busy || capture) && (
+        <AgentActivity
+          operation="Screenshot"
+          agent={session.agentName}
+          phase={
+            busy
+              ? 'dispatching'
+              : capture?.state === 'completed'
+                ? 'completed'
+                : capture?.state === 'failed'
+                  ? 'failed'
+                  : !session.agentOnline
+                    ? 'interrupted'
+                    : capture?.state === 'requested'
+                      ? 'waiting'
+                      : 'working'
+          }
+          detail={
+            capture?.state === 'completed'
               ? 'Screenshot published.'
-              : ''}
-      </div>
+              : capture?.state === 'uploading'
+                ? 'Uploading screenshot'
+                : capture?.state === 'capturing'
+                  ? 'Capturing screenshot'
+                  : undefined
+          }
+        />
+      )}
       {capture?.state === 'failed' ? (
         <p role="alert" className="small text-danger mb-1">
           {capture.message ?? 'Screenshot capture failed.'} The agent retains unpublished files.
@@ -145,3 +164,4 @@ export function CaptureScreenshot({ session }: { session: VmSession }) {
     </section>
   );
 }
+import { AgentActivity } from './operations/AgentActivity';

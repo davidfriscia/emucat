@@ -39,6 +39,7 @@ import type { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql
 import type { DiscoveryRecord } from '../agents/discovery.js';
 import { lockUsableVersion } from '../cleanup/version-deletions.js';
 import { ApiError } from '../errors.js';
+import { vmNotDeleting } from '../cleanup/vm-deletion-reservations.js';
 import { commitCloneIn } from '../clones/commit.js';
 import { managedPackage } from '../managed-86box.js';
 import { commitMigrationIn, guardMigration } from '../workspaces/version-migration.js';
@@ -1044,7 +1045,7 @@ export class RegistrationCoordinator {
    * administrator is hidden by the page size.
    */
   async list(query: RegistrationListQuery): Promise<RegistrationListResponse> {
-    const conditions: string[] = [];
+    const conditions = [vmNotDeleting('op')];
     const parameters: (string | Date)[] = [];
     if (query.view === 'attention') conditions.push('op.attention_marker = 1');
     if (query.view === 'history') conditions.push('op.active_marker IS NULL');

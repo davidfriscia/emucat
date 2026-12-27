@@ -457,6 +457,7 @@ pub struct RestoreManager {
     stopping: CancelFlag,
     /// Whether an emulator is running a VM, which no restore or verification may touch then.
     activity: OnceLock<ActivityProbe>,
+    captures: OnceLock<Arc<crate::capture::CaptureManager>>,
     verifications: Mutex<HashMap<Uuid, VerifyJournal>>,
     /// Operations whose progress nobody asked for: verifications, which reuse the archive download.
     quiet: Mutex<HashSet<Uuid>>,
@@ -533,6 +534,7 @@ impl RestoreManager {
             running,
             stopping,
             activity: OnceLock::new(),
+            captures: OnceLock::new(),
             verifications: Mutex::new(verifications),
             quiet: Mutex::new(HashSet::new()),
             removals: Mutex::new(removals),
@@ -545,6 +547,10 @@ impl RestoreManager {
 
     pub fn set_activity_probe(&self, probe: ActivityProbe) {
         let _ = self.activity.set(probe);
+    }
+
+    pub(crate) fn set_capture_manager(&self, captures: Arc<crate::capture::CaptureManager>) {
+        let _ = self.captures.set(captures);
     }
 
     fn vm_activity(&self, vm: &VmIdentity) -> Option<String> {
@@ -992,6 +998,8 @@ impl RestoreManager {
             cache_used_bytes: self.cache.usage().total_bytes,
             replace_local: true,
             remove_local: true,
+            remove_proven_local: Some(true),
+            remove_proven_workspace: Some(true),
             delete_archives: !self.config.repositories.repository_ids().is_empty(),
             delete_virtualbox_archives: !self.config.repositories.repository_ids().is_empty(),
         }

@@ -8,6 +8,9 @@ import {
 import type { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { sha256 } from './reference-package.js';
 import { withTransaction } from '../db/pool.js';
+import { removeUnreferencedMediaFiles } from '../catalog/repository.js';
+import { assertBrowserVmQuiet } from '../cleanup/browser-vm-deletion.js';
+import { vmNotDeleting } from '../cleanup/vm-deletion-reservations.js';
 import { ApiError } from '../errors.js';
 import type { MediaStorage } from '../storage/media-storage.js';
 import {
@@ -136,13 +139,14 @@ export async function createBrowserVm(
 }
 
 async function lockOwnedVm(db: PoolConnection, owner: string, vm: BrowserVmIdentity) {
-  const [rows] = await db.execute<RowDataPacket[]>(
-    `SELECT v.vm_name FROM virtual_machines v JOIN browser_vms b USING (emulator_type, vm_name)
+  const [rows] = await db.execute<(RowDataPacket & { storage_id: string })[]>(
+    `SELECT b.storage_id FROM virtual_machines v JOIN browser_vms b USING (emulator_type, vm_name)
      WHERE v.emulator_type = ? AND v.vm_name = ? AND b.owner_user_id = ?
-       AND v.execution_model = 'browser' FOR UPDATE`,
+       AND v.execution_model = 'browser' AND ${vmNotDeleting('v')} FOR UPDATE`,
     [vm.emulatorType, vm.vmName, owner],
   );
-  if (!rows.length) throw notFound();
+  if (!rows[0]) throw notFound();
+  return rows[0].storage_id;
 }
 
 export async function updateBrowserVmVisibility(
@@ -190,7 +194,21 @@ export async function deleteCreatedBrowserVm(
   storage: MediaStorage,
 ) {
   await withTransaction(pool, async (db) => {
-    await lockOwnedVm(db, owner, vm);
+    const storageId = await lockOwnedVm(db, owner, vm);
+    await assertBrowserVmQuiet(db, storageId);
+    const [persisted] = await db.execute<RowDataPacket[]>(
+      `SELECT 1 FROM browser_server_media WHERE vm_id = ?
+       UNION ALL SELECT 1 FROM vm_deletion_reservations WHERE emulator_type = 'pcjs' AND vm_name = ?
+       LIMIT 1`,
+      [storageId, vm.vmName],
+    );
+    if (persisted.length) {
+      throw new ApiError(
+        409,
+        'browser_vm_tracked_deletion_required',
+        'Use tracked deletion for a VM with a server disk.',
+      );
+    }
     const keys = [vm.emulatorType, vm.vmName];
     const [binding] = await db.execute<RowDataPacket[]>(
       'SELECT 1 FROM browser_vm_hardware WHERE emulator_type = ? AND vm_name = ? FOR UPDATE',
@@ -236,17 +254,14 @@ export async function deleteCreatedBrowserVm(
     );
     await db.execute('DELETE FROM browser_vms WHERE emulator_type = ? AND vm_name = ?', keys);
     await db.execute('DELETE FROM virtual_machines WHERE emulator_type = ? AND vm_name = ?', keys);
-    const files = new Set(
-      media.flatMap(({ original_key, jpeg_key, thumbnail_key }) =>
-        original_key ? [original_key, jpeg_key, thumbnail_key] : [jpeg_key, thumbnail_key],
-      ),
+    await removeUnreferencedMediaFiles(
+      db,
+      media.flatMap(({ original_key, jpeg_key, thumbnail_key }) => [
+        original_key,
+        jpeg_key,
+        thumbnail_key,
+      ]),
+      (key) => storage.remove(key),
     );
-    for (const key of files) {
-      const [shared] = await db.execute<RowDataPacket[]>(
-        'SELECT 1 FROM vm_media WHERE original_key = ? OR jpeg_key = ? OR thumbnail_key = ? LIMIT 1',
-        [key, key, key],
-      );
-      if (!shared.length) await storage.remove(key);
-    }
   });
 }

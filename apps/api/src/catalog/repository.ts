@@ -27,6 +27,7 @@ import {
 } from '@emucat/contracts';
 import type { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { withTransaction } from '../db/pool.js';
+import { vmNotDeleting } from '../cleanup/vm-deletion-reservations.js';
 import { ApiError } from '../errors.js';
 import { tagsOfVmMedia, tagsOfVms, vmKey } from './tags.js';
 
@@ -105,6 +106,7 @@ function catalogFilter(
       : scope === 'public' && includeBrowser
         ? PUBLIC_MODELS
         : "vm.execution_model = 'native'",
+    vmNotDeleting('vm'),
   ];
   const values: string[] = [];
   if (typeof access !== 'string') {
@@ -253,7 +255,7 @@ export async function getPublicVm<T extends CatalogEmulatorType>(
             ${PUBLIC_COVER_COLUMNS}
      FROM virtual_machines AS vm
      ${PUBLIC_COVER}
-     WHERE ${PUBLIC_MODELS} AND vm.visibility = 'public'
+     WHERE ${PUBLIC_MODELS} AND vm.visibility = 'public' AND ${vmNotDeleting('vm')}
        AND vm.emulator_type = ? AND vm.vm_name = ?`,
     [vm.emulatorType, vm.vmName],
   );
@@ -350,7 +352,7 @@ export async function getOwnedBrowserVm(
      ${BROWSER_CATALOG_FROM}
      ${browserCoverJoin(OWNED_BROWSER_SCREENSHOT)}
      WHERE browser.owner_user_id = ?
-       AND vm.emulator_type = ? AND vm.vm_name = ?`,
+       AND vm.emulator_type = ? AND vm.vm_name = ? AND ${vmNotDeleting('vm')}`,
     [ownerId, vm.emulatorType, vm.vmName],
   );
   const row = rows[0];
@@ -410,7 +412,7 @@ export async function browserMediaKey(
      ${BROWSER_CATALOG_FROM}
      JOIN vm_media AS media ON media.emulator_type = vm.emulator_type AND media.vm_name = vm.vm_name
      WHERE media.id = ? AND browser.owner_user_id = ?
-       AND ${OWNED_BROWSER_SCREENSHOT}`,
+       AND ${OWNED_BROWSER_SCREENSHOT} AND ${vmNotDeleting('vm')}`,
     [mediaId, ownerId],
   );
   return (rows[0]?.storage_key as string | undefined) ?? null;
@@ -433,7 +435,7 @@ export async function publicMediaKey(
      FROM vm_media AS media
      JOIN virtual_machines AS vm
        ON vm.emulator_type = media.emulator_type AND vm.vm_name = media.vm_name
-     WHERE media.id = ? AND vm.visibility = 'public'
+     WHERE media.id = ? AND vm.visibility = 'public' AND ${vmNotDeleting('vm')}
        AND ${includeBrowser ? PUBLIC_MODELS : "vm.execution_model = 'native'"}
        AND ${PUBLIC_SCREENSHOT}`,
     [mediaId],
@@ -456,8 +458,8 @@ export async function adminMediaFile(
   variant: AdminMediaVariant,
 ): Promise<{ key: string | null; original?: { mimeType: string; downloadName: string } }> {
   const [rows] = await pool.execute<RowDataPacket[]>(
-    `SELECT jpeg_key, thumbnail_key, original_key, original_mime, original_filename FROM vm_media
-     WHERE id = ? AND emulator_type = ? AND vm_name = ?`,
+    `SELECT jpeg_key, thumbnail_key, original_key, original_mime, original_filename FROM vm_media media
+     WHERE id = ? AND emulator_type = ? AND vm_name = ? AND ${vmNotDeleting('media')}`,
     [mediaId, vm.emulatorType, vm.vmName],
   );
   const row = rows[0];
@@ -600,7 +602,8 @@ export async function getAdminVm(pool: Pool, vm: VmIdentity): Promise<AdminVmDet
          AS version_count
      FROM virtual_machines AS vm
      ${ADMIN_VM_JOIN}
-     WHERE vm.execution_model = 'native' AND vm.emulator_type = ? AND vm.vm_name = ?`,
+     WHERE vm.execution_model = 'native' AND vm.emulator_type = ? AND vm.vm_name = ?
+       AND ${vmNotDeleting('vm')}`,
     [vm.emulatorType, vm.vmName],
   );
   const row = rows[0];
@@ -636,7 +639,8 @@ export async function cloneProvenanceOf(
     `SELECT p.source_vm_name, p.source_display_name, p.source_version_id, p.source_version_kind,
             p.source_snapshot_name, p.source_version_title, p.cloned_at, u.display_name AS cloned_by,
             EXISTS (SELECT 1 FROM virtual_machines AS source
-                    WHERE source.emulator_type = p.emulator_type AND source.vm_name = p.source_vm_name)
+                    WHERE source.emulator_type = p.emulator_type AND source.vm_name = p.source_vm_name
+                      AND ${vmNotDeleting('source')})
               AS source_exists
      FROM vm_clone_provenance AS p
      LEFT JOIN users AS u ON u.id = p.cloned_by_user_id
@@ -709,7 +713,9 @@ interface AdminMediaRow extends RowDataPacket {
 
 export async function vmExists(executor: Pool | PoolConnection, vm: VmIdentity): Promise<boolean> {
   const [rows] = await executor.execute<RowDataPacket[]>(
-    "SELECT 1 FROM virtual_machines WHERE execution_model = 'native' AND emulator_type = ? AND vm_name = ?",
+    `SELECT 1 FROM virtual_machines vm
+     WHERE execution_model = 'native' AND emulator_type = ? AND vm_name = ?
+       AND ${vmNotDeleting('vm')}`,
     [vm.emulatorType, vm.vmName],
   );
   return rows.length > 0;
@@ -722,7 +728,7 @@ export async function listAdminMedia(pool: Pool, vm: VmIdentity): Promise<AdminM
             media.created_at, card.media_id IS NOT NULL AS shown_as_public_main
      FROM vm_media AS media
      LEFT JOIN public_catalog_card_media AS card ON card.media_id = media.id
-     WHERE media.emulator_type = ? AND media.vm_name = ?
+     WHERE media.emulator_type = ? AND media.vm_name = ? AND ${vmNotDeleting('media')}
      ORDER BY ${MEDIA_ORDER}`,
     [vm.emulatorType, vm.vmName],
   );
@@ -747,7 +753,8 @@ export async function listAdminMedia(pool: Pool, vm: VmIdentity): Promise<AdminM
  */
 async function lockVm(connection: PoolConnection, vm: VmIdentity): Promise<void> {
   const [rows] = await connection.execute<RowDataPacket[]>(
-    "SELECT 1 FROM virtual_machines WHERE execution_model = 'native' AND emulator_type = ? AND vm_name = ? FOR UPDATE",
+    `SELECT 1 FROM virtual_machines vm WHERE execution_model = 'native' AND emulator_type = ? AND vm_name = ?
+       AND ${vmNotDeleting('vm')} FOR UPDATE`,
     [vm.emulatorType, vm.vmName],
   );
   if (rows.length === 0) throw new CatalogNotFoundError('vm');
@@ -833,19 +840,28 @@ export async function deleteMedia(
       ],
     );
 
-    const keys = [row.original_key, row.jpeg_key, row.thumbnail_key].filter(
-      (key): key is string => typeof key === 'string',
+    await removeUnreferencedMediaFiles(
+      connection,
+      [row.original_key, row.jpeg_key, row.thumbnail_key],
+      removeFile,
     );
-    const unreferenced: string[] = [];
-    for (const key of new Set(keys)) {
-      const [others] = await connection.execute<RowDataPacket[]>(
-        'SELECT 1 FROM vm_media WHERE jpeg_key = ? OR thumbnail_key = ? OR original_key = ? LIMIT 1 FOR UPDATE',
-        [key, key, key],
-      );
-      if (others.length === 0) unreferenced.push(key);
-    }
-    for (const key of unreferenced) await removeFile(key);
   });
+}
+
+/** Call in the same transaction that dropped the media rows. Cloned Galleries can share files. */
+export async function removeUnreferencedMediaFiles(
+  connection: PoolConnection,
+  candidates: readonly (string | null)[],
+  removeFile: (key: string) => Promise<void>,
+): Promise<void> {
+  const keys = [...new Set(candidates.filter((key): key is string => key !== null))].sort();
+  for (const key of keys) {
+    const [others] = await connection.execute<RowDataPacket[]>(
+      'SELECT 1 FROM vm_media WHERE jpeg_key = ? OR thumbnail_key = ? OR original_key = ? LIMIT 1 FOR UPDATE',
+      [key, key, key],
+    );
+    if (others.length === 0) await removeFile(key);
+  }
 }
 
 /**

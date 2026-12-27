@@ -1,3 +1,4 @@
+import { AgentActivity } from './operations/AgentActivity';
 import {
   EMULATOR_LABELS,
   isFilesystemEmulatorType,
@@ -109,6 +110,13 @@ export function RemoveLocalCopyDialog({
           <h2 id="remove-copy-title" className="h5 card-title">
             Remove the local copy of {vm.vmName}
           </h2>
+          {busy && (
+            <AgentActivity
+              operation="Remove local copy"
+              agent={agent.agentName}
+              phase="dispatching"
+            />
+          )}
           <p id="remove-copy-what" className="small">
             This permanently deletes the persistent local copy of{' '}
             <span className="vm-identity">{vm.vmName}</span> from {agent.agentName}, and only there.
@@ -222,6 +230,21 @@ export function RemovalCard({ removal }: { removal: LocalCopyRemoval }) {
           touched.
         </p>
       ) : null}
+      <AgentActivity
+        operation="Remove local copy"
+        agent={removal.agentName}
+        phase={
+          removal.state === 'failed'
+            ? 'failed'
+            : removal.cleanupPending || removal.state === 'requested'
+              ? removal.agentOnline
+                ? removal.cleanupPending
+                  ? 'working'
+                  : 'waiting'
+                : 'interrupted'
+              : 'completed'
+        }
+      />
       {removal.error ? (
         <div className="alert alert-danger small mb-0 mt-1" role="alert">
           <strong className="vm-identity">{removal.error.code}</strong>: {removal.error.message}
@@ -320,6 +343,7 @@ export function DeleteSnapshotDialog({
             <dt>Repository</dt>
             <dd>{node.repositoryName}, deleted from it by an agent configured for it</dd>
           </dl>
+          {busy && <AgentActivity operation="Delete snapshot archive" phase="dispatching" />}
           <div className="d-flex flex-wrap gap-2">
             <button type="submit" className="btn btn-danger" disabled={busy}>
               {busy ? 'Deleting…' : 'Permanently delete snapshot'}

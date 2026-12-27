@@ -7,6 +7,7 @@ import {
   type BrowserVmIdentity,
 } from '@emucat/contracts';
 import { withTransaction } from '../db/pool.js';
+import { vmNotDeleting } from '../cleanup/vm-deletion-reservations.js';
 import {
   readBoundedFile,
   referenceRoles,
@@ -70,7 +71,7 @@ export async function findOwnedReference(
      JOIN virtual_machines AS vm ON vm.emulator_type = browser.emulator_type
        AND vm.vm_name = browser.vm_name AND vm.execution_model = 'browser'
      WHERE browser.owner_user_id = ?
-       AND vm.emulator_type = ? AND vm.vm_name = ?`,
+       AND vm.emulator_type = ? AND vm.vm_name = ? AND ${vmNotDeleting('vm')}`,
     [ownerId, vm.emulatorType, vm.vmName],
   );
   return rows[0] ?? null;
@@ -92,6 +93,7 @@ export async function bindReference(
        JOIN virtual_machines AS vm ON vm.emulator_type = browser.emulator_type
          AND vm.vm_name = browser.vm_name AND vm.execution_model = browser.execution_model
        WHERE browser.emulator_type = 'pcjs' AND browser.vm_name = ? AND vm.visibility = 'private'
+         AND ${vmNotDeleting('vm')}
        FOR UPDATE`,
       [PCJS_REFERENCE_NAME],
     );

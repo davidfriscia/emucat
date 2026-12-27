@@ -420,6 +420,7 @@ export const workspaceDiscardPayloadSchema = z.strictObject({
   workspaceId: z.uuid(),
   emulatorType: filesystemEmulatorTypeSchema,
   vmName: vmNameSchema,
+  expectedVersionId: z.uuid().optional(),
 });
 export type WorkspaceDiscardPayload = z.infer<typeof workspaceDiscardPayloadSchema>;
 
@@ -428,5 +429,6 @@ export const workspaceDiscardResultPayloadSchema = z.object({
   removed: z.boolean(),
   code: errorCodeSchema.nullable(),
   message: errorMessageSchema.nullable(),
+  expectedVersionId: z.uuid().optional(),
 });
 export type WorkspaceDiscardResultPayload = z.infer<typeof workspaceDiscardResultPayloadSchema>;

@@ -59,6 +59,7 @@ const browserStorageIdentity = z.strictObject({ deploymentId: z.uuid(), vmId: z.
 
 export const browserLaunchSchema = z.strictObject({
   storageIdentity: browserStorageIdentity.optional(),
+  workbenchLease: z.literal(true).optional(),
   serverPersistence: z.literal(true).optional(),
   profile: z.literal(PCJS_REFERENCE_PROFILE),
   runtime: z.strictObject({
@@ -87,6 +88,7 @@ const runtimeAsset = z.strictObject({
 });
 export const dynamicBrowserLaunchSchema = z.strictObject({
   storageIdentity: browserStorageIdentity.optional(),
+  workbenchLease: z.literal(true).optional(),
   serverPersistence: z.literal(true).optional(),
   machine: pcx86MachineSchema,
   engineVersion: z.literal('2.30'),
@@ -209,6 +211,7 @@ const same = (a: unknown, b: unknown) => canonicalPcx86Json(a) === canonicalPcx8
 const constructionBrowserLaunchBody = z.strictObject({
   kind: z.literal('pcx86-construction'),
   storageIdentity: browserStorageIdentity.optional(),
+  workbenchLease: z.literal(true).optional(),
   serverPersistence: z.literal(true).optional(),
   vm: browserVmIdentitySchema,
   binding: hardwareSelectionSchema.extend({ definitionDigest: sha256HexSchema }),

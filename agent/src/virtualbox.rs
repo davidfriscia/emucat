@@ -889,8 +889,296 @@ pub fn import(
     runner.run_cancellable(&arguments, timeout, cancelled)
 }
 
-/// `unregistervm <uuid> --delete`: VirtualBox's own removal of one machine and of the files it owns. EmuCat never
-/// removes a machine's files itself. Never `--delete-all`, which would also take media other machines could use.
+/// Refuse whole-VM deletion unless VirtualBox identifies its disk files and the only machine using them.
+pub(crate) fn verify_owned_delete_storage(
+    runner: &dyn CommandRunner,
+    machine: Uuid,
+    timeout: Duration,
+) -> Result<Vec<PathBuf>, &'static str> {
+    let deadline = Instant::now() + timeout;
+    let run = |values: &[&str]| {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return None;
+        }
+        runner.run(&args(values), remaining).ok()
+    };
+    let read = |values: &[&str]| {
+        run(values)
+            .filter(|result| result.success)
+            .map(|result| result.stdout)
+    };
+    let uuid = machine.to_string();
+    let info = read(&["showvminfo", &uuid, "--machinereadable"])
+        .ok_or("The machine configuration could not be inspected.")?;
+    let settings = parse_machine_readable(&info);
+    if settings
+        .get("UUID")
+        .and_then(|value| Uuid::parse_str(value).ok())
+        != Some(machine)
+        || settings.get("VMState").map(String::as_str) != Some("poweroff")
+    {
+        return Err("The machine identity or power state changed.");
+    }
+    let config = settings
+        .get("CfgFile")
+        .map(Path::new)
+        .ok_or("The machine settings path is unknown.")?;
+    let folder = config.parent().ok_or("The machine directory is unknown.")?;
+    if config.extension().and_then(OsStr::to_str) != Some("vbox") {
+        return Err("The machine settings do not identify a supported VirtualBox file.");
+    }
+    if !safe_owned_path(config, true) {
+        return Err("The machine settings are not in a verified local directory.");
+    }
+    let mut expected_removed = vec![config.to_owned(), config.with_extension("vbox-prev")];
+    for key in ["SnapFldr", "LogFldr"] {
+        let path = settings
+            .get(key)
+            .map(Path::new)
+            .ok_or("A machine data directory is unknown.")?;
+        if path == folder || !path.starts_with(folder) || !safe_owned_path(path, false) {
+            return Err("A machine data directory is outside the verified machine directory.");
+        }
+    }
+    for name in ["VBox.log", "VBox.log.1", "VBox.log.2", "VBox.log.3"] {
+        if let Some(log_folder) = settings.get("LogFldr") {
+            expected_removed.push(Path::new(log_folder).join(name));
+        }
+    }
+    let snapshots = run(&["snapshot", &uuid, "list", "--machinereadable"])
+        .ok_or("The machine snapshot state could not be verified.")?;
+    let empty = "This machine does not have any snapshots";
+    if !((snapshots.stdout.trim() == empty && snapshots.stderr.trim().is_empty())
+        || (snapshots.stderr.trim() == empty && snapshots.stdout.trim().is_empty()))
+    {
+        return Err("Local VirtualBox snapshot storage is not verified for whole-VM deletion.");
+    }
+    let controllers: Vec<_> = settings
+        .iter()
+        .filter_map(|(key, value)| {
+            let index = key.strip_prefix("storagecontrollername")?;
+            (!index.is_empty() && index.bytes().all(|byte| byte.is_ascii_digit())).then_some(value)
+        })
+        .collect();
+    let mut count = 0;
+    let mut verified_ids = HashSet::new();
+    for controller in controllers {
+        let prefix = format!("{controller}-");
+        for (key, value) in &settings {
+            let Some(suffix) = key.strip_prefix(&prefix) else {
+                continue;
+            };
+            let Some((port, unit)) = suffix.split_once('-') else {
+                continue;
+            };
+            if port.parse::<u32>().is_err()
+                || unit.parse::<u32>().is_err()
+                || matches!(value.as_str(), "none" | "emptydrive")
+            {
+                continue;
+            }
+            count += 1;
+            if count > 64 {
+                return Err("Too many storage attachments to verify.");
+            }
+            let attachment = settings
+                .get(&format!("{controller}-ImageUUID-{suffix}"))
+                .and_then(|id| Uuid::parse_str(id).ok())
+                .ok_or("An attached medium UUID could not be verified.")?;
+            verified_ids.insert(attachment);
+            let id = attachment.to_string();
+            let Some(medium) = read(&["showmediuminfo", "disk", &id]) else {
+                // `--delete` does not remove removable media. Confirm its type rather than guessing from its name.
+                if ["dvd", "floppy"].iter().any(|kind| {
+                    read(&["showmediuminfo", kind, &id])
+                        .is_some_and(|report| medium_field(&report, "UUID") == Some(id.as_str()))
+                }) {
+                    continue;
+                }
+                return Err("An attached medium's type could not be verified.");
+            };
+            let location = medium_field(&medium, "Location")
+                .map(Path::new)
+                .ok_or("The location of an attached hard disk is unknown.")?;
+            if medium_field(&medium, "UUID") != Some(id.as_str())
+                || medium_field(&medium, "Parent UUID") != Some("base")
+                || medium_field(&medium, "State") != Some("created")
+                || medium_field(&medium, "Type") != Some("normal (base)")
+                || medium_field(&medium, "Child UUIDs").is_some()
+                || medium_field(&medium, "Storage format") != Some("VDI")
+                || location != Path::new(value)
+                || !location.starts_with(folder)
+                || !safe_owned_path(location, true)
+                || medium_users(&medium).as_deref() != Some(&[machine])
+            {
+                return Err(
+                    "An attached hard disk is shared or is not verified inside this machine's directory.",
+                );
+            }
+            expected_removed.push(location.to_owned());
+        }
+    }
+    if settings.iter().any(|(key, value)| {
+        key.contains("-ImageUUID-")
+            && Uuid::parse_str(value).is_ok_and(|id| !id.is_nil() && !verified_ids.contains(&id))
+    }) {
+        return Err(
+            "Not every attached medium could be associated with a verified controller slot.",
+        );
+    }
+    Ok(expected_removed)
+}
+
+fn medium_field<'a>(report: &'a str, key: &str) -> Option<&'a str> {
+    report.lines().find_map(|line| {
+        let (name, value) = line.split_once(':')?;
+        (name == key).then(|| value.trim())
+    })
+}
+
+fn medium_users(report: &str) -> Option<Vec<Uuid>> {
+    let mut lines = report
+        .lines()
+        .skip_while(|line| !line.starts_with("In use by VMs:"));
+    let first = lines.next()?.split_once(':')?.1;
+    std::iter::once(first)
+        .chain(
+            lines.take_while(|line| {
+                line.starts_with(char::is_whitespace) && !line.trim().is_empty()
+            }),
+        )
+        .map(|line| {
+            let (_, rest) = line.rsplit_once("(UUID: ")?;
+            Uuid::parse_str(rest.trim().strip_suffix(')')?).ok()
+        })
+        .collect()
+}
+
+#[cfg(test)]
+#[test]
+#[ignore = "requires a local Windows VirtualBox installation and creates a disposable VM"]
+fn whole_vm_virtualbox_real_owned_storage_probe() {
+    let executable = std::env::var_os("EMUCAT_E2E_VBOXMANAGE")
+        .expect("Set EMUCAT_E2E_VBOXMANAGE to the verified VBoxManage executable");
+    let runner = ProcessRunner {
+        program: PathBuf::from(executable),
+        max_output_bytes: 256 * 1024,
+    };
+    let temp = tempfile::tempdir().unwrap();
+    let machine = Uuid::new_v4();
+    let uuid = machine.to_string();
+    let name = format!("EmuCat-owned-delete-{uuid}");
+    let base = temp.path().to_str().unwrap();
+    let timeout = Duration::from_secs(30);
+    let run = |arguments: &[&str]| runner.run(&args(arguments), timeout).unwrap();
+    let created = run(&[
+        "createvm",
+        "--name",
+        &name,
+        "--uuid",
+        &uuid,
+        "--basefolder",
+        base,
+        "--register",
+    ]);
+    assert!(created.success, "{}", created.stderr);
+    struct Unregister<'a>(&'a ProcessRunner, Uuid);
+    impl Drop for Unregister<'_> {
+        fn drop(&mut self) {
+            let _ = unregister_delete(self.0, self.1, Duration::from_secs(30));
+        }
+    }
+    let cleanup = Unregister(&runner, machine);
+    let path = temp.path().join(&name).join("fixture.vdi");
+    let file = path.to_str().unwrap();
+    for command in [
+        vec![
+            "createmedium",
+            "disk",
+            "--filename",
+            file,
+            "--size",
+            "32",
+            "--format",
+            "VDI",
+        ],
+        vec![
+            "storagectl",
+            &uuid,
+            "--name",
+            "EmuCat SATA",
+            "--add",
+            "sata",
+            "--controller",
+            "IntelAhci",
+        ],
+        vec![
+            "storageattach",
+            &uuid,
+            "--storagectl",
+            "EmuCat SATA",
+            "--port",
+            "0",
+            "--device",
+            "0",
+            "--type",
+            "hdd",
+            "--medium",
+            file,
+        ],
+    ] {
+        let result = run(&command);
+        assert!(result.success, "{}", result.stderr);
+    }
+    assert!(
+        matches!(inspect(&runner, machine, timeout), Inspection::Found(vm) if vm.state == VirtualBoxVmState::PoweredOff)
+    );
+    let expected = verify_owned_delete_storage(&runner, machine, timeout).unwrap();
+    assert!(expected.contains(&path));
+    let removed = unregister_delete(&runner, machine, timeout).unwrap();
+    assert!(removed.success, "{}", removed.stderr);
+    assert!(expected.iter().all(|file| !file.exists()));
+    drop(cleanup);
+}
+
+fn safe_owned_path(path: &Path, file: bool) -> bool {
+    if !path.is_absolute()
+        || path.components().any(|part| {
+            matches!(
+                part,
+                std::path::Component::ParentDir | std::path::Component::CurDir
+            )
+        })
+    {
+        return false;
+    }
+    #[cfg(windows)]
+    if !matches!(
+        path.components().next(),
+        Some(std::path::Component::Prefix(prefix)) if matches!(
+            prefix.kind(), std::path::Prefix::Disk(_) | std::path::Prefix::VerbatimDisk(_)
+        )
+    ) {
+        return false;
+    }
+    for (index, component) in path.ancestors().filter(|part| part.has_root()).enumerate() {
+        match std::fs::symlink_metadata(component) {
+            Ok(metadata)
+                if !crate::discovery::is_link_like(&metadata)
+                    && (if index == 0 && file {
+                        metadata.is_file()
+                    } else {
+                        metadata.is_dir()
+                    }) => {}
+            Err(error) if index == 0 && !file && error.kind() == io::ErrorKind::NotFound => {}
+            _ => return false,
+        }
+    }
+    true
+}
+
+/// `--delete` removes managed machine files. Never use `--delete-all`, which includes removable media.
 pub fn delete_arguments(uuid: Uuid) -> Vec<String> {
     vec![
         "unregistervm".into(),
@@ -945,6 +1233,62 @@ pub fn error_token(stderr: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn whole_vm_virtualbox_storage_requires_a_single_owner_and_plain_paths() {
+        struct Reports {
+            configuration: String,
+            medium: String,
+        }
+        impl CommandRunner for Reports {
+            fn run(&self, arguments: &[&OsStr], _: Duration) -> Result<CommandOutput, RunError> {
+                let stdout = match arguments.first().and_then(|value| value.to_str()) {
+                    Some("showvminfo") => self.configuration.clone(),
+                    Some("snapshot") => "This machine does not have any snapshots".to_owned(),
+                    Some("showmediuminfo") => self.medium.clone(),
+                    _ => panic!("unexpected command"),
+                };
+                Ok(CommandOutput {
+                    success: true,
+                    stdout,
+                    stderr: String::new(),
+                })
+            }
+        }
+        let temp = tempfile::tempdir().unwrap();
+        let config = temp.path().join("machine.vbox");
+        let disk = temp.path().join("disk.vdi");
+        std::fs::write(&config, b"test fixture").unwrap();
+        std::fs::write(&disk, b"test fixture").unwrap();
+        let machine = Uuid::new_v4();
+        let disk_id = Uuid::new_v4();
+        let value = |path: &Path| path.to_string_lossy().replace('\\', "\\\\");
+        let mut reports = Reports {
+            configuration: format!(
+                "UUID=\"{machine}\"\nVMState=\"poweroff\"\nCfgFile=\"{}\"\nSnapFldr=\"{}\"\nLogFldr=\"{}\"\n\
+                storagecontrollername0=\"SATA\"\n\"SATA-0-0\"=\"{}\"\n\"SATA-ImageUUID-0-0\"=\"{disk_id}\"\n",
+                value(&config),
+                value(&temp.path().join("Snapshots")),
+                value(&temp.path().join("Logs")),
+                value(&disk),
+            ),
+            medium: format!(
+                "UUID: {disk_id}\nParent UUID: base\nState: created\nType: normal (base)\nStorage format: VDI\nLocation: {}\nIn use by VMs: Only machine (UUID: {machine})",
+                disk.display(),
+            ),
+        };
+        assert!(
+            verify_owned_delete_storage(&reports, machine, Duration::from_secs(2))
+                .unwrap()
+                .contains(&disk)
+        );
+        reports.medium.push_str(&format!(
+            "\n                Another VM (UUID: {})",
+            Uuid::new_v4()
+        ));
+        assert!(verify_owned_delete_storage(&reports, machine, Duration::from_secs(2)).is_err());
+        assert!(disk.is_file());
+    }
 
     #[test]
     fn an_error_token_is_found_and_nothing_else_is_kept() {

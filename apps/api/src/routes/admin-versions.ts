@@ -50,6 +50,7 @@ import {
   sessionOf,
 } from '../auth/guards.js';
 import { vmExists } from '../catalog/repository.js';
+import { isVmDeleting } from '../cleanup/vm-deletion-reservations.js';
 import { getVersionTags, setVersionTags } from '../catalog/tags.js';
 import { ApiError } from '../errors.js';
 import type { VersionDeletionCoordinator } from '../cleanup/version-deletions.js';
@@ -304,7 +305,8 @@ export function registerAdminVersionRoutes(
         async (request): Promise<RemoteSession> => {
           const { workspaceId } = request.params as z.infer<typeof workspacePathParamsSchema>;
           const workspace = await workspaces.get(workspaceId);
-          if (!workspace) throw new ApiError(404, 'workspace_not_found', 'Working copy not found');
+          if (!workspace || (await isVmDeleting(pool, workspace)))
+            throw new ApiError(404, 'workspace_not_found', 'Working copy not found');
           return workspace;
         },
       );

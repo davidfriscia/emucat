@@ -28,6 +28,7 @@ import {
   sessionOf,
 } from '../auth/guards.js';
 import { vmExists } from '../catalog/repository.js';
+import { isVmDeleting } from '../cleanup/vm-deletion-reservations.js';
 import { ApiError } from '../errors.js';
 import type { ExecutionCoordinator } from '../execution/coordinator.js';
 import type { BrowserDependencies } from './browser.js';
@@ -43,6 +44,12 @@ export function registerAdminExecutionRoutes(
   captures: import('../execution/captures.js').CaptureCoordinator,
 ): void {
   const { pool, session, cookie, publicOrigin } = dependencies;
+  const visibleSession = async (sessionId: string) => {
+    const found = await execution.getSession(sessionId);
+    if (!found || (await isVmDeleting(pool, found)))
+      throw new ApiError(404, 'session_not_found', 'Session not found');
+    return found;
+  };
 
   void parent.register(
     async (api) => {
@@ -67,7 +74,11 @@ export function registerAdminExecutionRoutes(
       api.get(
         '/sessions/:sessionId/screenshots',
         { schema: { params: vmSessionPathParamsSchema } },
-        async (request) => captures.status((request.params as { sessionId: string }).sessionId),
+        async (request) => {
+          const { sessionId } = request.params as { sessionId: string };
+          await visibleSession(sessionId);
+          return captures.status(sessionId);
+        },
       );
       api.post(
         '/sessions/:sessionId/screenshots',
@@ -90,6 +101,7 @@ export function registerAdminExecutionRoutes(
             sessionId: string;
             operationId: string;
           };
+          await visibleSession(sessionId);
           return captures.get(sessionId, operationId);
         },
       );
@@ -135,9 +147,7 @@ export function registerAdminExecutionRoutes(
         { schema: { params: vmSessionPathParamsSchema } },
         async (request): Promise<VmSession> => {
           const { sessionId } = request.params as z.infer<typeof vmSessionPathParamsSchema>;
-          const found = await execution.getSession(sessionId);
-          if (!found) throw new ApiError(404, 'session_not_found', 'Session not found');
-          return found;
+          return visibleSession(sessionId);
         },
       );
 
@@ -207,7 +217,8 @@ export function registerAdminExecutionRoutes(
         async (request): Promise<VmVerification> => {
           const { verificationId } = request.params as z.infer<typeof verificationPathParamsSchema>;
           const found = await execution.getVerification(verificationId);
-          if (!found) throw new ApiError(404, 'verification_not_found', 'Verification not found');
+          if (!found || (await isVmDeleting(pool, found)))
+            throw new ApiError(404, 'verification_not_found', 'Verification not found');
           return found;
         },
       );

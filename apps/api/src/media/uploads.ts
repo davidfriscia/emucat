@@ -13,6 +13,7 @@ import type {
 import type { FastifyBaseLogger } from 'fastify';
 import type { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { withTransaction } from '../db/pool.js';
+import { vmNotDeleting } from '../cleanup/vm-deletion-reservations.js';
 import { ApiError } from '../errors.js';
 import {
   cleanStaging,
@@ -56,11 +57,15 @@ export async function requireCaptureUpload(
   // The first report or upload binds the operation to one digest. A capture is not a reusable grant
   // to upload arbitrary content after its temporary workspace disappears.
   await executor.execute(
-    'UPDATE qemu_captures c JOIN agents a ON a.id = c.agent_id SET c.sha256 = COALESCE(c.sha256, ?) WHERE c.id = ? AND c.agent_id = ? AND c.emulator_type = ? AND c.vm_name = ? AND a.revoked_at IS NULL AND (c.sha256 IS NULL OR c.sha256 = ?)',
+    `UPDATE qemu_captures c JOIN agents a ON a.id = c.agent_id SET c.sha256 = COALESCE(c.sha256, ?)
+     WHERE c.id = ? AND c.agent_id = ? AND c.emulator_type = ? AND c.vm_name = ?
+       AND a.revoked_at IS NULL AND (c.sha256 IS NULL OR c.sha256 = ?) AND ${vmNotDeleting('c')}`,
     [hash, id, agentId, vm.emulatorType, vm.vmName, hash],
   );
   const [rows] = await executor.execute<RowDataPacket[]>(
-    'SELECT c.id FROM qemu_captures c JOIN agents a ON a.id = c.agent_id WHERE c.id = ? AND c.agent_id = ? AND c.emulator_type = ? AND c.vm_name = ? AND a.revoked_at IS NULL AND (c.sha256 IS NULL OR c.sha256 = ?)',
+    `SELECT c.id FROM qemu_captures c JOIN agents a ON a.id = c.agent_id
+     WHERE c.id = ? AND c.agent_id = ? AND c.emulator_type = ? AND c.vm_name = ?
+       AND a.revoked_at IS NULL AND (c.sha256 IS NULL OR c.sha256 = ?) AND ${vmNotDeleting('c')}`,
     [id, agentId, vm.emulatorType, vm.vmName, hash],
   );
   if (!rows[0])
@@ -101,7 +106,8 @@ export async function requireAgentVm(pool: Pool, agentId: string, vm: VmIdentity
   const [rows] = await pool.execute<RowDataPacket[]>(
     `SELECT ${AGENT_MAY_UPLOAD} AS allowed
      FROM virtual_machines AS vm
-     WHERE vm.execution_model = 'native' AND vm.emulator_type = ? AND vm.vm_name = ?`,
+     WHERE vm.execution_model = 'native' AND vm.emulator_type = ? AND vm.vm_name = ?
+       AND ${vmNotDeleting('vm')}`,
     [...mayUploadValues(agentId, vm), vm.emulatorType, vm.vmName],
   );
   const row = rows[0];
@@ -118,8 +124,9 @@ export async function agentMediaVms(
 ): Promise<{ emulatorType: FilesystemEmulatorType; vmName: string }[]> {
   // A VirtualBox machine has no screenshots directory for the agent to watch (decision 0045).
   const [rows] = await pool.execute<RowDataPacket[]>(
-    `SELECT emulator_type, vm_name FROM agent_vm_state
+    `SELECT emulator_type, vm_name FROM agent_vm_state state
      WHERE agent_id = ? AND execution_state <> 'absent' AND emulator_type <> 'virtualbox'
+       AND ${vmNotDeleting('state')}
      ORDER BY emulator_type, vm_name`,
     [agentId],
   );
@@ -348,10 +355,14 @@ export async function storeUpload(
       const winner = await withTransaction(pool, async (connection) => {
         // The same lock, in the same order, as every other change to this VM's media.
         if (request.agentId !== undefined) {
-          await connection.execute(
-            "SELECT 1 FROM virtual_machines WHERE execution_model = 'native' AND emulator_type = ? AND vm_name = ? FOR UPDATE",
+          const [vms] = await connection.execute<RowDataPacket[]>(
+            `SELECT 1 FROM virtual_machines vm
+             WHERE execution_model = 'native' AND emulator_type = ? AND vm_name = ?
+               AND ${vmNotDeleting('vm')} FOR UPDATE`,
             [vm.emulatorType, vm.vmName],
           );
+          if (vms.length === 0)
+            throw new ApiError(404, 'vm_not_registered', 'This VM is not registered');
           const [allowed] = await connection.execute<RowDataPacket[]>(
             `SELECT 1 FROM DUAL WHERE ${AGENT_MAY_UPLOAD}`,
             mayUploadValues(request.agentId, request.vm),

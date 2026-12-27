@@ -189,6 +189,7 @@ interface Connection {
   virtualboxCapable: boolean;
   /** Whether it also said it can import, delete and capture VirtualBox machines (decision 0046). */
   virtualboxManagementCapable: boolean;
+  virtualboxOwnedDeleteCapable: boolean;
 }
 
 /**
@@ -292,6 +293,10 @@ export class AgentHub {
     return (
       (connection?.virtualboxCapable ?? false) && (connection?.virtualboxManagementCapable ?? false)
     );
+  }
+
+  isVirtualBoxOwnedDeleteCapable(agentId: string): boolean {
+    return this.active.get(agentId)?.virtualboxOwnedDeleteCapable ?? false;
   }
 
   isSnapshotCapable(agentId: string): boolean {
@@ -422,6 +427,7 @@ export class AgentHub {
       workspacesSupported: false,
       virtualboxCapable: false,
       virtualboxManagementCapable: false,
+      virtualboxOwnedDeleteCapable: false,
     };
     this.connections.add(connection);
     log.info({ agentId, connectionId: connection.id }, 'Agent connected');
@@ -771,6 +777,9 @@ export class AgentHub {
           connection.virtualboxCapable = message.payload.virtualbox === true;
           connection.virtualboxManagementCapable =
             connection.virtualboxCapable && message.payload.virtualboxManagement === true;
+          connection.virtualboxOwnedDeleteCapable =
+            connection.virtualboxManagementCapable &&
+            message.payload.virtualboxOwnedDelete === true;
           await operations.synced(agentId, message.payload);
           if (connection.virtualboxCapable) await this.virtualbox?.watch(agentId);
           // An agent that cannot import or delete gets nothing sent; what was queued for it is closed.

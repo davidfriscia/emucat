@@ -31,6 +31,11 @@ export function registerErrorHandling(app: FastifyInstance): void {
   });
 
   app.setErrorHandler((error: FastifyError, request, reply) => {
+    if ('errno' in error && error.errno === 30053) {
+      return reply
+        .status(409)
+        .send(errorBody(request, 'vm_deleting', 'The VM is reserved for permanent deletion.'));
+    }
     if (error.validation || error instanceof ZodError || error.cause instanceof ZodError) {
       const zodError =
         error instanceof ZodError ? error : error.cause instanceof ZodError ? error.cause : null;

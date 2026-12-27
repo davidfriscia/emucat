@@ -223,10 +223,10 @@ export function VmNotesSection({
         </div>
       </div>
       <p className="small text-body-secondary mb-2">
-        Notes are private by default. Only a saved revision you make public is visible while the VM
-        is also public.
+        Notes are private by default. Public notes are visible only while the VM is also public.
+        Editing or clearing the notes does not change their visibility.
       </p>
-      {notes?.exists && !editing ? (
+      {notes && (notes.exists || notes.visibility === 'public') && !editing ? (
         <label className="form-label">
           Notes visibility
           <select

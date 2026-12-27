@@ -3,6 +3,7 @@ import {
   browserCatalogQuerySchema,
   browserVmIdentitySchema,
   createBrowserVmSchema,
+  createVmDeletionRequestSchema,
   mediaVariantSchema,
   updateVmMetadataRequestSchema,
   updateVmVisibilityRequestSchema,
@@ -30,6 +31,8 @@ import {
 } from '../browser-workbench/vm-creator.js';
 import { browserMediaKey, getOwnedBrowserVm, listOwnedBrowserVms } from '../catalog/repository.js';
 import { ApiError } from '../errors.js';
+import { reserveBrowserVmDeletion } from '../cleanup/browser-vm-deletion.js';
+import { readVmDeletionStatus } from '../cleanup/vm-deletion-status.js';
 import type { UploadGate } from '../media/uploads.js';
 import { z } from 'zod';
 import type { BrowserDependencies } from './browser.js';
@@ -214,4 +217,45 @@ export function registerBrowserCatalogRoutes(
     );
     registerBrowserWorkbenchRoutes(api, dependencies, uploadGate);
   }
+  api.post<{ Params: BrowserVmIdentity; Body: z.infer<typeof createVmDeletionRequestSchema> }>(
+    '/browser/vms/:emulatorType/:vmName/deletion',
+    {
+      onRequest: mutation,
+      schema: { params: browserVmIdentitySchema, body: createVmDeletionRequestSchema },
+    },
+    async (request, reply) => {
+      const owner = sessionOf(request).user.id;
+      const id = await reserveBrowserVmDeletion(
+        pool,
+        request.params,
+        request.body.requestId,
+        owner,
+        browserWorkbench?.mediaRoot ?? dependencies.browserLibraryMediaRoot,
+      );
+      request.log.info({ deletionId: id }, 'Whole Browser VM deletion requested');
+      reply.status(202);
+      return readVmDeletionStatus(pool, id, owner);
+    },
+  );
+  const deletionPath = z.strictObject({ deletionId: z.uuid() });
+  api.get<{ Params: z.infer<typeof deletionPath> }>(
+    '/browser/vm-deletions/:deletionId',
+    { onRequest, schema: { params: deletionPath } },
+    (request) => readVmDeletionStatus(pool, request.params.deletionId, sessionOf(request).user.id),
+  );
+  api.post<{ Params: z.infer<typeof deletionPath> }>(
+    '/browser/vm-deletions/:deletionId/retry',
+    { onRequest: mutation, schema: { params: deletionPath, body: z.strictObject({}) } },
+    async (request, reply) => {
+      const owner = sessionOf(request).user.id;
+      const { deletionId } = request.params;
+      await readVmDeletionStatus(pool, deletionId, owner);
+      await pool.execute(
+        'UPDATE vm_deletion_reservations SET next_retry_at = NULL WHERE id = ? AND completed_at IS NULL',
+        [deletionId],
+      );
+      reply.status(202);
+      return readVmDeletionStatus(pool, deletionId, owner);
+    },
+  );
 }

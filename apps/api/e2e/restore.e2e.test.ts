@@ -28,6 +28,7 @@ import {
   versionDeletionListResponseSchema,
   versionDeletionSchema,
   versionTreeResponseSchema,
+  vmDeletionStatusSchema,
   type RegistrationOperation,
   type RestoreOperation,
 } from '@emucat/contracts';
@@ -60,10 +61,9 @@ type CanvasRenderingContext2D = any;
 /* eslint-enable @typescript-eslint/no-explicit-any */
 
 const profile = process.env.EMUCAT_AGENT_E2E_PROFILE ?? 'debug';
-const AGENT_BINARY = resolve(
-  import.meta.dirname,
-  `../../../agent/target/${profile}/emucat-agent.exe`,
-);
+const AGENT_BINARY =
+  process.env.EMUCAT_AGENT_E2E_BINARY ??
+  resolve(import.meta.dirname, `../../../agent/target/${profile}/emucat-agent.exe`);
 const IMAGE = 'emucat-sftp-test:local';
 const IMAGE_CONTEXT = resolve(import.meta.dirname, '../../../infra/docker/sftp-test');
 const WEB_DIRECTORY = resolve(import.meta.dirname, '../../web');
@@ -432,7 +432,10 @@ describe('restore, public cover and VM details, end to end', () => {
       30_000,
     );
 
-    context = await startBrowserApp({ pairingRateLimits: GENEROUS_RATE_LIMITS });
+    context = await startBrowserApp({
+      pairingRateLimits: GENEROUS_RATE_LIMITS,
+      vmDeletionSweepMs: 500,
+    });
     admin = await signedInAdmin(context);
     server = context.app;
     track(server);
@@ -1691,6 +1694,80 @@ describe('restore, public cover and VM details, end to end', () => {
       LONG,
     );
   });
+
+  it(
+    'deletes a whole disposable 86Box VM after the offline Release Agent reconnects',
+    async () => {
+      const name = 'C1e disposal';
+      const root = await box86Vm(name);
+      const neighbor = await box86Vm('Unrelated fixture');
+      const keep = await fingerprint(neighbor);
+      const master = await register(name, '86box', 'copy');
+      await writeFile(join(root, 'screenshots', 'fixture.png'), await png(24, 16, '#ffee00'));
+      const gallery = await waitFor(
+        async () => {
+          const media = await mediaOf('86box', name);
+          return media.length === 1 ? (media[0] ?? null) : null;
+        },
+        'the disposable Gallery item',
+        45_000,
+      );
+      const vmPath = `/admin/vms/86box/${encodeURIComponent(name)}`;
+      const snapshotRequest = await admin.request({
+        method: 'POST',
+        url: `${vmPath}/snapshots`,
+        payload: { agentId, parentVersionId: master.versionId, requestId: randomUUID() },
+      });
+      expect(snapshotRequest.statusCode, snapshotRequest.body).toBe(202);
+      const snapshotId = registrationOperationSchema.parse(snapshotRequest.json()).id;
+      const snapshot = await waitFor(
+        async () => {
+          const job = registrationOperationSchema.parse(
+            (await admin.get(`/admin/registrations/${snapshotId}`)).json(),
+          );
+          return TERMINAL.includes(job.state) ? job : null;
+        },
+        'the disposable snapshot',
+        45_000,
+      );
+      expect(snapshot.state).toBe('succeeded');
+      const objects = [master.archiveKey, snapshot.archiveKey].map(
+        (key) => `/srv/sftp/repo/${key}`,
+      );
+      for (const object of objects) docker('exec', container, 'test', '-f', object);
+
+      await killAgent();
+      const page = await (await browser.newContext()).newPage();
+      try {
+        await signIn(page);
+        await page.goto(webUrl(vmPath));
+        await page.getByRole('button', { name: 'Delete Virtual Machine' }).click();
+        await page
+          .getByRole('dialog')
+          .getByRole('button', { name: 'Delete Virtual Machine' })
+          .click();
+        await page.getByText('VM deletion: Waiting for Agent').waitFor();
+        const statusPath = new URL(page.url()).pathname;
+        expect(
+          vmDeletionStatusSchema.parse((await admin.get(statusPath)).json()).agents[0]?.state,
+        ).toBe('queued');
+        expect((await admin.get(vmPath)).statusCode).toBe(404);
+        expect(existsSync(root)).toBe(true);
+        await startDaemon();
+        await page.getByText('VM deletion: Completed').waitFor({ timeout: 90_000 });
+        const status = vmDeletionStatusSchema.parse((await admin.get(statusPath)).json());
+        expect(status.agents[0]?.state).toBe('confirmed');
+        expect(status.pendingArchives).toBe(0);
+        expect(existsSync(root)).toBe(false);
+        for (const object of objects) docker('exec', container, 'test', '!', '-e', object);
+        expect((await admin.get(`${vmPath}/media/${gallery.id}/original`)).statusCode).toBe(404);
+        expect(await fingerprint(neighbor)).toEqual(keep);
+      } finally {
+        await page.context().close();
+      }
+    },
+    LONG,
+  );
 
   describe('what must not have happened', () => {
     it('touched no directory outside this test’s own', async () => {

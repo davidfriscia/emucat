@@ -492,7 +492,8 @@ describe('discovery', () => {
     });
     renderAt(AGENT_PATH);
     fireEvent.click(await screen.findByRole('button', { name: 'Discover virtual machines' }));
-    expect(await screen.findByText(/The agent is scanning/)).toBeTruthy();
+    expect(screen.getByText(/Discovery on .*Request submitted/)).toBeTruthy();
+    expect(await screen.findByText(/Discovery on .*Waiting for Agent/)).toBeTruthy();
     expect(
       (screen.getByRole('button', { name: 'Discovering…' }) as HTMLButtonElement).disabled,
     ).toBe(true);

@@ -86,7 +86,9 @@ pub(super) fn load_removals(state_dir: &Path) -> Result<HashMap<Uuid, RemovalJou
             tracing::error!(path = %path.display(), "Ignored a removal journal that cannot be read");
             continue;
         };
-        journals.insert(journal.request.operation_id, journal);
+        if !(journal.closed && journal.request.media_only == Some(true)) {
+            journals.insert(journal.request.operation_id, journal);
+        }
     }
     Ok(journals)
 }
@@ -209,6 +211,13 @@ impl RestoreManager {
             .lock()
             .expect("poisoned")
             .values()
+            .filter(|journal| {
+                !journal.closed
+                    || journal
+                        .report
+                        .as_ref()
+                        .is_some_and(|report| report.cleanup_pending)
+            })
             .map(|journal| LocalRemovalSyncEntry {
                 operation_id: journal.request.operation_id,
                 phase: journal.phase,
@@ -290,6 +299,18 @@ impl RestoreManager {
                 self.send(Message::AgentLocalCopyRemoveResult(report));
             }
             return;
+        }
+        // Media-only commands have no version UUID. Never replay an acknowledged receipt against a
+        // replacement VM with the same name, including after an Agent restart.
+        if request.media_only == Some(true) {
+            match fs::symlink_metadata(self.removal_path(operation_id)) {
+                Ok(_) => return,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => {
+                    tracing::warn!(%operation_id, %error, "Cannot verify the media cleanup receipt");
+                    return;
+                }
+            }
         }
         let journal = RemovalJournal {
             request,
@@ -381,6 +402,38 @@ impl RestoreManager {
             .ok_or_else(|| refused("internal_error", "The removal journal disappeared"))?;
         let request = journal.request.clone();
         let vm = journal.vm();
+        if request.capture_ids.len() > 256
+            || (!request.capture_ids.is_empty()
+                && (request.require_proven_lineage != Some(true)
+                    || request.emulator_type != EmulatorType::Qemu))
+        {
+            return Err(refused(
+                "invalid_request",
+                "Capture cleanup requires a valid whole-VM command",
+            ));
+        }
+        if request.media_only == Some(true) {
+            if request.require_proven_lineage != Some(true) || request.expected_version_id.is_some()
+            {
+                return Err(refused(
+                    "invalid_request",
+                    "A media-only cleanup cannot name a local copy",
+                ));
+            }
+            self.purge_queued_media(&vm, request.capture_ids).await?;
+            self.report_removal(
+                journal,
+                LocalCopyRemoveResult {
+                    operation_id,
+                    removed: true,
+                    cleanup_pending: false,
+                    local_directory: None,
+                    code: None,
+                    message: None,
+                },
+            );
+            return Ok(());
+        }
         let base = self.base_path(request.emulator_type).ok_or_else(|| {
             refused(
                 "restore_emulator_not_configured",
@@ -418,6 +471,28 @@ impl RestoreManager {
         })
         .await
         .map_err(|_| refused("internal_error", "The check stopped unexpectedly"))??;
+
+        if request.require_proven_lineage == Some(true)
+            && !request.expected_version_id.is_some_and(|expected| {
+                crate::state::proven_lineage(
+                    &self.config.state_dir,
+                    request.emulator_type,
+                    &request.vm_name,
+                    found.identity,
+                    expected,
+                )
+                .is_ok()
+            })
+        {
+            return Err(refused(
+                "local_copy_unverified",
+                "Distributed cleanup requires the exact recorded directory and version. Nothing was removed.",
+            ));
+        }
+
+        if request.require_proven_lineage == Some(true) {
+            self.purge_queued_media(&vm, request.capture_ids).await?;
+        }
 
         if cancel.is_cancelled() {
             return Err(refused(
@@ -469,6 +544,40 @@ impl RestoreManager {
         Ok(())
     }
 
+    async fn purge_queued_media(
+        &self,
+        vm: &VmIdentity,
+        capture_ids: Vec<Uuid>,
+    ) -> Result<(), RemovalFailure> {
+        let media = self.config.media.clone();
+        let vm = vm.clone();
+        let state_dir = self.config.state_dir.clone();
+        if let Some(media) = &media {
+            media.hold(&vm, true);
+        }
+        let captures = self.captures.get().cloned();
+        tokio::task::spawn_blocking(move || -> Result<(), String> {
+            match media {
+                Some(media) => media.purge_vm_queue(&vm),
+                None => crate::media_sync::verify_no_managed_media(&state_dir),
+            }?;
+            if !capture_ids.is_empty() {
+                captures
+                    .ok_or_else(|| "The capture spool cannot be checked".to_owned())?
+                    .purge_owned(&vm, &capture_ids)?;
+            }
+            Ok(())
+        })
+        .await
+        .map_err(|_| {
+            refused(
+                "internal_error",
+                "Queued media cleanup stopped unexpectedly",
+            )
+        })?
+        .map_err(|reason| refused("media_cleanup_pending", reason))
+    }
+
     /// From `moving`, once the rename has happened, or `removing`: forgets the copy, deletes what was moved
     /// aside, and records the answer. Blocking. Safe to repeat.
     fn finish_removal(&self, mut journal: RemovalJournal, attempts: u32) {
@@ -509,19 +618,18 @@ impl RestoreManager {
         ));
 
         let aside = quarantine_path(&base, operation_id);
-        // Screenshots are not part of the copy (decision 0051): any still waiting for upload are taken into
-        // the media spool before the directory goes, and never stop the removal.
-        let media_note = (directory_identity(&aside).ok() == Some(identity))
-            .then(|| {
-                let vm = journal.vm();
-                match &self.config.media {
-                    Some(media) => media.detach_pending(&vm, &aside),
-                    None => {
-                        crate::media_sync::detach_without_synchronization(&aside, vm.emulator_type)
-                    }
-                }
-            })
-            .and_then(|report| report.summary());
+        // Manual copy removal preserves pending screenshots (decision 0051). A whole-VM deletion
+        // revokes publication, so it must not move any more of this VM's files into the spool.
+        let media_note = (request.require_proven_lineage != Some(true)
+            && directory_identity(&aside).ok() == Some(identity))
+        .then(|| {
+            let vm = journal.vm();
+            match &self.config.media {
+                Some(media) => media.detach_pending(&vm, &aside),
+                None => crate::media_sync::detach_without_synchronization(&aside, vm.emulator_type),
+            }
+        })
+        .and_then(|report| report.summary());
         let (cleanup_pending, message) = match delete_moved_aside(&aside, identity, attempts) {
             Deleted::Gone => (false, None),
             Deleted::Leftovers(reason) => {
@@ -571,10 +679,16 @@ impl RestoreManager {
             .report
             .as_ref()
             .is_some_and(|report| report.removed && report.cleanup_pending);
-        if pending {
+        if pending || journal.request.media_only == Some(true) {
+            let media_only = journal.request.media_only == Some(true);
             journal.closed = true;
             if let Err(error) = self.persist_removal(journal) {
                 tracing::warn!(%error, "Cannot record that a removal was closed");
+            } else if media_only && !pending {
+                self.removals
+                    .lock()
+                    .expect("poisoned")
+                    .remove(&ack.operation_id);
             }
         } else {
             self.forget_removal(ack.operation_id);

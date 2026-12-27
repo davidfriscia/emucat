@@ -81,6 +81,8 @@ struct Journal {
     report: CaptureReport,
     published: bool,
     retry_attempt: u32,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    purged: bool,
 }
 
 pub fn source_label(id: Uuid) -> String {
@@ -267,7 +269,8 @@ impl CaptureManager {
             if journal.report.request.operation_id != id {
                 return Err("Capture identity mismatch".to_owned());
             }
-            if !journal.published
+            if !journal.purged
+                && !journal.published
                 && (journal.report.state != "failed"
                     || journal.report.uncertain
                     || journal.report.sha256.is_some())
@@ -379,6 +382,7 @@ impl CaptureManager {
                         },
                         published: false,
                         retry_attempt: 0,
+                        purged: false,
                     });
                 journal.report.state = "failed".to_owned();
                 journal.report.code = Some("capture_spool_unavailable".to_owned());
@@ -411,6 +415,7 @@ impl CaptureManager {
             },
             published: false,
             retry_attempt: 0,
+            purged: false,
         };
         let reserved_bytes: u64 = journals
             .values()
@@ -486,7 +491,10 @@ impl CaptureManager {
         let journals = self.journals.lock().expect("poisoned");
         // A deduplication acknowledgement can race an in-flight reader. Retry confirmed-only cleanup
         // after that reader has released its Windows handle; unpublished output is never removed.
-        for journal in journals.values().filter(|journal| journal.published) {
+        for journal in journals
+            .values()
+            .filter(|journal| journal.published && !journal.purged)
+        {
             if let Ok(pinned) = pin_directory(&self.state_dir, journal.report.request.operation_id)
             {
                 let path = pinned.path.join("ready.ppm");
@@ -499,7 +507,7 @@ impl CaptureManager {
         }
         journals
             .values()
-            .filter(|journal| !journal.published)
+            .filter(|journal| !journal.published && !journal.purged)
             .map(|journal| {
                 let mut report = journal.report.clone();
                 if report.state == "uploading"
@@ -536,12 +544,52 @@ impl CaptureManager {
             .collect()
     }
 
+    /// Erase only the exact captures recorded by both the server and this Agent.
+    pub(crate) fn purge_owned(&self, vm: &VmIdentity, ids: &[Uuid]) -> Result<(), String> {
+        let mut journals = self.journals.lock().expect("poisoned");
+        for id in ids {
+            let Some(journal) = journals.get_mut(id) else {
+                return Err("An expected capture receipt is missing on this Agent".to_owned());
+            };
+            let report = &journal.report;
+            if report.request.emulator_type != vm.emulator_type
+                || report.request.vm_name.key() != vm.vm_name.key()
+            {
+                return Err("A capture receipt belongs to another VM".to_owned());
+            }
+            if journal.purged {
+                continue;
+            }
+            if report.uncertain || (!journal.published && report.state != "failed") {
+                return Err("A capture has not settled on this Agent".to_owned());
+            }
+            let directory = pin_directory(&self.state_dir, *id)?;
+            for name in ["pending.ppm", "ready.ppm"] {
+                let path = directory.path.join(name);
+                match fs::symlink_metadata(&path) {
+                    Ok(info) if info.is_file() && !is_link_like(&info) => {
+                        fs::remove_file(path).map_err(|error| error.to_string())?;
+                    }
+                    Ok(_) => return Err("A capture file has an unsafe identity".to_owned()),
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(error) => return Err(error.to_string()),
+                }
+            }
+            journal.purged = true;
+            if let Err(error) = self.persist(journal) {
+                journal.purged = false;
+                return Err(error);
+            }
+        }
+        Ok(())
+    }
+
     pub fn acknowledge(&self, ack: CaptureAck) {
         let mut journals = self.journals.lock().expect("poisoned");
         let Some(journal) = journals.get_mut(&ack.operation_id) else {
             return;
         };
-        if journal.report.sha256.as_deref() != Some(&ack.sha256) {
+        if journal.purged || journal.report.sha256.as_deref() != Some(&ack.sha256) {
             return;
         }
         journal.published = true;
@@ -574,7 +622,11 @@ impl CaptureManager {
         let Some(journal) = journals.get_mut(&retry.operation_id) else {
             return;
         };
-        if journal.published || retry.attempt <= journal.retry_attempt || retry.attempt > 3 {
+        if journal.purged
+            || journal.published
+            || retry.attempt <= journal.retry_attempt
+            || retry.attempt > 3
+        {
             return;
         }
         journal.retry_attempt = retry.attempt;
@@ -654,7 +706,40 @@ mod tests {
             },
             published: false,
             retry_attempt: 0,
+            purged: false,
         }
+    }
+
+    #[tokio::test]
+    async fn whole_vm_purges_only_the_bound_capture_bytes_and_repeats_the_receipt() {
+        let temp = tempfile::tempdir().unwrap();
+        let manager = manager(temp.path());
+        let mut record = journal();
+        record.report.state = "failed".to_owned();
+        record.report.uncertain = false;
+        let id = record.report.request.operation_id;
+        let root = temp.path().join("captures").join(id.to_string());
+        fs::create_dir(&root).unwrap();
+        fs::write(root.join("pending.ppm"), b"old capture").unwrap();
+        manager.persist(&record).unwrap();
+        let vm = VmIdentity {
+            emulator_type: record.report.request.emulator_type,
+            vm_name: record.report.request.vm_name.clone(),
+        };
+        manager.journals.lock().unwrap().insert(id, record);
+        let other = VmIdentity {
+            vm_name: VmName::new("Other").unwrap(),
+            ..vm.clone()
+        };
+        assert!(manager.purge_owned(&other, &[id]).is_err());
+        assert!(root.join("pending.ppm").exists());
+        manager.purge_owned(&vm, &[id]).unwrap();
+        assert!(!root.join("pending.ppm").exists());
+        assert!(root.join("capture.json").is_file());
+        let restarted =
+            CaptureManager::load(temp.path().to_owned(), manager.execution.clone(), None).unwrap();
+        restarted.purge_owned(&vm, &[id]).unwrap();
+        assert!(restarted.purge_owned(&vm, &[Uuid::new_v4()]).is_err());
     }
 
     #[test]

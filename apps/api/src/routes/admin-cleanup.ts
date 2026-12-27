@@ -1,8 +1,10 @@
 import {
   createLocalCopyRemovalRequestSchema,
+  createVmDeletionRequestSchema,
   deleteSnapshotRequestSchema,
   localCopyRemovalListQuerySchema,
   localCopyRemovalPathParamsSchema,
+  retireVmDeletionAgentSchema,
   versionPathParamsSchema,
   vmPathParamsSchema,
   type CreateLocalCopyRemovalRequest,
@@ -12,9 +14,10 @@ import {
   type VersionDeletion,
   type VersionDeletionListResponse,
   type VmIdentity,
+  type VmDeletionStatus,
 } from '@emucat/contracts';
 import type { FastifyInstance } from 'fastify';
-import type { z } from 'zod';
+import { z } from 'zod';
 import {
   noStore,
   requireAdmin,
@@ -25,6 +28,12 @@ import {
 import { vmExists } from '../catalog/repository.js';
 import type { LocalCopyRemovalCoordinator } from '../cleanup/local-removals.js';
 import type { VersionDeletionCoordinator } from '../cleanup/version-deletions.js';
+import {
+  isVmDeleting,
+  reserveNativeVmDeletion,
+  retireVmDeletionCopy,
+} from '../cleanup/vm-deletion-reservations.js';
+import { readVmDeletionStatus } from '../cleanup/vm-deletion-status.js';
 import { ApiError } from '../errors.js';
 import type { BrowserDependencies } from './browser.js';
 
@@ -53,6 +62,74 @@ export function registerAdminCleanupRoutes(
       api.addHook('onRequest', noStore);
       api.addHook('onRequest', requireSession({ pool, session, cookie }));
       api.addHook('onRequest', requireAdmin);
+
+      const deletionPath = z.strictObject({ deletionId: z.uuid() });
+      const deletionAgentPath = deletionPath.extend({ agentId: z.uuid() });
+      api.post(
+        '/vms/:emulatorType/:vmName/deletion',
+        { schema: { params: vmPathParamsSchema, body: createVmDeletionRequestSchema } },
+        async (request, reply): Promise<VmDeletionStatus> => {
+          if (!dependencies.notes)
+            throw new ApiError(
+              503,
+              'vm_deletion_storage_unavailable',
+              'VM cleanup storage is not configured.',
+            );
+          const vm = request.params as VmIdentity;
+          const { requestId } = request.body as z.infer<typeof createVmDeletionRequestSchema>;
+          const result = await reserveNativeVmDeletion(
+            pool,
+            vm,
+            requestId,
+            sessionOf(request).user.id,
+          );
+          request.log.info({ deletionId: result.id, ...vm }, 'Whole-VM deletion requested');
+          reply.status(202);
+          return readVmDeletionStatus(pool, result.id);
+        },
+      );
+      api.get(
+        '/vm-deletions/:deletionId',
+        { schema: { params: deletionPath } },
+        async (request): Promise<VmDeletionStatus> =>
+          readVmDeletionStatus(pool, (request.params as z.infer<typeof deletionPath>).deletionId),
+      );
+      api.post(
+        '/vm-deletions/:deletionId/retry',
+        {
+          schema: { params: deletionPath, body: z.strictObject({ agentId: z.uuid().optional() }) },
+        },
+        async (request, reply): Promise<VmDeletionStatus> => {
+          const { deletionId } = request.params as z.infer<typeof deletionPath>;
+          const { agentId } = request.body as { agentId?: string };
+          await readVmDeletionStatus(pool, deletionId);
+          if (agentId) await removals.retryDeletionCopy(deletionId, agentId);
+          await pool.execute(
+            'UPDATE vm_deletion_reservations SET next_retry_at = NULL WHERE id = ? AND completed_at IS NULL',
+            [deletionId],
+          );
+          await pool.execute(
+            "UPDATE vm_version_deletions SET next_retry_at = NULL WHERE vm_deletion_id = ? AND state = 'deleting'",
+            [deletionId],
+          );
+          reply.status(202);
+          return readVmDeletionStatus(pool, deletionId);
+        },
+      );
+      api.post(
+        '/vm-deletions/:deletionId/agents/:agentId/retire',
+        { schema: { params: deletionAgentPath, body: retireVmDeletionAgentSchema } },
+        async (request): Promise<VmDeletionStatus> => {
+          const { deletionId, agentId } = request.params as z.infer<typeof deletionAgentPath>;
+          const { reason } = request.body as z.infer<typeof retireVmDeletionAgentSchema>;
+          await retireVmDeletionCopy(pool, deletionId, agentId, sessionOf(request).user.id, reason);
+          request.log.info(
+            { deletionId, agentId },
+            'Revoked Agent retired without physical cleanup confirmation',
+          );
+          return readVmDeletionStatus(pool, deletionId);
+        },
+      );
 
       api.post(
         '/local-copy-removals',
@@ -92,7 +169,8 @@ export function registerAdminCleanupRoutes(
             typeof localCopyRemovalPathParamsSchema
           >;
           const removal = await removals.get(operationId);
-          if (!removal) throw new ApiError(404, 'removal_not_found', 'Removal not found');
+          if (!removal || (await isVmDeleting(pool, removal)))
+            throw new ApiError(404, 'removal_not_found', 'Removal not found');
           return removal;
         },
       );

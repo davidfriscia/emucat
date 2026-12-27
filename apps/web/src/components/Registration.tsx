@@ -255,17 +255,21 @@ export function RegistrationCard({
             operation={REGISTRATION_MODE_TEXT[operation.mode]}
             agent={operation.agentName ?? undefined}
             phase={
-              operation.state === 'cancelled'
-                ? 'cancelled'
-                : operation.state === 'failed' || operation.state === 'partial_success'
-                  ? 'failed'
-                  : terminal
-                    ? 'completed'
-                    : !operation.agentOnline
-                      ? 'interrupted'
-                      : operation.state === 'queued'
-                        ? 'waiting'
-                        : 'working'
+              busy
+                ? 'dispatching'
+                : operation.state === 'cancelled'
+                  ? 'cancelled'
+                  : operation.state === 'failed' || operation.state === 'partial_success'
+                    ? 'failed'
+                    : terminal
+                      ? 'completed'
+                      : !operation.agentOnline
+                        ? 'interrupted'
+                        : operation.state === 'queued'
+                          ? 'waiting'
+                          : operation.state === 'validating'
+                            ? 'preparing'
+                            : 'working'
             }
           />
         ) : null}

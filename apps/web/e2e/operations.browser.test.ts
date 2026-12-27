@@ -12,7 +12,11 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { RegistrationOperation, VmOperationListResponse } from '@emucat/contracts';
+import type {
+  RegistrationOperation,
+  VmDeletionStatus,
+  VmOperationListResponse,
+} from '@emucat/contracts';
 import { chromium, type Browser, type Page } from 'playwright-core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startServer, type HarnessServer, type RecordedRequest } from './server';
@@ -522,6 +526,59 @@ describe.skipIf(CAPTURE_ONLY)('General', () => {
       await shot(page, `${name}-full`, true);
       await page.context().close();
     }
+  });
+
+  it('confirms native deletion once and restores its status after a narrow dark-mode reload', async () => {
+    operations = [];
+    const id = '018f47a0-7c2b-4f7e-9a3d-1b2c3d4e9131';
+    const status: VmDeletionStatus = {
+      ...VM,
+      id,
+      state: 'pending_agent_cleanup',
+      pendingArchives: 0,
+      pendingWorkspaces: 0,
+      virtualBoxMachines: [],
+      requestedAt: new Date().toISOString(),
+      completedAt: null,
+      lastErrorCode: null,
+      agents: [
+        {
+          id: AGENT_ID,
+          name: AGENT_NAME,
+          revoked: false,
+          mediaOnly: false,
+          state: 'queued',
+          errorCode: null,
+          retirementReason: null,
+        },
+      ],
+    };
+    const postPath = `${VM_PATH}/deletion`;
+    answer(`POST ${postPath}`, () => status);
+    answer(`GET /admin/vm-deletions/${id}`, () => status);
+    const requests = () =>
+      server.requests.filter((r) => r.method === 'POST' && r.path.endsWith(postPath));
+    const page = await open(VM_PATH, {
+      width: 390,
+      height: 844,
+      theme: 'dark',
+      reducedMotion: true,
+    });
+    await page.getByRole('button', { name: 'Delete Virtual Machine' }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog
+      .getByText(/permanently removes the VM, its master, all snapshots, Gallery/)
+      .waitFor();
+    expect(await dialog.getByRole('textbox').count()).toBe(0);
+    expect(requests()).toHaveLength(0);
+    await dialog.getByRole('button', { name: 'Delete Virtual Machine' }).click();
+    await page.getByText('VM deletion: Waiting for Agent').waitFor();
+    expect(requests()).toHaveLength(1);
+    await page.reload();
+    await page.getByRole('rowheader', { name: AGENT_NAME }).waitFor();
+    expect(requests()).toHaveLength(1);
+    expect(await noSidewaysScroll(page)).toBe(true);
+    await page.context().close();
   });
 
   it('logged no console error', () => {

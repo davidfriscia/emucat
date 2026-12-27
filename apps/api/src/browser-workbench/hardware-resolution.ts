@@ -14,6 +14,7 @@ import type { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { z } from 'zod';
 import { readDecodedFirmware } from '../browser-library/hardware/store.js';
 import { ApiError } from '../errors.js';
+import { vmNotDeleting } from '../cleanup/vm-deletion-reservations.js';
 import { curatedMachine } from './curated-hardware.js';
 import { resolveConstruction, type ResolvedConstruction } from './construction-resolution.js';
 import type { ConstructionRuntime } from './construction-runtime.js';
@@ -377,7 +378,7 @@ export async function findOwnedVmBinding(pool: Pool, owner: string, vm: BrowserV
        LOWER(HEX(c.definition_digest)) AS constructionDigest
      FROM browser_vm_hardware h JOIN browser_vms b USING (emulator_type, vm_name)
      LEFT JOIN browser_vm_construction_binding c USING (emulator_type, vm_name)
-     WHERE b.owner_user_id = ? AND b.emulator_type = ? AND b.vm_name = ?`,
+     WHERE b.owner_user_id = ? AND b.emulator_type = ? AND b.vm_name = ? AND ${vmNotDeleting('b')}`,
     [owner, vm.emulatorType, vm.vmName],
   );
   return rows[0];

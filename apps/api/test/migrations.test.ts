@@ -152,6 +152,7 @@ describe('migration runner', () => {
           '0050_c1d_session_receipts',
           '0051_dry_run_version_migration',
           '0052_vm_notes_publication',
+          '0053_vm_deletion_reservations',
         ]);
         const after = await Promise.all([db.query(vms), db.query(receipt)]);
         expect(after.map(([results]) => results)).toEqual(before.map(([results]) => results));
@@ -257,6 +258,7 @@ describe('migration runner', () => {
         expect((await migrate(scratch.options)).applied).toEqual([
           '0051_dry_run_version_migration',
           '0052_vm_notes_publication',
+          '0053_vm_deletion_reservations',
         ]);
         expect(await inspect()).toEqual(before);
         expect(
@@ -350,7 +352,10 @@ describe('migration runner', () => {
           `INSERT INTO virtual_machines (emulator_type, vm_name, visibility)
            VALUES ('86box', 'Previously public', 'public'), ('qemu', 'Previously private', 'private')`,
         );
-        expect((await migrate(scratch.options)).applied).toEqual(['0052_vm_notes_publication']);
+        expect((await migrate(scratch.options)).applied).toEqual([
+          '0052_vm_notes_publication',
+          '0053_vm_deletion_reservations',
+        ]);
         expect((await db.query('SELECT * FROM public_vm_notes'))[0]).toEqual([]);
         expect(
           (await db.query('SELECT vm_name, visibility FROM virtual_machines ORDER BY vm_name'))[0],
@@ -581,6 +586,7 @@ describe('migration runner', () => {
           '0050_c1d_session_receipts',
           '0051_dry_run_version_migration',
           '0052_vm_notes_publication',
+          '0053_vm_deletion_reservations',
         ]);
         expect(await vmSnapshot()).toEqual(before);
         const [identity] = await db.query(
@@ -663,6 +669,7 @@ describe('migration runner', () => {
           '0050_c1d_session_receipts',
           '0051_dry_run_version_migration',
           '0052_vm_notes_publication',
+          '0053_vm_deletion_reservations',
         ]);
         expect(await snapshot()).toEqual(before);
         await db.execute('DELETE FROM browser_reference_bindings WHERE vm_name = ?', [
@@ -797,6 +804,7 @@ describe('migration runner', () => {
           '0050_c1d_session_receipts',
           '0051_dry_run_version_migration',
           '0052_vm_notes_publication',
+          '0053_vm_deletion_reservations',
         ]);
         expect(await snapshot()).toEqual(before);
         const [[legacyNvram]] = await db.query<RowDataPacket[]>(

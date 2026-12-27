@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { catalogEmulatorTypeSchema } from './catalog.js';
 import { emulatorTypeSchema, filesystemEmulatorTypeSchema } from './emulator.js';
 import { sha256HexSchema, timestampSchema } from './version.js';
 import { vmNameSchema } from './vm-name.js';
@@ -92,19 +93,108 @@ export function localRemovalRecovery(code: string): string | null {
  * The command. It names an identity and what the administrator saw, never a path: the agent finds the
  * directory itself, under the base path it is configured with.
  */
-export const localCopyRemovePayloadSchema = z.strictObject({
-  operationId: z.uuid(),
-  emulatorType: filesystemEmulatorTypeSchema,
-  vmName: vmNameSchema,
-  /** The version the page showed as installed. A copy recorded as another is never removed. */
-  expectedVersionId: z.uuid().nullable(),
-  /**
-   * The administrator acknowledged that changes in no version are lost. Screenshots are never such changes
-   * (decision 0051): pending ones are handed to the agent's media spool whatever this says.
-   */
-  discardLocalChanges: z.boolean(),
-});
+export const deletionCaptureIdsSchema = z.array(z.uuid()).max(256);
+
+export const localCopyRemovePayloadSchema = z
+  .strictObject({
+    operationId: z.uuid(),
+    emulatorType: filesystemEmulatorTypeSchema,
+    vmName: vmNameSchema,
+    /** The version the page showed as installed. A copy recorded as another is never removed. */
+    expectedVersionId: z.uuid().nullable(),
+    /**
+     * The administrator acknowledged that changes in no version are lost. For manual removal, pending
+     * screenshots are handed to the Agent's spool regardless of this option (decision 0051).
+     */
+    discardLocalChanges: z.boolean(),
+    /** Whole-VM cleanup requires exact recorded lineage and never spools more screenshots. */
+    requireProvenLineage: z.literal(true).optional(),
+    /** A former copy holder must verify the media queue, never touch a VM directory. */
+    mediaOnly: z.literal(true).optional(),
+    captureIds: deletionCaptureIdsSchema.optional(),
+  })
+  .refine(
+    (payload) =>
+      payload.mediaOnly
+        ? payload.requireProvenLineage && payload.expectedVersionId === null
+        : !payload.requireProvenLineage || payload.expectedVersionId !== null,
+    {
+      message: 'Proven cleanup requires a version identity',
+      path: ['expectedVersionId'],
+    },
+  )
+  .refine(
+    (payload) =>
+      !payload.captureIds?.length ||
+      (payload.requireProvenLineage && payload.emulatorType === 'qemu'),
+    { message: 'Capture cleanup requires a whole-VM QEMU command', path: ['captureIds'] },
+  );
 export type LocalCopyRemovePayload = z.infer<typeof localCopyRemovePayloadSchema>;
+
+export const vmDeletionStateSchema = z.enum([
+  'reserved',
+  'pending_agent_cleanup',
+  'deleting',
+  'failed',
+  'completed',
+  'completed_unconfirmed',
+]);
+export const createVmDeletionRequestSchema = z.strictObject({ requestId: z.uuid() });
+export const retireVmDeletionAgentSchema = z.strictObject({
+  reason: z.string().trim().min(1).max(255),
+});
+export const vmDeletionStatusSchema = z.object({
+  id: z.uuid(),
+  emulatorType: catalogEmulatorTypeSchema,
+  vmName: vmNameSchema,
+  state: vmDeletionStateSchema,
+  pendingArchives: z.number().int().nonnegative(),
+  pendingWorkspaces: z.number().int().nonnegative(),
+  virtualBoxMachines: z
+    .array(
+      z.object({
+        id: z.uuid(),
+        agentId: z.uuid(),
+        agentName: z.string(),
+        revoked: z.boolean(),
+        machineName: z.string(),
+        state: z.enum([
+          'queued',
+          'running',
+          'confirmed',
+          'failed',
+          'unconfirmed',
+          'retired_unconfirmed',
+        ]),
+        errorCode: errorCodeSchema.nullable(),
+        message: z.string().nullable(),
+      }),
+    )
+    .default([]),
+  lastErrorCode: errorCodeSchema.nullable(),
+  requestedAt: z.iso.datetime(),
+  completedAt: z.iso.datetime().nullable(),
+  browserStorageIdentity: z.strictObject({ deploymentId: z.uuid(), vmId: z.uuid() }).optional(),
+  agents: z.array(
+    z.object({
+      id: z.uuid(),
+      name: z.string(),
+      revoked: z.boolean(),
+      mediaOnly: z.boolean(),
+      state: z.enum([
+        'queued',
+        'requested',
+        'cleaning_leftovers',
+        'confirmed',
+        'failed',
+        'retired_unconfirmed',
+      ]),
+      errorCode: errorCodeSchema.nullable(),
+      retirementReason: z.string().nullable(),
+    }),
+  ),
+});
+export type VmDeletionStatus = z.infer<typeof vmDeletionStatusSchema>;
 
 /**
  * The answer, repeated until acknowledged. `removed` means the directory is no longer under the base

@@ -220,9 +220,9 @@ function AssociatedAgent({
   onChanged: () => void;
 }) {
   const [error, setError] = useState<unknown>(null);
-  const [busy, setBusy] = useState(false);
-  const act = async (action: () => Promise<unknown>) => {
-    setBusy(true);
+  const [busy, setBusy] = useState<'check' | 'remove' | null>(null);
+  const act = async (kind: 'check' | 'remove', action: () => Promise<unknown>) => {
+    setBusy(kind);
     setError(null);
     try {
       await action();
@@ -230,7 +230,7 @@ function AssociatedAgent({
     } catch (failure) {
       setError(failure);
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
   };
   return (
@@ -265,20 +265,40 @@ function AssociatedAgent({
           <button
             type="button"
             className="btn btn-sm btn-primary"
-            disabled={busy || agent.checkInProgress || !agent.online}
-            onClick={() => void act(() => checkRepository(repository.id, agent.agentId))}
+            disabled={busy !== null || agent.checkInProgress || !agent.online}
+            onClick={() => void act('check', () => checkRepository(repository.id, agent.agentId))}
           >
             {agent.checkInProgress ? 'Testing…' : 'Test connection'}
           </button>
           <button
             type="button"
             className="btn btn-sm btn-outline-secondary theme-button"
-            disabled={busy}
-            onClick={() => void act(() => dissociateRepositoryAgent(repository.id, agent.agentId))}
+            disabled={busy !== null}
+            onClick={() =>
+              void act('remove', () => dissociateRepositoryAgent(repository.id, agent.agentId))
+            }
           >
             Remove
           </button>
         </div>
+        {(busy === 'check' || agent.checkInProgress || agent.lastCheckedAt) && (
+          <AgentActivity
+            operation="Test repository connection"
+            agent={agent.agentName}
+            phase={
+              busy === 'check'
+                ? 'dispatching'
+                : agent.checkInProgress
+                  ? agent.online
+                    ? 'working'
+                    : 'interrupted'
+                  : agent.errorMessage
+                    ? 'failed'
+                    : 'completed'
+            }
+            transport={!agent.checkInProgress && !busy ? (agent.transport ?? undefined) : undefined}
+          />
+        )}
       </div>
       {agent.errorMessage ? (
         <div className="alert alert-danger small mt-2 mb-0" role="alert">
@@ -576,3 +596,4 @@ export function RepositoriesPage() {
     </>
   );
 }
+import { AgentActivity } from '../../components/operations/AgentActivity';

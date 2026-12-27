@@ -14,6 +14,7 @@ import type { FastifyBaseLogger } from 'fastify';
 import type { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { withTransaction } from '../db/pool.js';
 import { ApiError } from '../errors.js';
+import { vmNotDeleting } from '../cleanup/vm-deletion-reservations.js';
 import { displayOf, part, resolveSeed } from '../hardware-configuration/catalog.js';
 import {
   findGeneratedBinding,
@@ -52,7 +53,8 @@ async function requireBinding(
 
 async function ownLocked(db: PoolConnection, owner: string, vm: BrowserVmIdentity) {
   const [[row]] = await db.execute<(RowDataPacket & { id: string })[]>(
-    'SELECT storage_id AS id FROM browser_vms WHERE emulator_type = ? AND vm_name = ? AND owner_user_id = ? FOR UPDATE',
+    `SELECT storage_id AS id FROM browser_vms v
+     WHERE emulator_type = ? AND vm_name = ? AND owner_user_id = ? AND ${vmNotDeleting('v')} FOR UPDATE`,
     [vm.emulatorType, vm.vmName, owner],
   );
   if (!row) throw missing();
@@ -72,7 +74,7 @@ export async function maintainHardwareLease(
   pool: Pool,
   owner: string,
   vm: BrowserVmIdentity,
-  revision: number,
+  revision: number | null,
   token: string,
   epoch: number,
   release = false,
@@ -86,7 +88,8 @@ export async function maintainHardwareLease(
       );
       return;
     }
-    if ((await requireBinding(db, owner, vm)).hardware_revision !== revision) throw stale();
+    const binding = await findGeneratedBinding(db, owner, vm);
+    if ((binding?.hardware_revision ?? null) !== revision) throw stale();
     const lease = await workbenchLease(db, id);
     if (lease?.active && lease.token !== token) throw active();
     if (lease?.token === token && lease.epoch > epoch) throw stale();

@@ -50,10 +50,9 @@ import {
 } from '../test/browser-app.js';
 
 const profile = process.env.EMUCAT_AGENT_E2E_PROFILE ?? 'debug';
-const AGENT_BINARY = resolve(
-  import.meta.dirname,
-  `../../../agent/target/${profile}/emucat-agent.exe`,
-);
+const AGENT_BINARY =
+  process.env.EMUCAT_AGENT_E2E_BINARY ??
+  resolve(import.meta.dirname, `../../../agent/target/${profile}/emucat-agent.exe`);
 const IMAGE = 'emucat-sftp-test:local';
 const IMAGE_CONTEXT = resolve(import.meta.dirname, '../../../infra/docker/sftp-test');
 const WEB_DIRECTORY = resolve(import.meta.dirname, '../../web');
@@ -1007,11 +1006,39 @@ describe('running and verifying VMs, end to end', () => {
     );
 
     it(
-      '1, 3, 4. runs the master in Remote Volatile, then discards every change it made',
+      '1, 3, 4. runs the master once from Version History, then discards every volatile change',
       async () => {
         const archivesBefore = repositoryArchives();
         const versionsBefore = (await tree()).versions.length;
-        const requested = await startRemote('remote_volatile', masterId);
+        const page = await (await browser.newContext()).newPage();
+        let dispatches = 0;
+        page.on('request', (request) => {
+          if (request.method() === 'POST' && request.url().endsWith('/workspaces')) dispatches++;
+        });
+        const requested = await (async () => {
+          try {
+            await signIn(page);
+            await page.goto(webUrl(`${vmPath}/versions`));
+            const receipt = page.waitForResponse(
+              (response) =>
+                response.request().method() === 'POST' && response.url().endsWith('/workspaces'),
+            );
+            const master = page.locator(
+              `li[aria-labelledby="version-${masterId}"] > .version-card`,
+            );
+            await master.getByRole('button', { name: /in Remote Volatile$/ }).click();
+            const response = await receipt;
+            expect(response.status(), await response.text()).toBe(202);
+            const issued = remoteSessionSchema.parse(await response.json());
+            await page.waitForURL(`**${vmPath}/run#vm-execution-heading`);
+            await page.reload();
+            await page.getByLabel('Version', { exact: true }).waitFor();
+            expect(dispatches).toBe(1);
+            return issued;
+          } finally {
+            await page.context().close();
+          }
+        })();
         expect(requested).toMatchObject({ purpose: 'remote_volatile', baseVersionId: masterId });
         const { workspace, session } = await running(requested.id);
         const temporary = workspace.localDirectory as string;

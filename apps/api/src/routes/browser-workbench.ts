@@ -42,6 +42,7 @@ import {
   readConstructionFirmware,
 } from '../browser-workbench/construction-resolution.js';
 import { ApiError } from '../errors.js';
+import { vmNotDeleting } from '../cleanup/vm-deletion-reservations.js';
 import { storeUpload, type UploadGate } from '../media/uploads.js';
 import { PersistentMediaStore } from '../browser-workbench/persistent-media.js';
 import { BrowserNvramStore } from '../browser-workbench/browser-nvram.js';
@@ -228,7 +229,8 @@ export function registerBrowserWorkbenchRoutes(
     >(
       `SELECT ns.id AS deploymentId, vm.storage_id AS vmId
              FROM browser_vms vm CROSS JOIN browser_storage_namespace ns
-             WHERE ns.singleton = 1 AND vm.emulator_type = ? AND vm.vm_name = ? AND vm.owner_user_id = ?`,
+             WHERE ns.singleton = 1 AND vm.emulator_type = ? AND vm.vm_name = ? AND vm.owner_user_id = ?
+               AND ${vmNotDeleting('vm')}`,
       [vm.emulatorType, vm.vmName, owner],
     );
     const row = storageRows[0];
@@ -493,7 +495,10 @@ export function registerBrowserWorkbenchRoutes(
       api.get<{ Params: BrowserVmIdentity }>(
         '/vms/:emulatorType/:vmName/launch',
         { schema: { params: browserVmIdentitySchema } },
-        (request) => buildLaunch(request, request.params, true),
+        async (request) => ({
+          ...(await buildLaunch(request, request.params, true)),
+          workbenchLease: true,
+        }),
       );
       if (runtime) {
         api.get<{ Params: BrowserVmIdentity }>(

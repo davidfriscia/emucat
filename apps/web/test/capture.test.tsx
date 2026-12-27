@@ -82,9 +82,10 @@ describe('session screenshot controls', () => {
       const button = await screen.findByRole('button', { name: 'Capture screenshot' });
       await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
       fireEvent.click(button);
-      await screen.findByText('Capturing screenshot');
-      await screen.findByText('Uploading screenshot', {}, { timeout: 4000 });
-      await screen.findByText('Screenshot published.', {}, { timeout: 4000 });
+      expect(screen.getByText(/Request submitted/)).toBeTruthy();
+      await screen.findByText(/Capturing screenshot/);
+      await screen.findByText(/Uploading screenshot/, {}, { timeout: 4000 });
+      await screen.findByText(/Screenshot published\./, {}, { timeout: 4000 });
       expect(screen.getByRole('link', { name: 'Open screenshot' }).getAttribute('href')).toContain(
         `/media/${id}/full`,
       );

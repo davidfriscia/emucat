@@ -12,6 +12,9 @@ The copied executable passed `info`, `check-config` and a disposable pairing and
 execution scenario on the development workstation. The Release Agent reconnected,
 and two independently managed 86Box 5.3.0 guests launched through Chromium and
 wrote fresh DOS receipts; one was restored first through OpenSSH.
+The later C1e local Release was verified separately for 86Box and VirtualBox
+deletion and QEMU volatile execution. Use the exact file hash in the matching
+receipt, not a hash from a different checkpoint.
 
 Install Git, Rust via rustup, and Visual Studio 2022 Build Tools with the x64 MSVC
 C++ toolset and Windows SDK. The observed toolchain was Rust/Cargo 1.99.0.

@@ -1,11 +1,12 @@
 /**
  * The real compiled agent, asking the real VirtualBox of this computer for its machines, reported through
- * the real API. Read-only: it checks that every machine is in the same state afterwards.
+ * the real API. Discovery is read-only. Deletion only touches a separately created disposable machine.
  *
  * Opt-in, since it needs VirtualBox: set `EMUCAT_E2E_VBOXMANAGE` to the path of `VBoxManage.exe`, then
  * run `pnpm test:e2e -- virtualbox`. MariaDB must be running. Windows only.
  */
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import type { AddressInfo } from 'node:net';
@@ -16,11 +17,13 @@ import {
   discoveryOperationSchema,
   discoveryStateResponseSchema,
   pairingRequestReviewSchema,
+  vmDeletionStatusSchema,
   type DiscoveryOperation,
 } from '@emucat/contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { GENEROUS_RATE_LIMITS, count, waitFor } from '../test/agent-helpers.js';
 import {
+  insertVm,
   signedInAdmin,
   startBrowserApp,
   TestClient,
@@ -30,10 +33,9 @@ import {
 const run = promisify(execFile);
 const VBOXMANAGE = process.env.EMUCAT_E2E_VBOXMANAGE;
 const profile = process.env.EMUCAT_AGENT_E2E_PROFILE ?? 'debug';
-const AGENT_BINARY = resolve(
-  import.meta.dirname,
-  `../../../agent/target/${profile}/emucat-agent.exe`,
-);
+const AGENT_BINARY =
+  process.env.EMUCAT_AGENT_E2E_BINARY ??
+  resolve(import.meta.dirname, `../../../agent/target/${profile}/emucat-agent.exe`);
 
 /** What VirtualBox itself says, read-only, for comparison. Always by UUID. */
 async function listed(): Promise<{ uuid: string; name: string }[]> {
@@ -81,7 +83,10 @@ describe.runIf(process.platform === 'win32' && !!VBOXMANAGE)(
       before = new Map();
       for (const vm of await listed()) before.set(vm.uuid, await stateOf(vm.uuid));
 
-      context = await startBrowserApp({ pairingRateLimits: GENEROUS_RATE_LIMITS });
+      context = await startBrowserApp({
+        pairingRateLimits: GENEROUS_RATE_LIMITS,
+        vmDeletionSweepMs: 500,
+      });
       admin = await signedInAdmin(context);
       await context.app.listen({ host: '127.0.0.1', port: 0 });
       const apiUrl = `http://127.0.0.1:${(context.app.server.address() as AddressInfo).port}`;
@@ -184,5 +189,91 @@ describe.runIf(process.platform === 'win32' && !!VBOXMANAGE)(
       expect(await count(context.pool, 'virtual_machines')).toBe(catalog);
       for (const [uuid, state] of before) expect(await stateOf(uuid), uuid).toBe(state);
     });
+
+    it('removes a linked machine with verified exclusive storage through the Release Agent', async () => {
+      const uuid = randomUUID();
+      const name = `EmuCat deletion ${uuid.slice(0, 8)}`;
+      const invoke = (args: string[]) => run(VBOXMANAGE!, args, { windowsHide: true });
+      await invoke([
+        'createvm',
+        '--name',
+        name,
+        '--uuid',
+        uuid,
+        '--basefolder',
+        directory,
+        '--register',
+      ]);
+      const disk = join(directory, name, 'fixture.vdi');
+      try {
+        await invoke([
+          'createmedium',
+          'disk',
+          '--filename',
+          disk,
+          '--size',
+          '32',
+          '--format',
+          'VDI',
+        ]);
+        await invoke([
+          'storagectl',
+          uuid,
+          '--name',
+          'SATA',
+          '--add',
+          'sata',
+          '--controller',
+          'IntelAhci',
+        ]);
+        await invoke([
+          'storageattach',
+          uuid,
+          '--storagectl',
+          'SATA',
+          '--port',
+          '0',
+          '--device',
+          '0',
+          '--type',
+          'hdd',
+          '--medium',
+          disk,
+        ]);
+        await insertVm(context.pool, { emulatorType: 'virtualbox', vmName: name });
+        await context.pool.execute(
+          `INSERT INTO virtualbox_sources (vm_name, agent_id, machine_uuid, display_name, state, present, is_accessible)
+           VALUES (?, ?, ?, ?, 'powered_off', TRUE, TRUE)`,
+          [name, agentId, uuid, name],
+        );
+        const reserved = await admin.request({
+          method: 'POST',
+          url: `/admin/vms/virtualbox/${encodeURIComponent(name)}/deletion`,
+          payload: { requestId: randomUUID() },
+        });
+        expect(reserved.statusCode, reserved.body).toBe(202);
+        const { id } = vmDeletionStatusSchema.parse(reserved.json());
+        let last = reserved.body;
+        const status = await waitFor(
+          async () => {
+            const response = await admin.get(`/admin/vm-deletions/${id}`);
+            last = response.body;
+            const observed = vmDeletionStatusSchema.parse(response.json());
+            return observed.state === 'completed' ? observed : null;
+          },
+          'the exclusive machine and disk to be removed',
+          40_000,
+        ).catch((error: unknown) => {
+          throw new Error(last, { cause: error });
+        });
+        expect(status.virtualBoxMachines).toMatchObject([{ state: 'confirmed' }]);
+        expect(existsSync(disk)).toBe(false);
+        expect((await listed()).some((vm) => vm.uuid === uuid)).toBe(false);
+      } finally {
+        if ((await listed()).some((vm) => vm.uuid === uuid)) {
+          await invoke(['unregistervm', uuid, '--delete']);
+        }
+      }
+    }, 60_000);
   },
 );

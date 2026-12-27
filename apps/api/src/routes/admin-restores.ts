@@ -19,6 +19,7 @@ import {
   sessionOf,
 } from '../auth/guards.js';
 import { vmExists } from '../catalog/repository.js';
+import { isVmDeleting } from '../cleanup/vm-deletion-reservations.js';
 import { ApiError } from '../errors.js';
 import type { RestoreCoordinator } from '../restore/coordinator.js';
 import type { BrowserDependencies } from './browser.js';
@@ -83,7 +84,8 @@ export function registerAdminRestoreRoutes(
         async (request): Promise<RestoreOperation> => {
           const { operationId } = request.params as z.infer<typeof restorePathParamsSchema>;
           const operation = await restores.get(operationId);
-          if (!operation) throw new ApiError(404, 'restore_not_found', 'Restore not found');
+          if (!operation || (await isVmDeleting(pool, operation)))
+            throw new ApiError(404, 'restore_not_found', 'Restore not found');
           return operation;
         },
       );

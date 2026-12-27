@@ -193,20 +193,23 @@ that name is in the catalog now). It is information only ([decision 0052](decisi
 
 ### VM notes
 
-One Markdown document per VM, private to administrators ([decision 0053](decisions/0053-vm-notes.md)). Shapes are in
-[`notes.ts`](../packages/contracts/src/notes.ts). No public route returns notes, and no other response includes them.
+One Markdown document per native VM, private by default. Administrators can set persistent
+visibility ([ADR 0086](decisions/0086-publish-saved-vm-notes-explicitly.md)).
+Shapes are in [`notes.ts`](../packages/contracts/src/notes.ts).
 
-| Method and path                                 | Purpose                                                                                    |
-| ----------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| `GET /admin/vms/:emulatorType/:vmName/notes`    | `{ markdown, exists, etag, updatedAt, sizeBytes }`, and the `ETag` header. No file is `""` |
-| `PUT /admin/vms/:emulatorType/:vmName/notes`    | `{ markdown }` with `If-Match: <etag>`: replaces the whole document. `""` removes the file |
-| `DELETE /admin/vms/:emulatorType/:vmName/notes` | With `If-Match: <etag>`: removes the notes                                                 |
+| Method and path                                         | Purpose                                                                                                  |
+| ------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `GET /admin/vms/:emulatorType/:vmName/notes`            | `{ markdown, exists, etag, updatedAt, sizeBytes, visibility }`, and the `ETag` header. No file is `""`   |
+| `PUT /admin/vms/:emulatorType/:vmName/notes`            | `{ markdown }` with `If-Match: <etag>`: replaces the whole document. `""` removes the file               |
+| `DELETE /admin/vms/:emulatorType/:vmName/notes`         | With `If-Match: <etag>`: removes the notes                                                               |
+| `PUT /admin/vms/:emulatorType/:vmName/notes/visibility` | With `If-Match: <etag>` and `{ visibility }`: explicitly publish or revoke the notes.                    |
+| `GET /catalog/vms/:emulatorType/:vmName/notes`          | Anonymous Markdown only if both the VM and non-empty notes are public. Otherwise 404. Always `no-store`. |
 
 The `ETag` is the quoted SHA-256 of the content. A save without `If-Match` answers `428 precondition_required`; one
 whose tag no longer matches, `412 notes_conflict`, and nothing changes. Notes are at most 1 MiB of UTF-8 without NUL
 (`413 notes_too_large`, or `400`). `404 vm_not_found` for a VM that is not registered. `503 notes_unavailable` when the
 server has no notes directory or cannot write it; `500 notes_storage_unsafe` when a link was found where the notes are
-kept, and nothing is read or written through it. No response contains a filesystem path.
+kept, and nothing is read or written through it. Editing or clearing text preserves visibility. No response contains a filesystem path.
 
 ## Agent media
 
@@ -540,6 +543,31 @@ Administrators only, with the same-origin and CSRF rules as everything else here
 A removal answers 404 with `agent_not_found` or `vm_not_found`, 400 for an invalid body, and 409 with `agent_revoked`, `agent_offline`, `agent_cannot_remove`, `no_local_copy`, `local_copy_changed` (the copy is not the version the page showed), `local_copy_modified` (recorded as modified, and `discardLocalChanges` is false), `vm_running` (any active session, `unknown` included), `operation_in_progress` or `request_id_reused`. A repeated `requestId` returns the same operation. It ends `succeeded`, possibly with `cleanupPending` while the agent finishes deleting leftovers it moved aside, or `failed` with an `error` from `LOCAL_REMOVAL_ERROR_CODES` and a `recovery`. On success the server records no copy for that agent: Local mode is unavailable there until a version is restored again, and remote modes are not affected.
 
 A deletion answers 400 with `version_mismatch`, 404 with `version_not_found`, and 409 with `master_cannot_be_deleted`, `snapshot_has_descendants`, `snapshot_in_use`, `snapshot_installed`, `repository_unavailable` or `request_id_reused`. Asking again for a snapshot that is being deleted, or was, returns the same deletion, with 202. From the moment it is recorded, every route that would start something from the version answers 409 `version_deleted`. It ends `deleted` with `archiveOutcome` `deleted`, or `already_absent` when the repository had nothing at that key; until then a failed attempt is retried automatically, with a growing delay. Retrying answers 404 `deletion_not_found`, or 409 with `deletion_finished` or `repository_unavailable`. Nothing cascades, nothing is reparented, and history keeps naming the deleted version.
+
+### Whole-VM deletion
+
+Whole-VM deletion ([ADR 0087](decisions/0087-fence-whole-vm-deletion-before-cleanup.md))
+reserves the VM identity and removes it from normal views before asynchronous cleanup.
+Create requests carry only a browser-generated `requestId` UUID. Repeating that request
+returns the original deletion, even after a replacement VM reuses its name. A new request
+cannot take over an in-progress deletion. No client-supplied filesystem paths or keys are
+accepted.
+
+| Route                                                         | Access and response                                                                                  |
+| ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `POST /admin/vms/:emulatorType/:vmName/deletion`              | Administrator, 202 with the native receipt.                                                          |
+| `GET /admin/vm-deletions/:deletionId`                         | Administrator, current native receipt.                                                               |
+| `POST /admin/vm-deletions/:deletionId/retry`                  | Administrator, 202. `{}` retries server cleanup; `{ agentId }` retries a safe pre-move refusal only. |
+| `POST /admin/vm-deletions/:deletionId/agents/:agentId/retire` | Administrator, `{ reason }`. Revoked Agent only; no claim that files were deleted.                   |
+| `POST /browser/vms/pcjs/:vmName/deletion`                     | Browser VM owner, 202 with the Browser receipt.                                                      |
+| `GET /browser/vm-deletions/:deletionId`                       | Browser VM owner, current Browser receipt and immutable local storage identity.                      |
+| `POST /browser/vm-deletions/:deletionId/retry`                | Browser VM owner, `{}`, 202.                                                                         |
+
+Active or uncertain work causes a conflict. Successful archive, local copy and
+workspace receipts are distinct. A revoked Agent or Browser OPFS that could not
+be reached is not a physical-removal success: the server returns
+`completed_unconfirmed` after its own cleanup. That receipt supports optional
+cleanup within the current Browser profile, not across other devices.
 
 ## Repositories
 

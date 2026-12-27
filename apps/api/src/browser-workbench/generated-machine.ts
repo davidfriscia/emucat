@@ -23,6 +23,7 @@ import {
 } from '../browser-construction/capability-profile.js';
 import { withTransaction } from '../db/pool.js';
 import { ApiError } from '../errors.js';
+import { vmNotDeleting } from '../cleanup/vm-deletion-reservations.js';
 import { readFirmwareRepresentation } from '../firmware/library.js';
 import { sha256 } from '../firmware/originals.js';
 import { part, resolveSeed } from '../hardware-configuration/catalog.js';
@@ -395,7 +396,7 @@ export async function findGeneratedBinding(
          SELECT MAX(rr.revision) FROM browser_generated_hardware_revisions rr WHERE rr.vm_id = b.storage_id
        ))
      JOIN browser_generated_definitions d ON d.definition_digest = COALESCE(r.definition_digest, g.definition_digest)
-     WHERE g.emulator_type = ? AND g.vm_name = ? AND b.owner_user_id = ?`,
+     WHERE g.emulator_type = ? AND g.vm_name = ? AND b.owner_user_id = ? AND ${vmNotDeleting('b')}`,
     [at ?? null, vm.emulatorType, vm.vmName, owner],
   );
   if (!row) return undefined;

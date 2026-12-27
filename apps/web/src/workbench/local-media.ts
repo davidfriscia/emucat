@@ -646,6 +646,49 @@ export class LocalMediaRepository {
     });
   }
 
+  /** The owner receipt names one VM UUID in this account and deployment, never personal floppies. */
+  async deleteVm(vmId: string, signal?: AbortSignal): Promise<void> {
+    const id = uuid.parse(vmId);
+    if (typeof navigator.locks?.request !== 'function')
+      throw new LocalMediaError('unsupported', 'Web Locks are unavailable.');
+    await navigator.locks.request(
+      `emucat-workbench-lease-${id}`,
+      { ifAvailable: true },
+      async (lock) => {
+        if (!lock)
+          throw new LocalMediaError(
+            'conflict',
+            'Close this VM’s Workbench in the other tab first.',
+          );
+        for (const raw of [false, true]) {
+          await this.locked(
+            async (root, ledger) => {
+              const account = await this.namespaceRoot(root, raw);
+              const keys = Object.keys(ledger).filter((key) =>
+                raw
+                  ? key.startsWith(`nvraw-${id}-`)
+                  : key === `nv-${id}` || key.startsWith(`nv2-${id}-`),
+              );
+              if (!raw) keys.push(`hd-${id}`);
+              for (const key of keys) {
+                signal?.throwIfAborted();
+                try {
+                  await account?.removeEntry(key, { recursive: true });
+                } catch (error) {
+                  if (!missing(error)) throw error;
+                }
+                delete ledger[key];
+              }
+              localStorage.setItem(this.ledgerId(raw), JSON.stringify(ledger));
+            },
+            signal,
+            raw,
+          );
+        }
+      },
+    );
+  }
+
   private async publish(
     input: LocalMedia,
     bytes: ArrayBuffer,

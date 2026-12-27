@@ -9,6 +9,7 @@ import type { Pool, RowDataPacket } from 'mysql2/promise';
 import { z } from 'zod';
 import { curatedMachine } from '../browser-workbench/curated-hardware.js';
 import { ApiError } from '../errors.js';
+import { vmNotDeleting } from '../cleanup/vm-deletion-reservations.js';
 
 function summarize(title: string, components: readonly Pcx86GeneratedComponent[]) {
   const cpu = components.find((component) => component.type === 'cpu');
@@ -55,7 +56,7 @@ export async function publicBrowserHardware(
      LEFT JOIN browser_generated_hardware_revisions AS r ON r.vm_id = b.storage_id
        AND r.revision = (SELECT MAX(revision) FROM browser_generated_hardware_revisions WHERE vm_id = b.storage_id)
      LEFT JOIN browser_generated_definitions AS d ON d.definition_digest = COALESCE(r.definition_digest, g.definition_digest)
-     WHERE vm.emulator_type = ? AND vm.vm_name = ? AND vm.visibility = 'public'`,
+     WHERE vm.emulator_type = ? AND vm.vm_name = ? AND vm.visibility = 'public' AND ${vmNotDeleting('vm')}`,
     [vm.emulatorType, vm.vmName],
   );
   if (!row) throw new ApiError(404, 'vm_not_found', 'Virtual machine not found');

@@ -38,6 +38,7 @@ import {
   type RepositoryPresence,
 } from '../registration/repositories.js';
 import type { BrowserDependencies } from './browser.js';
+import { isVmDeleting } from '../cleanup/vm-deletion-reservations.js';
 import type { RepositoryAccess } from '../repository-access/ssh.js';
 import { testServerConnection } from '../repository-access/test-connection.js';
 import type { ServerConnectionTest } from '@emucat/contracts';
@@ -98,7 +99,7 @@ export function registerAdminRegistrationRoutes(
         async (request): Promise<RegistrationOperation> => {
           const { operationId } = request.params as z.infer<typeof registrationPathParamsSchema>;
           const operation = await registrations.get(operationId);
-          if (!operation) {
+          if (!operation || (await isVmDeleting(pool, operation))) {
             throw new ApiError(404, 'registration_not_found', 'Registration not found');
           }
           return operation;

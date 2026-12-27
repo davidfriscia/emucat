@@ -20,6 +20,7 @@ import type { FastifyBaseLogger } from 'fastify';
 import type { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { z } from 'zod';
 import { ApiError } from '../errors.js';
+import { vmNotDeleting } from '../cleanup/vm-deletion-reservations.js';
 import { persistentFileDigest } from './persistent-media-file.js';
 
 const receiptLimit = 256;
@@ -144,7 +145,8 @@ export class PersistentMediaStore {
       if (!owners.length) throw notFound();
       if (key.kind === 'hard-disk') {
         const [rows] = await connection.execute<RowDataPacket[]>(
-          'SELECT storage_id FROM browser_vms WHERE storage_id = ? AND owner_user_id = ? FOR UPDATE',
+          `SELECT storage_id FROM browser_vms v WHERE storage_id = ? AND owner_user_id = ?
+             AND ${vmNotDeleting('v')} FOR UPDATE`,
           [key.id, owner],
         );
         if (!rows.length) throw notFound();

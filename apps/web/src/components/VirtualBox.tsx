@@ -233,6 +233,13 @@ export function VirtualBoxRegistrationDialog({
                 not available for VirtualBox machines.
               </p>
               <FormError error={error} />
+              {busy && (
+                <AgentActivity
+                  operation="Register VirtualBox VM"
+                  agent={registering.agentName}
+                  phase="dispatching"
+                />
+              )}
             </div>
             <div className="modal-footer">
               <button
@@ -433,3 +440,4 @@ export function VirtualBoxMachines({
     </section>
   );
 }
+import { AgentActivity } from './operations/AgentActivity';

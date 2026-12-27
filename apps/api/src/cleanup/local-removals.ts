@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import {
+  deletionCaptureIdsSchema,
   localRemovalRecovery,
   REMOVAL_INELIGIBLE_TEXT,
   type CreateLocalCopyRemovalRequest,
@@ -12,10 +13,12 @@ import {
   type ServerMessage,
 } from '@emucat/contracts';
 import type { FastifyBaseLogger } from 'fastify';
-import type { Pool, RowDataPacket } from 'mysql2/promise';
+import type { Pool, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { ApiError } from '../errors.js';
+import { withTransaction } from '../db/pool.js';
 import { filesystemOnly } from '../virtualbox/policy.js';
 import { guardMigration } from '../workspaces/version-migration.js';
+import { vmNotDeleting } from './vm-deletion-reservations.js';
 
 /** What the coordinator needs from the hub, which owns the sockets. */
 export interface CleanupLink {
@@ -35,6 +38,9 @@ interface RemovalRow extends RowDataPacket {
   discard_local_changes: number;
   state: LocalRemovalState;
   accepted_at: Date | null;
+  deletion_task_id: string | null;
+  media_only: number;
+  capture_ids: unknown;
   cleanup_pending: number;
   local_directory: string | null;
   error_code: string | null;
@@ -44,12 +50,25 @@ interface RemovalRow extends RowDataPacket {
   updated_at: Date;
 }
 
+interface DeletionCopyRow extends RowDataPacket {
+  id: string;
+  expected_version_id: string | null;
+  media_only: number;
+  capture_ids: unknown;
+  reservation_id: string;
+  emulator_type: LocalCopyRemoval['emulatorType'];
+  vm_name: string;
+  requested_by_user_id: string | null;
+}
+
 const REMOVAL_QUERY = `
   SELECT op.id, op.agent_id, a.name AS agent_name, u.display_name AS requested_by_display_name,
          op.emulator_type, op.vm_name, op.expected_version_id, op.discard_local_changes, op.state,
-         op.accepted_at, op.cleanup_pending, op.local_directory, op.error_code, op.error_message,
+         op.accepted_at, op.deletion_task_id, op.media_only, task.capture_ids,
+         op.cleanup_pending, op.local_directory, op.error_code, op.error_message,
          op.finished_at, op.created_at, op.updated_at
   FROM local_copy_removals AS op
+  LEFT JOIN vm_deletion_local_tasks AS task ON task.id = op.deletion_task_id
   JOIN agents AS a ON a.id = op.agent_id
   LEFT JOIN users AS u ON u.id = op.requested_by_user_id`;
 
@@ -82,13 +101,23 @@ function toRemoval(row: RemovalRow, online: boolean): LocalCopyRemoval {
   };
 }
 
+function parseCaptureIds(value: unknown): string[] {
+  return value === null
+    ? []
+    : deletionCaptureIdsSchema.parse(typeof value === 'string' ? JSON.parse(value) : value);
+}
+
 function commandFor(row: RemovalRow): LocalCopyRemovePayload {
+  const captureIds = parseCaptureIds(row.capture_ids);
   return {
     operationId: row.id,
     emulatorType: filesystemOnly(row.emulator_type, 'Removing a local copy'),
     vmName: row.vm_name,
     expectedVersionId: row.expected_version_id,
     discardLocalChanges: row.discard_local_changes !== 0,
+    ...(row.deletion_task_id ? { requireProvenLineage: true as const } : {}),
+    ...(row.media_only ? { mediaOnly: true as const } : {}),
+    ...(captureIds.length ? { captureIds } : {}),
   };
 }
 
@@ -142,11 +171,60 @@ export const AGENT_DISK_WORK = `
  * directory can never turn an old request into a new deletion.
  */
 export class LocalCopyRemovalCoordinator {
+  private queueTimer: NodeJS.Timeout | null = null;
+  private queueSweep: Promise<void> | null = null;
+  private queueCursor: string | null = null;
+
   constructor(
     private readonly pool: Pool,
     private readonly link: CleanupLink,
     private readonly log: FastifyBaseLogger,
   ) {}
+
+  start(): void {
+    if (this.queueTimer) return;
+    this.queueTimer = setInterval(() => void this.sweepDeletionCopies(), 15_000);
+    this.queueTimer.unref();
+  }
+
+  async close(): Promise<void> {
+    if (this.queueTimer) clearInterval(this.queueTimer);
+    this.queueTimer = null;
+    await this.queueSweep;
+  }
+
+  /** Find queued work for connections that were busy at their last sync. */
+  async sweepDeletionCopies(): Promise<void> {
+    if (this.queueSweep) return this.queueSweep;
+    this.queueSweep = (async () => {
+      try {
+        const pageSize = 50;
+        const [rows] = await this.pool.execute<(RowDataPacket & { agent_id: string })[]>(
+          `SELECT DISTINCT t.agent_id
+           FROM vm_deletion_local_tasks t
+           JOIN vm_deletion_reservations d ON d.id = t.reservation_id
+           WHERE d.completed_at IS NULL AND t.removal_id IS NULL
+             AND (t.media_only OR t.expected_version_id IS NOT NULL) AND t.retired_at IS NULL
+             ${this.queueCursor ? 'AND t.agent_id > ?' : ''}
+           ORDER BY t.agent_id LIMIT ${pageSize}`,
+          this.queueCursor ? [this.queueCursor] : [],
+        );
+        this.queueCursor = rows.length === pageSize ? (rows.at(-1)?.agent_id ?? null) : null;
+        for (const { agent_id: agentId } of rows) {
+          try {
+            await this.dispatchDeletionCopy(agentId);
+          } catch (error) {
+            this.log.error({ err: error, agentId }, 'Cannot dispatch queued VM copy cleanup');
+          }
+        }
+      } catch (error) {
+        this.log.error({ err: error }, 'Cannot scan queued VM copy cleanup');
+      } finally {
+        this.queueSweep = null;
+      }
+    })();
+    return this.queueSweep;
+  }
 
   async create(input: CreateLocalCopyRemovalRequest, userId: string): Promise<LocalCopyRemoval> {
     const repeated = await this.byRequest(input.requestId);
@@ -307,7 +385,7 @@ export class LocalCopyRemovalCoordinator {
     emulatorType?: string | undefined;
     vmName?: string | undefined;
   }): Promise<LocalCopyRemoval[]> {
-    const conditions: string[] = [];
+    const conditions = [vmNotDeleting('op')];
     const values: string[] = [];
     if (filter.agentId) {
       conditions.push('op.agent_id = ?');
@@ -321,9 +399,8 @@ export class LocalCopyRemovalCoordinator {
       conditions.push('op.vm_name = ?');
       values.push(filter.vmName);
     }
-    const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
     const [rows] = await this.pool.execute<RemovalRow[]>(
-      `${REMOVAL_QUERY} ${where} ORDER BY op.created_at DESC, op.id LIMIT 100`,
+      `${REMOVAL_QUERY} WHERE ${conditions.join(' AND ')} ORDER BY op.created_at DESC, op.id LIMIT 100`,
       values,
     );
     return rows.map((row) => toRemoval(row, this.link.isOnline(row.agent_id)));
@@ -345,8 +422,9 @@ export class LocalCopyRemovalCoordinator {
       [agentId],
     );
     if (payload.capabilities.removeLocal !== true) {
-      // This agent cannot remove anything, so whatever is pending will never happen.
-      for (const row of active) await this.markFailed(row.id, 'agent_lost_operation');
+      for (const row of active) {
+        if (!row.deletion_task_id) await this.markFailed(row.id, 'agent_lost_operation');
+      }
       return;
     }
     const listed = new Set((payload.removals ?? []).map((entry) => entry.operationId));
@@ -360,6 +438,7 @@ export class LocalCopyRemovalCoordinator {
     }
     for (const row of active) {
       if (listed.has(row.id)) continue;
+      if (row.deletion_task_id && payload.capabilities.removeProvenLocal !== true) continue;
       if (row.accepted_at === null) {
         this.link.send(agentId, { type: 'server.local_copy_remove', payload: commandFor(row) });
       } else {
@@ -367,6 +446,121 @@ export class LocalCopyRemovalCoordinator {
         await this.markFailed(row.id, 'agent_lost_operation');
       }
     }
+    if (payload.capabilities.removeProvenLocal === true) await this.dispatchDeletionCopy(agentId);
+  }
+
+  /** A queued deletion copy does not occupy the Agent slot while offline or on an older Agent. */
+  async dispatchDeletionCopy(agentId: string): Promise<void> {
+    const capabilities = this.link.restoreCapabilities(agentId);
+    if (
+      !this.link.isOnline(agentId) ||
+      !capabilities?.removeLocal ||
+      !capabilities.removeProvenLocal
+    )
+      return;
+    const command = await withTransaction(
+      this.pool,
+      async (db): Promise<LocalCopyRemovePayload | null> => {
+        const [agents] = await db.execute<RowDataPacket[]>(
+          'SELECT paired_at, revoked_at FROM agents WHERE id = ? FOR UPDATE',
+          [agentId],
+        );
+        if (!agents[0]?.paired_at || agents[0].revoked_at) return null;
+        const [diskWork] = await db.execute<RowDataPacket[]>(`SELECT ${AGENT_DISK_WORK} AS work`, [
+          agentId,
+          agentId,
+          agentId,
+          agentId,
+          agentId,
+        ]);
+        if (Number(diskWork[0]?.work) > 0) return null;
+        const [tasks] = await db.execute<DeletionCopyRow[]>(
+          `SELECT t.id, t.expected_version_id, t.media_only, t.capture_ids, d.id AS reservation_id, d.emulator_type, d.vm_name,
+                  d.requested_by_user_id
+           FROM vm_deletion_local_tasks t
+           JOIN vm_deletion_reservations d ON d.id = t.reservation_id
+           LEFT JOIN agent_vm_state s ON s.agent_id = t.agent_id AND s.emulator_type = d.emulator_type
+             AND s.vm_name = d.vm_name
+           WHERE t.agent_id = ? AND t.removal_id IS NULL AND t.retired_at IS NULL
+             AND ((t.media_only AND (s.agent_id IS NULL OR s.execution_state = 'absent'))
+               OR (NOT t.media_only AND s.execution_state = 'idle'
+                   AND s.local_source_version_id = t.expected_version_id))
+             AND d.completed_at IS NULL
+             AND NOT EXISTS (SELECT 1 FROM vm_sessions x
+               WHERE x.agent_id = t.agent_id AND x.emulator_type = d.emulator_type AND x.vm_name = d.vm_name
+                 AND x.active_marker = 1)
+           ORDER BY d.created_at, t.id LIMIT 1 FOR UPDATE`,
+          [agentId],
+        );
+        const task = tasks[0];
+        if (!task) return null;
+        const vmName = task.vm_name;
+        const emulatorType = filesystemOnly(task.emulator_type, 'Removing a local copy');
+        const expectedVersionId = task.expected_version_id;
+        const captureIds = parseCaptureIds(task.capture_ids);
+        const operationId = randomUUID();
+        await db.execute(
+          `INSERT INTO local_copy_removals (id, agent_id, requested_by_user_id, request_id, emulator_type,
+               vm_name, expected_version_id, discard_local_changes, deletion_task_id, media_only)
+           VALUES (?, ?, ?, ?, ?, ?, ?, TRUE, ?, ?)`,
+          [
+            operationId,
+            agentId,
+            task.requested_by_user_id,
+            operationId,
+            emulatorType,
+            vmName,
+            expectedVersionId,
+            task.id,
+            Boolean(task.media_only),
+          ],
+        );
+        await db.execute('UPDATE vm_deletion_local_tasks SET removal_id = ? WHERE id = ?', [
+          operationId,
+          task.id,
+        ]);
+        await db.execute(
+          "UPDATE vm_deletion_reservations SET state = 'pending_agent_cleanup' WHERE id = ? AND state = 'reserved'",
+          [task.reservation_id],
+        );
+        return {
+          operationId,
+          vmName,
+          emulatorType,
+          expectedVersionId,
+          discardLocalChanges: true,
+          requireProvenLineage: true,
+          ...(task.media_only ? { mediaOnly: true } : {}),
+          ...(captureIds.length ? { captureIds } : {}),
+        };
+      },
+    );
+    const current = this.link.restoreCapabilities(agentId);
+    if (command && current?.removeLocal && current.removeProvenLocal) {
+      this.link.send(agentId, { type: 'server.local_copy_remove', payload: command });
+    }
+  }
+
+  /** Retry only a refusal the Agent emitted before moving a directory. A lost receipt is not retryable. */
+  async retryDeletionCopy(reservationId: string, agentId: string): Promise<void> {
+    const [result] = await this.pool.execute<ResultSetHeader>(
+      `UPDATE vm_deletion_local_tasks t
+       JOIN local_copy_removals op ON op.id = t.removal_id AND op.deletion_task_id = t.id
+       JOIN vm_deletion_reservations d ON d.id = t.reservation_id
+       SET t.removal_id = NULL
+       WHERE t.reservation_id = ? AND t.agent_id = ? AND t.retired_at IS NULL
+         AND d.completed_at IS NULL AND op.state = 'failed'
+         AND op.error_code IN ('agent_busy', 'operation_in_progress', 'vm_running', 'media_cleanup_pending')`,
+      [reservationId, agentId],
+    );
+    if (!result.affectedRows) {
+      throw new ApiError(
+        409,
+        'vm_deletion_retry_unavailable',
+        'The Agent has not confirmed a retryable refusal.',
+      );
+    }
+    await this.dispatchDeletionCopy(agentId);
   }
 
   async result(agentId: string, payload: LocalCopyRemoveResultPayload): Promise<void> {
@@ -412,6 +606,7 @@ export class LocalCopyRemovalCoordinator {
         ],
       );
       this.ack(agentId, operationId, 'closed');
+      await this.dispatchDeletionCopy(agentId);
       return;
     }
 
@@ -425,12 +620,14 @@ export class LocalCopyRemovalCoordinator {
         [operationId, agentId],
       );
       if (locked[0]?.state === 'requested') {
-        await connection.execute(
-          `DELETE FROM agent_vm_state
+        if (!row.media_only) {
+          await connection.execute(
+            `DELETE FROM agent_vm_state
            WHERE agent_id = ? AND emulator_type = ? AND vm_name = ?
              AND local_source_version_id <=> ?`,
-          [agentId, row.emulator_type, row.vm_name, row.expected_version_id],
-        );
+            [agentId, row.emulator_type, row.vm_name, row.expected_version_id],
+          );
+        }
         await connection.execute(
           `UPDATE local_copy_removals
            SET state = 'succeeded', cleanup_pending = ?, local_directory = ?, error_code = NULL,
@@ -450,6 +647,7 @@ export class LocalCopyRemovalCoordinator {
     }
     this.log.info({ agentId, operationId, vmName: row.vm_name }, 'Local copy removed');
     this.ack(agentId, operationId, 'closed');
+    await this.dispatchDeletionCopy(agentId);
   }
 
   /** Revocation ends what was pending, and says nothing about what is on that agent's disk. */

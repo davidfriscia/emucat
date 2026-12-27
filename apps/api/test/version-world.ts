@@ -60,7 +60,10 @@ export interface Capabilities {
   replaceLocal?: boolean;
   /** Whether the agent says it removes a persistent copy, and deletes archives (decision 0041). */
   removeLocal?: boolean;
+  removeProvenLocal?: boolean;
+  removeProvenWorkspace?: boolean;
   deleteArchives?: boolean;
+  deleteVirtualBoxArchives?: boolean;
   /** The removals the agent lists as journaled. */
   removals?: { operationId: string; phase: string }[];
 }
@@ -140,9 +143,18 @@ export async function resync(w: World, capabilities: Capabilities = {}): Promise
         ...(capabilities.removeLocal === undefined
           ? {}
           : { removeLocal: capabilities.removeLocal }),
+        ...(capabilities.removeProvenLocal === undefined
+          ? {}
+          : { removeProvenLocal: capabilities.removeProvenLocal }),
+        ...(capabilities.removeProvenWorkspace === undefined
+          ? {}
+          : { removeProvenWorkspace: capabilities.removeProvenWorkspace }),
         ...(capabilities.deleteArchives === undefined
           ? {}
           : { deleteArchives: capabilities.deleteArchives }),
+        ...(capabilities.deleteVirtualBoxArchives === undefined
+          ? {}
+          : { deleteVirtualBoxArchives: capabilities.deleteVirtualBoxArchives }),
       },
       localCopies: [],
       ...(capabilities.workspaces === null ? {} : { workspaces: capabilities.workspaces ?? [] }),

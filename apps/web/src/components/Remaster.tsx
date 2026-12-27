@@ -216,7 +216,8 @@ function DialogButtons({
   onClose: () => void;
 }) {
   return (
-    <div className="d-flex flex-wrap gap-2">
+    <div className="d-flex flex-wrap align-items-center gap-2">
+      {busy && <AgentActivity operation={action} phase="dispatching" />}
       <button type="submit" className="btn btn-danger" disabled={busy || disabled}>
         {busy ? 'Working…' : action}
       </button>
@@ -455,7 +456,7 @@ export function RemasterProgress({
   }
   const terminal = data?.state === 'completed' || data?.state === 'failed';
   if (terminal !== finished) setFinished(terminal);
-  if (!data) return null;
+  if (!data) return <AgentActivity operation="Remaster" phase="dispatching" />;
 
   const failed = data.state === 'failed';
   const done = data.state === 'completed';
@@ -484,15 +485,19 @@ export function RemasterProgress({
   return (
     <div
       className={`alert ${failed ? 'alert-danger' : done ? 'alert-success' : 'alert-info'} small`}
-      role="status"
-      aria-live="polite"
     >
-      <strong>
-        {data.kind === 'snapshot' ? 'Promotion to master' : 'Remaster from a local copy'}
-        {data.agentName ? ` (${data.agentName})` : ''}
-      </strong>
-      : {REMASTER_PHASE_LABELS[data.phase]}
-      {percent !== null ? ` (${percent}%)` : null}
+      <AgentActivity
+        operation={
+          retrying
+            ? 'Retry archive cleanup'
+            : data.kind === 'snapshot'
+              ? 'Promotion to master'
+              : 'Remaster from a local copy'
+        }
+        agent={data.agentName ?? undefined}
+        phase={retrying ? 'dispatching' : failed ? 'failed' : done ? 'completed' : 'working'}
+        detail={`${REMASTER_PHASE_LABELS[data.phase]}${percent !== null ? ` (${percent}%)` : ''}`}
+      />
       {!failed ? (
         <ol className="list-inline mb-1 mt-1" aria-label="Steps">
           {phases.map((phase, index) => (
@@ -656,3 +661,4 @@ export function VersionDetailsFields({
     </>
   );
 }
+import { AgentActivity } from './operations/AgentActivity';

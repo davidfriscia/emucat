@@ -408,7 +408,7 @@ function BrowserVmContent({ vm, reload }: { vm: BrowserVmDetail; reload: () => v
   const navigate = useNavigate();
   const { hardwareConfigurationEnabled } = useAuth();
   const [edit, setEdit] = useState(false);
-  const [deleting, setDeleting] = useState(false);
+  const [deleting, setDeleting] = useState<string | null>(null);
   const deletionButton = useRef<HTMLButtonElement>(null);
   const [displayName, setDisplayName] = useState(vm.displayName ?? '');
   const [description, setDescription] = useState(vm.description ?? '');
@@ -624,30 +624,33 @@ function BrowserVmContent({ vm, reload }: { vm: BrowserVmDetail; reload: () => v
               >
                 Edit metadata
               </button>
-              <button
-                ref={deletionButton}
-                type="button"
-                className="btn btn-outline-danger"
-                onClick={() => setDeleting(true)}
-              >
-                Delete browser VM
-              </button>
             </div>
           )}
         </section>
       )}
+      <div className="mb-3">
+        <button
+          ref={deletionButton}
+          type="button"
+          className="btn btn-outline-danger"
+          onClick={() => setDeleting(crypto.randomUUID())}
+        >
+          Delete browser VM
+        </button>
+      </div>
       {deleting && (
         <ConfirmDestructive
           title="Delete browser VM"
-          explanation="This permanently removes this VM and its screenshots. Shared hardware, firmware and software remain available."
+          explanation="This permanently removes the VM, its Gallery and its server disk and NVRAM. Shared hardware, firmware, software and personal floppies remain available. Saved OPFS copies on other browsers and devices cannot be erased from here."
           action="Delete browser VM"
+          showActivity
           onClose={() => {
-            setDeleting(false);
+            setDeleting(null);
             deletionButton.current?.focus();
           }}
           onConfirm={async () => {
-            await removeBrowserVm(vm);
-            void navigate('/');
+            const result = await removeBrowserVm(vm, deleting);
+            void navigate(`/browser-vms/deletions/${result.id}`, { replace: true });
           }}
         />
       )}

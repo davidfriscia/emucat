@@ -24,6 +24,7 @@ import { removalIneligible } from '../cleanup/local-removals.js';
 import { lockUsableVersion, NOT_DELETED } from '../cleanup/version-deletions.js';
 import { guardMigration } from '../workspaces/version-migration.js';
 import { ApiError } from '../errors.js';
+import { vmNotDeleting } from '../cleanup/vm-deletion-reservations.js';
 import { managedPackage } from '../managed-86box.js';
 import { filesystemOnly } from '../virtualbox/policy.js';
 
@@ -685,7 +686,7 @@ export class RestoreCoordinator {
     emulatorType?: string | undefined;
     vmName?: string | undefined;
   }): Promise<RestoreOperation[]> {
-    const conditions: string[] = [];
+    const conditions = [vmNotDeleting('op')];
     const values: string[] = [];
     if (filter.agentId) {
       conditions.push('op.agent_id = ?');
@@ -699,9 +700,8 @@ export class RestoreCoordinator {
       conditions.push('op.vm_name = ?');
       values.push(filter.vmName);
     }
-    const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
     const [rows] = await this.pool.execute<OperationRow[]>(
-      `${OPERATION_QUERY} ${where} ORDER BY op.created_at DESC LIMIT 100`,
+      `${OPERATION_QUERY} WHERE ${conditions.join(' AND ')} ORDER BY op.created_at DESC LIMIT 100`,
       values,
     );
     return rows.map((row) => toOperation(row, this.link.isOnline(row.agent_id)));

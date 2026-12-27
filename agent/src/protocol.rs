@@ -428,6 +428,8 @@ pub struct RegistrationSync {
     /// (decision 0046). An older server ignores it, and never sends those commands to an agent that does not say it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub virtualbox_management: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub virtualbox_owned_delete: bool,
     /// The imports and deletions this agent has journals for.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub virtualbox_operations: Vec<VirtualBoxOperationSyncEntry>,
@@ -677,6 +679,11 @@ pub struct RestoreCapabilities {
     /// This agent can remove a persistent copy (decision 0041).
     #[serde(default)]
     pub remove_local: bool,
+    /// Distributed cleanup requires record-bound directory and version identity.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remove_proven_local: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remove_proven_workspace: Option<bool>,
     /// This agent can delete a version's archive from a repository it is configured for (decision 0041).
     #[serde(default)]
     pub delete_archives: bool,
@@ -752,6 +759,12 @@ pub struct LocalCopyRemove {
     pub vm_name: VmName,
     pub expected_version_id: Option<Uuid>,
     pub discard_local_changes: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub require_proven_lineage: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub media_only: Option<bool>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub capture_ids: Vec<Uuid>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1078,12 +1091,16 @@ pub struct WorkspaceDiscard {
     pub workspace_id: Uuid,
     pub emulator_type: EmulatorType,
     pub vm_name: VmName,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_version_id: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkspaceDiscardResult {
     pub workspace_id: Uuid,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_version_id: Option<Uuid>,
     pub removed: bool,
     pub code: Option<String>,
     pub message: Option<String>,
@@ -1346,6 +1363,8 @@ pub struct VirtualBoxDelete {
     pub operation_id: Uuid,
     pub machine_uuid: Uuid,
     pub machine_name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub require_owned_storage: Option<bool>,
 }
 
 /// The server recorded the result: the journal can go.

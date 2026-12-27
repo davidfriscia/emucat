@@ -15,6 +15,7 @@ import { RegistrationsPage } from './pages/admin/RegistrationsPage';
 import { RepositoriesPage } from './pages/admin/RepositoriesPage';
 import { VmCopiesPage } from './pages/admin/vm/VmCopiesPage';
 import { VmGeneralPage, VmRunPage } from './pages/admin/vm/VmGeneralPage';
+import { VmDeletionPage } from './pages/admin/vm/VmDeletionPage';
 import { VmManageLayout } from './pages/admin/vm/VmManageLayout';
 import { VmNotesPage } from './pages/admin/vm/VmNotesPage';
 import { VmScreenshotsPage } from './pages/admin/vm/VmScreenshotsPage';
@@ -87,6 +88,10 @@ export function App() {
             <Route path="setup" element={<SetupPage />} />
             <Route element={<RequireSession />}>
               <Route
+                path="browser-vms/deletions/:deletionId"
+                element={<VmDeletionPage browser />}
+              />
+              <Route
                 path="browser-vms/new"
                 element={
                   <BrowserLibrary>
@@ -121,6 +126,7 @@ export function App() {
                   <Route path="agents" element={<AgentsPage />} />
                   <Route path="agents/:agentId" element={<AgentDetailPage />} />
                   <Route path="registrations" element={<RegistrationsPage />} />
+                  <Route path="vm-deletions/:deletionId" element={<VmDeletionPage />} />
                   <Route path="repositories" element={<RepositoriesPage />} />
                   <Route path="appearance" element={<AppearancePage />} />
                   <Route path="updates" element={<ApplicationUpdatesPage />} />

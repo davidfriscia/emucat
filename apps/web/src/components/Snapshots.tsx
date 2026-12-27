@@ -8,6 +8,7 @@ import { useCallback, useState } from 'react';
 import { createSnapshot, fetchRegistration } from '../api';
 import { usePolledData } from '../usePolledData';
 import { ConfirmDialog } from './Dialogs';
+import { AgentActivity } from './operations/AgentActivity';
 import { VersionDetailsFields } from './Remaster';
 
 const ACTIVE_POLL_MS = 1_500;
@@ -54,7 +55,7 @@ export function SnapshotProgress({
     setDone(true);
     onFinished();
   }
-  if (!data) return null;
+  if (!data) return <AgentActivity operation="Create snapshot" phase="dispatching" />;
   const percent =
     data.progress.doneBytes !== null && data.progress.totalBytes
       ? Math.round((100 * data.progress.doneBytes) / data.progress.totalBytes)
@@ -63,12 +64,27 @@ export function SnapshotProgress({
   return (
     <div
       className={`alert ${failed ? 'alert-danger' : data.state === 'succeeded' ? 'alert-success' : 'alert-info'} small`}
-      role="status"
-      aria-live="polite"
     >
-      <strong>{data.snapshotName ?? 'Snapshot'}</strong>:{' '}
-      {SNAPSHOT_STATE_TEXT[data.state] ?? data.state}
-      {percent !== null && !isRegistrationTerminal(data.state) ? ` (${percent}%)` : null}
+      <AgentActivity
+        operation={data.snapshotName ?? 'Create snapshot'}
+        agent={data.agentName ?? undefined}
+        phase={
+          data.state === 'cancelled'
+            ? 'cancelled'
+            : data.state === 'failed' || data.state === 'partial_success'
+              ? 'failed'
+              : data.state === 'succeeded'
+                ? 'completed'
+                : !data.agentOnline
+                  ? 'interrupted'
+                  : data.state === 'queued'
+                    ? 'waiting'
+                    : data.state === 'validating'
+                      ? 'preparing'
+                      : 'working'
+        }
+        detail={`${SNAPSHOT_STATE_TEXT[data.state] ?? data.state}${percent !== null && !isRegistrationTerminal(data.state) ? ` (${percent}%)` : ''}`}
+      />
       {data.error ? (
         <div className="mt-1">
           {data.error.message}

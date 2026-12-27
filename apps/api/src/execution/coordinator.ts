@@ -34,6 +34,7 @@ import type { FastifyBaseLogger } from 'fastify';
 import type { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { lockUsableVersion, NOT_DELETED } from '../cleanup/version-deletions.js';
 import { ApiError } from '../errors.js';
+import { vmNotDeleting } from '../cleanup/vm-deletion-reservations.js';
 import type { VirtualBoxCoordinator } from '../virtualbox/coordinator.js';
 import { filesystemOnly } from '../virtualbox/policy.js';
 
@@ -1240,7 +1241,7 @@ export class ExecutionCoordinator {
     vmName?: string | undefined;
     limit?: number | undefined;
   }): Promise<VmSession[]> {
-    const conditions: string[] = [];
+    const conditions = [vmNotDeleting('s')];
     const values: string[] = [];
     if (filter.agentId) {
       conditions.push('s.agent_id = ?');
@@ -1254,10 +1255,9 @@ export class ExecutionCoordinator {
       conditions.push('s.vm_name = ?');
       values.push(filter.vmName);
     }
-    const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
     const limit = Math.min(Math.max(filter.limit ?? 50, 1), 100);
     const [rows] = await this.pool.execute<SessionRow[]>(
-      `${SESSION_QUERY} ${where} ORDER BY s.created_at DESC LIMIT ${limit}`,
+      `${SESSION_QUERY} WHERE ${conditions.join(' AND ')} ORDER BY s.created_at DESC LIMIT ${limit}`,
       values,
     );
     return rows.map((row) => this.describeSession(row));

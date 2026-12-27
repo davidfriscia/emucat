@@ -17,6 +17,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { RowDataPacket } from 'mysql2/promise';
 import { withTransaction } from '../db/pool.js';
+import { vmNotDeleting } from '../cleanup/vm-deletion-reservations.js';
 import { getPublicVm, listPublicVms, publicMediaKey } from '../catalog/repository.js';
 import { publicBrowserHardware } from '../catalog/public-browser-hardware.js';
 import { ApiError } from '../errors.js';
@@ -78,22 +79,20 @@ export function registerPublicCatalogRoutes(
       const vm = vmPathParamsSchema.parse(request.params);
       const result = await withTransaction(pool, async (db) => {
         const [rows] = await db.execute<RowDataPacket[]>(
-          `SELECT vm_name FROM virtual_machines
+          `SELECT vm_name FROM virtual_machines vm
          WHERE emulator_type = ? AND vm_name = ? AND execution_model = 'native'
-           AND visibility = 'public' LOCK IN SHARE MODE`,
+             AND visibility = 'public' AND ${vmNotDeleting('vm')} LOCK IN SHARE MODE`,
           [vm.emulatorType, vm.vmName],
         );
         const row = rows[0];
         if (!row || !notes) return null;
         const [publication] = await db.execute<RowDataPacket[]>(
-          'SELECT note_etag FROM public_vm_notes WHERE emulator_type = ? AND vm_name = ?',
+          'SELECT 1 FROM public_vm_notes WHERE emulator_type = ? AND vm_name = ?',
           [vm.emulatorType, row.vm_name as string],
         );
         if (!publication[0]) return null;
         const note = await notes.read({ ...vm, vmName: row.vm_name as string });
-        return note.exists && note.etag === publication[0].note_etag
-          ? { markdown: note.markdown }
-          : null;
+        return note.exists ? { markdown: note.markdown } : null;
       });
       if (!result) throw new ApiError(404, 'notes_not_found', 'Public notes not found');
       return result;

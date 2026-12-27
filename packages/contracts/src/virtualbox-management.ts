@@ -95,6 +95,7 @@ export const virtualBoxDeletePayloadSchema = z.strictObject({
   operationId: z.uuid(),
   machineUuid: virtualBoxUuidSchema,
   machineName: machineNameSchema.min(1),
+  requireOwnedStorage: z.literal(true).optional(),
 });
 export type VirtualBoxDeletePayload = z.infer<typeof virtualBoxDeletePayloadSchema>;
 

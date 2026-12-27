@@ -13,10 +13,11 @@ import {
   type VmIdentity,
 } from '@emucat/contracts';
 import type { FastifyBaseLogger } from 'fastify';
-import type { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
+import type { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { ApiError } from '../errors.js';
 import type { CleanupLink } from './local-removals.js';
 import { guardMigration } from '../workspaces/version-migration.js';
+import { vmNotDeleting } from './vm-deletion-reservations.js';
 
 /** "Record has changed since last read": a locking read found a row newer than the read view. */
 const ER_CHECKREAD = 1020;
@@ -41,6 +42,12 @@ export async function lockUsableVersion(
         emulatorType: '86box',
         vmName: identities[0].vm_name as string,
       });
+    }
+    if (identities[0]) {
+      await connection.execute('CALL assert_vm_not_deleting(?, ?, TRUE)', [
+        identities[0].emulator_type,
+        identities[0].vm_name,
+      ]);
     }
     const [versions] = await connection.execute<RowDataPacket[]>(
       'SELECT emulator_type, vm_name, retired_at FROM vm_versions WHERE id = ? LOCK IN SHARE MODE',
@@ -80,7 +87,7 @@ export async function lockUsableVersion(
 
 /** `NOT EXISTS` clause leaving out versions that are deleted or being deleted. */
 export const NOT_DELETED = (alias: string) =>
-  `(${alias}.retired_at IS NULL AND NOT EXISTS
+  `(${alias}.retired_at IS NULL AND ${vmNotDeleting(alias)} AND NOT EXISTS
     (SELECT 1 FROM vm_version_deletions AS deletion WHERE deletion.version_id = ${alias}.id))`;
 
 interface DeletionRow extends RowDataPacket {
@@ -106,6 +113,7 @@ interface DeletionRow extends RowDataPacket {
   requested_by_display_name: string | null;
   requested_at: Date;
   completed_at: Date | null;
+  vm_deletion_id: string | null;
 }
 
 const DELETION_QUERY = `
@@ -113,7 +121,7 @@ const DELETION_QUERY = `
          d.repository_id, r.name AS repository_name, d.archive_key, d.archive_sha256,
          d.archive_size_bytes, version.created_at AS version_created_at, d.state, d.archive_outcome,
          d.attempt_id, d.agent_id, d.attempts, d.next_retry_at, d.error_code, d.error_message,
-         u.display_name AS requested_by_display_name, d.requested_at, d.completed_at
+         u.display_name AS requested_by_display_name,                            d.requested_at, d.completed_at, d.vm_deletion_id
   FROM vm_version_deletions AS d
   JOIN vm_versions AS version ON version.id = d.version_id
   JOIN repositories AS r ON r.id = d.repository_id
@@ -329,6 +337,10 @@ export class VersionDeletionCoordinator {
     try {
       await connection.beginTransaction();
       await guardMigration(connection, vm);
+      await connection.execute('CALL assert_vm_not_deleting(?, ?, TRUE)', [
+        vm.emulatorType,
+        vm.vmName,
+      ]);
       // First, and exclusively: every creator of a reference to this version takes it shared first.
       const [versions] = await connection.execute<RowDataPacket[]>(
         `SELECT version.id, version.kind, version.emulator_type, version.vm_name,
@@ -481,13 +493,23 @@ export class VersionDeletionCoordinator {
     }
   }
 
-  private async attempt(versionId: string): Promise<boolean> {
+  private async attempt(versionId: string, reconnectingAgentId?: string): Promise<boolean> {
     const [rows] = await this.pool.execute<DeletionRow[]>(
       `${DELETION_QUERY} WHERE d.version_id = ? AND d.state = 'deleting'`,
       [versionId],
     );
     const row = rows[0];
     if (!row) return false;
+    if (
+      row.vm_deletion_id &&
+      row.attempt_id &&
+      row.agent_id === reconnectingAgentId &&
+      row.next_retry_at &&
+      row.next_retry_at.getTime() > Date.now()
+    ) {
+      // A due sweep may have just sent this to the reconnecting Agent. Keep that exact receipt valid.
+      return false;
+    }
     const agentId = await this.deleterFor(row.repository_id, row.emulator_type);
     if (!agentId) {
       await this.pool.execute(
@@ -505,13 +527,14 @@ export class VersionDeletionCoordinator {
     }
     const attemptId = randomUUID();
     const attempts = Number(row.attempts) + 1;
-    await this.pool.execute(
+    const [claimed] = await this.pool.execute<ResultSetHeader>(
       `UPDATE vm_version_deletions
        SET attempt_id = ?, agent_id = ?, attempts = ?, dispatched_at = UTC_TIMESTAMP(3),
            next_retry_at = DATE_ADD(UTC_TIMESTAMP(3), INTERVAL ? MICROSECOND)
-       WHERE version_id = ? AND state = 'deleting'`,
-      [attemptId, agentId, attempts, this.delay(attempts) * 1000, versionId],
+       WHERE version_id = ? AND state = 'deleting' AND attempt_id <=> ?`,
+      [attemptId, agentId, attempts, this.delay(attempts) * 1000, versionId, row.attempt_id],
     );
+    if (claimed.affectedRows === 0) return false;
     // A VirtualBox OVA only goes to an agent that said it can delete one: deleterFor chose such an agent.
     const payload: ArchiveDeletePayload = {
       operationId: attemptId,
@@ -564,7 +587,7 @@ export class VersionDeletionCoordinator {
     for (const row of rows) {
       const last = row.agent_id as string | null;
       if (last && last !== agentId && this.link.isOnline(last)) continue;
-      await this.attempt(row.version_id as string);
+      await this.attempt(row.version_id as string, agentId);
     }
   }
 
@@ -575,6 +598,7 @@ export class VersionDeletionCoordinator {
       await connection.beginTransaction();
       const [rows] = await connection.execute<RowDataPacket[]>(
         `SELECT d.state, d.attempt_id, d.attempts, d.remaster_operation_id,
+                d.vm_deletion_id, d.agent_id AS sent_to,
                 ar.agent_id AS authorized
          FROM vm_version_deletions AS d
          LEFT JOIN agent_repositories AS ar ON ar.repository_id = d.repository_id AND ar.agent_id = ?
@@ -587,6 +611,14 @@ export class VersionDeletionCoordinator {
         if (!row || row.authorized === null) {
           this.log.warn({ agentId, versionId }, 'An archive deletion result nobody asked for');
         }
+        return;
+      }
+      if (row.vm_deletion_id && (row.sent_to !== agentId || row.attempt_id !== operationId)) {
+        await connection.commit();
+        this.log.warn(
+          { agentId, versionId, operationId },
+          'Archive result does not match the VM deletion attempt',
+        );
         return;
       }
       if (outcome === 'deleted' || outcome === 'absent') {

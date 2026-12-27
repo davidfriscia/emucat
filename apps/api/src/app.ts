@@ -7,6 +7,7 @@ import { AgentHub, NO_PRESENCE } from './agents/hub.js';
 import type { AgentAuthenticator } from './auth/agent-auth.js';
 import { registerErrorHandling } from './errors.js';
 import { LocalCopyRemovalCoordinator } from './cleanup/local-removals.js';
+import { VmDeletionCoordinator } from './cleanup/vm-deletion-coordinator.js';
 import { VersionDeletionCoordinator } from './cleanup/version-deletions.js';
 import { RemasterCoordinator } from './versions/remaster.js';
 import { ExecutionCoordinator } from './execution/coordinator.js';
@@ -106,6 +107,8 @@ export async function buildApp(dependencies: AppDependencies): Promise<FastifyIn
             isOnline: (agentId) => hub.isOnline(agentId),
             isVirtualBoxCapable: (agentId) => hub.isVirtualBoxCapable(agentId),
             isVirtualBoxManagementCapable: (agentId) => hub.isVirtualBoxManagementCapable(agentId),
+            isVirtualBoxOwnedDeleteCapable: (agentId) =>
+              hub.isVirtualBoxOwnedDeleteCapable(agentId),
             activeConnectionId: (agentId) => hub.activeConnectionId(agentId),
             latestDiscovery: (agentId) => hub.discovery.get(agentId),
             send: (agentId, message) => hub.sendToAgent(agentId, message),
@@ -163,6 +166,8 @@ export async function buildApp(dependencies: AppDependencies): Promise<FastifyIn
           browser.pool,
           {
             isOnline: (agentId) => hub.isOnline(agentId),
+            supportsProvenWorkspace: (agentId) =>
+              hub.restoreCapabilities(agentId)?.removeProvenWorkspace === true,
             send: (agentId, message) => hub.sendToAgent(agentId, message),
           },
           app.log,
@@ -182,6 +187,25 @@ export async function buildApp(dependencies: AppDependencies): Promise<FastifyIn
             hub.sendToAgent(agentId, message),
         };
         const removals = new LocalCopyRemovalCoordinator(browser.pool, cleanupLink, app.log);
+        removals.start();
+        app.addHook('onClose', () => removals.close());
+        if (browser.notes || browser.browserEmulationEnabled) {
+          const vmDeletions = new VmDeletionCoordinator(
+            browser.pool,
+            browser.storage,
+            browser.notes,
+            app.log,
+            {
+              intervalMs: browser.vmDeletionSweepMs,
+              browserEnabled: browser.browserEmulationEnabled,
+              browserMediaRoot:
+                browser.browserWorkbench?.mediaRoot ?? browser.browserLibraryMediaRoot,
+              virtualbox: virtualboxManagement,
+            },
+          );
+          vmDeletions.start();
+          app.addHook('onClose', () => vmDeletions.close());
+        }
         const deletions = new VersionDeletionCoordinator(
           browser.pool,
           cleanupLink,

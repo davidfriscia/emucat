@@ -196,20 +196,22 @@ export function RestoreCard({
   return (
     <article className="border rounded-2 p-3 mb-2" aria-label={`Restore on ${operation.agentName}`}>
       <AgentActivity
-        operation={restoreKind(operation)}
+        operation={busy ? 'Cancel restore' : restoreKind(operation)}
         agent={operation.agentName}
         phase={
-          operation.state === 'cancelled'
-            ? 'cancelled'
-            : operation.state === 'failed' || operation.state === 'partial_success'
-              ? 'failed'
-              : finished
-                ? 'completed'
-                : !operation.agentOnline
-                  ? 'interrupted'
-                  : operation.state === 'queued'
-                    ? 'waiting'
-                    : 'working'
+          busy
+            ? 'dispatching'
+            : operation.state === 'cancelled'
+              ? 'cancelled'
+              : operation.state === 'failed' || operation.state === 'partial_success'
+                ? 'failed'
+                : finished
+                  ? 'completed'
+                  : !operation.agentOnline
+                    ? 'interrupted'
+                    : operation.state === 'queued'
+                      ? 'waiting'
+                      : 'working'
         }
         detail={STATE_TEXT[operation.state]}
       />

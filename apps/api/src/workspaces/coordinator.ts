@@ -32,6 +32,7 @@ import { reserveMigration, type MigrationAction } from './version-migration.js';
 
 export interface WorkspaceLink {
   isOnline(agentId: string): boolean;
+  supportsProvenWorkspace(agentId: string): boolean;
   send(agentId: string, message: Pick<ServerMessage, 'type' | 'payload'>): boolean;
 }
 
@@ -92,6 +93,7 @@ interface WorkspaceRow extends RowDataPacket {
   state: WorkspaceState;
   base_version_id: string;
   source_version_id: string;
+  deletion_reservation_id: string | null;
   session_id: string | null;
   snapshot_operation_id: string | null;
   snapshot_version_id: string | null;
@@ -128,7 +130,7 @@ interface WorkspaceRow extends RowDataPacket {
 const WORKSPACE_QUERY = `
   SELECT w.id, w.agent_id, a.name AS agent_name, w.requested_by_user_id,
          u.display_name AS requested_by_display_name, w.request_id, w.emulator_type, w.vm_name,
-         w.purpose, w.state, w.base_version_id, w.source_version_id, w.session_id,
+         w.purpose, w.state, w.base_version_id, w.source_version_id, w.session_id, w.deletion_reservation_id,
          w.snapshot_operation_id, w.publish_attempts, w.next_retry_at,
          (w.next_retry_at IS NOT NULL AND w.next_retry_at <= UTC_TIMESTAMP(3)) AS due,
          w.abandoned_at, w.may_have_changes, w.launch_on_ready, w.volatile_emulator,
@@ -715,6 +717,8 @@ export class WorkspaceCoordinator {
    */
   async discard(workspaceId: string, confirmVmName: string | undefined): Promise<RemoteSession> {
     const before = await this.requireRow(workspaceId);
+    if (before.deletion_reservation_id)
+      throw new ApiError(409, 'vm_deleting', 'This workspace belongs to a VM being deleted.');
     if (before.state === 'discarded') return this.describe(before);
     const automatic = isAutomatic(before.purpose);
     const connection = await this.pool.getConnection();
@@ -828,12 +832,18 @@ export class WorkspaceCoordinator {
   }
 
   private sendDiscard(row: WorkspaceRow | RowDataPacket): boolean {
+    if (row.deletion_reservation_id && !this.link.supportsProvenWorkspace(row.agent_id as string)) {
+      return false;
+    }
     return this.link.send(row.agent_id as string, {
       type: 'server.workspace_discard',
       payload: {
         workspaceId: row.id as string,
         emulatorType: filesystemOnly(row.emulator_type as string),
         vmName: row.vm_name as string,
+        ...(row.deletion_reservation_id
+          ? { expectedVersionId: row.source_version_id as string }
+          : {}),
       },
     });
   }
@@ -1160,6 +1170,23 @@ export class WorkspaceCoordinator {
         this.log.error({ workspaceId: row.id, err: error }, 'Cannot advance a remote session');
       });
     }
+    const [strict] = await this.pool.execute<WorkspaceRow[]>(
+      `${WORKSPACE_QUERY} WHERE w.deletion_reservation_id IS NOT NULL AND w.state = 'discarding'
+       AND (w.next_retry_at IS NULL OR w.next_retry_at <= UTC_TIMESTAMP(3))
+       ${agentId ? 'AND w.agent_id = ?' : ''}
+       ORDER BY w.created_at LIMIT 50`,
+      agentId ? [agentId] : [],
+    );
+    for (const row of strict) await this.sendReservedDiscard(row);
+  }
+
+  private async sendReservedDiscard(row: WorkspaceRow): Promise<void> {
+    await this.pool.execute(
+      `UPDATE vm_workspaces SET next_retry_at = DATE_ADD(UTC_TIMESTAMP(3), INTERVAL ? MICROSECOND)
+       WHERE id = ? AND state = 'discarding' AND deletion_reservation_id = ?`,
+      [this.options.discardRetryMs * 1000, row.id, row.deletion_reservation_id],
+    );
+    if (this.link.isOnline(row.agent_id)) this.sendDiscard(row);
   }
 
   // What an agent reports.
@@ -1212,7 +1239,8 @@ export class WorkspaceCoordinator {
       const present = held.has(row.id);
       if (row.state === 'preparing') continue;
       if (row.state === 'discarding') {
-        if (present) this.sendDiscard(row);
+        if (row.deletion_reservation_id) await this.sendReservedDiscard(row);
+        else if (present) this.sendDiscard(row);
         else await this.finish(row.id, 'discarded', null, null);
         continue;
       }
@@ -1239,8 +1267,9 @@ export class WorkspaceCoordinator {
         `UPDATE vm_workspaces SET state = 'discarded', finished_at = UTC_TIMESTAMP(3),
            next_retry_at = NULL, error_code = NULL, error_message = NULL
          WHERE id = ? AND agent_id = ?
-           AND (state = 'discarding' OR (purpose = 'manual' AND state = 'ready'))`,
-        [payload.workspaceId, agentId],
+           AND (state = 'discarding' OR (purpose = 'manual' AND state = 'ready'))
+           AND (IF(deletion_reservation_id IS NULL, NULL, source_version_id) <=> ?)`,
+        [payload.workspaceId, agentId, payload.expectedVersionId ?? null],
       );
       return;
     }
@@ -1250,11 +1279,20 @@ export class WorkspaceCoordinator {
     // remote session asks again by itself, since nothing in it is wanted any more.
     await this.pool.execute(
       `UPDATE vm_workspaces
-       SET state = IF(purpose = 'manual', 'ready', state), error_code = ?, error_message = ?,
-           next_retry_at = IF(purpose = 'manual', NULL,
+       SET state = IF(purpose = 'manual' AND deletion_reservation_id IS NULL, 'ready', state),
+           error_code = ?, error_message = ?,
+           next_retry_at = IF(purpose = 'manual' AND deletion_reservation_id IS NULL, NULL,
              DATE_ADD(UTC_TIMESTAMP(3), INTERVAL ? MICROSECOND))
-       WHERE id = ? AND agent_id = ? AND state = 'discarding'`,
-      [code, message, this.options.discardRetryMs * 1000, payload.workspaceId, agentId],
+       WHERE id = ? AND agent_id = ? AND state = 'discarding'
+         AND (IF(deletion_reservation_id IS NULL, NULL, source_version_id) <=> ?)`,
+      [
+        code,
+        message,
+        this.options.discardRetryMs * 1000,
+        payload.workspaceId,
+        agentId,
+        payload.expectedVersionId ?? null,
+      ],
     );
   }
 

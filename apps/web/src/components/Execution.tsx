@@ -472,6 +472,7 @@ export function SessionCard({ session, onChange }: { session: VmSession; onChang
           title={`Abandon this session of ${session.vmName}`}
           explanation="This does not stop the emulator or remove any uncertain files. No working copy from this session will be published. EmuCat retains the lock until the Agent verifies exit."
           action="Abandon Session"
+          agent={session.agentName}
           onClose={() => setConfirming(null)}
           onConfirm={async () => {
             await abandonUnverifiedSession(session.id);
@@ -504,6 +505,7 @@ export function SessionCard({ session, onChange }: { session: VmSession; onChang
           title={`Dismiss this session of ${session.vmName}`}
           explanation="The agent cannot tell whether this emulator runs. Check that computer first: once dismissed, restores, removals and verifications of this VM are allowed again, even if it is still running."
           action="Dismiss"
+          agent={session.agentName}
           cancelLabel="Keep it running"
           onClose={() => setConfirming(null)}
           onConfirm={async () => {
@@ -534,10 +536,29 @@ function PathList({ label, list }: { label: string; list: VmVerification['missin
   );
 }
 
-export function VerificationResult({ verification }: { verification: VmVerification }) {
+export function VerificationResult({
+  verification,
+  online,
+}: {
+  verification: VmVerification;
+  online?: boolean;
+}) {
   const pending = verification.state === 'requested';
   return (
     <div className="mb-2" aria-label="Last verification">
+      <AgentActivity
+        operation="Verify local copy"
+        agent={verification.agentName}
+        phase={
+          pending
+            ? online === false
+              ? 'interrupted'
+              : 'waiting'
+            : verification.state === 'expired' || verification.error
+              ? 'failed'
+              : 'completed'
+        }
+      />
       <div className="d-flex flex-wrap gap-1 mb-1">
         <span className={`badge ${verifyBadge(pending ? null : verification.status)}`}>
           {pending
@@ -1018,6 +1039,7 @@ export function RemoteSessionCard({
             title={`Abandon this Dry Run of ${workspace.vmName}`}
             explanation="The tested changes can no longer be published. EmuCat keeps the session locked and retains its files until the Agent can verify that the emulator and its descendants have stopped."
             action="Abandon Dry Run"
+            agent={workspace.agentName}
             onClose={() => setConfirming(null)}
             onConfirm={async () => {
               await abandonUnverifiedDryRun(workspace.id);
@@ -1036,6 +1058,7 @@ export function RemoteSessionCard({
               : 'The agent cannot say whether the emulator still runs. Check that computer first: once resumed, the temporary copy is removed.'
           }
           action="Resume"
+          agent={workspace.agentName}
           onClose={() => setConfirming(null)}
           onConfirm={async () => {
             await resumeWorkspace(workspace.id, workspace.vmName);
@@ -1059,6 +1082,7 @@ export function RemoteSessionCard({
                 : 'The temporary copy is deleted. Check first that the emulator no longer runs on that computer.'
           }
           action={confirming === 'abandon' ? 'Abandon snapshot' : 'Discard'}
+          agent={workspace.agentName}
           onClose={() => setConfirming(null)}
           onConfirm={async () => {
             await discardWorkspace(workspace.id, workspace.vmName);
@@ -1772,7 +1796,7 @@ export function VmExecutionSection({
                 </div>
               ) : null}
               {chosen.lastVerification ? (
-                <VerificationResult verification={chosen.lastVerification} />
+                <VerificationResult verification={chosen.lastVerification} online={chosen.online} />
               ) : null}
             </section>
           </div>
@@ -2056,6 +2080,9 @@ export function VirtualBoxExecutionSection({ vm }: { vm: VmIdentity }) {
               Only Local: the machine runs in place, on the agent that registered it. Remote
               Volatile and Remote Snapshot are not available for VirtualBox machines.
             </p>
+            {busy ? (
+              <AgentActivity operation="Start VM" agent={source.agentName} phase="dispatching" />
+            ) : null}
             {active ? (
               <SessionCard session={active} onChange={refresh} />
             ) : (
@@ -2066,6 +2093,7 @@ export function VirtualBoxExecutionSection({ vm }: { vm: VmIdentity }) {
                   disabled={busy || !agent?.launch.eligible}
                   onClick={() => void start()}
                 >
+                  <Play size={ICON_SIZE} className="me-1" aria-hidden="true" />
                   Start
                 </button>
                 {agent && !agent.launch.eligible && agent.launch.reason ? (

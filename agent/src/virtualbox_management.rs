@@ -959,6 +959,19 @@ impl VirtualBoxManagement {
             }
         }
 
+        let expected_removed = if request.require_owned_storage == Some(true) {
+            match virtualbox::verify_owned_delete_storage(
+                &*runner,
+                machine,
+                settings.command_timeout,
+            ) {
+                Ok(paths) => paths,
+                Err(reason) => return Ending::failed("virtualbox_storage_unverified", reason),
+            }
+        } else {
+            Vec::new()
+        };
+
         let mut journal = journal;
         journal.phase = VirtualBoxOperationPhase::Irreversible;
         if let Err(error) = self.persist(journal) {
@@ -971,11 +984,15 @@ impl VirtualBoxManagement {
         let deleted = virtualbox::unregister_delete(&*runner, machine, settings.import_timeout);
         // Whatever VBoxManage said, VirtualBox's list decides.
         let after = virtualbox::inspect(&*runner, machine, settings.command_timeout);
+        let confirmed = |output: &virtualbox::CommandOutput| {
+            output.success && expected_removed.iter().all(|path|
+            matches!(std::fs::symlink_metadata(path), Err(error) if error.kind() == std::io::ErrorKind::NotFound))
+        };
         match (deleted, after) {
             (Ok(output), Inspection::Missing) => Ending {
                 outcome: VirtualBoxOperationOutcome::Succeeded,
                 code: None,
-                message: (!output.success).then(|| {
+                message: (!confirmed(&output)).then(|| {
                     with_token(
                         "VirtualBox no longer lists the machine, but reported a problem removing its files",
                         &output.stderr,
@@ -983,7 +1000,7 @@ impl VirtualBoxManagement {
                 }),
                 machine: None,
                 strays: Vec::new(),
-                files_removed: Some(output.success),
+                files_removed: Some(confirmed(&output)),
             },
             (Err(_), Inspection::Missing) => Ending {
                 outcome: VirtualBoxOperationOutcome::Succeeded,

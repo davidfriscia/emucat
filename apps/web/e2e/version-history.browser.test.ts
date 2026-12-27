@@ -151,7 +151,7 @@ afterAll(async () => {
 });
 
 describe('Version History, captured for comparison', () => {
-  it('opens Run & Verify, dispatches the selected snapshot once, and does not replay it on reload', async () => {
+  it('dispatches the exact snapshot once across reload and back/forward navigation', async () => {
     const eligible = { eligible: true, reason: null, problem: null };
     const key = `POST ${VM_PATH}/workspaces`;
     answer(`GET ${VM_PATH}/execution-options`, () => ({
@@ -231,6 +231,11 @@ describe('Version History, captured for comparison', () => {
       await page.waitForURL(`**${VM_PATH}/run#vm-execution-heading`);
       await page.getByText(/Remote Volatile session requested on/).waitFor();
       await page.reload();
+      await page.getByLabel('Version', { exact: true }).waitFor();
+      expect(await page.getByLabel('Version', { exact: true }).inputValue()).toBe(SNAP_D);
+      await page.goBack();
+      await card(page, SNAP_D).waitFor();
+      await page.goForward();
       await page.getByLabel('Version', { exact: true }).waitFor();
       expect(await page.getByLabel('Version', { exact: true }).inputValue()).toBe(SNAP_D);
       expect(

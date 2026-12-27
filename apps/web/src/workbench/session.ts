@@ -157,8 +157,9 @@ export function useWorkbenchSession(
 ) {
   const adapter = useRef<WorkbenchAdapter | null>(null);
   const hardwareRevision = 'hardwareRevision' in launch ? launch.hardwareRevision : undefined;
+  const needsLease = Boolean(hardwareRevision || launch.workbenchLease);
   const leaseDeadline = useRef(0);
-  const [hardwareLeaseReady, setHardwareLeaseReady] = useState(!hardwareRevision);
+  const [hardwareLeaseReady, setHardwareLeaseReady] = useState(!needsLease);
   const media = useRef<Inputs | null>(null);
   const [drives, setDrives] = useState<Drives>(() => [
     { mounted: library.reference, last: library.reference },
@@ -554,20 +555,20 @@ export function useWorkbenchSession(
   const { emulatorType, vmName } = vm;
   const leaseVmId = launch.storageIdentity?.vmId;
   useEffect(() => {
-    if (!hardwareRevision) return;
+    if (!needsLease) return;
     const identity = { emulatorType, vmName };
-    const revision = hardwareRevision;
+    const revision = hardwareRevision ?? null;
     const lifetime = new AbortController();
     function showLeaseFailure(error: unknown) {
       leaseDeadline.current = 0;
       setHardwareLeaseReady(false);
       setFault(
-        error instanceof Error ? error.message : 'The hardware lease could not be verified.',
+        error instanceof Error ? error.message : 'The Workbench lease could not be verified.',
       );
     }
     async function holdLease() {
       if (!leaseVmId || !navigator.locks)
-        throw new WorkbenchRefusal('This browser cannot safely acquire a hardware lease.');
+        throw new WorkbenchRefusal('This browser cannot safely acquire a Workbench lease.');
       const key = `emucat-workbench-lease-${leaseVmId}`;
       await navigator.locks.request(key, { ifAvailable: true }, async (lock) => {
         if (lifetime.signal.aborted) return;
@@ -588,7 +589,7 @@ export function useWorkbenchSession(
             'DELETE',
             AbortSignal.timeout(5000),
           ).catch((error: unknown) =>
-            console.warn('Workbench hardware lease will expire automatically.', error),
+            console.warn('Workbench lease will expire automatically.', error),
           );
         async function renew() {
           if (lifetime.signal.aborted || renewing) return;
@@ -649,12 +650,12 @@ export function useWorkbenchSession(
       lifetime.abort();
       leaseDeadline.current = 0;
     };
-  }, [emulatorType, vmName, hardwareRevision, leaseVmId]);
+  }, [emulatorType, vmName, hardwareRevision, leaseVmId, needsLease]);
 
   function asynchronous(work: (signal: AbortSignal) => Promise<void>, recover?: State) {
     const signal = scope.current?.signal;
     if (operation.current || !signal || signal.aborted) return;
-    if (hardwareRevision && Date.now() >= leaseDeadline.current) {
+    if (needsLease && Date.now() >= leaseDeadline.current) {
       setMessage('Wait for a live hardware lease or reload the Workbench before making changes.');
       return;
     }

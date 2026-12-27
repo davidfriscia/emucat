@@ -1295,6 +1295,39 @@ fn identity(emulator_type: EmulatorType, name: &str) -> VmIdentity {
     }
 }
 
+#[test]
+fn whole_vm_media_cleanup_preserves_other_vm_spool_entries() {
+    let world = World::new();
+    let gone = world.qemu_vm("Gone");
+    let kept = world.qemu_vm("Kept");
+    fs::write(gone.join("mine.ppm"), b"P6 old screenshot").unwrap();
+    fs::write(kept.join("theirs.ppm"), b"P6 different screenshot").unwrap();
+    let gone_vm = identity(EmulatorType::Qemu, "Gone");
+    let kept_vm = identity(EmulatorType::Qemu, "Kept");
+    let sync = world.sync();
+    assert_eq!(sync.detach_pending(&kept_vm, &kept).spooled, 1);
+    let neighbor = spool_files(&world);
+    assert_eq!(sync.detach_pending(&gone_vm, &gone).spooled, 1);
+    let owned = spool_files(&world)
+        .into_iter()
+        .find(|name| !neighbor.contains(name))
+        .unwrap();
+    let owned_path = emucat_agent::media_queue::spool_dir(&world.state_dir).join(owned);
+    fs::write(&owned_path, b"a replacement of a different size").unwrap();
+    assert!(
+        sync.purge_vm_queue(&gone_vm)
+            .unwrap_err()
+            .contains("changed identity")
+    );
+    assert!(owned_path.exists());
+    fs::remove_file(owned_path).unwrap();
+    sync.purge_vm_queue(&gone_vm).unwrap();
+    sync.purge_vm_queue(&gone_vm).unwrap();
+    assert_eq!(spool_files(&world), neighbor);
+    drop(sync);
+    assert_eq!(world.sync().detach_pending(&kept_vm, &kept).spooled, 0);
+}
+
 #[tokio::test]
 async fn pending_screenshots_are_spooled_and_uploaded_after_the_directory_is_gone() {
     let world = World::new();

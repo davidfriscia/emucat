@@ -2570,6 +2570,7 @@ async fn a_restored_working_copy_is_removed_only_when_discarded() {
             workspace_id: workspace,
             emulator_type: EmulatorType::Qemu,
             vm_name: harness.vm_name.clone(),
+            expected_version_id: None,
         },
     ));
     let discarded = next_message(&operations, |message| {
@@ -3205,6 +3206,9 @@ impl Harness {
             vm_name: self.vm_name.clone(),
             expected_version_id: expected,
             discard_local_changes,
+            require_proven_lineage: None,
+            media_only: None,
+            capture_ids: Vec::new(),
         }
     }
 
@@ -3397,6 +3401,78 @@ async fn a_modified_copy_is_removed_only_when_its_changes_may_be_discarded() {
     assert!(result.removed, "{result:?}");
     assert!(!harness.destination().exists());
     harness.assert_nothing_left_behind();
+}
+
+#[tokio::test]
+async fn distributed_cleanup_refuses_an_unrecorded_copy_even_when_discard_is_authorized() {
+    let harness = Harness::new();
+    let operations = harness.operations();
+    fs::create_dir(harness.destination()).unwrap();
+    fs::write(harness.destination().join("run.bat"), b"not a managed copy").unwrap();
+    let mut request = harness.remove_request(Some(harness.version), true);
+    request.require_proven_lineage = Some(true);
+    remove(&operations, &request);
+    let result = removal(&operations, request.operation_id).await;
+    assert!(!result.removed, "{result:?}");
+    assert_eq!(result.code.as_deref(), Some("local_copy_unverified"));
+    assert_eq!(
+        fs::read(harness.destination().join("run.bat")).unwrap(),
+        b"not a managed copy"
+    );
+    assert!(!harness.aside(request.operation_id).exists());
+}
+
+#[tokio::test]
+async fn distributed_cleanup_removes_a_proven_modified_copy_without_touching_its_archive() {
+    let harness = Harness::new();
+    let operations = harness.operations();
+    harness.restored(&operations).await;
+    fs::write(harness.destination().join("disk.qcow2"), b"changed").unwrap();
+    let mut request = harness.remove_request(Some(harness.version), true);
+    request.require_proven_lineage = Some(true);
+    remove(&operations, &request);
+    let result = removal(&operations, request.operation_id).await;
+    assert!(result.removed && !result.cleanup_pending, "{result:?}");
+    assert!(!harness.destination().exists());
+    assert!(harness.archive_present());
+}
+
+#[tokio::test]
+async fn distributed_cleanup_of_queued_media_never_touches_the_local_directory() {
+    let fixture = Harness::new();
+    let path = fixture.base.join("Win98");
+    fs::create_dir_all(&path).unwrap();
+    let marker = path.join("outside-queue.bin");
+    fs::write(&marker, b"keep").unwrap();
+    let agent = fixture.operations();
+    let mut request = fixture.remove_request(None, true);
+    request.require_proven_lineage = Some(true);
+    request.media_only = Some(true);
+    remove(&agent, &request);
+    let result = removal(&agent, request.operation_id).await;
+    assert!(result.removed, "{result:?}");
+    assert!(result.local_directory.is_none());
+    assert_eq!(fs::read(&marker).unwrap(), b"keep");
+    close_removal(&agent, request.operation_id);
+    drop(agent);
+    let restarted = fixture.operations();
+    let media = fixture.state.join("media");
+    fs::create_dir_all(&media).unwrap();
+    fs::write(
+        emucat_agent::media_queue::queue_path(&fixture.state),
+        b"replacement",
+    )
+    .unwrap();
+    remove(&restarted, &request);
+    assert!(
+        tokio::time::timeout(
+            std::time::Duration::from_millis(250),
+            removal(&restarted, request.operation_id)
+        )
+        .await
+        .is_err()
+    );
+    assert_eq!(fs::read(marker).unwrap(), b"keep");
 }
 
 #[tokio::test]

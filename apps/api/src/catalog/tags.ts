@@ -9,6 +9,7 @@ import {
 import { randomUUID } from 'node:crypto';
 import type { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { withTransaction } from '../db/pool.js';
+import { vmNotDeleting } from '../cleanup/vm-deletion-reservations.js';
 import { ApiError } from '../errors.js';
 
 /**
@@ -236,7 +237,8 @@ const vmNotFound = () => new ApiError(404, 'vm_not_found', 'Virtual machine not 
 /** The VM row lock that every change to a VM's media already takes, in the same order. */
 async function lockVm(connection: PoolConnection, vm: VmIdentity): Promise<void> {
   const [rows] = await connection.execute<RowDataPacket[]>(
-    "SELECT 1 FROM virtual_machines WHERE execution_model = 'native' AND emulator_type = ? AND vm_name = ? FOR UPDATE",
+    `SELECT 1 FROM virtual_machines vm WHERE execution_model = 'native' AND emulator_type = ? AND vm_name = ?
+       AND ${vmNotDeleting('vm')} FOR UPDATE`,
     [vm.emulatorType, vm.vmName],
   );
   if (rows.length === 0) throw vmNotFound();
@@ -249,7 +251,8 @@ function vmAssociation(vm: VmIdentity): Association {
 export async function getVmTags(pool: Pool, vm: VmIdentity): Promise<Tag[]> {
   return withTransaction(pool, async (connection) => {
     const [rows] = await connection.execute<RowDataPacket[]>(
-      "SELECT 1 FROM virtual_machines WHERE execution_model = 'native' AND emulator_type = ? AND vm_name = ?",
+      `SELECT 1 FROM virtual_machines vm WHERE execution_model = 'native' AND emulator_type = ? AND vm_name = ?
+         AND ${vmNotDeleting('vm')}`,
       [vm.emulatorType, vm.vmName],
     );
     if (rows.length === 0) throw vmNotFound();
@@ -275,7 +278,8 @@ async function requireMedia(
   mediaId: string,
 ): Promise<void> {
   const [rows] = await connection.execute<RowDataPacket[]>(
-    'SELECT 1 FROM vm_media WHERE id = ? AND emulator_type = ? AND vm_name = ?',
+    `SELECT 1 FROM vm_media media WHERE id = ? AND emulator_type = ? AND vm_name = ?
+       AND ${vmNotDeleting('media')}`,
     [mediaId, vm.emulatorType, vm.vmName],
   );
   if (rows.length === 0) throw new ApiError(404, 'media_not_found', 'Media not found');

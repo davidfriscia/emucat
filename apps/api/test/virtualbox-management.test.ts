@@ -66,19 +66,30 @@ async function barrier(agent: TestAgent): Promise<void> {
   await agent.next('server.heartbeat_ack');
 }
 
-async function sync(agent: TestAgent, management: boolean, virtualboxOperations: object[] = []) {
+async function sync(
+  agent: TestAgent,
+  management: boolean,
+  virtualboxOperations: object[] = [],
+  ownedDelete = false,
+) {
   agent.send(
     envelope('agent.registration_sync', {
       operations: [],
       virtualbox: true,
       ...(management ? { virtualboxManagement: true, virtualboxOperations } : {}),
+      ...(ownedDelete ? { virtualboxOwnedDelete: true } : {}),
     }),
   );
   await barrier(agent);
 }
 
-async function world(options: { management?: boolean } = {}): Promise<World> {
-  const context = await startBrowserApp({ pairingRateLimits: GENEROUS_RATE_LIMITS });
+async function world(
+  options: { management?: boolean; vmDeletionSweepMs?: number } = {},
+): Promise<World> {
+  const context = await startBrowserApp({
+    pairingRateLimits: GENEROUS_RATE_LIMITS,
+    ...(options.vmDeletionSweepMs ? { vmDeletionSweepMs: options.vmDeletionSweepMs } : {}),
+  });
   worlds.push(context);
   await context.app.listen({ host: '127.0.0.1', port: 0 });
   const admin = await signedInAdmin(context);
@@ -1034,6 +1045,41 @@ describe('linking the machine an import created', () => {
 });
 
 describe('deleting a machine from VirtualBox', () => {
+  it('queues whole-VM VirtualBox cleanup for a capable Agent and requires physical confirmation', async () => {
+    const w = await world({ vmDeletionSweepMs: 50 });
+    const master = await registered(w);
+    await observe(w, [observation()]);
+    const reserved = await w.admin.request({
+      method: 'POST',
+      url: `${VM_PATH}/deletion`,
+      payload: { requestId: randomUUID() },
+    });
+    expect(reserved.statusCode, reserved.body).toBe(202);
+    const { id } = reserved.json<{ id: string }>();
+    const statusPath = `/admin/vm-deletions/${id}`;
+    expect(reserved.json()).toMatchObject({ virtualBoxMachines: [{ state: 'queued' }] });
+    await expect(w.agent.next('server.virtualbox_delete', 300)).rejects.toThrow(/Timed out/);
+    await sync(w.agent, true, [], true);
+    const command = await w.agent.next('server.virtualbox_delete');
+    expect(command.payload).toMatchObject({ machineUuid: MACHINE, requireOwnedStorage: true });
+    w.agent.send(
+      envelope(
+        'agent.virtualbox_operation_result',
+        result(command.payload.operationId, {
+          kind: 'delete',
+          machine: null,
+          filesRemoved: false,
+        }),
+      ),
+    );
+    await w.agent.next('server.virtualbox_operation_ack');
+    expect((await w.admin.get(statusPath)).json()).toMatchObject({
+      virtualBoxMachines: [{ state: 'unconfirmed' }],
+    });
+    expect((await rows(w, 'SELECT id FROM vm_versions'))[0]?.id).toBe(master.versionId);
+    await expect(w.agent.next('server.archive_delete', 300)).rejects.toThrow(/Timed out/);
+  });
+
   it('deletes the linked machine by UUID once its name is typed, then unlinks it and keeps the VM', async () => {
     const w = await world();
     const master = await registered(w);

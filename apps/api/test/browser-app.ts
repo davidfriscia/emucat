@@ -58,6 +58,7 @@ export async function startBrowserApp(
     pool,
     storage: fileMediaStorage(storageRoot),
     notes: new NotesStorage(join(storageRoot, 'notes')),
+    vmDeletionSweepMs: 0,
     media: DEFAULT_MEDIA_POLICY,
     passwords: createPasswordHasher({ memoryCost: 1024, timeCost: 1, parallelism: 1 }),
     setupToken: createSetupToken(SETUP_TOKEN),

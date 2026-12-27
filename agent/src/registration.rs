@@ -238,6 +238,7 @@ impl AgentOperations {
             config.media.clone(),
         )?;
         captures.set_outbound(outbound.clone());
+        restores.set_capture_manager(captures.clone());
         let virtualbox = crate::virtualbox_registration::VirtualBoxRegistrations::load(
             crate::virtualbox_registration::VirtualBoxRegistrationsConfig {
                 settings: config.virtualbox.clone(),
@@ -400,6 +401,7 @@ impl AgentOperations {
             snapshots: true,
             virtualbox: self.monitor.is_some(),
             virtualbox_management: self.monitor.is_some() && self.management.available(),
+            virtualbox_owned_delete: self.monitor.is_some() && self.management.available(),
             virtualbox_operations: self.management.sync_entries(),
             clones: true,
             dry_run_clone: cfg!(all(windows, target_arch = "x86_64")).then_some(true),
@@ -593,11 +595,13 @@ impl AgentOperations {
                     .map(|reason| ("operation_in_progress", reason))
             });
         let workspace_id = discard.workspace_id;
+        let expected_version_id = discard.expected_version_id;
         if let Some((code, reason)) = refusal {
             tracing::warn!(%workspace_id, code, "Refused to discard a working copy");
             self.inner.send(Message::AgentWorkspaceDiscardResult(
                 WorkspaceDiscardResult {
                     workspace_id,
+                    expected_version_id,
                     removed: false,
                     code: Some(code.to_owned()),
                     message: Some(bounded(&format!("{reason}. The working copy was kept"))),
@@ -614,6 +618,7 @@ impl AgentOperations {
                 self.inner.send(Message::AgentWorkspaceDiscardResult(
                     WorkspaceDiscardResult {
                         workspace_id,
+                        expected_version_id,
                         removed: false,
                         code: Some("agent_busy".to_owned()),
                         message: Some("The agent is busy with another operation".to_owned()),
@@ -631,13 +636,20 @@ impl AgentOperations {
         let inner = Arc::clone(&self.inner);
         tokio::spawn(async move {
             let state_dir = inner.config.state_dir.clone();
-            let outcome = tokio::task::spawn_blocking(move || {
-                crate::workspaces::discard(
+            let outcome = tokio::task::spawn_blocking(move || match discard.expected_version_id {
+                Some(expected) => crate::workspaces::discard_owned(
                     &state_dir,
                     workspace_id,
                     discard.emulator_type,
                     &discard.vm_name,
-                )
+                    expected,
+                ),
+                None => crate::workspaces::discard(
+                    &state_dir,
+                    workspace_id,
+                    discard.emulator_type,
+                    &discard.vm_name,
+                ),
             })
             .await;
             let result = match outcome {
@@ -645,6 +657,7 @@ impl AgentOperations {
                     tracing::info!(%workspace_id, "Working copy discarded");
                     WorkspaceDiscardResult {
                         workspace_id,
+                        expected_version_id,
                         removed: true,
                         code: None,
                         message: None,
@@ -652,12 +665,14 @@ impl AgentOperations {
                 }
                 Ok(Err(error)) => WorkspaceDiscardResult {
                     workspace_id,
+                    expected_version_id,
                     removed: false,
                     code: Some(error.code.to_owned()),
                     message: Some(bounded(&error.message)),
                 },
                 Err(_) => WorkspaceDiscardResult {
                     workspace_id,
+                    expected_version_id,
                     removed: false,
                     code: Some("internal_error".to_owned()),
                     message: None,
