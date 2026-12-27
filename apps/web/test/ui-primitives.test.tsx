@@ -188,10 +188,10 @@ describe('navigation icons', () => {
   it('gives every VM section an icon, and leaves the Admin sidebar as it was', () => {
     const items = vmManageNavItems({ emulatorType: 'qemu', vmName: 'Win98' });
     expect(items.map((item) => item.label)).toEqual([
-      'General',
+      'Info',
+      'Run & Verify',
       'Version History',
       'Local copies and restore',
-      'Notes',
       'Screenshots',
     ]);
     expect(items.every((item) => item.icon !== undefined)).toBe(true);

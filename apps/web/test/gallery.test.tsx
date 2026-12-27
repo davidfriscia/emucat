@@ -346,7 +346,7 @@ describe('the cover notice on the administrator’s page', () => {
 
     // Visibility is the VM's, so it is changed under General, and the screenshots follow it.
     fireEvent.click(
-      within(screen.getByRole('navigation', { name: 'VM' })).getByRole('link', { name: 'General' }),
+      within(screen.getByRole('navigation', { name: 'VM' })).getByRole('link', { name: 'Info' }),
     );
     expect(
       await screen.findByText(/Making it public publishes all of its screenshots/, {

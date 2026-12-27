@@ -159,7 +159,7 @@ describe('catalog management', () => {
 });
 
 describe('VM editor', () => {
-  it('opens on General: the VM’s toolbar, then metadata, then Run and verify', async () => {
+  it('opens on Info: the VM’s toolbar, metadata and notes, without execution controls', async () => {
     mockApi({ ...signedInAsAdmin, [`GET ${VM_PATH}`]: adminVm() });
     renderAt(VM_PATH);
     await screen.findByRole('heading', { level: 1, name: 'Windows 98 SE' });
@@ -180,10 +180,10 @@ describe('VM editor', () => {
     expect(screen.queryByRole('link', { name: 'Manage media' })).toBeNull();
     const headings = screen.getAllByRole('heading', { level: 2 }).map((item) => item.textContent);
     // The permanent Details panel is gone: its facts are in VM information.
-    expect(headings.slice(0, 2)).toEqual(['Metadata', 'Run and verify']);
+    expect(headings.slice(0, 2)).toEqual(['Metadata', 'Notes']);
     expect(screen.queryByRole('heading', { name: 'Details' })).toBeNull();
     expect(screen.queryByRole('heading', { name: 'Version history' })).toBeNull();
-    expect(screen.queryByRole('heading', { name: 'Notes' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Run and verify' })).toBeNull();
   });
 
   it('gives every fact of the former Details panel in VM information', async () => {

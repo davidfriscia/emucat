@@ -832,7 +832,7 @@ describe('polling the page of a VirtualBox VM', () => {
         ]),
       ),
     });
-    renderAt(VM_PATH);
+    renderAt(`${VM_PATH}/run`);
     await screen.findByText('Earlier sessions');
     await waitFor(() => {
       for (const id of sessions) {
@@ -861,7 +861,7 @@ describe('polling the page of a VirtualBox VM', () => {
  * The traffic of the whole page, measured: every request the page makes, by endpoint, over simulated time. The
  * scenario is the one that made about 600 requests in 224 seconds, 444 of them for the screenshots of three ended
  * sessions: a running session, three ended ones, the machine panel and the version history. The page is now the VM's
- * General section, which holds the run panel; the other sections read their own data only when they are opened.
+ * Run & Verify section; the other sections read their own data only when they are opened.
  */
 describe('the requests the page of a VirtualBox VM makes', () => {
   const ENDED = [
@@ -957,7 +957,7 @@ describe('the requests the page of a VirtualBox VM makes', () => {
 
   /** Renders the page and lets every first request, and what it leads to, finish. */
   async function open() {
-    renderAt(VM_PATH);
+    renderAt(`${VM_PATH}/run`);
     for (let step = 0; step < 20; step++) await elapse(0);
   }
 
@@ -1165,7 +1165,7 @@ describe('a screenshot of a VirtualBox session', () => {
         updatedAt: WHEN,
       }),
     });
-    renderAt(VM_PATH);
+    renderAt(`${VM_PATH}/run`);
     const capture = within(
       await screen.findByRole('region', { name: 'VirtualBox screenshot capture' }),
     );
