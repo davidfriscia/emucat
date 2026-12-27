@@ -1,7 +1,7 @@
 import { useCaptureGalleryRefresh } from '../../../components/CaptureScreenshot';
 import { vmTitle, type AdminVmDetail, type VmIdentity } from '@emucat/contracts';
 import { ArrowLeft } from 'lucide-react';
-import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useMemo, type ReactNode } from 'react';
 import { Link, matchPath, Outlet, useLocation, useNavigate } from 'react-router';
 import { ApiRequestError, fetchAdminVm } from '../../../api';
 import { EmulatorBadge, VisibilityBadge } from '../../../components/Catalog';
@@ -28,10 +28,8 @@ interface VmManageContextValue {
   setVm: (vm: AdminVmDetail) => void;
   /** Reads the VM again, for changes made elsewhere that alter it, such as its cover. */
   refreshVm: () => void;
-  /** What the version history last asked the run panel to choose. */
-  preselect: RunPreselection | null;
-  /** Chooses a version and mode in the run panel, under General, and goes there. */
-  requestRun: (choice: Omit<RunPreselection, 'token'>) => void;
+  /** Chooses the exact version and mode and opens Run & Verify. */
+  requestRun: (choice: Pick<RunPreselection, 'versionId' | 'mode'>) => void;
 }
 
 const VmManageContext = createContext<VmManageContextValue | null>(null);
@@ -83,7 +81,6 @@ function VmManage({ identity }: { identity: VmIdentity }) {
   }, [emulatorType, vmName, setData]);
   // A screenshot taken from the run panel changes the VM's image count, whichever section is open.
   useCaptureGalleryRefresh({ emulatorType, vmName }, refreshVm);
-  const [preselect, setPreselect] = useState<RunPreselection | null>(null);
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const items = useMemo(() => vmManageNavItems({ emulatorType, vmName }), [emulatorType, vmName]);
@@ -92,10 +89,12 @@ function VmManage({ identity }: { identity: VmIdentity }) {
   );
 
   const requestRun = useCallback(
-    (choice: Omit<RunPreselection, 'token'>) => {
-      // A new token each time, so that choosing the same version again still applies.
-      setPreselect((previous) => ({ ...choice, token: (previous?.token ?? 0) + 1 }));
-      void navigate(vmSectionRoute({ emulatorType, vmName }, 'general'));
+    (choice: Pick<RunPreselection, 'versionId' | 'mode'>) => {
+      const token = crypto.randomUUID();
+      const requestId = choice.mode === 'remote_volatile' ? token : undefined;
+      void navigate(`${vmSectionRoute({ emulatorType, vmName }, 'run')}#vm-execution-heading`, {
+        state: { run: { ...choice, token, requestId } },
+      });
     },
     [emulatorType, vmName, navigate],
   );
@@ -109,11 +108,10 @@ function VmManage({ identity }: { identity: VmIdentity }) {
             title: vmTitle(state.data),
             setVm: setData,
             refreshVm,
-            preselect,
             requestRun,
           }
         : null,
-    [state, emulatorType, vmName, setData, refreshVm, preselect, requestRun],
+    [state, emulatorType, vmName, setData, refreshVm, requestRun],
   );
 
   if (state.status === 'loading') return <LoadingState label="Loading the virtual machine" />;

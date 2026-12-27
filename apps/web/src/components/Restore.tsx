@@ -195,6 +195,24 @@ export function RestoreCard({
 
   return (
     <article className="border rounded-2 p-3 mb-2" aria-label={`Restore on ${operation.agentName}`}>
+      <AgentActivity
+        operation={restoreKind(operation)}
+        agent={operation.agentName}
+        phase={
+          operation.state === 'cancelled'
+            ? 'cancelled'
+            : operation.state === 'failed' || operation.state === 'partial_success'
+              ? 'failed'
+              : finished
+                ? 'completed'
+                : !operation.agentOnline
+                  ? 'interrupted'
+                  : operation.state === 'queued'
+                    ? 'waiting'
+                    : 'working'
+        }
+        detail={STATE_TEXT[operation.state]}
+      />
       <div className="d-flex flex-wrap align-items-center gap-2 mb-2">
         <span className={`badge ${stateBadge(operation.state)}`}>
           {STATE_TEXT[operation.state]}
@@ -591,6 +609,13 @@ export function RestoreDialog({
             </p>
           )}
           <FormError error={error} />
+          {busy && (
+            <AgentActivity
+              operation={replacing ? 'Sync local copy' : 'Restore'}
+              agent={chosen?.agentName}
+              phase="dispatching"
+            />
+          )}
           {versions.length > 1 ? (
             <div className="mb-3">
               <label htmlFor="restore-version" className="form-label">
@@ -1026,3 +1051,4 @@ export function AgentRestores({ agentId }: { agentId: string }) {
     </section>
   );
 }
+import { AgentActivity } from './operations/AgentActivity';

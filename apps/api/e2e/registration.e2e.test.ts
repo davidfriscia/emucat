@@ -2048,7 +2048,7 @@ describe.runIf(process.platform === 'win32')('registration with nothing simulate
                 .catch(() => chromium.launch({ channel: 'chrome', headless: !foreground }));
           try {
             const page = await browser.newPage();
-            await page.goto(`${url}${adminVmRoute({ emulatorType: '86box', vmName: name })}`);
+            await page.goto(`${url}${adminVmRoute({ emulatorType: '86box', vmName: name })}/run`);
             await page.getByLabel('Username').fill('admin');
             await page.getByLabel('Password').fill(ADMIN_PASSWORD);
             await page.getByRole('button', { name: 'Sign in' }).click();

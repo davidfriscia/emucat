@@ -1,3 +1,5 @@
+import { useNavigate } from 'react-router';
+import { vmSectionRoute } from '../navigation';
 import {
   buildVersionTree,
   type ExecutionMode,
@@ -17,6 +19,8 @@ import {
   ChevronDown,
   ChevronRight,
   CopyPlus,
+  FlaskConical,
+  GitCompareArrows,
   FolderOpen,
   GitBranch,
   HardDriveDownload,
@@ -496,7 +500,7 @@ function VersionItem({
               <ToolbarGroup label="Emulator compatibility">
                 {onCloneToVersion ? (
                   <IconButton
-                    icon={CopyPlus}
+                    icon={GitCompareArrows}
                     label={`Clone ${name} to an emulator version`}
                     tooltip="Clone to Emulator Version"
                     aria-haspopup="dialog"
@@ -507,7 +511,7 @@ function VersionItem({
                 ) : null}
                 {onDryRun ? (
                   <IconButton
-                    icon={Play}
+                    icon={FlaskConical}
                     label={`Dry Run ${name}`}
                     tooltip="Dry Run"
                     aria-haspopup="dialog"
@@ -1069,6 +1073,7 @@ function VersionHistory({
   const [viewing, setViewing] = useState<VersionNode | null>(null);
   const [startedRemaster, setStartedRemaster] = useState<string | null>(null);
   const runToken = useRef(0);
+  const navigate = useNavigate();
 
   // Only Milestone 7's manual working copies are managed here. Remote sessions belong to the run panel.
   const manual = (workspaces.data?.workspaces ?? []).filter((item) => item.purpose === 'manual');
@@ -1133,6 +1138,19 @@ function VersionHistory({
       return;
     }
     runToken.current += 1;
+    if (mode === 'remote_volatile') {
+      void navigate(`${vmSectionRoute(vm, 'run')}#vm-execution-heading`, {
+        state: {
+          run: {
+            versionId: node.id,
+            mode,
+            token: runToken.current,
+            requestId: crypto.randomUUID(),
+          },
+        },
+      });
+      return;
+    }
     setRunning({ versionId: node.id, mode, token: runToken.current });
   };
   const retryDelete = async (node: VersionNode) => {

@@ -85,25 +85,21 @@ export function Box86PackagePicker({
 function BoundPackage({ id }: { id: string }) {
   const { state } = useAsync(useCallback((signal) => fetchEmulatorPackage(id, signal), [id]));
   return (
-    <>
-      <p>Managed 86Box. This VM and all its snapshots use the same package.</p>
-      {state.status === 'success' && (
-        <p>
-          {state.data.emulatorVersion} · Windows {state.data.architecture} · {state.data.variant} ·{' '}
-          {state.data.repositoryName}
-        </p>
-      )}
+    <p className="small mb-3">
+      Emulator:{' '}
+      <Link to={`/admin/emulator-library/${id}`} title={id}>
+        {state.status === 'success'
+          ? `86Box ${state.data.emulatorVersion} — ${state.data.variant}`
+          : `86Box package ${id.slice(0, 12)}`}
+      </Link>
       {state.status === 'error' && (
-        <p role="alert">The bound package details could not be loaded.</p>
+        <span className="text-body-secondary"> (details unavailable)</span>
       )}
-      <p>
-        <Link to={`/admin/emulator-library/${id}`}>View bound package</Link>
-      </p>
-      <p>
-        The Agent checks its local copy at launch and downloads the exact package if it has not been
-        installed.
-      </p>
-    </>
+      {state.status === 'success' &&
+        (state.data.state !== 'ready' || state.data.verification !== 'verified') && (
+          <span className="text-body-secondary"> (not available for launch)</span>
+        )}
+    </p>
   );
 }
 
@@ -115,67 +111,66 @@ export function Box86Binding({ name }: { name: string }) {
   const [ack, acknowledge] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  if (state.status === 'success' && state.data.packageId) {
+    return <BoundPackage id={state.data.packageId} />;
+  }
   return (
-    <section className="card mb-4">
-      <div className="card-body">
-        <h2 className="h5">86Box execution</h2>
-        {state.status === 'loading' && <p>Loading emulator binding…</p>}
-        {state.status === 'error' && <p role="alert">Could not load the emulator binding.</p>}
-        {state.status === 'success' &&
-          (state.data.packageId ? (
-            <BoundPackage id={state.data.packageId} />
-          ) : (
-            <form
-              onSubmit={async (event) => {
-                event.preventDefault();
-                if (!ack || !selection || busy) return;
-                setBusy(true);
-                setError(undefined);
-                try {
-                  setData(await associateBox86Package(name, selection));
-                } catch (failure) {
-                  setError(
-                    failure instanceof Error ? failure.message : 'Package association failed.',
-                  );
-                } finally {
-                  setBusy(false);
-                }
+    <div className="mb-3 small">
+      {state.status === 'loading' && <p>Loading emulator binding…</p>}
+      {state.status === 'error' && <p role="alert">Could not load the emulator binding.</p>}
+      {state.status === 'success' && (
+        <details>
+          <summary>External 86Box (no managed package)</summary>
+          <form
+            onSubmit={async (event) => {
+              event.preventDefault();
+              if (!ack || !selection || busy) return;
+              setBusy(true);
+              setError(undefined);
+              try {
+                setData(await associateBox86Package(name, selection));
+              } catch (failure) {
+                setError(
+                  failure instanceof Error ? failure.message : 'Package association failed.',
+                );
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            <Box86PackagePicker
+              id="associate-box86-package"
+              value={selection}
+              onChange={(value) => {
+                select(value);
+                acknowledge(false);
               }}
-            >
-              <p>External 86Box (legacy). No package is associated.</p>
-              <Box86PackagePicker
-                id="associate-box86-package"
-                value={selection}
-                onChange={(value) => {
-                  select(value);
-                  acknowledge(false);
-                }}
-              />
-              <p className="mt-2">
-                Association is permanent and applies to the master and every snapshot. It does not
-                convert the VM configuration or alter disks or archives.
-              </p>
-              <label>
-                <input
-                  type="checkbox"
-                  checked={ack}
-                  onChange={(event) => acknowledge(event.target.checked)}
-                />{' '}
-                Confirm permanent association
-              </label>
-              <p>
-                <button
-                  className="btn btn-primary"
-                  type="submit"
-                  disabled={busy || !ack || !selection}
-                >
-                  Associate emulator package
-                </button>
-              </p>
-              {error && <p role="alert">{error}</p>}
-            </form>
-          ))}
-      </div>
-    </section>
+            />
+            <p className="mt-2">
+              Association is permanent and applies to the master and every snapshot. It does not
+              convert the VM configuration or alter disks or archives.
+            </p>
+            <label>
+              <input
+                type="checkbox"
+                checked={ack}
+                onChange={(event) => acknowledge(event.target.checked)}
+              />{' '}
+              Confirm permanent association
+            </label>
+            <p>
+              <button
+                className="btn btn-primary"
+                type="submit"
+                disabled={busy || !ack || !selection}
+              >
+                Associate emulator package
+              </button>
+            </p>
+            {error && <p role="alert">{error}</p>}
+          </form>
+        </details>
+      )}
+    </div>
   );
 }

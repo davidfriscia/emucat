@@ -156,7 +156,7 @@ it.each([true, false])(
       [`GET ${path}/workspaces`]: { workspaces: [] },
       'POST /admin/sessions': session({ emulatorType: '86box', state: 'requested' }),
     });
-    renderAt(path);
+    renderAt(`${path}/run`);
     const select = await screen.findByRole<HTMLSelectElement>('combobox', {
       name: 'Emulator execution',
     });
@@ -246,7 +246,7 @@ function remoteBase(sessions: RemoteSession[], routes: Record<string, unknown> =
 }
 
 async function section() {
-  renderAt(VM_PATH);
+  renderAt(`${VM_PATH}/run`);
   const heading = await screen.findByRole('heading', { name: 'Run and verify' });
   return within(heading.closest('section') as HTMLElement);
 }

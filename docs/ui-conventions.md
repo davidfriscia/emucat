@@ -8,6 +8,10 @@ as they are reworked. The components are in [`apps/web/src/components/ui/`](../a
 
 ## Icons
 
+Native VM actions use `Play` for Start, `CopyPlus` for Clone, `GitCompareArrows` for
+Clone to Emulator Version, and `FlaskConical` for Dry Run. Use the same accessible
+names and tooltip behaviour on both Master and Snapshot.
+
 - **Lucide** (`lucide-react`) is the only icon library. Import each icon by name
   (`import { Trash2 } from 'lucide-react'`), never the whole set, so that only used icons are bundled. Before choosing
   one, check it exists in the installed version (`node -e "import('lucide-react').then(L => console.log(!!L.Name))"`

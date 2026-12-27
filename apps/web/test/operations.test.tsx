@@ -398,7 +398,7 @@ describe('the state of operations, kept by the server', () => {
 
     // General shows the same, from the same list.
     fireEvent.click(
-      within(screen.getByRole('navigation', { name: 'VM' })).getByRole('link', { name: 'General' }),
+      within(screen.getByRole('navigation', { name: 'VM' })).getByRole('link', { name: 'Info' }),
     );
     const onGeneral = within(await screen.findByRole('list', { name: 'Ended operations' }));
     expect(onGeneral.getByText('Clone failed: Win98_Copy')).toBeTruthy();
@@ -425,7 +425,7 @@ describe('the state of operations, kept by the server', () => {
     first.unmount();
 
     // A new page load: nothing is remembered in the browser, and the server still lists it.
-    renderAt(VM_PATH);
+    renderAt(`${VM_PATH}/run`);
     const now = within(await screen.findByRole('region', { name: 'Now' }));
     expect(
       await now.findByRole('button', { name: 'Creating snapshot of Master: Verifying 50%' }),
@@ -506,7 +506,7 @@ describe('Remote Snapshot', () => {
     page(() => listing(...(publishing ? [publishing] : [])), {
       [`GET ${VM_PATH}/workspaces`]: { workspaces: [workspace] },
     });
-    renderAt(VM_PATH);
+    renderAt(`${VM_PATH}/run`);
     const now = within(await screen.findByRole('region', { name: 'Now' }));
     // The emulator runs: a remote session, not a synchronization, and nothing turns for an operation.
     await waitFor(() => expect(now.queryByText('Nothing is running.')).toBeNull());

@@ -113,225 +113,249 @@ function Operations({
   onCancel: (id: string) => void;
   disabled: boolean;
 }) {
+  const history = operations.filter(
+    (operation) => operation.state === 'succeeded' || operation.state === 'cancelled',
+  );
   return (
     <section aria-labelledby="package-operations">
       <h2 id="package-operations">Package operations</h2>
       {!operations.length && <p>No package operations.</p>}
-      {operations.map((operation) => {
-        const active = operation.state === 'pending' || operation.state === 'prepared';
-        const workflow = operation.workflow;
-        const online = capable.includes(operation.agentId);
-        const review = workflow?.phase === 'review' ? workflow.review : null;
-        const progress = workflow?.progress;
-        const repository = repositories.find((item) => item.id === operation.repositoryId)?.name;
-        const needsSource =
-          operation.kind === 'import' &&
-          (!workflow || workflow.phase === 'failed' || workflow.phase === 'review');
-        const state = {
-          pending: 'Awaiting Agent',
-          prepared: 'Claimed by Agent',
-          succeeded: 'Completed',
-          cancelled: 'Cancelled',
-        }[operation.state];
-        return (
-          <article className="card mb-3" key={operation.id}>
-            <div className="card-body">
-              <h3>
-                {operation.kind === 'import'
-                  ? `Register ${operation.variant ?? 'package'}`
-                  : operation.kind === 'verify'
-                    ? 'Verify package'
-                    : 'Delete package'}
-              </h3>
-              <p>
-                {agents.find((agent) => agent.id === operation.agentId)?.name ?? operation.agentId}{' '}
-                · {repository ?? 'Repository unavailable'} · {formatTime(operation.createdAt)}
-              </p>
-              <StatusChip
-                icon={
-                  operation.lastError
-                    ? AlertTriangle
-                    : active
-                      ? Clock
-                      : operation.state === 'succeeded'
-                        ? Check
-                        : X
-                }
-                label={
-                  workflow?.phase
-                    ? phaseLabels[workflow.phase]
-                    : operation.lastError && active
-                      ? 'Needs attention'
-                      : state
-                }
-                tone={
-                  operation.lastError
-                    ? 'danger'
-                    : operation.state === 'succeeded'
-                      ? 'success'
-                      : 'neutral'
-                }
-              />
-              {workflow?.error && <p role="alert">{workflowErrors[workflow.error]}</p>}
-              {operation.lastError && <p role="alert">{errors[operation.lastError]}</p>}
-              {operation.diagnostic && repositoryDiagnostics[operation.diagnostic] && (
-                <p>{repositoryDiagnostics[operation.diagnostic]}</p>
-              )}
-              {progress?.transport && active && <p>{transportLabel(progress.transport)}</p>}
-              {progress?.fallback && active && (
-                <p>Direct SFTP unavailable. Continuing through HTTPS relay.</p>
-              )}
-              {progress?.bytes !== undefined && progress.total && active ? (
+      {operations
+        .filter((operation) => operation.state !== 'succeeded' && operation.state !== 'cancelled')
+        .map((operation) => {
+          const active = operation.state === 'pending' || operation.state === 'prepared';
+          const workflow = operation.workflow;
+          const online = capable.includes(operation.agentId);
+          const review = workflow?.phase === 'review' ? workflow.review : null;
+          const progress = workflow?.progress;
+          const repository = repositories.find((item) => item.id === operation.repositoryId)?.name;
+          const needsSource =
+            operation.kind === 'import' &&
+            (!workflow || workflow.phase === 'failed' || workflow.phase === 'review');
+          return (
+            <article className="card mb-3" key={operation.id}>
+              <div className="card-body">
+                <h3>
+                  {operation.kind === 'import'
+                    ? `Register ${operation.variant ?? 'package'}`
+                    : operation.kind === 'verify'
+                      ? 'Verify package'
+                      : 'Delete package'}
+                </h3>
                 <p>
-                  <progress
-                    aria-label={phaseLabels[progress.phase]}
-                    value={progress.bytes}
-                    max={progress.total}
-                  />{' '}
-                  {formatBytes(progress.bytes)} / {formatBytes(progress.total)} (
-                  {Math.floor((100 * progress.bytes) / progress.total)}%)
+                  {agents.find((agent) => agent.id === operation.agentId)?.name ??
+                    operation.agentId}{' '}
+                  · {repository ?? 'Repository unavailable'} · {formatTime(operation.createdAt)}
                 </p>
-              ) : null}
-              {review && (
-                <div>
-                  <h4>Review 86Box {review.emulatorVersion}</h4>
-                  <dl>
-                    <dt>Platform</dt>
-                    <dd>Windows x64</dd>
-                    <dt>Source directory</dt>
-                    <dd style={{ overflowWrap: 'anywhere' }}>{review.sourcePath}</dd>
-                    <dt>Included files</dt>
-                    <dd>{review.fileCount}</dd>
-                    <dt>Excluded entries</dt>
-                    <dd>{review.excludedCount}</dd>
-                    <dt>Expanded size</dt>
-                    <dd>{formatBytes(review.expandedSizeBytes)}</dd>
-                    <dt>Executable / ROM directory</dt>
-                    <dd>
-                      <code>86Box.exe</code> / <code>roms</code>
-                    </dd>
-                    <dt>Included DLLs</dt>
-                    <dd>
-                      {review.dllCount === 0 ? 'None' : review.dlls.join(', ')}
-                      {review.dllCount > review.dlls.length &&
-                        ` and ${review.dllCount - review.dlls.length} more`}
-                    </dd>
-                    <dt>Package ID</dt>
-                    <dd>
-                      <code style={{ overflowWrap: 'anywhere' }}>{review.packageId}</code>
-                    </dd>
-                  </dl>
-                  {workflow?.duplicate && (
-                    <p>
-                      This package is already in the library. Registration will reuse its existing
-                      archive.
-                    </p>
-                  )}
-                  <button
-                    className="btn btn-primary"
-                    type="button"
-                    disabled={!online || disabled}
-                    onClick={() =>
-                      onRun(operation.id, { action: 'confirm', packageId: review.packageId })
-                    }
-                  >
-                    Register package
-                  </button>
-                </div>
-              )}
-              {operation.state === 'succeeded' && operation.package && (
-                <>
+                <AgentActivity
+                  operation="Package operation"
+                  agent={agents.find((agent) => agent.id === operation.agentId)?.name}
+                  phase={
+                    operation.lastError || workflow?.error
+                      ? 'failed'
+                      : workflow?.phase === 'review'
+                        ? 'completed'
+                        : !online
+                          ? 'interrupted'
+                          : operation.state === 'prepared'
+                            ? 'working'
+                            : 'waiting'
+                  }
+                  detail={workflow?.phase ? phaseLabels[workflow.phase] : undefined}
+                  transport={progress?.transport ?? undefined}
+                />
+                {workflow?.error && <p role="alert">{workflowErrors[workflow.error]}</p>}
+                {operation.lastError && <p role="alert">{errors[operation.lastError]}</p>}
+                {operation.diagnostic && repositoryDiagnostics[operation.diagnostic] && (
+                  <p>{repositoryDiagnostics[operation.diagnostic]}</p>
+                )}
+                {progress?.transport && active && <p>{transportLabel(progress.transport)}</p>}
+                {progress?.fallback && active && (
+                  <p>Direct SFTP unavailable. Continuing through HTTPS relay.</p>
+                )}
+                {progress?.bytes !== undefined && progress.total && active ? (
                   <p>
-                    {operation.kind === 'delete' ? 'Removed from repository' : 'Integrity verified'}{' '}
-                    ·{' '}
-                    {operation.transport
-                      ? transportLabel(operation.transport)
-                      : 'No transfer recorded'}
+                    <progress
+                      aria-label={phaseLabels[progress.phase]}
+                      value={progress.bytes}
+                      max={progress.total}
+                    />{' '}
+                    {formatBytes(progress.bytes)} / {formatBytes(progress.total)} (
+                    {Math.floor((100 * progress.bytes) / progress.total)}%)
                   </p>
-                  <p>
-                    <Link to={target(operation.package.packageId)}>
-                      86Box {operation.package.emulatorVersion} package details
-                    </Link>
-                  </p>
-                  <p>
-                    {formatBytes(operation.package.archiveSizeBytes)} ZIP ·{' '}
-                    {formatBytes(operation.package.expandedSizeBytes)} expanded ·{' '}
-                    {operation.package.fileCount} files
-                  </p>
-                </>
-              )}
-              {active && (
-                <>
-                  {!online && (
-                    <p>
-                      The assigned Agent is offline or needs the updated Windows x64 release.
-                      Reconnect it to continue.
-                    </p>
-                  )}
-                  {needsSource && (
-                    <RecoverySource
-                      key={workflow?.runId ?? operation.id}
-                      operation={operation}
-                      disabled={disabled || !online}
-                      onRun={onRun}
-                    />
-                  )}
-                  {(!workflow || workflow.phase === 'failed') &&
-                    (operation.kind !== 'import' ||
-                      operation.state === 'prepared' ||
-                      (workflow?.review && workflow.error !== 'source_changed')) &&
-                    workflow?.error !== 'local_archive_required' && (
+                ) : null}
+                {review && (
+                  <div>
+                    <h4>Review 86Box {review.emulatorVersion}</h4>
+                    <dl>
+                      <dt>Platform</dt>
+                      <dd>Windows x64</dd>
+                      <dt>Source directory</dt>
+                      <dd style={{ overflowWrap: 'anywhere' }}>{review.sourcePath}</dd>
+                      <dt>Included files</dt>
+                      <dd>{review.fileCount}</dd>
+                      <dt>Excluded entries</dt>
+                      <dd>{review.excludedCount}</dd>
+                      <dt>Expanded size</dt>
+                      <dd>{formatBytes(review.expandedSizeBytes)}</dd>
+                      <dt>Executable / ROM directory</dt>
+                      <dd>
+                        <code>86Box.exe</code> / <code>roms</code>
+                      </dd>
+                      <dt>Included DLLs</dt>
+                      <dd>
+                        {review.dllCount === 0 ? 'None' : review.dlls.join(', ')}
+                        {review.dllCount > review.dlls.length &&
+                          ` and ${review.dllCount - review.dlls.length} more`}
+                      </dd>
+                      <dt>Package ID</dt>
+                      <dd>
+                        <code style={{ overflowWrap: 'anywhere' }}>{review.packageId}</code>
+                      </dd>
+                    </dl>
+                    {workflow?.duplicate && (
+                      <p>
+                        This package is already in the library. Registration will reuse its existing
+                        archive.
+                      </p>
+                    )}
+                    <button
+                      className="btn btn-primary"
+                      type="button"
+                      disabled={!online || disabled}
+                      onClick={() =>
+                        onRun(operation.id, { action: 'confirm', packageId: review.packageId })
+                      }
+                    >
+                      Register package
+                    </button>
+                  </div>
+                )}
+                {active && (
+                  <>
+                    {!online && (
+                      <p>
+                        The assigned Agent is offline or needs the updated Windows x64 release.
+                        Reconnect it to continue.
+                      </p>
+                    )}
+                    {needsSource && (
+                      <RecoverySource
+                        key={workflow?.runId ?? operation.id}
+                        operation={operation}
+                        disabled={disabled || !online}
+                        onRun={onRun}
+                      />
+                    )}
+                    {(!workflow || workflow.phase === 'failed') &&
+                      (operation.kind !== 'import' ||
+                        operation.state === 'prepared' ||
+                        (workflow?.review && workflow.error !== 'source_changed')) &&
+                      workflow?.error !== 'local_archive_required' && (
+                        <button
+                          className="btn btn-outline-primary me-2"
+                          type="button"
+                          disabled={!online || disabled}
+                          onClick={() => onRun(operation.id, { action: 'retry' })}
+                        >
+                          {operation.state === 'prepared' ? 'Retry or reconcile' : 'Retry'}
+                        </button>
+                      )}
+                    {operation.state === 'pending' && (
                       <button
-                        className="btn btn-outline-primary me-2"
+                        className="btn btn-outline-secondary"
                         type="button"
-                        disabled={!online || disabled}
-                        onClick={() => onRun(operation.id, { action: 'retry' })}
+                        disabled={disabled}
+                        onClick={() => onCancel(operation.id)}
                       >
-                        {operation.state === 'prepared' ? 'Retry or reconcile' : 'Retry'}
+                        Cancel operation
                       </button>
                     )}
-                  {operation.state === 'pending' && (
-                    <button
-                      className="btn btn-outline-secondary"
-                      type="button"
-                      disabled={disabled}
-                      onClick={() => onCancel(operation.id)}
-                    >
-                      Cancel operation
-                    </button>
+                  </>
+                )}
+                <details className="mt-2">
+                  <summary>Diagnostics</summary>
+                  <p>
+                    Operation: <code>{operation.id}</code>
+                  </p>
+                  {operation.package && (
+                    <p>
+                      Package:{' '}
+                      <code style={{ overflowWrap: 'anywhere' }}>
+                        {operation.package.packageId}
+                      </code>
+                    </p>
                   )}
-                </>
-              )}
-              <details className="mt-2">
-                <summary>Diagnostics</summary>
-                <p>
-                  Operation: <code>{operation.id}</code>
-                </p>
-                {operation.package && (
-                  <p>
-                    Package:{' '}
-                    <code style={{ overflowWrap: 'anywhere' }}>{operation.package.packageId}</code>
-                  </p>
-                )}
-                {operation.package && (
-                  <p>
-                    ZIP SHA-256:{' '}
-                    <code style={{ overflowWrap: 'anywhere' }}>
-                      {operation.package.archiveSha256}
-                    </code>
-                  </p>
-                )}
-                {(operation.lastError || workflow?.error) && (
-                  <p>
-                    Code:{' '}
-                    <code>{operation.diagnostic ?? operation.lastError ?? workflow?.error}</code>
-                  </p>
-                )}
-              </details>
-            </div>
-          </article>
-        );
-      })}
+                  {operation.package && (
+                    <p>
+                      ZIP SHA-256:{' '}
+                      <code style={{ overflowWrap: 'anywhere' }}>
+                        {operation.package.archiveSha256}
+                      </code>
+                    </p>
+                  )}
+                  {(operation.lastError || workflow?.error) && (
+                    <p>
+                      Code:{' '}
+                      <code>{operation.diagnostic ?? operation.lastError ?? workflow?.error}</code>
+                    </p>
+                  )}
+                </details>
+              </div>
+            </article>
+          );
+        })}
+      {history.length > 0 ? (
+        <details className="mt-3">
+          <summary>Operation history ({history.length})</summary>
+          <div className="table-responsive">
+            <table className="table table-sm align-middle">
+              <thead>
+                <tr>
+                  <th scope="col">Operation</th>
+                  <th scope="col">Package</th>
+                  <th scope="col">Agent</th>
+                  <th scope="col">Started</th>
+                  <th scope="col">Result</th>
+                </tr>
+              </thead>
+              <tbody>
+                {history.map((op) => (
+                  <tr key={op.id}>
+                    <td>{op.kind}</td>
+                    <td>
+                      {op.package ? (
+                        <Link to={target(op.package.packageId)} title={op.package.packageId}>
+                          {op.package.emulatorVersion}
+                        </Link>
+                      ) : (
+                        '—'
+                      )}
+                    </td>
+                    <td>{agents.find((agent) => agent.id === op.agentId)?.name ?? op.agentId}</td>
+                    <td>{formatTime(op.createdAt)}</td>
+                    <td>
+                      <details>
+                        <summary>{op.state === 'succeeded' ? 'Completed' : 'Cancelled'}</summary>
+                        <p className="mb-0">
+                          Operation: <code>{op.id}</code>
+                        </p>
+                        {op.package ? (
+                          <p className="mb-0">
+                            ZIP SHA-256:{' '}
+                            <code className="text-break">{op.package.archiveSha256}</code>
+                          </p>
+                        ) : null}
+                        {op.lastError ? <p>{errors[op.lastError]}</p> : null}
+                      </details>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </details>
+      ) : null}
     </section>
   );
 }
@@ -386,22 +410,51 @@ function PackageList() {
       <RequestError error={error} />
       {loading && <p>Loading packages…</p>}
       {data?.packages.length === 0 && <p>No emulator packages have been registered.</p>}
-      {data?.packages.map((item) => (
-        <article className="card mb-3" key={item.packageId}>
-          <div className="card-body">
-            <h3>
-              <Link to={target(item.packageId)}>
-                86Box {item.emulatorVersion} — {item.variant}
-              </Link>
-            </h3>
-            <p>
-              Windows {item.architecture} · {formatBytes(item.archiveSizeBytes)} ZIP ·{' '}
-              {item.repositoryName}
-            </p>
-            <PackageStatus item={item} />
-          </div>
-        </article>
-      ))}
+      {data?.packages.length ? (
+        <div className="table-responsive">
+          <table className="table table-sm align-middle">
+            <thead>
+              <tr>
+                <th scope="col">Emulator</th>
+                <th scope="col">Version</th>
+                <th scope="col">Variant</th>
+                <th scope="col">Architecture</th>
+                <th scope="col">Repository</th>
+                <th scope="col">Archive size</th>
+                <th scope="col">Integrity</th>
+                <th scope="col">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.packages.map((item) => (
+                <tr key={item.packageId}>
+                  <td>86Box</td>
+                  <td>
+                    <Link to={target(item.packageId)} title={item.packageId}>
+                      {item.emulatorVersion}
+                    </Link>
+                  </td>
+                  <td>{item.variant}</td>
+                  <td>Windows {item.architecture}</td>
+                  <td>{item.repositoryName}</td>
+                  <td>{formatBytes(item.archiveSizeBytes)}</td>
+                  <td>
+                    <PackageStatus item={item} />
+                  </td>
+                  <td>
+                    <Link
+                      to={target(item.packageId)}
+                      aria-label={`Manage 86Box ${item.emulatorVersion} ${item.variant}`}
+                    >
+                      Manage
+                    </Link>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : null}
       <div className="d-flex gap-2">
         <IconButton icon={RefreshCw} label="Refresh packages" onClick={refresh} />
         {after && (
@@ -722,6 +775,7 @@ export function EmulatorLibraryPage() {
   const { packageId } = useParams();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  const [registering, setRegistering] = useState(false);
   const request = useRef<{ key: string; id: string } | null>(null);
   const [pollMs, setPollMs] = useState(OPERATIONS_IDLE_POLL_MS);
   const loadOperations = useCallback(async (signal: AbortSignal) => {
@@ -786,6 +840,7 @@ export function EmulatorLibraryPage() {
           capability.error
         }
       />
+      {busy && <AgentActivity operation="Package operation" phase="dispatching" />}
       {packageId ? (
         <Detail
           key={packageId}
@@ -798,20 +853,30 @@ export function EmulatorLibraryPage() {
         />
       ) : (
         <>
-          <section>
-            <h2>Register from a directory</h2>
-            <p>
-              The selected Agent inspects its local directory. Your browser does not upload those
-              files.
-            </p>
-            <PackageActions
-              agents={agents}
-              repositories={repositories}
-              create={create}
-              busy={busy}
-              capable={capable}
-            />
-          </section>
+          <button
+            type="button"
+            className="btn btn-primary mb-3"
+            aria-expanded={registering}
+            onClick={() => setRegistering(!registering)}
+          >
+            {registering ? 'Close registration form' : 'Register Package'}
+          </button>
+          {registering ? (
+            <section>
+              <h2>Register from a directory</h2>
+              <p>
+                The selected Agent inspects its local directory. Your browser does not upload those
+                files.
+              </p>
+              <PackageActions
+                agents={agents}
+                repositories={repositories}
+                create={create}
+                busy={busy}
+                capable={capable}
+              />
+            </section>
+          ) : null}
           <PackageList />
         </>
       )}
@@ -827,3 +892,4 @@ export function EmulatorLibraryPage() {
     </div>
   );
 }
+import { AgentActivity } from '../../components/operations/AgentActivity';

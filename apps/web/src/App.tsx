@@ -14,7 +14,7 @@ import { BrowserHardwareLibraryPage } from './pages/admin/BrowserHardwareLibrary
 import { RegistrationsPage } from './pages/admin/RegistrationsPage';
 import { RepositoriesPage } from './pages/admin/RepositoriesPage';
 import { VmCopiesPage } from './pages/admin/vm/VmCopiesPage';
-import { VmGeneralPage } from './pages/admin/vm/VmGeneralPage';
+import { VmGeneralPage, VmRunPage } from './pages/admin/vm/VmGeneralPage';
 import { VmManageLayout } from './pages/admin/vm/VmManageLayout';
 import { VmNotesPage } from './pages/admin/vm/VmNotesPage';
 import { VmScreenshotsPage } from './pages/admin/vm/VmScreenshotsPage';
@@ -147,6 +147,7 @@ export function App() {
                 <Route path="catalog" element={<ToCatalog />} />
                 <Route path="vms/:emulatorType/:vmName" element={<VmManageLayout />}>
                   <Route index element={<VmGeneralPage />} />
+                  <Route path={VM_SECTIONS.run} element={<VmRunPage />} />
                   <Route path={VM_SECTIONS.versions} element={<VmVersionsPage />} />
                   <Route path={VM_SECTIONS.copies} element={<VmCopiesPage />} />
                   <Route path={VM_SECTIONS.notes} element={<VmNotesPage />} />

@@ -1,6 +1,7 @@
 import { useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useModalDialog } from './Gallery';
 import { FormError } from './States';
+import { AgentActivity } from './operations/AgentActivity';
 
 /**
  * A single click confirms a consequential action. Focus starts on Cancel for destructive actions.
@@ -11,6 +12,7 @@ export function ConfirmDialog({
   action,
   danger = false,
   cancelLabel = 'Cancel',
+  agent,
   onConfirm,
   onClose,
 }: {
@@ -19,6 +21,7 @@ export function ConfirmDialog({
   action: string;
   danger?: boolean;
   cancelLabel?: string;
+  agent?: string | undefined;
   onConfirm: () => Promise<void>;
   onClose: () => void;
 }) {
@@ -56,6 +59,11 @@ export function ConfirmDialog({
           </h2>
           <div className="small mb-3">{children}</div>
           <FormError error={error} />
+          {busy && agent ? (
+            <div className="mb-2">
+              <AgentActivity operation={action} agent={agent} phase="dispatching" />
+            </div>
+          ) : null}
           <div className="d-flex flex-wrap gap-2">
             <button
               type="submit"
@@ -86,6 +94,7 @@ export function ConfirmDestructive({
   explanation,
   action,
   cancelLabel = 'Cancel',
+  agent,
   onConfirm,
   onClose,
 }: {
@@ -93,6 +102,7 @@ export function ConfirmDestructive({
   explanation: string;
   action: string;
   cancelLabel?: string;
+  agent?: string | undefined;
   onConfirm: () => Promise<void>;
   onClose: () => void;
 }) {
@@ -102,6 +112,7 @@ export function ConfirmDestructive({
       action={action}
       danger
       cancelLabel={cancelLabel}
+      agent={agent}
       onClose={onClose}
       onConfirm={onConfirm}
     >

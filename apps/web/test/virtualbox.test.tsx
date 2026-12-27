@@ -376,7 +376,7 @@ function vmRoutes(overrides: Record<string, unknown> = {}) {
 }
 
 async function runSection() {
-  renderAt(VM_PATH);
+  renderAt(`${VM_PATH}/run`);
   const heading = await screen.findByRole('heading', { name: 'Run in VirtualBox' });
   return within(heading.closest('section') as HTMLElement);
 }
@@ -390,7 +390,7 @@ describe('running a VirtualBox VM', () => {
     expect(view.getByText(/Only Local/)).toBeTruthy();
     expect(view.queryByText(/^Remote Volatile$|^Remote Snapshot$/)).toBeNull();
     expect(screen.queryByRole('heading', { name: 'Run and verify' })).toBeNull();
-    expect(screen.queryByRole('button', { name: /Verify|Restore/ })).toBeNull();
+    expect(view.queryByRole('button', { name: /Verify|Restore/ })).toBeNull();
   });
 
   it('starts it locally, on the agent that registered it', async () => {

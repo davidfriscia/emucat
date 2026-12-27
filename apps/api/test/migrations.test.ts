@@ -151,6 +151,7 @@ describe('migration runner', () => {
           '0049_tested_workspace_clone',
           '0050_c1d_session_receipts',
           '0051_dry_run_version_migration',
+          '0052_vm_notes_publication',
         ]);
         const after = await Promise.all([db.query(vms), db.query(receipt)]);
         expect(after.map(([results]) => results)).toEqual(before.map(([results]) => results));
@@ -255,6 +256,7 @@ describe('migration runner', () => {
         const before = await inspect();
         expect((await migrate(scratch.options)).applied).toEqual([
           '0051_dry_run_version_migration',
+          '0052_vm_notes_publication',
         ]);
         expect(await inspect()).toEqual(before);
         expect(
@@ -330,6 +332,32 @@ describe('migration runner', () => {
           )[0],
         ).toEqual([{ emulator_package_id: hash('b'), local_restore_generation: 0 }]);
         expect((await db.query(selections[1]!))[0]).toEqual(before[1]);
+      } finally {
+        await db.end();
+      }
+    });
+
+    it('does not opt existing 0051 VMs into notes publication', async () => {
+      for (const { version, sql } of await loadMigrations()) {
+        if (version < '0052') await writeFile(join(directory, `${version}.sql`), sql);
+      }
+      expect((await migrate(scratch.options, directory)).applied.at(-1)).toBe(
+        '0051_dry_run_version_migration',
+      );
+      const db = scratch.createPool();
+      try {
+        await db.execute(
+          `INSERT INTO virtual_machines (emulator_type, vm_name, visibility)
+           VALUES ('86box', 'Previously public', 'public'), ('qemu', 'Previously private', 'private')`,
+        );
+        expect((await migrate(scratch.options)).applied).toEqual(['0052_vm_notes_publication']);
+        expect((await db.query('SELECT * FROM public_vm_notes'))[0]).toEqual([]);
+        expect(
+          (await db.query('SELECT vm_name, visibility FROM virtual_machines ORDER BY vm_name'))[0],
+        ).toEqual([
+          { vm_name: 'Previously private', visibility: 'private' },
+          { vm_name: 'Previously public', visibility: 'public' },
+        ]);
       } finally {
         await db.end();
       }
@@ -552,6 +580,7 @@ describe('migration runner', () => {
           '0049_tested_workspace_clone',
           '0050_c1d_session_receipts',
           '0051_dry_run_version_migration',
+          '0052_vm_notes_publication',
         ]);
         expect(await vmSnapshot()).toEqual(before);
         const [identity] = await db.query(
@@ -633,6 +662,7 @@ describe('migration runner', () => {
           '0049_tested_workspace_clone',
           '0050_c1d_session_receipts',
           '0051_dry_run_version_migration',
+          '0052_vm_notes_publication',
         ]);
         expect(await snapshot()).toEqual(before);
         await db.execute('DELETE FROM browser_reference_bindings WHERE vm_name = ?', [
@@ -766,6 +796,7 @@ describe('migration runner', () => {
           '0049_tested_workspace_clone',
           '0050_c1d_session_receipts',
           '0051_dry_run_version_migration',
+          '0052_vm_notes_publication',
         ]);
         expect(await snapshot()).toEqual(before);
         const [[legacyNvram]] = await db.query<RowDataPacket[]>(

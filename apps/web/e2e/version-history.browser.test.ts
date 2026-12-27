@@ -17,6 +17,7 @@ import { startServer, type HarnessServer, type RecordedRequest } from './server'
 import { runVite } from './vite-build';
 import {
   adminVm,
+  AGENT_ID,
   AGENT_NAME,
   MASTER,
   remasterPreview,
@@ -150,6 +151,100 @@ afterAll(async () => {
 });
 
 describe('Version History, captured for comparison', () => {
+  it('opens Run & Verify, dispatches the selected snapshot once, and does not replay it on reload', async () => {
+    const eligible = { eligible: true, reason: null, problem: null };
+    const key = `POST ${VM_PATH}/workspaces`;
+    answer(`GET ${VM_PATH}/execution-options`, () => ({
+      modes: ['local', 'remote_volatile', 'remote_snapshot'].map((mode) => ({
+        mode,
+        available: true,
+        reason: null,
+      })),
+      agents: [
+        {
+          agentId: AGENT_ID,
+          agentName: AGENT_NAME,
+          online: true,
+          launch: eligible,
+          verify: { eligible: false, reason: 'vm_not_on_agent' },
+          remote: { remote_volatile: eligible, remote_snapshot: eligible },
+          activeWorkspaceId: null,
+          local: {
+            present: false,
+            contentStatus: null,
+            sourceVersionId: null,
+            lastVerifiedAt: null,
+          },
+          activeSession: null,
+          lastSession: null,
+          lastVerification: null,
+        },
+      ],
+    }));
+    answer('GET /admin/sessions', () => ({ sessions: [] }));
+    answer(key, () => ({
+      id: '018f47a0-7c2b-4f7e-9a3d-1b2c3d4e9090',
+      emulatorType: '86box',
+      vmName: 'DOS622',
+      agentId: AGENT_ID,
+      agentName: AGENT_NAME,
+      agentOnline: true,
+      purpose: 'remote_volatile',
+      state: 'preparing',
+      baseVersionId: SNAP_D,
+      sourceVersionId: SNAP_D,
+      mayHaveChanges: false,
+      launchOnReady: true,
+      restoreOperationId: null,
+      sessionId: null,
+      snapshotOperationId: null,
+      publishAttempts: 0,
+      nextRetryAt: null,
+      abandonedAt: null,
+      snapshotVersionId: null,
+      localDirectory: null,
+      error: null,
+      requestedByDisplayName: null,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      finishedAt: null,
+      restore: null,
+      session: null,
+      snapshot: null,
+      recovery: null,
+    }));
+    const before = server.requests.length;
+    const page = await open({ width: 390, theme: 'dark' });
+    try {
+      const dispatch = page.waitForRequest(
+        (request) => request.method() === 'POST' && request.url().endsWith('/workspaces'),
+      );
+      await card(page, SNAP_D)
+        .getByRole('button', { name: /in Remote Volatile$/ })
+        .click();
+      expect((await dispatch).postDataJSON()).toMatchObject({
+        agentId: AGENT_ID,
+        versionId: SNAP_D,
+        mode: 'remote_volatile',
+        requestId: expect.any(String),
+      });
+      await page.waitForURL(`**${VM_PATH}/run#vm-execution-heading`);
+      await page.getByText(/Remote Volatile session requested on/).waitFor();
+      await page.reload();
+      await page.getByLabel('Version', { exact: true }).waitFor();
+      expect(await page.getByLabel('Version', { exact: true }).inputValue()).toBe(SNAP_D);
+      expect(
+        server.requests
+          .slice(before)
+          .filter((request) => request.method === 'POST' && request.path.endsWith('/workspaces')),
+      ).toHaveLength(1);
+    } finally {
+      await page.context().close();
+      server.routes.delete(key);
+      server.requests.splice(before);
+    }
+  });
+
   it('keeps the managed actions visible and independently clickable', async () => {
     answer('GET /auth/session', () => ({ ...SESSION, emulatorLibraryEnabled: true }));
     answer('GET /admin/managed-86box/vms/DOS622', () => ({ packageId: 'a'.repeat(64) }));
@@ -159,6 +254,8 @@ describe('Version History, captured for comparison', () => {
         const toolbar = card(page, SNAP_D).locator('.version-toolbar');
         const clone = toolbar.getByRole('button', { name: /to an emulator version$/ });
         const dry = toolbar.getByRole('button', { name: /^Dry Run / });
+        expect(await clone.locator('svg.lucide-git-compare-arrows').count()).toBe(1);
+        expect(await dry.locator('svg.lucide-flask-conical').count()).toBe(1);
         await dry.scrollIntoViewIfNeeded();
         await shot(page, `managed-actions-${width}`, false);
         const cloneBounds = await clone.boundingBox();
@@ -371,10 +468,10 @@ describe('Version History', () => {
     const page = await open();
     const nav = page.getByRole('navigation', { name: 'VM' });
     for (const label of [
-      'General',
+      'Info',
+      'Run & Verify',
       'Version History',
       'Local copies and restore',
-      'Notes',
       'Screenshots',
     ]) {
       const link = nav.getByRole('link', { name: label, exact: true });

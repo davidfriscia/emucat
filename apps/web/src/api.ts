@@ -124,6 +124,7 @@ import {
 import {
   cloneOptionsResponseSchema,
   vmNotesSchema,
+  publicVmNotesSchema,
   type CloneOptionsResponse,
   type CloneVmRequest,
   type VmNotes,
@@ -2607,6 +2608,26 @@ export function cloneVm(
 
 export function fetchVmNotes(vm: VmIdentity, signal?: AbortSignal): Promise<VmNotes> {
   return requestJson(`${relative(adminVmApiPath(vm))}/notes`, vmNotesSchema, { signal });
+}
+
+export function fetchPublicVmNotes(vm: VmIdentity, signal: AbortSignal) {
+  return requestJson(
+    `/catalog/vms/${vm.emulatorType}/${encodeURIComponent(vm.vmName)}/notes`,
+    publicVmNotesSchema,
+    { signal },
+  );
+}
+
+export function updateVmNotesVisibility(
+  vm: VmIdentity,
+  visibility: 'private' | 'public',
+  etag: string,
+): Promise<VmNotes> {
+  return requestJson(`${relative(adminVmApiPath(vm))}/notes/visibility`, vmNotesSchema, {
+    method: 'PUT',
+    headers: { 'If-Match': etag },
+    body: { visibility },
+  });
 }
 
 /** Saves the whole document, if the notes are still the ones `etag` names. An empty document removes them. */

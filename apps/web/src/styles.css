@@ -784,6 +784,25 @@ h2,
 .version-toolbar .icon-button {
   flex: 0 0 auto;
 }
+
+@media (prefers-reduced-motion: no-preference) {
+  .agent-activity-spin {
+    animation: agent-activity-spin 0.9s linear infinite;
+  }
+  .agent-activity-pulse {
+    animation: agent-activity-pulse 1.8s ease-in-out infinite;
+  }
+}
+@keyframes agent-activity-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes agent-activity-pulse {
+  50% {
+    opacity: 0.4;
+  }
+}
 .version-description {
   white-space: pre-wrap;
   overflow-wrap: anywhere;

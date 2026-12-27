@@ -22,6 +22,8 @@ import { Navigate, useLocation } from 'react-router';
 import { updateVmMetadata, updateVmVisibility } from '../../../api';
 import { ClonedFrom } from '../../../components/Clone';
 import { Box86Binding } from '../../../components/Box86Package';
+import { VmNotesSection } from '../../../components/VmNotes';
+import type { RunPreselection } from '../../../components/Execution';
 import { useAuth } from '../../../auth';
 import { VirtualBoxExecutionSection, VmExecutionSection } from '../../../components/Execution';
 import {
@@ -294,20 +296,22 @@ function VmInfo({ vm }: { vm: AdminVmDetail }) {
  * that runs the VM; the version history chooses a version there.
  */
 export function VmGeneralPage() {
-  const { identity, vm, title, setVm, preselect } = useVmManage();
+  const { identity, vm, title, setVm } = useVmManage();
   const { emulatorLibraryEnabled } = useAuth();
   const { hash } = useLocation();
   const [visibilityError, setVisibilityError] = useState<unknown>(null);
-  const [migrationReceipt, setMigrationReceipt] = useState('');
   // Links to a version used to point at this page; the versions are now in their own section.
   if (hash.startsWith('#version-')) {
     return <Navigate to={`${vmSectionRoute(identity, 'versions')}${hash}`} replace />;
+  }
+  if (hash.startsWith('#workspace-') || hash === '#vm-execution-heading' || hash === '#now') {
+    return <Navigate to={`${vmSectionRoute(identity, 'run')}${hash}`} replace />;
   }
   const isPublic = vm.visibility === 'public';
 
   return (
     <>
-      <title>{`${title} · General · Manage · EmuCat`}</title>
+      <title>{`${title} · Info · Manage · EmuCat`}</title>
       <Toolbar label="VM actions" className="vm-general-toolbar">
         <ToolbarGroup label="Publication">
           <StatusChip
@@ -361,21 +365,30 @@ export function VmGeneralPage() {
           />
         </div>
       </section>
-      <div className="vm-admin-panels">
-        {emulatorLibraryEnabled && identity.emulatorType === '86box' && (
-          <Box86Binding key={`${identity.vmName}:${migrationReceipt}`} name={identity.vmName} />
-        )}
-        {identity.emulatorType === 'virtualbox' ? (
-          // Run in place only: never restored, and no remote mode (decision 0045).
-          <VirtualBoxExecutionSection vm={identity} />
-        ) : (
-          <VmExecutionSection
-            vm={identity}
-            preselect={preselect}
-            onMigration={setMigrationReceipt}
-          />
-        )}
+      {emulatorLibraryEnabled && identity.emulatorType === '86box' && (
+        <Box86Binding key={identity.vmName} name={identity.vmName} />
+      )}
+      <VmNotesSection vm={identity} title={title} focusHeading={hash === '#vm-notes-heading'} />
+    </>
+  );
+}
+
+export function VmRunPage() {
+  const { identity, title } = useVmManage();
+  const { state } = useLocation();
+  const preselect = (state as { run?: RunPreselection } | null)?.run ?? null;
+  return (
+    <>
+      <title>{`${title} · Run & Verify · Manage · EmuCat`}</title>
+      <div className="d-flex justify-content-end">
+        <OperationsSummary />
       </div>
+      <OperationNotices />
+      {identity.emulatorType === 'virtualbox' ? (
+        <VirtualBoxExecutionSection vm={identity} />
+      ) : (
+        <VmExecutionSection vm={identity} preselect={preselect} />
+      )}
     </>
   );
 }

@@ -13,6 +13,7 @@ import {
   type VmIdentity,
 } from '@emucat/contracts';
 import { useCallback, useId, useRef, useState, type FormEvent } from 'react';
+import { CopyPlus, FlaskConical, GitCompareArrows } from 'lucide-react';
 import { Link, useNavigate } from 'react-router';
 import {
   cloneDryRunWorkspace,
@@ -23,6 +24,8 @@ import {
   startDryRun,
 } from '../api';
 import { useAsync } from '../useAsync';
+import { AgentActivity } from './operations/AgentActivity';
+import { ICON_SIZE } from './ui/IconButton';
 import { usePolledData } from '../usePolledData';
 import { formatBytes, formatTime } from './Agents';
 import { Box86PackagePicker } from './Box86Package';
@@ -62,6 +65,7 @@ export function DryRunCloneCompletion({
           className="btn btn-sm btn-primary"
           onClick={() => setSelection('original')}
         >
+          <GitCompareArrows size={ICON_SIZE} className="me-1" aria-hidden="true" />
           Clone Original to Version…
         </button>
         {workspace.session && (
@@ -70,6 +74,7 @@ export function DryRunCloneCompletion({
             className="btn btn-sm btn-primary"
             onClick={() => setSelection('tested')}
           >
+            <GitCompareArrows size={ICON_SIZE} className="me-1" aria-hidden="true" />
             Clone Tested VM to Version…
           </button>
         )}
@@ -121,6 +126,7 @@ export function DryRunCloneCompletion({
       </p>
       <FormError error={error} />
       <button type="submit" className="btn btn-sm btn-primary me-2" disabled={busy}>
+        <GitCompareArrows size={ICON_SIZE} className="me-1" aria-hidden="true" />
         Create clone
       </button>
       <button
@@ -184,7 +190,7 @@ export function DryRunDialog({
         requestId,
       });
       onClose();
-      void navigate(`${adminVmRoute(vm)}#workspace-${workspace.id}`);
+      void navigate(`${adminVmRoute(vm)}/run#workspace-${workspace.id}`);
     } catch (failure) {
       setError(failure);
     } finally {
@@ -259,12 +265,20 @@ export function DryRunDialog({
             ) : null}
           </>
           <FormError error={error} />
+          {busy && (
+            <AgentActivity
+              operation="Dry Run"
+              agent={choices.find((agent) => agent.agentId === selected)?.agentName}
+              phase="dispatching"
+            />
+          )}
           <div className="d-flex gap-2 mt-3">
             <button
               type="submit"
               className="btn btn-primary"
               disabled={busy || !targetPackageId || !selected}
             >
+              <FlaskConical size={ICON_SIZE} className="me-1" aria-hidden="true" />
               {busy ? 'Starting…' : 'Start Dry Run'}
             </button>
             <button
@@ -464,6 +478,11 @@ export function CloneVmDialog({
           </div>
           <div className="d-flex flex-wrap gap-2 mt-2">
             <button type="submit" className="btn btn-primary" disabled={!canSubmit}>
+              {sourcePackageId ? (
+                <GitCompareArrows size={ICON_SIZE} className="me-1" aria-hidden="true" />
+              ) : (
+                <CopyPlus size={ICON_SIZE} className="me-1" aria-hidden="true" />
+              )}
               {busy ? 'Starting…' : action}
             </button>
             <button

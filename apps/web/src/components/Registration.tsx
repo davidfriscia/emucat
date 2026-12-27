@@ -250,6 +250,25 @@ export function RegistrationCard({
             {REGISTRATION_MODE_TEXT[operation.mode]}
           </span>
         </div>
+        {operation.performedBy === 'agent' ? (
+          <AgentActivity
+            operation={REGISTRATION_MODE_TEXT[operation.mode]}
+            agent={operation.agentName ?? undefined}
+            phase={
+              operation.state === 'cancelled'
+                ? 'cancelled'
+                : operation.state === 'failed' || operation.state === 'partial_success'
+                  ? 'failed'
+                  : terminal
+                    ? 'completed'
+                    : !operation.agentOnline
+                      ? 'interrupted'
+                      : operation.state === 'queued'
+                        ? 'waiting'
+                        : 'working'
+            }
+          />
+        ) : null}
         {terminal ? null : <RegistrationProgress operation={operation} />}
         {operation.performedBy === 'server' ? (
           <p className="small text-body-secondary mb-2">
@@ -633,6 +652,7 @@ export function RegistrationDialog({
                 </div>
               ) : null}
               <FormError error={error} />
+              {busy && <AgentActivity operation="Register VM" phase="dispatching" />}
             </div>
             <div className="modal-footer">
               <button
@@ -663,3 +683,4 @@ export function RegistrationDialog({
     </>
   );
 }
+import { AgentActivity } from './operations/AgentActivity';

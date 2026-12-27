@@ -5,7 +5,7 @@ import {
   type BrowserVmIdentity,
   type VmIdentity,
 } from '@emucat/contracts';
-import { HardDrive, History, Images, NotebookPen, Settings, type LucideIcon } from 'lucide-react';
+import { HardDrive, History, Images, Info, Play, type LucideIcon } from 'lucide-react';
 import { matchPath, useParams } from 'react-router';
 
 /**
@@ -59,9 +59,10 @@ export const BROWSER_LIBRARY_NAV_ITEMS: readonly NavItem[] = [
 /** Where /admin itself leads: the first destination of its sidebar. */
 export const ADMIN_HOME = ADMIN_NAV_ITEMS[0]?.to ?? '/admin/agents';
 
-/** The sections of a VM's management, as path segments under {@link adminVmRoute}. '' is General. */
+/** The sections of a VM's management, as path segments under {@link adminVmRoute}. '' is Info. */
 export const VM_SECTIONS = {
-  general: '',
+  info: '',
+  run: 'run',
   versions: 'versions',
   copies: 'copies',
   notes: 'notes',
@@ -78,10 +79,10 @@ export function vmSectionRoute(vm: VmIdentity, section: VmSection): string {
 /** A VM's management sidebar: exactly these destinations, in this order. */
 export function vmManageNavItems(vm: VmIdentity): NavItem[] {
   return [
-    { label: 'General', to: vmSectionRoute(vm, 'general'), end: true, icon: Settings },
+    { label: 'Info', to: vmSectionRoute(vm, 'info'), end: true, icon: Info },
+    { label: 'Run & Verify', to: vmSectionRoute(vm, 'run'), icon: Play },
     { label: 'Version History', to: vmSectionRoute(vm, 'versions'), icon: History },
     { label: 'Local copies and restore', to: vmSectionRoute(vm, 'copies'), icon: HardDrive },
-    { label: 'Notes', to: vmSectionRoute(vm, 'notes'), icon: NotebookPen },
     { label: 'Screenshots', to: vmSectionRoute(vm, 'screenshots'), icon: Images },
   ];
 }

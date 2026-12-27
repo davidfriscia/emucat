@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type {
   RegistrationOperation,
   RemasterOperation,
@@ -505,6 +505,32 @@ function executionOptions() {
 }
 
 describe('running a version', () => {
+  it('does not dispatch a submitted Run Volatile history entry after remount', async () => {
+    const requestId = crypto.randomUUID();
+    const api = base({
+      [`GET ${VM_PATH}/execution-options`]: executionOptions(),
+      'GET /admin/sessions': { sessions: [] },
+      [`POST ${VM_PATH}/workspaces`]: workspace({ purpose: 'remote_volatile', state: 'preparing' }),
+    });
+    const returnToDispatch = async () => {
+      const app = renderAt(`${VM_PATH}/versions`);
+      await act(() =>
+        app.router.navigate(`${VM_PATH}/run#vm-execution-heading`, {
+          state: { run: { mode: 'remote_volatile', versionId: SNAP_C, token: 1, requestId } },
+        }),
+      );
+      await screen.findByRole('heading', { name: 'Run and verify' });
+      return app;
+    };
+    const first = await returnToDispatch();
+    await waitFor(() => expect(api.callsTo('POST', `${VM_PATH}/workspaces`)).toHaveLength(1));
+    first.unmount();
+    await returnToDispatch();
+    expect(((await screen.findByLabelText('Version')) as HTMLSelectElement).value).toBe(SNAP_C);
+    expect(api.callsTo('POST', `${VM_PATH}/workspaces`)).toHaveLength(1);
+    sessionStorage.removeItem(`emucat:run:${requestId}`);
+  });
+
   it('chooses the version and mode in the run panel, which is where it starts', async () => {
     const api = base({
       [`GET ${VM_PATH}/execution-options`]: executionOptions(),
@@ -521,13 +547,13 @@ describe('running a version', () => {
     fireEvent.click(
       within(c).getByRole('button', { name: 'Run Win98_202601010003 in Remote Snapshot' }),
     );
-    // Nothing starts from the history itself: it only chooses, and opens General, where the run panel is.
+    // Snapshot stays explicit; only Run Volatile is a direct execution intent.
     expect(api.callsTo('POST', `${VM_PATH}/workspaces`)).toHaveLength(0);
     const heading = await screen.findByRole('heading', { name: 'Run and verify' });
-    expect(screen.getByTestId('location').textContent).toBe(VM_PATH);
+    expect(screen.getByTestId('location').textContent).toBe(`${VM_PATH}/run`);
     expect(
       within(screen.getByRole('navigation', { name: 'VM' }))
-        .getByRole('link', { name: 'General' })
+        .getByRole('link', { name: 'Run & Verify' })
         .getAttribute('aria-current'),
     ).toBe('page');
     await waitFor(() => expect(document.activeElement).toBe(heading));
@@ -544,10 +570,16 @@ describe('running a version', () => {
     expect(Object.keys(body).sort()).toEqual(['agentId', 'mode', 'requestId', 'versionId']);
   });
 
-  it('chooses Remote Volatile the same way, and another version replaces the first choice', async () => {
-    base({
+  it('submits Run Volatile once for the exact version, without a second Start click', async () => {
+    const api = base({
       [`GET ${VM_PATH}/execution-options`]: executionOptions(),
       'GET /admin/sessions': { sessions: [] },
+      [`POST ${VM_PATH}/workspaces`]: workspace({
+        purpose: 'remote_volatile',
+        state: 'preparing',
+        baseVersionId: SNAP_C,
+        sourceVersionId: SNAP_C,
+      }),
     });
     const tree = await history();
     const items = within(tree).getAllByRole('treeitem');
@@ -561,6 +593,13 @@ describe('running a version', () => {
         'section',
       ) as HTMLElement,
     );
+    await waitFor(() => expect(api.callsTo('POST', `${VM_PATH}/workspaces`)).toHaveLength(1));
+    expect(api.callsTo('POST', `${VM_PATH}/workspaces`)[0]?.body).toMatchObject({
+      agentId: AGENT_ID,
+      versionId: SNAP_C,
+      mode: 'remote_volatile',
+      requestId: expect.any(String),
+    });
     await waitFor(() =>
       expect((panel.getByLabelText('Version') as HTMLSelectElement).value).toBe(SNAP_C),
     );
@@ -590,6 +629,7 @@ describe('running a version', () => {
     expect(
       (panel.getByRole('radio', { name: 'Remote Snapshot' }) as HTMLInputElement).checked,
     ).toBe(true);
+    expect(api.callsTo('POST', `${VM_PATH}/workspaces`)).toHaveLength(1);
   });
 
   it('lists remote sessions in the run panel, not among the manual working copies', async () => {
@@ -723,15 +763,19 @@ describe('the public VM page', () => {
     expect(panel.getAttribute('aria-labelledby')).toBe(versions.id);
   });
 
-  it('opens the launcher on the chosen version and mode, where there is no run panel', async () => {
-    mockApi({
-      ...signedInAsAdmin,
+  it('navigates from public version history to Run & Verify for the exact version', async () => {
+    const api = base({
       [`GET ${PUBLIC_PATH}`]: detail,
       [`GET ${VM_PATH}/versions`]: branchingTree(),
       [`GET ${VM_PATH}/workspaces`]: { workspaces: [] },
       [`GET ${VM_PATH}/restore-options`]: restoreOptions(),
       [`GET ${VM_PATH}/execution-options`]: executionOptions(),
       'GET /admin/sessions': { sessions: [] },
+      [`POST ${VM_PATH}/workspaces`]: workspace({
+        purpose: 'remote_volatile',
+        state: 'preparing',
+        baseVersionId: SNAP_A,
+      }),
     });
     renderAt('/vms/qemu/Win98');
     fireEvent.click(await screen.findByRole('tab', { name: 'Version history' }));
@@ -742,13 +786,14 @@ describe('the public VM page', () => {
         name: 'Run Win98_202601010001 in Remote Volatile',
       })[0] as HTMLElement,
     );
-    const dialog = within(await screen.findByRole('dialog', { name: 'Launch Win98' }));
+    await screen.findByRole('heading', { name: 'Run and verify' });
+    expect(screen.getByTestId('location').textContent).toBe(`${VM_PATH}/run`);
     await waitFor(() =>
-      expect((dialog.getByLabelText('Version') as HTMLSelectElement).value).toBe(SNAP_A),
+      expect(api.callsTo('POST', `${VM_PATH}/workspaces`)[0]?.body).toMatchObject({
+        versionId: SNAP_A,
+        mode: 'remote_volatile',
+      }),
     );
-    expect(
-      (dialog.getByRole('radio', { name: 'Remote Volatile' }) as HTMLInputElement).checked,
-    ).toBe(true);
   });
 });
 

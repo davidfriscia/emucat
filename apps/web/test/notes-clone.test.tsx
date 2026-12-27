@@ -144,7 +144,7 @@ describe('VM notes', () => {
     renderAt(`${VM_PATH}/notes`);
     const section = await notesSection();
     expect(await within(section).findByText(/No notes yet/)).toBeTruthy();
-    expect(within(section).getByText(/Private to administrators/)).toBeTruthy();
+    expect(within(section).getByText(/private by default/)).toBeTruthy();
 
     fireEvent.click(within(section).getByRole('button', { name: 'Edit notes of Windows 98 SE' }));
     await waitFor(() => expect(vditor.state.instances).toHaveLength(1));
@@ -231,14 +231,14 @@ describe('VM notes', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it('is a section of the VM’s sidebar, and opening it reads the notes without writing anything', async () => {
+  it('opens the notes from Info without writing anything', async () => {
     const api = page();
-    renderAt(VM_PATH);
+    renderAt(`${VM_PATH}/versions`);
     const sidebar = within(await screen.findByRole('navigation', { name: 'VM' }));
-    fireEvent.click(sidebar.getByRole('link', { name: 'Notes' }));
+    fireEvent.click(sidebar.getByRole('link', { name: 'Info' }));
     const section = await notesSection();
     expect(await within(section).findByText(/No notes yet/)).toBeTruthy();
-    expect(sidebar.getByRole('link', { name: 'Notes' }).getAttribute('aria-current')).toBe('page');
+    expect(sidebar.getByRole('link', { name: 'Info' }).getAttribute('aria-current')).toBe('page');
     expect(api.callsTo('GET', NOTES_PATH)).toHaveLength(1);
     expect(api.calls.filter((call) => call.path === NOTES_PATH && call.method !== 'GET')).toEqual(
       [],
@@ -261,7 +261,7 @@ describe('VM notes', () => {
     let dialog = within(
       await screen.findByRole('dialog', { name: 'Leave without saving your notes?' }),
     );
-    expect(screen.getByTestId('location').textContent).toBe(`${VM_PATH}/notes`);
+    expect(screen.getByTestId('location').textContent).toBe(VM_PATH);
     fireEvent.click(dialog.getByRole('button', { name: 'Keep editing' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     // Still editing, with the draft.

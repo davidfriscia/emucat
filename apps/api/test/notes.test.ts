@@ -64,11 +64,45 @@ function save(
 }
 
 describe('VM notes', () => {
+  it('serves only an explicitly published revision while its VM is also public', async () => {
+    const anonymous = new TestClient(context.app);
+    const publicPath = '/catalog/vms/86box/Windows%2095/notes';
+    const note = vmNotesSchema.parse((await save('Release notes', notesEtag(''))).json());
+    const publish = (visibility: 'private' | 'public', etag: string) =>
+      admin.request({
+        method: 'PUT',
+        url: `${url('86box', 'Windows 95')}/visibility`,
+        headers: { 'if-match': etag },
+        payload: { visibility },
+      });
+    expect((await anonymous.get(publicPath)).statusCode).toBe(404);
+    expect((await publish('public', notesEtag(''))).statusCode).toBe(412);
+    expect((await publish('public', note.etag)).statusCode).toBe(200);
+    const exposed = await anonymous.get(publicPath);
+    expect(exposed.statusCode).toBe(200);
+    expect(exposed.headers['cache-control']).toBe('no-store');
+    expect(exposed.json()).toEqual({ markdown: 'Release notes' });
+    await context.pool.execute(
+      "UPDATE virtual_machines SET visibility='private' WHERE vm_name='Windows 95'",
+    );
+    expect((await anonymous.get(publicPath)).statusCode).toBe(404);
+    await context.pool.execute(
+      "UPDATE virtual_machines SET visibility='public' WHERE vm_name='Windows 95'",
+    );
+    expect((await publish('private', note.etag)).statusCode).toBe(200);
+    expect((await anonymous.get(publicPath)).statusCode).toBe(404);
+    expect((await publish('public', note.etag)).statusCode).toBe(200);
+    const updated = await save('Another revision', note.etag);
+    expect(updated.json()).toMatchObject({ visibility: 'private' });
+    expect((await anonymous.get(publicPath)).statusCode).toBe(404);
+  });
+
   it('starts empty, then creates, reads, updates and clears one Markdown file', async () => {
     const empty = await load();
     expect(empty).toEqual({
       markdown: '',
       exists: false,
+      visibility: 'private',
       etag: notesEtag(''),
       updatedAt: null,
       sizeBytes: 0,

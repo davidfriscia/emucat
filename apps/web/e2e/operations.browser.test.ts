@@ -233,6 +233,14 @@ beforeAll(async () => {
       : listing(),
   );
   browser = await launch();
+  answer(`GET ${VM_PATH}/notes`, () => ({
+    markdown: '',
+    exists: false,
+    etag: `"sha256-${'0'.repeat(64)}"`,
+    updatedAt: null,
+    sizeBytes: 0,
+    visibility: 'private',
+  }));
 }, 180_000);
 
 afterAll(async () => {
@@ -248,7 +256,7 @@ describe('General, captured for comparison', () => {
       ['general-wide-dark', { theme: 'dark' }],
       ['general-narrow', { width: 390, height: 844 }],
     ] as const) {
-      const page = await open(VM_PATH, options);
+      const page = await open(`${VM_PATH}/run`, options);
       await page.getByRole('heading', { name: 'Run and verify' }).waitFor();
       await page.locator('#execution-agent').waitFor();
       await shot(page, name);
@@ -437,24 +445,7 @@ describe.skipIf(CAPTURE_ONLY)('General', () => {
     await toolbar.waitFor();
     await toolbar.getByRole('button', { name: 'Make public' }).waitFor();
     expect(await page.getByRole('heading', { name: 'Details' }).count()).toBe(0);
-    const now = page.getByRole('region', { name: 'Now' });
-    await now
-      .getByRole('button', { name: 'Creating snapshot of Master: Transferring 62%' })
-      .waitFor();
-    await now.getByText('No VM session is running.').waitFor();
-    // The modes keep their names, with an icon each.
-    for (const name of ['Local', 'Remote Volatile', 'Remote Snapshot']) {
-      const label = page.locator('.execution-mode-name', { hasText: name });
-      expect(await label.locator('svg').count()).toBe(1);
-    }
-    expect(await noSidewaysScroll(page)).toBe(true);
-    // The metadata editor uses the content's full width, as Run and verify does.
-    const widths = await page.evaluate(() =>
-      ['.vm-general-metadata', '.execution-panel'].map((selector) =>
-        Math.round(document.querySelector(selector)!.getBoundingClientRect().width),
-      ),
-    );
-    expect(widths[0]).toBe(widths[1]);
+    expect(await page.getByRole('region', { name: 'Now' }).count()).toBe(0);
     await shot(page, 'general-active-light');
     await shot(page, 'general-active-light-full', true);
 
@@ -488,6 +479,22 @@ describe.skipIf(CAPTURE_ONLY)('General', () => {
       .waitFor();
     await shot(page, 'general-unsaved');
     expect(server.requests.some((request) => request.method !== 'GET')).toBe(false);
+
+    await page
+      .getByRole('navigation', { name: 'VM' })
+      .getByRole('link', { name: 'Run & Verify' })
+      .click();
+    const now = page.getByRole('region', { name: 'Now' });
+    await now
+      .getByRole('button', { name: 'Creating snapshot of Master: Transferring 62%' })
+      .waitFor();
+    await now.getByText('No VM session is running.').waitFor();
+    expect(await page.getByLabel('Display name').count()).toBe(0);
+    for (const name of ['Local', 'Remote Volatile', 'Remote Snapshot']) {
+      const label = page.locator('.execution-mode-name', { hasText: name });
+      expect(await label.locator('svg').count()).toBe(1);
+    }
+    expect(await noSidewaysScroll(page)).toBe(true);
 
     // The same operation, from the same list, in Version History.
     await page

@@ -23,7 +23,7 @@ import {
   type WorkspaceState,
 } from '@emucat/contracts';
 import { Camera, HardDrive, Info, Play, ShieldCheck, type LucideIcon } from 'lucide-react';
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useId, useRef, useState } from 'react';
 import { useLocation } from 'react-router';
 import {
   abandonUnverifiedDryRun,
@@ -51,6 +51,7 @@ import { restoreStateText, versionNamer, type VersionNamer } from './Restore';
 import { shortId, SNAPSHOT_STATE_TEXT, versionLabel } from './Snapshots';
 import { FormError } from './States';
 import { OperationIndicator } from './operations/OperationStatus';
+import { AgentActivity } from './operations/AgentActivity';
 import { useVmOperations } from './operations/VmOperationsProvider';
 import { ICON_SIZE, IconButton } from './ui/IconButton';
 import { InfoPopover } from './ui/Popover';
@@ -275,6 +276,30 @@ export function SessionCard({ session, onChange }: { session: VmSession; onChang
   return (
     <article className="card mb-2" aria-label={`Session of ${session.vmName}`}>
       <div className="card-body">
+        <AgentActivity
+          operation={session.dryRun ? 'Dry Run' : 'Emulator session'}
+          agent={session.agentName}
+          phase={
+            busy
+              ? 'dispatching'
+              : session.state === 'interrupted' ||
+                  (active && (!session.agentOnline || session.state === 'unknown'))
+                ? 'interrupted'
+                : session.state === 'running'
+                  ? 'active'
+                  : session.state === 'requested'
+                    ? 'waiting'
+                    : session.state === 'starting'
+                      ? 'preparing'
+                      : session.state === 'stopping'
+                        ? 'working'
+                        : session.state === 'failed'
+                          ? 'failed'
+                          : 'completed'
+          }
+          detail={session.preparation}
+          transport={session.packageTransport}
+        />
         <div className="d-flex flex-wrap gap-1 mb-2">
           <span className={`badge ${sessionBadge(session.state)}`}>
             {session.preparation ?? SESSION_STATE_TEXT[session.state]}
@@ -464,6 +489,7 @@ export function SessionCard({ session, onChange }: { session: VmSession; onChang
               : "This ends the emulator at once, like pulling the plug. Anything the guest has not written to disk is lost, and its file systems may need checking. The VM's files are never deleted."
           }
           action={virtualbox ? 'Power off' : 'Force stop'}
+          agent={session.agentName}
           cancelLabel="Keep it running"
           onClose={() => setConfirming(null)}
           onConfirm={async () => {
@@ -718,6 +744,27 @@ export function RemoteSessionCard({
             <span className="badge text-bg-light border">Agent offline</span>
           ) : null}
         </div>
+        {(busy ||
+          workspace.state === 'preparing' ||
+          workspace.state === 'publishing' ||
+          workspace.state === 'discarding' ||
+          workspace.state === 'publish_failed') && (
+          <AgentActivity
+            operation={label}
+            agent={workspace.agentName}
+            phase={
+              busy
+                ? 'dispatching'
+                : workspace.state === 'publish_failed'
+                  ? 'failed'
+                  : !workspace.agentOnline
+                    ? 'interrupted'
+                    : workspace.state === 'preparing'
+                      ? 'preparing'
+                      : 'working'
+            }
+          />
+        )}
         <p className="small mb-2">
           Runs <strong>{base}</strong>{' '}
           <span className="vm-identity" title={workspace.baseVersionId}>
@@ -962,6 +1009,7 @@ export function RemoteSessionCard({
                 : 'Change Emulator Version'
             }
             onClose={() => setMigrationAction(null)}
+            agent={workspace.agentName}
             onConfirm={() => migrate(migrationAction)}
           />
         ) : null}
@@ -1150,7 +1198,16 @@ function RunInfo({ emulatorType }: { emulatorType: VmIdentity['emulatorType'] })
 export interface RunPreselection {
   versionId: string;
   mode: ExecutionMode;
-  token: number;
+  token: number | string;
+  requestId?: string | undefined;
+}
+
+function dispatchAlreadyClaimed(id: string): boolean {
+  try {
+    return sessionStorage.getItem(`emucat:run:${id}`) !== null;
+  } catch {
+    return false;
+  }
 }
 
 function eligibility(
@@ -1180,11 +1237,9 @@ function eligibility(
 export function VmExecutionSection({
   vm,
   preselect = null,
-  onMigration,
 }: {
   vm: VmIdentity;
   preselect?: RunPreselection | null;
-  onMigration?: (receipt: string) => void;
 }) {
   const { emulatorType, vmName } = vm;
   const loadOptions = useCallback(
@@ -1213,10 +1268,11 @@ export function VmExecutionSection({
   const [mode, setMode] = useState<ExecutionMode>(preselect?.mode ?? 'local');
   const [emulatorExecution, setEmulatorExecution] = useState<EmulatorExecution>('persistent');
   const [versionId, setVersionId] = useState<string | null>(preselect?.versionId ?? null);
-  const [applied, setApplied] = useState<number | null>(preselect?.token ?? null);
+  const [applied, setApplied] = useState<RunPreselection['token'] | null>(preselect?.token ?? null);
   const [busy, setBusy] = useState<'launch' | 'verify' | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [started, setStarted] = useState<string | null>(null);
+  const [directHandled, setDirectHandled] = useState<string | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const nowHeading = useId();
   // One request per intent: a retry after a lost response finds what it already started, and a
@@ -1234,9 +1290,9 @@ export function VmExecutionSection({
   const token = preselect?.token;
   useEffect(() => {
     if (token === undefined) return;
-    heading.current?.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
+    heading.current?.scrollIntoView?.({ block: 'start' });
     heading.current?.focus();
-  }, [token]);
+  }, [token, preselect?.requestId]);
 
   const agents = options.data?.agents ?? [];
   const chosen =
@@ -1247,11 +1303,6 @@ export function VmExecutionSection({
   const history = sessions.data?.sessions ?? [];
   const sessionList = workspaces.data?.workspaces ?? [];
   const remoteSessions = sessionList.filter((item) => item.purpose !== 'manual');
-  const migrationReceipt = remoteSessions.find((item) => item.dryRun?.migrated)?.dryRun
-    ?.migrationRequestId;
-  useEffect(() => {
-    if (migrationReceipt) onMigration?.(migrationReceipt);
-  }, [migrationReceipt, onMigration]);
   const activeRemote = remoteSessions.filter((item) => isWorkspaceActive(item.state));
   const workspaceAnchor = useLocation().hash.slice(1);
   const targetWorkspace = remoteSessions.find(
@@ -1291,6 +1342,24 @@ export function VmExecutionSection({
     versionId !== null
       ? versionChoices.find((item) => item.versionId === versionId)
       : (versionChoices.find((item) => item.kind === 'master') ?? versionChoices[0]);
+  const directId = preselect?.requestId;
+  const directPending =
+    preselect?.mode === 'remote_volatile' &&
+    directId !== undefined &&
+    directHandled !== directId &&
+    !dispatchAlreadyClaimed(directId);
+  const volatileAgents = agents.filter((agent) => agent.remote.remote_volatile.eligible);
+  const directAgent =
+    volatileAgents.find((agent) => agent.agentId === agentId) ??
+    (volatileAgents.length === 1 ? volatileAgents[0] : undefined);
+  const directVersion = directPending
+    ? versionChoices.find((item) => item.versionId === preselect.versionId)
+    : undefined;
+  const directAgentId = directAgent?.agentId;
+  const directVersionId = directVersion?.repositoryEnabled ? directVersion.versionId : undefined;
+  const directModeAvailable = options.data?.modes.some(
+    (item) => item.mode === 'remote_volatile' && item.available,
+  );
 
   const transitional =
     history.some((session) => ['requested', 'starting', 'stopping'].includes(session.state)) ||
@@ -1305,6 +1374,55 @@ export function VmExecutionSection({
     sessions.refresh();
     workspaces.refresh();
   };
+
+  const dispatchDirect = useEffectEvent(
+    (id: string, targetAgent: string, targetVersion: string) => {
+      if (dispatchAlreadyClaimed(id)) return;
+      try {
+        sessionStorage.setItem(`emucat:run:${id}`, 'submitted');
+      } catch {
+        setDirectHandled(id);
+        setError(
+          new Error(
+            'This browser cannot protect automatic dispatch against a reload. Use Start to send the request explicitly.',
+          ),
+        );
+        return;
+      }
+      setDirectHandled(id);
+      setBusy('launch');
+      setError(null);
+      request.current = {
+        intent: `remote_volatile/${targetAgent}/${targetVersion}/persistent`,
+        id,
+      };
+      void createWorkspace(vm, {
+        agentId: targetAgent,
+        versionId: targetVersion,
+        mode: 'remote_volatile',
+        requestId: id,
+      })
+        .then(
+          (created) => {
+            request.current = null;
+            setStarted(`Remote Volatile session requested on ${created.agentName}.`);
+            refresh();
+          },
+          (failure: unknown) => setError(failure),
+        )
+        .finally(() => setBusy(null));
+    },
+  );
+
+  useEffect(() => {
+    if (directPending && directId && directAgentId && directVersionId && directModeAvailable) {
+      const pending = window.setTimeout(
+        () => dispatchDirect(directId, directAgentId, directVersionId),
+        0,
+      );
+      return () => window.clearTimeout(pending);
+    }
+  }, [directPending, directId, directAgentId, directVersionId, directModeAvailable]);
 
   const requestIdFor = (intent: string): string => {
     if (request.current?.intent !== intent) request.current = { intent, id: crypto.randomUUID() };
@@ -1358,6 +1476,7 @@ export function VmExecutionSection({
   const remote = mode !== 'local';
   const allowed = chosen ? eligibility(chosen, mode) : null;
   const canStart =
+    !directPending &&
     busy === null &&
     modeAvailable &&
     (allowed?.eligible ?? false) &&
@@ -1402,7 +1521,68 @@ export function VmExecutionSection({
         {options.data && agents.length === 0 ? (
           <p className="small mb-0">No paired agent can run this VM.</p>
         ) : null}
-        {options.data && chosen ? (
+        {directPending ? (
+          <div className="my-3">
+            {options.error || versions.error ? (
+              <p role="alert">Could not check launch availability.</p>
+            ) : !options.data || !versions.data ? (
+              <AgentActivity
+                operation="Run Volatile"
+                phase="preparing"
+                detail="Checking the exact version and eligible Agents"
+              />
+            ) : !directVersionId || !directModeAvailable ? (
+              <p role="alert">The selected version is not available for volatile execution.</p>
+            ) : !volatileAgents.length ? (
+              <AgentActivity
+                operation="Run Volatile"
+                phase="waiting"
+                detail="No eligible Agent is available"
+              />
+            ) : !directAgent ? (
+              <>
+                <label className="form-label" htmlFor="volatile-run-agent">
+                  Agent for Run Volatile
+                </label>
+                <select
+                  id="volatile-run-agent"
+                  className="form-select"
+                  value=""
+                  onChange={(event) => setAgentId(event.target.value)}
+                >
+                  <option value="" disabled>
+                    Select an Agent
+                  </option>
+                  {volatileAgents.map((agent) => (
+                    <option key={agent.agentId} value={agent.agentId}>
+                      {agent.agentName}
+                    </option>
+                  ))}
+                </select>
+              </>
+            ) : (
+              <AgentActivity
+                operation="Run Volatile"
+                agent={directAgent.agentName}
+                phase="preparing"
+              />
+            )}
+            <button
+              type="button"
+              className="btn btn-sm btn-outline-secondary mt-2"
+              onClick={() => {
+                try {
+                  if (directId) sessionStorage.setItem(`emucat:run:${directId}`, 'cancelled');
+                } catch {
+                  /* Explicit Start remains available. */
+                }
+                setDirectHandled(directId ?? null);
+              }}
+            >
+              Cancel automatic start
+            </button>
+          </div>
+        ) : options.data && chosen ? (
           <div className="execution-layout">
             <div className="execution-mode-area">
               <ModeSelector modes={options.data.modes} value={mode} onChange={setMode} />
@@ -1510,7 +1690,7 @@ export function VmExecutionSection({
               <div className="d-flex flex-wrap gap-2 mb-2 execution-actions">
                 {/* Labelled as well as drawn: what starts, and in which mode, must be read, not guessed. */}
                 <IconButton
-                  icon={MODE_ICON[mode]}
+                  icon={Play}
                   variant="primary"
                   showLabel
                   label={
@@ -1551,6 +1731,13 @@ export function VmExecutionSection({
               <h3 id={nowHeading} className="h6">
                 Now
               </h3>
+              {busy ? (
+                <AgentActivity
+                  operation={busy === 'verify' ? 'Verify local copy' : 'Start VM'}
+                  agent={chosen.agentName}
+                  phase="dispatching"
+                />
+              ) : null}
               {nothingNow ? (
                 <p className="small text-body-secondary mb-0">Nothing is running.</p>
               ) : !sessionsNow && archiveOperations.length > 0 ? (

@@ -15,6 +15,8 @@ import {
 } from '@emucat/contracts';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
+import type { RowDataPacket } from 'mysql2/promise';
+import { withTransaction } from '../db/pool.js';
 import { getPublicVm, listPublicVms, publicMediaKey } from '../catalog/repository.js';
 import { publicBrowserHardware } from '../catalog/public-browser-hardware.js';
 import { ApiError } from '../errors.js';
@@ -39,7 +41,7 @@ function checkView(view: string | undefined, enabled: boolean | undefined): void
 
 export function registerPublicCatalogRoutes(
   api: FastifyInstance,
-  { pool, storage, browserEmulationEnabled }: BrowserDependencies,
+  { pool, storage, notes, browserEmulationEnabled }: BrowserDependencies,
 ): void {
   api.get<{ Querystring: PublicCatalogViewQuery }>(
     '/catalog/vms',
@@ -63,6 +65,38 @@ export function registerPublicCatalogRoutes(
             : { ...vm, emulatorType, executionModel: 'native' },
         ),
       };
+    },
+  );
+
+  api.get(
+    '/catalog/vms/:emulatorType/:vmName/notes',
+    {
+      schema: { params: vmPathParamsSchema },
+    },
+    async (request, reply) => {
+      reply.header('cache-control', 'no-store');
+      const vm = vmPathParamsSchema.parse(request.params);
+      const result = await withTransaction(pool, async (db) => {
+        const [rows] = await db.execute<RowDataPacket[]>(
+          `SELECT vm_name FROM virtual_machines
+         WHERE emulator_type = ? AND vm_name = ? AND execution_model = 'native'
+           AND visibility = 'public' LOCK IN SHARE MODE`,
+          [vm.emulatorType, vm.vmName],
+        );
+        const row = rows[0];
+        if (!row || !notes) return null;
+        const [publication] = await db.execute<RowDataPacket[]>(
+          'SELECT note_etag FROM public_vm_notes WHERE emulator_type = ? AND vm_name = ?',
+          [vm.emulatorType, row.vm_name as string],
+        );
+        if (!publication[0]) return null;
+        const note = await notes.read({ ...vm, vmName: row.vm_name as string });
+        return note.exists && note.etag === publication[0].note_etag
+          ? { markdown: note.markdown }
+          : null;
+      });
+      if (!result) throw new ApiError(404, 'notes_not_found', 'Public notes not found');
+      return result;
     },
   );
 

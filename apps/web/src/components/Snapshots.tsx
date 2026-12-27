@@ -116,6 +116,7 @@ export function CreateSnapshotDialog({
     <ConfirmDialog
       title={`Create a snapshot from ${request.agentName}`}
       action="Create snapshot"
+      agent={request.agentName}
       onClose={onClose}
       onConfirm={async () => {
         const operation = await createSnapshot(vm, {

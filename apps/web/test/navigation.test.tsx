@@ -121,10 +121,10 @@ describe('the navigation definitions', () => {
   it('lists exactly the VM sections, in order, under the VM’s own address', () => {
     const items = vmManageNavItems({ emulatorType: 'qemu', vmName: 'Windows 95' });
     expect(items.map((item) => [item.label, item.to])).toEqual([
-      ['General', '/admin/vms/qemu/Windows%2095'],
+      ['Info', '/admin/vms/qemu/Windows%2095'],
+      ['Run & Verify', '/admin/vms/qemu/Windows%2095/run'],
       ['Version History', '/admin/vms/qemu/Windows%2095/versions'],
       ['Local copies and restore', '/admin/vms/qemu/Windows%2095/copies'],
-      ['Notes', '/admin/vms/qemu/Windows%2095/notes'],
       ['Screenshots', '/admin/vms/qemu/Windows%2095/screenshots'],
     ]);
   });
@@ -272,7 +272,7 @@ describe('entering a VM’s management from the catalog', () => {
     fireEvent.click(manageLink);
     await screen.findByRole('navigation', { name: 'VM' });
     expect(location()).toBe(VM_PATH);
-    expect(current(screen.getByRole('navigation', { name: 'VM' }))).toEqual(['General']);
+    expect(current(screen.getByRole('navigation', { name: 'VM' }))).toEqual(['Info']);
   });
 
   it('opens a private VM, which has no public page, directly on Manage', async () => {
@@ -295,13 +295,13 @@ describe('the VM’s sidebar', () => {
     renderAt(VM_PATH);
     const sidebar = await screen.findByRole('navigation', { name: 'VM' });
     expect(linkNames(sidebar)).toEqual([
-      'General',
+      'Info',
+      'Run & Verify',
       'Version History',
       'Local copies and restore',
-      'Notes',
       'Screenshots',
     ]);
-    expect(current(sidebar)).toEqual(['General']);
+    expect(current(sidebar)).toEqual(['Info']);
     const aside = sidebar.closest('aside') as HTMLElement;
     expect(within(aside).getByText('Windows 98 SE')).toBeTruthy();
     expect(within(aside).getByText('Win98')).toBeTruthy();
@@ -314,10 +314,11 @@ describe('the VM’s sidebar', () => {
   });
 
   it.each([
-    ['', 'General', 'Run and verify'],
+    ['', 'Info', 'Notes'],
+    ['/run', 'Run & Verify', 'Run and verify'],
     ['/versions', 'Version History', 'Version History'],
     ['/copies', 'Local copies and restore', 'Local copies and restores'],
-    ['/notes', 'Notes', 'Notes'],
+    ['/notes', 'Info', 'Notes'],
     ['/screenshots', 'Screenshots', 'Screenshots'],
   ])('opens %s directly, as after a refresh, on %s', async (suffix, label, heading) => {
     manage();
@@ -338,9 +339,9 @@ describe('the VM’s sidebar', () => {
     for (const [label, path, heading] of [
       ['Version History', `${VM_PATH}/versions`, 'Version History'],
       ['Local copies and restore', `${VM_PATH}/copies`, 'Local copies and restores'],
-      ['Notes', `${VM_PATH}/notes`, 'Notes'],
+      ['Run & Verify', `${VM_PATH}/run`, 'Run and verify'],
       ['Screenshots', `${VM_PATH}/screenshots`, 'Screenshots'],
-      ['General', VM_PATH, 'Run and verify'],
+      ['Info', VM_PATH, 'Notes'],
     ] as const) {
       fireEvent.click(vmSidebar().getByRole('link', { name: label }));
       expect(await screen.findByRole('heading', { name: heading })).toBeTruthy();
@@ -354,18 +355,18 @@ describe('the VM’s sidebar', () => {
     manage();
     const { router } = renderAt(VM_PATH);
     await screen.findByRole('navigation', { name: 'VM' });
-    fireEvent.click(vmSidebar().getByRole('link', { name: 'Notes' }));
-    await screen.findByRole('heading', { name: 'Notes' });
+    fireEvent.click(vmSidebar().getByRole('link', { name: 'Run & Verify' }));
+    await screen.findByRole('heading', { name: 'Run and verify' });
     fireEvent.click(vmSidebar().getByRole('link', { name: 'Screenshots' }));
     await screen.findByRole('heading', { name: 'Screenshots' });
     await act(() => router.navigate(-1));
-    await waitFor(() => expect(location()).toBe(`${VM_PATH}/notes`));
-    expect(current(screen.getByRole('navigation', { name: 'VM' }))).toEqual(['Notes']);
+    await waitFor(() => expect(location()).toBe(`${VM_PATH}/run`));
+    expect(current(screen.getByRole('navigation', { name: 'VM' }))).toEqual(['Run & Verify']);
     await act(() => router.navigate(-1));
     await waitFor(() => expect(location()).toBe(VM_PATH));
-    expect(current(screen.getByRole('navigation', { name: 'VM' }))).toEqual(['General']);
+    expect(current(screen.getByRole('navigation', { name: 'VM' }))).toEqual(['Info']);
     await act(() => router.navigate(1));
-    await waitFor(() => expect(location()).toBe(`${VM_PATH}/notes`));
+    await waitFor(() => expect(location()).toBe(`${VM_PATH}/run`));
   });
 
   it('shows nothing of the previous VM when another one is opened', async () => {
@@ -384,9 +385,9 @@ describe('the VM’s sidebar', () => {
         .map((link) => link.getAttribute('href')),
     ).toEqual([
       OTHER_PATH,
+      `${OTHER_PATH}/run`,
       `${OTHER_PATH}/versions`,
       `${OTHER_PATH}/copies`,
-      `${OTHER_PATH}/notes`,
       `${OTHER_PATH}/screenshots`,
     ]);
   });
@@ -432,7 +433,7 @@ describe('the sidebar on a narrow screen', () => {
     renderAt(`${VM_PATH}/notes`);
     const nav = await screen.findByRole('navigation', { name: 'VM' });
     const toggle = screen.getByRole('button', { name: /VM menu/ });
-    expect(toggle.textContent).toMatch(/Notes/);
+    await waitFor(() => expect(toggle.textContent).toMatch(/Info/));
     expect(toggle.getAttribute('aria-controls')).toBe(nav.id);
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
     // Hidden only below the wide layout: every destination is still there.

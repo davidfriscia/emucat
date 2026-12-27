@@ -276,6 +276,7 @@ it('preserves populated B4 through the current schema and enforces immutable con
       '0049_tested_workspace_clone',
       '0050_c1d_session_receipts',
       '0051_dry_run_version_migration',
+      '0052_vm_notes_publication',
     ]);
     expect(await snapshot()).toEqual(before);
     const storageIdentities = async () => {

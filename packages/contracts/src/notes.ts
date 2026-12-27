@@ -13,6 +13,7 @@ export const VM_NOTES_MAX_BYTES = 1024 * 1024;
 export const notesEtagSchema = z.string().regex(/^"[0-9a-f]{64}"$/);
 
 export const vmNotesSchema = z.object({
+  visibility: z.enum(['private', 'public']).optional(),
   /** The Markdown, exactly as stored. Empty when there are no notes. */
   markdown: z.string(),
   /** Whether a notes file exists. A missing file is an empty document. */
@@ -22,6 +23,12 @@ export const vmNotesSchema = z.object({
   updatedAt: timestampSchema.nullable(),
   sizeBytes: z.number().int().nonnegative(),
 });
+
+export const vmNotesVisibilityRequestSchema = z.strictObject({
+  visibility: z.enum(['private', 'public']),
+});
+
+export const publicVmNotesSchema = z.object({ markdown: z.string() });
 export type VmNotes = z.infer<typeof vmNotesSchema>;
 
 /** The whole document. An empty string removes the file. */

@@ -18,6 +18,7 @@ import {
 } from '@emucat/contracts';
 import { useCallback, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router';
+import { PublicVmNotes } from '../components/VmNotes';
 import {
   ApiRequestError,
   changeBrowserVmMetadata,
@@ -339,6 +340,7 @@ function VmDetailContent({ vm, isAdmin }: { vm: PublicVmDetail; isAdmin: boolean
         </div>
       </header>
       <GeneralInformation vm={vm} main={main} onOpen={open} />
+      <PublicVmNotes vm={vm} />
       <DetailTabs
         vm={vm}
         isAdmin={isAdmin}

@@ -111,6 +111,7 @@ it('inspects an Agent directory and registers only after reviewing the package',
     [`POST ${path}/${id}/run`]: operation,
   });
   renderAt('/admin/emulator-library');
+  fireEvent.click(await screen.findByRole('button', { name: 'Register Package' }));
   await screen.findByRole('option', { name: 'Private SFTP' });
   fireEvent.change(screen.getByLabelText('Target repository'), { target: { value: repositoryId } });
   fireEvent.change(screen.getByLabelText('Variant (optional)'), { target: { value: 'Baseline' } });

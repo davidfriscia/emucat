@@ -1,7 +1,14 @@
 import { type VmIdentity, type VmNotes } from '@emucat/contracts';
 import { lazy, Suspense, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { UNSAFE_DataRouterContext, useBlocker } from 'react-router';
-import { ApiRequestError, clearVmNotes, fetchVmNotes, saveVmNotes } from '../api';
+import {
+  ApiRequestError,
+  clearVmNotes,
+  fetchPublicVmNotes,
+  fetchVmNotes,
+  saveVmNotes,
+  updateVmNotesVisibility,
+} from '../api';
 import { useAsync } from '../useAsync';
 import { formatTime } from './Agents';
 import { ConfirmDialog } from './Dialogs';
@@ -15,6 +22,28 @@ const MarkdownEditor = lazy(() =>
 const MarkdownView = lazy(() =>
   import('./MarkdownEditor').then((module) => ({ default: module.MarkdownView })),
 );
+
+export function PublicVmNotes({ vm }: { vm: VmIdentity }) {
+  const { emulatorType, vmName } = vm;
+  const theme = useDocumentTheme();
+  const { state } = useAsync(
+    useCallback(
+      (signal) => fetchPublicVmNotes({ emulatorType, vmName }, signal),
+      [emulatorType, vmName],
+    ),
+  );
+  if (state.status !== 'success') return null;
+  return (
+    <section className="my-4" aria-labelledby="public-notes-heading">
+      <h2 id="public-notes-heading" className="h5">
+        Notes
+      </h2>
+      <Suspense fallback={<LoadingState label="Loading the notes" />}>
+        <MarkdownView markdown={state.data.markdown} theme={theme} label="Public VM notes" />
+      </Suspense>
+    </section>
+  );
+}
 
 /**
  * Asks before leaving the page within the application while the notes have unsaved changes: another section of the
@@ -44,7 +73,15 @@ function LeaveGuard() {
  * A VM's notes: one Markdown document about the VM itself, for administrators only (decision 0053). It belongs to the
  * VM's identity, not to a version, so nothing a version does changes it, and a clone starts with none.
  */
-export function VmNotesSection({ vm, title }: { vm: VmIdentity; title: string }) {
+export function VmNotesSection({
+  vm,
+  title,
+  focusHeading = false,
+}: {
+  vm: VmIdentity;
+  title: string;
+  focusHeading?: boolean;
+}) {
   const { emulatorType, vmName } = vm;
   const load = useCallback(
     (signal: AbortSignal) => fetchVmNotes({ emulatorType, vmName }, signal),
@@ -62,6 +99,10 @@ export function VmNotesSection({ vm, title }: { vm: VmIdentity; title: string })
   /** A new editor, with the text it is given, each time this changes. */
   const [editorKey, setEditorKey] = useState(0);
   const editButton = useRef<HTMLButtonElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (focusHeading) heading.current?.focus();
+  }, [focusHeading]);
 
   const notes = state.status === 'success' ? state.data : null;
   const dirty = editing && notes !== null && draft !== notes.markdown;
@@ -124,7 +165,7 @@ export function VmNotesSection({ vm, title }: { vm: VmIdentity; title: string })
   return (
     <section className="vm-notes" aria-labelledby="vm-notes-heading">
       <div className="d-flex flex-wrap align-items-center gap-2 mb-2">
-        <h2 id="vm-notes-heading" className="h5 mb-0">
+        <h2 id="vm-notes-heading" className="h5 mb-0" ref={heading} tabIndex={-1}>
           Notes
         </h2>
         {dirty ? (
@@ -182,9 +223,33 @@ export function VmNotesSection({ vm, title }: { vm: VmIdentity; title: string })
         </div>
       </div>
       <p className="small text-body-secondary mb-2">
-        Private to administrators. Notes belong to this VM, not to a version: snapshots, restores
-        and remasters leave them as they are, and a clone starts without them.
+        Notes are private by default. Only a saved revision you make public is visible while the VM
+        is also public.
       </p>
+      {notes?.exists && !editing ? (
+        <label className="form-label">
+          Notes visibility
+          <select
+            className="form-select form-select-sm"
+            value={notes.visibility ?? 'private'}
+            disabled={saving}
+            onChange={(event) => {
+              setSaving(true);
+              setError(null);
+              void updateVmNotesVisibility(
+                vm,
+                event.target.value === 'public' ? 'public' : 'private',
+                notes.etag,
+              )
+                .then(setData, setError)
+                .finally(() => setSaving(false));
+            }}
+          >
+            <option value="private">Private</option>
+            <option value="public">Public</option>
+          </select>
+        </label>
+      ) : null}
       {state.status === 'loading' ? <LoadingState label="Loading the notes" /> : null}
       {state.status === 'error' ? (
         <div className="alert alert-danger small" role="alert">

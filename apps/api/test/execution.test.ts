@@ -326,6 +326,7 @@ describe('options', () => {
       if (upgrade) {
         expect((await migrate(w.context.database.options)).applied).toEqual([
           '0051_dry_run_version_migration',
+          '0052_vm_notes_publication',
         ]);
       } else {
         expect((await migrate(w.context.database.options)).applied).toEqual([]);
