@@ -1115,7 +1115,9 @@ describe('promoting a snapshot to master', () => {
     expect(body.expectedRevision).toBe(REVISION);
     expect(body.requestId).toMatch(/^[0-9a-f-]{36}$/);
     expect(body).not.toHaveProperty('acknowledgeLineageConflicts');
-    expect(await screen.findByText(/Cleaning obsolete archives/, { selector: 'div' })).toBeTruthy();
+    expect(
+      await screen.findByText(/Cleaning obsolete archives/, { selector: 'span' }),
+    ).toBeTruthy();
   });
 
   it('needs lineage conflicts acknowledged first', async () => {
@@ -1254,10 +1256,14 @@ describe('remastering from a local copy', () => {
       expectedRevision: REVISION,
       confirmVmName: 'Win98',
     });
-    const progress = await screen.findByText(/Remaster from a local copy/, { selector: 'strong' });
+    const progress = await screen.findByText(
+      /Remaster from a local copy on .*Operation in progress/,
+    );
     const status = progress.closest('[role="status"]') as HTMLElement;
     expect(within(status).getByText(/Uploading \(25%\)/)).toBeTruthy();
-    expect(within(status).getByText('Committing new master')).toBeTruthy();
+    expect(
+      within(screen.getByRole('list', { name: 'Steps' })).getByText('Committing new master'),
+    ).toBeTruthy();
   });
 
   it('shows a failed cleanup with its reason and retries it', async () => {
