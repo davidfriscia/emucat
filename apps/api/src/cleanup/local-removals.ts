@@ -450,7 +450,7 @@ export class LocalCopyRemovalCoordinator {
   }
 
   /** A queued deletion copy does not occupy the Agent slot while offline or on an older Agent. */
-  async dispatchDeletionCopy(agentId: string): Promise<void> {
+  async dispatchDeletionCopy(agentId: string, reservationId?: string): Promise<void> {
     const capabilities = this.link.restoreCapabilities(agentId);
     if (
       !this.link.isOnline(agentId) ||
@@ -482,6 +482,7 @@ export class LocalCopyRemovalCoordinator {
            LEFT JOIN agent_vm_state s ON s.agent_id = t.agent_id AND s.emulator_type = d.emulator_type
              AND s.vm_name = d.vm_name
            WHERE t.agent_id = ? AND t.removal_id IS NULL AND t.retired_at IS NULL
+             ${reservationId ? 'AND d.id = ?' : ''}
              AND ((t.media_only AND (s.agent_id IS NULL OR s.execution_state = 'absent'))
                OR (NOT t.media_only AND s.execution_state = 'idle'
                    AND s.local_source_version_id = t.expected_version_id))
@@ -490,7 +491,7 @@ export class LocalCopyRemovalCoordinator {
                WHERE x.agent_id = t.agent_id AND x.emulator_type = d.emulator_type AND x.vm_name = d.vm_name
                  AND x.active_marker = 1)
            ORDER BY d.created_at, t.id LIMIT 1 FOR UPDATE`,
-          [agentId],
+          reservationId ? [agentId, reservationId] : [agentId],
         );
         const task = tasks[0];
         if (!task) return null;
@@ -539,6 +540,32 @@ export class LocalCopyRemovalCoordinator {
     if (command && current?.removeLocal && current.removeProvenLocal) {
       this.link.send(agentId, { type: 'server.local_copy_remove', payload: command });
     }
+  }
+
+  async dispatchVmDeletion(id: string): Promise<void> {
+    const [rows] = await this.pool.execute<(RowDataPacket & { agent_id: string })[]>(
+      `SELECT agent_id FROM vm_deletion_local_tasks
+       WHERE reservation_id = ? AND removal_id IS NULL AND retired_at IS NULL`,
+      [id],
+    );
+    for (const row of rows) await this.dispatchDeletionCopy(row.agent_id, id);
+  }
+
+  async retryVmDeletionCopies(id: string): Promise<void> {
+    await this.pool.execute(
+      `UPDATE vm_deletion_local_tasks t
+       JOIN local_copy_removals op ON op.id = t.removal_id AND op.deletion_task_id = t.id
+       JOIN vm_deletion_reservations d ON d.id = t.reservation_id
+       SET t.removal_id = NULL
+       WHERE t.reservation_id = ? AND d.completed_at IS NULL AND t.retired_at IS NULL
+         AND op.state = 'failed'`,
+      [id],
+    );
+    await this.pool.execute(
+      `UPDATE vm_workspaces SET next_retry_at = NULL, error_code = NULL, error_message = NULL
+       WHERE deletion_reservation_id = ? AND state = 'discarding'`,
+      [id],
+    );
   }
 
   /** Retry only a refusal the Agent emitted before moving a directory. A lost receipt is not retryable. */

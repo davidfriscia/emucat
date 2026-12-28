@@ -29,6 +29,9 @@ Browser deletion paths, but is not deployable.
 [C1e-R1](native-emulation/c1/c1e-r1-implementation.md) extends the native deletion fence to
 the Agent's ZIP cache, applies the existing LRU budget at daemon startup, and reports
 cache usage on demand. The cache and the managed emulator package library remain separate.
+[C1e-R2](native-emulation/c1/c1e-r2-deletion.md) completes 86Box and QEMU deletion without
+waiting for offline cache holders or requiring Agent retirement, and removes only empty,
+verified VM archive directories. Browser and VirtualBox deletion retain their existing rules.
 
 The native implementation assessment below remains distinct from the [approved B0.5 browser architecture](browser-emulation/README.md).
 The browser closeout was checked against `develop` at `4a3e81ca26007e26cf95299eee73949fc8ba8c2f`;

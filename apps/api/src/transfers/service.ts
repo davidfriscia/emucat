@@ -328,9 +328,10 @@ export class TransferService {
     try {
       await this.authorization.read(agentId, repositoryId, key);
     } catch (error) {
-      if (!packageArchiveIdentity(key) || !(error instanceof ApiError) || error.statusCode !== 403)
-        throw error;
-      await this.authorization.download(agentId, repositoryId, key);
+      if (!(error instanceof ApiError) || error.statusCode !== 403) throw error;
+      if (packageArchiveIdentity(key))
+        await this.authorization.download(agentId, repositoryId, key);
+      else await this.authorization.statForDeletion(agentId, repositoryId, key);
     }
     const object = await this.withSession(repositoryId, (session) => session.stat(key));
     return { exists: object !== null, sizeBytes: object?.sizeBytes ?? null };

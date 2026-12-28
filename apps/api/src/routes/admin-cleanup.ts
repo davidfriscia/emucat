@@ -28,6 +28,7 @@ import {
 import { vmExists } from '../catalog/repository.js';
 import type { LocalCopyRemovalCoordinator } from '../cleanup/local-removals.js';
 import type { VersionDeletionCoordinator } from '../cleanup/version-deletions.js';
+import type { VmDeletionCoordinator } from '../cleanup/vm-deletion-coordinator.js';
 import {
   isVmDeleting,
   reserveNativeVmDeletion,
@@ -47,6 +48,7 @@ export function registerAdminCleanupRoutes(
   dependencies: BrowserDependencies,
   removals: LocalCopyRemovalCoordinator,
   deletions: VersionDeletionCoordinator,
+  vmDeletions?: VmDeletionCoordinator,
 ): void {
   const { pool, session, cookie, publicOrigin } = dependencies;
 
@@ -84,6 +86,7 @@ export function registerAdminCleanupRoutes(
             sessionOf(request).user.id,
           );
           request.log.info({ deletionId: result.id, ...vm }, 'Whole-VM deletion requested');
+          if (vm.emulatorType !== 'virtualbox') vmDeletions?.wake(result.id);
           reply.status(202);
           return readVmDeletionStatus(pool, result.id);
         },
@@ -102,16 +105,19 @@ export function registerAdminCleanupRoutes(
         async (request, reply): Promise<VmDeletionStatus> => {
           const { deletionId } = request.params as z.infer<typeof deletionPath>;
           const { agentId } = request.body as { agentId?: string };
-          await readVmDeletionStatus(pool, deletionId);
+          const status = await readVmDeletionStatus(pool, deletionId);
           if (agentId) await removals.retryDeletionCopy(deletionId, agentId);
+          if (status.emulatorType !== 'virtualbox' && !agentId)
+            await removals.retryVmDeletionCopies(deletionId);
           await pool.execute(
-            'UPDATE vm_deletion_reservations SET next_retry_at = NULL WHERE id = ? AND completed_at IS NULL',
+            'UPDATE vm_deletion_reservations SET next_retry_at = NULL, last_error_code = NULL WHERE id = ? AND completed_at IS NULL',
             [deletionId],
           );
           await pool.execute(
-            "UPDATE vm_version_deletions SET next_retry_at = NULL WHERE vm_deletion_id = ? AND state = 'deleting'",
+            "UPDATE vm_version_deletions SET next_retry_at = NULL, error_code = NULL, error_message = NULL WHERE vm_deletion_id = ? AND state = 'deleting'",
             [deletionId],
           );
+          if (status.emulatorType !== 'virtualbox') vmDeletions?.wake(deletionId);
           await pool.execute(
             `UPDATE agent_archive_cache_cleanup SET next_attempt_at = UTC_TIMESTAMP(3)
              WHERE reservation_id = ? AND confirmed_at IS NULL AND retired_at IS NULL`,
@@ -127,6 +133,12 @@ export function registerAdminCleanupRoutes(
         async (request): Promise<VmDeletionStatus> => {
           const { deletionId, agentId } = request.params as z.infer<typeof deletionAgentPath>;
           const { reason } = request.body as z.infer<typeof retireVmDeletionAgentSchema>;
+          if ((await readVmDeletionStatus(pool, deletionId)).emulatorType !== 'virtualbox')
+            throw new ApiError(
+              409,
+              'vm_deletion_retirement_unavailable',
+              'ZIP VM deletion does not require Agent retirement.',
+            );
           await retireVmDeletionCopy(pool, deletionId, agentId, sessionOf(request).user.id, reason);
           request.log.info(
             { deletionId, agentId },

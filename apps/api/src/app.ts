@@ -9,6 +9,7 @@ import { registerErrorHandling } from './errors.js';
 import { LocalCopyRemovalCoordinator } from './cleanup/local-removals.js';
 import { ArchiveCacheCleanup } from './cleanup/archive-cache-cleanup.js';
 import { VmDeletionCoordinator } from './cleanup/vm-deletion-coordinator.js';
+import { removeVmRepositoryArchive } from './cleanup/vm-deletion-repository.js';
 import { VersionDeletionCoordinator } from './cleanup/version-deletions.js';
 import { RemasterCoordinator } from './versions/remaster.js';
 import { ExecutionCoordinator } from './execution/coordinator.js';
@@ -200,29 +201,54 @@ export async function buildApp(dependencies: AppDependencies): Promise<FastifyIn
         app.addHook('onClose', () => cacheCleanup.close());
         removals.start();
         app.addHook('onClose', () => removals.close());
-        if (browser.notes || browser.browserEmulationEnabled) {
-          const vmDeletions = new VmDeletionCoordinator(
-            browser.pool,
-            browser.storage,
-            browser.notes,
-            app.log,
-            {
-              intervalMs: browser.vmDeletionSweepMs,
-              browserEnabled: browser.browserEmulationEnabled,
-              browserMediaRoot:
-                browser.browserWorkbench?.mediaRoot ?? browser.browserLibraryMediaRoot,
-              virtualbox: virtualboxManagement,
-            },
-          );
-          vmDeletions.start();
-          app.addHook('onClose', () => vmDeletions.close());
-        }
+        const access = browser.repositoryAccess ?? NO_REPOSITORY_ACCESS;
         const deletions = new VersionDeletionCoordinator(
           browser.pool,
           cleanupLink,
           app.log,
           browser.versionDeletions,
         );
+        const vmDeletions =
+          browser.notes || browser.browserEmulationEnabled
+            ? new VmDeletionCoordinator(browser.pool, browser.storage, browser.notes, app.log, {
+                intervalMs: browser.vmDeletionSweepMs,
+                browserEnabled: browser.browserEmulationEnabled,
+                browserMediaRoot:
+                  browser.browserWorkbench?.mediaRoot ?? browser.browserLibraryMediaRoot,
+                virtualbox: virtualboxManagement,
+                zip: {
+                  access,
+                  dispatchArchives: (id) =>
+                    deletions.dispatchVmArchives(
+                      id,
+                      access.configured
+                        ? (archive) => removeVmRepositoryArchive(browser.pool, access, archive)
+                        : undefined,
+                    ),
+                  removeDirectory: (archive) => deletions.removeVmArchiveDirectory(archive),
+                  dispatchLocal: async (id) => {
+                    await removals.dispatchVmDeletion(id);
+                    await workspaces.dispatchVmDeletion(id);
+                    await cacheCleanup.dispatchVmDeletion(id);
+                  },
+                  waitForAgent: (id, resource) => {
+                    const capability = hub.restoreCapabilities(id);
+                    return (
+                      hub.isOnline(id) &&
+                      (resource === 'workspace'
+                        ? capability?.removeProvenWorkspace === true
+                        : capability?.removeLocal === true && capability.removeProvenLocal === true)
+                    );
+                  },
+                  onlineCacheAgents: () => hub.cacheCapableAgentIds(),
+                },
+              })
+            : undefined;
+        if (vmDeletions) {
+          workspaces.onDeletionDiscard = (id) => vmDeletions.wake(id);
+          vmDeletions.start();
+          app.addHook('onClose', () => vmDeletions.close());
+        }
         hub.setCleanup({
           synced: async (agentId, payload) => {
             await removals.synced(agentId, payload);
@@ -230,9 +256,24 @@ export async function buildApp(dependencies: AppDependencies): Promise<FastifyIn
             if (payload.capabilities.archiveCacheCount !== undefined)
               await cacheCleanup.reconnected(agentId);
           },
-          cachePurgeResult: (agentId, payload) => cacheCleanup.result(agentId, payload),
-          removalResult: (agentId, payload) => removals.result(agentId, payload),
-          archiveDeleteResult: (agentId, payload) => deletions.result(agentId, payload),
+          cachePurgeResult: async (agentId, payload) => {
+            const id = await cacheCleanup.result(agentId, payload);
+            if (id) vmDeletions?.wake(id);
+          },
+          removalResult: async (agentId, payload) => {
+            await removals.result(agentId, payload);
+            const [tasks] = await browser.pool.execute<
+              (import('mysql2/promise').RowDataPacket & { reservation_id: string })[]
+            >(
+              'SELECT reservation_id FROM vm_deletion_local_tasks WHERE removal_id = ? AND agent_id = ?',
+              [payload.operationId, agentId],
+            );
+            if (tasks[0]) vmDeletions?.wake(tasks[0].reservation_id);
+          },
+          archiveDeleteResult: async (agentId, payload) => {
+            const id = await deletions.result(agentId, payload);
+            if (id) vmDeletions?.wake(id);
+          },
           agentRevoked: (agentId) => removals.agentRevoked(agentId),
         });
         // Deleting archives is retried by itself until the repository confirms.
@@ -255,7 +296,6 @@ export async function buildApp(dependencies: AppDependencies): Promise<FastifyIn
         remasters.start();
         app.addHook('onClose', () => remasters.close());
         // The server's own repository work (decision 0055): relayed transfers, clones and archive listings.
-        const access = browser.repositoryAccess ?? NO_REPOSITORY_ACCESS;
         // Failed connection attempts, with how far they got (M5-05); successful ones at debug only.
         if (access instanceof SshRepositoryAccess) {
           access.log = app.log.child({ component: 'repository-ssh' });
@@ -315,7 +355,7 @@ export async function buildApp(dependencies: AppDependencies): Promise<FastifyIn
             captures,
             workspaces,
             virtualboxManagement,
-            { removals, deletions, remasters },
+            { removals, deletions, remasters, vmDeletions },
             dependencies.authenticateAgent,
             {
               access,

@@ -154,6 +154,7 @@ describe('migration runner', () => {
           '0052_vm_notes_publication',
           '0053_vm_deletion_reservations',
           '0054_agent_archive_cache_cleanup',
+          '0055_native_vm_deletion_progress',
         ]);
         const after = await Promise.all([db.query(vms), db.query(receipt)]);
         expect(after.map(([results]) => results)).toEqual(before.map(([results]) => results));
@@ -261,6 +262,7 @@ describe('migration runner', () => {
           '0052_vm_notes_publication',
           '0053_vm_deletion_reservations',
           '0054_agent_archive_cache_cleanup',
+          '0055_native_vm_deletion_progress',
         ]);
         expect(await inspect()).toEqual(before);
         expect(
@@ -358,6 +360,7 @@ describe('migration runner', () => {
           '0052_vm_notes_publication',
           '0053_vm_deletion_reservations',
           '0054_agent_archive_cache_cleanup',
+          '0055_native_vm_deletion_progress',
         ]);
         expect((await db.query('SELECT * FROM public_vm_notes'))[0]).toEqual([]);
         expect(
@@ -435,6 +438,7 @@ describe('migration runner', () => {
         );
         expect((await migrate(scratch.options)).applied).toEqual([
           '0054_agent_archive_cache_cleanup',
+          '0055_native_vm_deletion_progress',
         ]);
         const [tasks] = await db.query<RowDataPacket[]>(
           `SELECT agent_id, version_id, archive_sha256, reservation_id
@@ -457,6 +461,55 @@ describe('migration runner', () => {
             },
           ]),
         );
+      } finally {
+        await db.end();
+      }
+    });
+
+    it('makes a stalled 0054 ZIP deletion immediately eligible without rewriting its receipts', async () => {
+      for (const { version, sql } of await loadMigrations()) {
+        if (version < '0055') await writeFile(join(directory, `${version}.sql`), sql);
+      }
+      expect((await migrate(scratch.options, directory)).applied.at(-1)).toBe(
+        '0054_agent_archive_cache_cleanup',
+      );
+      const db = scratch.createPool();
+      try {
+        const zip = randomUUID();
+        const vbox = randomUUID();
+        await db.execute(
+          `INSERT INTO vm_deletion_reservations
+           (id, request_id, emulator_type, vm_name, manifest, state, last_error_code,
+            next_retry_at, server_media_cleaned_at)
+           VALUES (?, UUID(), '86box', 'Pending ZIP', '{}', 'deleting',
+                     'old_delay', UTC_TIMESTAMP(3) + INTERVAL 1 HOUR, UTC_TIMESTAMP(3)),
+                  (?, UUID(), 'virtualbox', 'Pending OVA', '{}', 'reserved',
+                     'unchanged', UTC_TIMESTAMP(3) + INTERVAL 1 HOUR, NULL)`,
+          [zip, vbox],
+        );
+        expect((await migrate(scratch.options)).applied).toEqual([
+          '0055_native_vm_deletion_progress',
+        ]);
+        const [rows] = await db.execute<RowDataPacket[]>(
+          `SELECT state, last_error_code, next_retry_at, server_media_cleaned_at, repository_dirs_cleaned_at
+           FROM vm_deletion_reservations ORDER BY emulator_type`,
+        );
+        expect(rows).toEqual([
+          {
+            state: 'deleting',
+            last_error_code: null,
+            next_retry_at: null,
+            server_media_cleaned_at: expect.any(Date),
+            repository_dirs_cleaned_at: null,
+          },
+          {
+            state: 'reserved',
+            last_error_code: 'unchanged',
+            next_retry_at: expect.any(Date),
+            server_media_cleaned_at: null,
+            repository_dirs_cleaned_at: null,
+          },
+        ]);
       } finally {
         await db.end();
       }
@@ -682,6 +735,7 @@ describe('migration runner', () => {
           '0052_vm_notes_publication',
           '0053_vm_deletion_reservations',
           '0054_agent_archive_cache_cleanup',
+          '0055_native_vm_deletion_progress',
         ]);
         expect(await vmSnapshot()).toEqual(before);
         const [identity] = await db.query(
@@ -766,6 +820,7 @@ describe('migration runner', () => {
           '0052_vm_notes_publication',
           '0053_vm_deletion_reservations',
           '0054_agent_archive_cache_cleanup',
+          '0055_native_vm_deletion_progress',
         ]);
         expect(await snapshot()).toEqual(before);
         await db.execute('DELETE FROM browser_reference_bindings WHERE vm_name = ?', [
@@ -902,6 +957,7 @@ describe('migration runner', () => {
           '0052_vm_notes_publication',
           '0053_vm_deletion_reservations',
           '0054_agent_archive_cache_cleanup',
+          '0055_native_vm_deletion_progress',
         ]);
         expect(await snapshot()).toEqual(before);
         const [[legacyNvram]] = await db.query<RowDataPacket[]>(

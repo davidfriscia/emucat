@@ -700,6 +700,8 @@ pub struct RestoreCapabilities {
     /// It can also delete a VirtualBox version's OVA (decision 0048).
     #[serde(default, rename = "deleteVirtualBoxArchives")]
     pub delete_virtualbox_archives: bool,
+    #[serde(default, skip_serializing_if = "crate::protocol::is_false")]
+    pub remove_empty_archive_directory: bool,
 }
 
 /// What can honestly be said about a local copy without reading it. A difference proves a change, and no
@@ -836,6 +838,8 @@ pub struct ArchiveDelete {
     pub archive_key: String,
     pub archive_size_bytes: u64,
     pub archive_sha256: String,
+    #[serde(default, skip_serializing_if = "crate::protocol::is_false")]
+    pub directory_only: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

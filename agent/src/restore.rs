@@ -1005,6 +1005,7 @@ impl RestoreManager {
             remove_proven_workspace: Some(true),
             delete_archives: !self.config.repositories.repository_ids().is_empty(),
             delete_virtualbox_archives: !self.config.repositories.repository_ids().is_empty(),
+            remove_empty_archive_directory: !self.config.repositories.repository_ids().is_empty(),
         }
     }
 

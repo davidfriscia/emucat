@@ -401,6 +401,42 @@ describe('relayed uploads', () => {
 });
 
 describe('relay authorization', () => {
+  it('lets the assigned deletion Agent stat its fenced archive without allowing a download', async () => {
+    const w = await relayWorld();
+    const vm = { emulatorType: 'qemu', vmName: 'Relay disposal' } as const;
+    await insertVm(w.context.pool, vm);
+    const { id, key } = await w.insertVersion(Buffer.from('fixture'), { vm });
+    const reservation = randomUUID();
+    await w.context.pool.execute(
+      `INSERT INTO vm_deletion_reservations (id, request_id, emulator_type, vm_name, manifest, state)
+       VALUES (?, UUID(), 'qemu', ?, '{}', 'deleting')`,
+      [reservation, vm.vmName],
+    );
+    await w.context.pool.execute(
+      `INSERT INTO vm_version_deletions
+         (version_id, emulator_type, vm_name, request_id, repository_id, archive_key,
+          archive_sha256, archive_size_bytes, vm_deletion_id)
+       SELECT id, emulator_type, vm_name, UUID(), repository_id, archive_key,
+          archive_sha256, archive_size_bytes, ? FROM vm_versions WHERE id = ?`,
+      [reservation, id],
+    );
+    expect((await call(w, 'POST', '/stat', { key })).statusCode).toBe(403);
+    await w.context.pool.execute(
+      'UPDATE vm_version_deletions SET agent_id = ? WHERE version_id = ?',
+      [w.paired.agentId, id],
+    );
+    expect((await call(w, 'POST', '/stat', { key })).json()).toEqual({
+      exists: true,
+      sizeBytes: 7,
+    });
+    expect((await call(w, 'POST', '/downloads', { key })).statusCode).toBe(403);
+    expect((await call(w, 'POST', '/delete', { key })).statusCode).toBe(204);
+    expect((await call(w, 'POST', '/stat', { key })).json()).toEqual({
+      exists: false,
+      sizeBytes: null,
+    });
+  });
+
   it('lets an agent write only its own running operation’s staging key, and publish only its archive', async () => {
     const w = await relayWorld();
     const op = await uploadingOperation(w);

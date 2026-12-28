@@ -33,7 +33,11 @@ export function NativeVmDeletionAction({ vm }: { vm: VmIdentity }) {
       {requestId && (
         <ConfirmDestructive
           title={`Delete ${vm.vmName}?`}
-          explanation="This permanently removes the VM, its master, all snapshots, Gallery, notes and managed local copies. Offline Agents remain pending until cleanup is confirmed. Shared packages and backups are not removed."
+          explanation={
+            vm.emulatorType === 'virtualbox'
+              ? 'This permanently removes the VM, its archives, Gallery, notes and verified VirtualBox copies. Shared storage and backups are not removed.'
+              : 'This permanently removes the VM, its archives, Gallery, notes and managed copies on available Agents. Offline Agents do not block deletion. Shared packages and backups are not removed.'
+          }
           action="Delete Virtual Machine"
           showActivity
           onConfirm={async () => {
@@ -117,6 +121,61 @@ function VmDeletionView({ deletionId, browser }: { deletionId: string; browser: 
   };
 
   const done = status && complete(status);
+  if (!browser && status && status.emulatorType !== 'virtualbox') {
+    const failure = !done && status.lastErrorCode;
+    const unconfirmed =
+      status.pendingWorkspaces > 0 ||
+      status.cacheAgents.length > 0 ||
+      status.agents.some((agent) => agent.state !== 'confirmed');
+    return (
+      <section className="vstack gap-3">
+        <title>VM deletion · EmuCat</title>
+        <h1>
+          {done
+            ? `Deleted ${status.vmName}`
+            : failure
+              ? `Could not delete ${status.vmName}`
+              : `Deleting ${status.vmName}`}
+        </h1>
+        <AgentActivity
+          operation="VM deletion"
+          phase={done ? 'completed' : failure ? 'failed' : 'working'}
+        />
+        {done && unconfirmed && (
+          <p>
+            Cleanup was not confirmed on every Agent. Cached archives can be cleaned when an Agent
+            reconnects.
+          </p>
+        )}
+        {failure && (
+          <>
+            <p>
+              {failure === 'vm_deletion_repository_directory'
+                ? 'The repository directory could not be removed. Check access and whether it contains files that do not belong to this VM.'
+                : failure === 'repository_unavailable'
+                  ? 'No Agent can currently reach the repository. Reconnect a repository Agent and retry.'
+                  : failure === 'vm_deletion_agent_timeout' ||
+                      failure === 'vm_deletion_repository_timeout'
+                    ? 'Cleanup was not confirmed in time. Reconnect the Agent and retry.'
+                    : failure === 'vm_deletion_directory_agent_unavailable'
+                      ? 'Connect an updated Agent that can access this repository over SFTP, then retry.'
+                      : 'Some files could not be removed. Check the repository or Agent and retry.'}
+            </p>
+            <button
+              type="button"
+              className="btn btn-outline-primary align-self-start"
+              disabled={busy}
+              onClick={() => void retry()}
+            >
+              Retry deletion
+            </button>
+          </>
+        )}
+        <FormError error={loadError ?? actionError} />
+        <Link to="/admin/catalog">Back to catalog</Link>
+      </section>
+    );
+  }
   const waiting =
     status &&
     (status.pendingWorkspaces > 0 ||
@@ -159,32 +218,6 @@ function VmDeletionView({ deletionId, browser }: { deletionId: string; browser: 
           )}
           {status.pendingArchives > 0 && (
             <p className="mb-0">Archives pending: {status.pendingArchives}</p>
-          )}
-          {status.cacheAgents.length > 0 && (
-            <ul className="list-unstyled mb-0" aria-label="Agent archive cache cleanup">
-              {status.cacheAgents.map((agent) => (
-                <li key={agent.id}>
-                  {agent.name}:{' '}
-                  {agent.pending > 0
-                    ? `${agent.pending} cached archive checks pending`
-                    : `${agent.retired} cache deletions unconfirmed (retired)`}
-                  {agent.lastError && agent.pending > 0
-                    ? ` — ${agent.lastError === 'busy' ? 'archive in use; retrying' : 'cleanup failed; retrying'}`
-                    : ''}
-                  {!done && agent.revoked && agent.pending > 0 && (
-                    <button
-                      className="btn btn-sm btn-outline-danger ms-2"
-                      onClick={() => {
-                        setReason('');
-                        setRetiring(agent);
-                      }}
-                    >
-                      Retire cache cleanup
-                    </button>
-                  )}
-                </li>
-              ))}
-            </ul>
           )}
           {status.pendingWorkspaces > 0 && (
             <p className="mb-0">Workspaces pending: {status.pendingWorkspaces}</p>

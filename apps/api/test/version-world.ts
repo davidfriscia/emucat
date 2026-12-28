@@ -63,6 +63,7 @@ export interface Capabilities {
   removeProvenLocal?: boolean;
   removeProvenWorkspace?: boolean;
   deleteArchives?: boolean;
+  removeEmptyArchiveDirectory?: boolean;
   deleteVirtualBoxArchives?: boolean;
   archiveCacheCount?: number;
   /** The removals the agent lists as journaled. */
@@ -156,6 +157,9 @@ export async function resync(w: World, capabilities: Capabilities = {}): Promise
         ...(capabilities.deleteArchives === undefined
           ? {}
           : { deleteArchives: capabilities.deleteArchives }),
+        ...(capabilities.removeEmptyArchiveDirectory === undefined
+          ? {}
+          : { removeEmptyArchiveDirectory: capabilities.removeEmptyArchiveDirectory }),
         ...(capabilities.deleteVirtualBoxArchives === undefined
           ? {}
           : { deleteVirtualBoxArchives: capabilities.deleteVirtualBoxArchives }),

@@ -242,6 +242,9 @@ export interface RepositorySession {
   publish(stagingKey: string, finalKey: string): Promise<void>;
   /** Removes an object. One that does not exist is not an error. */
   delete(key: string): Promise<void>;
+  /** Removes only an empty, canonical ZIP VM archive directory. */
+  removeVmArchiveDirectory?(key: string): Promise<void>;
+  removeVmArchive?(key: string, sizeBytes: number): Promise<'deleted' | 'already_absent'>;
   freeSpace(): Promise<number | null>;
   openReader(key: string): Promise<ObjectReader>;
   /** Proves read, write and no-overwrite publication with objects of its own, which it removes again. */
@@ -869,6 +872,60 @@ class SshSession implements RepositorySession {
     } catch (error) {
       if (sftpCode(error) === SFTP_NO_SUCH_FILE) return;
       throw mapSftpError(error, 'Cannot delete the object');
+    }
+  }
+
+  private async checkVmArchiveDirectory(key: string): Promise<void> {
+    const parts = key.split('/');
+    if (parts.length !== 3 || parts[0] !== 'archives' || !['86box', 'qemu'].includes(parts[1]!))
+      throw new RepositoryAccessError('repository_error', 'Not a ZIP VM archive directory');
+    for (let size = 1; size <= parts.length; size++) {
+      const path = this.path(parts.slice(0, size).join('/'));
+      const stat = await this.request<{ isDirectory(): boolean }>(
+        'Checking VM archive directory',
+        (done) => this.sftp.lstat(path, done),
+      );
+      if (!stat.isDirectory())
+        throw new RepositoryAccessError(
+          'repository_error',
+          'A VM archive path is not a plain directory',
+        );
+    }
+  }
+
+  async removeVmArchive(key: string, sizeBytes: number): Promise<'deleted' | 'already_absent'> {
+    try {
+      await this.checkVmArchiveDirectory(key.slice(0, key.lastIndexOf('/')));
+      const path = this.path(key);
+      const stat = await this.request<{ isFile(): boolean; size: number }>(
+        'Checking the VM archive',
+        (done) => this.sftp.lstat(path, done),
+      );
+      if (!stat.isFile() || Number(stat.size) !== sizeBytes)
+        throw new RepositoryAccessError(
+          'repository_error',
+          'The object does not match the recorded VM archive',
+        );
+      await this.request<void>('Deleting the VM archive', (done) => this.sftp.unlink(path, done));
+      return 'deleted';
+    } catch (error) {
+      if (sftpCode(error) === SFTP_NO_SUCH_FILE) return 'already_absent';
+      throw mapSftpError(error, 'Cannot remove the VM archive');
+    }
+  }
+
+  async removeVmArchiveDirectory(key: string): Promise<void> {
+    try {
+      await this.checkVmArchiveDirectory(key);
+      await this.request<void>('Removing the empty VM archive directory', (done) =>
+        this.sftp.rmdir(this.path(key), done),
+      );
+    } catch (error) {
+      if (sftpCode(error) === SFTP_NO_SUCH_FILE) return;
+      throw mapSftpError(
+        error,
+        'Cannot remove the VM archive directory; it may contain unrecognized files',
+      );
     }
   }
 

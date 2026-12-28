@@ -83,6 +83,19 @@ pub async fn delete_archive(
         Ok(repository) => repository,
         Err(error) => return from_repository(request, &error),
     };
+    if request.directory_only {
+        if request.emulator_type == ArchiveEmulatorType::VirtualBox {
+            return failed(
+                request,
+                "archive_key_mismatch",
+                "Not a ZIP VM archive directory",
+            );
+        }
+        return match repository.remove_empty_archive_directory(&key).await {
+            Ok(()) => done(request, ArchiveDeleteOutcome::Deleted),
+            Err(error) => from_repository(request, &error),
+        };
+    }
     match repository.stat(&key).await {
         Err(error) => return from_repository(request, &error),
         Ok(None) => return done(request, ArchiveDeleteOutcome::Absent),

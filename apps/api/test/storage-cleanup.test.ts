@@ -10,13 +10,11 @@ import {
   archiveObjectKey,
   executionOptionsResponseSchema,
   localCopyRemovalSchema,
-  localCopyRemovePayloadSchema,
   PROTOCOL_VERSION,
   restoreOptionsResponseSchema,
   versionDeletionSchema,
   vmDeletionStatusSchema,
   type LocalCopyRemoval,
-  type LocalCopyRemovePayload,
   type VersionDeletion,
 } from '@emucat/contracts';
 import type { RowDataPacket } from 'mysql2/promise';
@@ -415,30 +413,8 @@ describe('whole VM deletion inventory and reservation', () => {
     await w.agent.next('server.local_copy_remove_ack');
     await barrier(w.agent);
     await offline.retryDeletionCopy(reserved.id, agentId);
-    const commands: LocalCopyRemovePayload[] = [];
-    const ready = new LocalCopyRemovalCoordinator(
-      pool,
-      {
-        isOnline: (id) => id === agentId,
-        restoreCapabilities: () => ({
-          emulators: [],
-          repositoryIds: [],
-          cacheMaxBytes: 0,
-          cacheUsedBytes: 0,
-          removeLocal: true,
-          removeProvenLocal: true,
-        }),
-        send: (_id, command) => {
-          if (command.type !== 'server.local_copy_remove') return false;
-          commands.push(localCopyRemovePayloadSchema.parse(command.payload));
-          return true;
-        },
-      },
-      app.log,
-    );
-    await ready.sweepDeletionCopies();
-    const [second] = commands;
-    if (!second) throw new Error('Expected queued cleanup to be dispatched');
+    await resync(w, { ...CLEANUP, removeProvenLocal: true });
+    const { payload: second } = await w.agent.next('server.local_copy_remove');
     expect(second.operationId).not.toBe(first.operationId);
     expect(second.expectedVersionId).toBe(first.expectedVersionId);
     w.agent.send(
@@ -484,6 +460,7 @@ describe('whole VM deletion inventory and reservation', () => {
     const reserved = await reserveNativeVmDeletion(pool, vm, requestId, owner);
     await stageNativeVmArchives(pool, vm, reserved.id);
     await stageNativeVmArchives(pool, vm, reserved.id);
+    await resync(w, { ...CLEANUP, removeProvenLocal: true });
 
     const commands = [
       (await w.agent.next('server.archive_delete')).payload,
@@ -522,13 +499,15 @@ describe('whole VM deletion inventory and reservation', () => {
     await expect(purgeNativeVmDeletion(pool, vm, reserved.id)).rejects.toMatchObject({
       code: 'vm_deletion_cleanup_pending',
     });
+    await pool.execute(
+      'UPDATE vm_deletion_reservations SET repository_dirs_cleaned_at = UTC_TIMESTAMP(3) WHERE id = ?',
+      [reserved.id],
+    );
     await resync(w, { ...CLEANUP, removeProvenLocal: true, archiveCacheCount: 3 });
     const { operationId } = (await w.agent.next('server.local_copy_remove')).payload;
     w.agent.send(removed(operationId));
     await w.agent.next('server.local_copy_remove_ack');
-    await expect(purgeNativeVmDeletion(pool, vm, reserved.id)).rejects.toMatchObject({
-      code: 'vm_deletion_cleanup_pending',
-    });
+    await purgeNativeVmDeletion(pool, vm, reserved.id);
     const cleaned = await confirmCacheCleanup(w.agent, 3);
     expect(new Set(cleaned.map((task) => task.versionId))).toEqual(
       new Set([w.masterId, snapshotId, childId]),
@@ -580,24 +559,28 @@ describe('whole VM deletion inventory and reservation', () => {
     expect((await w.admin.get('/admin/vms/qemu/Win98')).statusCode).toBe(200);
   });
 
-  it('resumes the reserved deletion phases after the API and Agent reconnect', async () => {
+  it('resumes a pending 0054 deletion with archives already gone and a directory still present', async () => {
     const w = await cleanupWorld();
     const vm = { emulatorType: 'qemu', vmName: 'Win98' } as const;
     const { pool, storageRoot } = w.context;
     const media = await insertMedia(w.context, vm);
-    const request = {
-      method: 'POST' as const,
-      url: '/admin/vms/qemu/Win98/deletion',
-      payload: { requestId: randomUUID() },
-    };
-    const accepted = await w.admin.request(request);
-    expect(accepted.statusCode, accepted.body).toBe(202);
-    const reserved = vmDeletionStatusSchema.parse(accepted.json());
-    expect(reserved).toMatchObject({ state: 'reserved', agents: [{ state: 'queued' }] });
-    expect((await w.admin.request(request)).json()).toMatchObject({ id: reserved.id });
+    const [users] = await pool.execute<RowDataPacket[]>(
+      "SELECT id FROM users WHERE role = 'admin'",
+    );
+    const reserved = await reserveNativeVmDeletion(pool, vm, randomUUID(), users[0]?.id as string);
     expect(
       (await new TestClient(w.context.app).get(`/admin/vm-deletions/${reserved.id}`)).statusCode,
     ).toBe(401);
+    await resync(w, { ...CLEANUP, removeProvenLocal: true, archiveCacheCount: 0 });
+    const firstRemoval = await w.agent.next('server.local_copy_remove');
+    w.agent.send(removed(firstRemoval.payload.operationId));
+    await w.agent.next('server.local_copy_remove_ack');
+    await stageNativeVmArchives(pool, vm, reserved.id);
+    await pool.execute(
+      `UPDATE vm_version_deletions SET state = 'deleted', completed_at = UTC_TIMESTAMP(3),
+         archive_outcome = 'deleted' WHERE vm_deletion_id = ?`,
+      [reserved.id],
+    );
     w.agent.close();
     await w.context.app.close();
 
@@ -608,12 +591,18 @@ describe('whole VM deletion inventory and reservation', () => {
     await restarted.listen({ host: '127.0.0.1', port: 0 });
     const agent = await TestAgent.connect(wsUrl(restarted), w.paired.credential);
     await agent.hello();
-    await resync({ ...w, agent }, { ...CLEANUP, removeProvenLocal: true, archiveCacheCount: 0 });
-    const removal = await agent.next('server.local_copy_remove');
-    agent.send(removed(removal.payload.operationId));
-    await agent.next('server.local_copy_remove_ack');
+    await resync(
+      { ...w, agent },
+      {
+        ...CLEANUP,
+        removeProvenLocal: true,
+        archiveCacheCount: 0,
+        removeEmptyArchiveDirectory: true,
+      },
+    );
     const archive = await agent.next('server.archive_delete');
-    agent.send(archiveResult(archive, 'deleted'));
+    expect(archive.payload).toMatchObject({ directoryOnly: true, versionId: w.masterId });
+    agent.send(archiveResult(archive, 'absent'));
     await confirmCacheCleanup(agent, 1);
     await waitFor(async () => {
       const [rows] = await pool.execute<RowDataPacket[]>(
@@ -732,6 +721,10 @@ describe('whole VM deletion inventory and reservation', () => {
     agent.send(archiveResult(attempt, 'deleted'));
     await barrier(agent);
     expect(await cleanNativeVmServerMedia(pool, reserved.id, storage, notes)).toBe('finished');
+    await pool.execute(
+      'UPDATE vm_deletion_reservations SET repository_dirs_cleaned_at = UTC_TIMESTAMP(3) WHERE id = ?',
+      [reserved.id],
+    );
     await purgeNativeVmDeletion(pool, vm, reserved.id);
 
     const [tasks] = await pool.execute<RowDataPacket[]>(
@@ -741,7 +734,7 @@ describe('whole VM deletion inventory and reservation', () => {
       [reserved.id],
     );
     expect(tasks[0]).toMatchObject({
-      state: 'completed_unconfirmed',
+      state: 'completed',
       retirement_reason: 'Machine retired',
       retired_by_user_id: owner,
       retired_at: expect.any(Date),
@@ -820,6 +813,7 @@ describe('whole VM deletion inventory and reservation', () => {
     await expect(cleanNativeVmServerMedia(pool, reserved.id, storage, notes)).rejects.toMatchObject(
       { code: 'vm_deletion_cleanup_pending' },
     );
+    await resync(w, CLEANUP);
     const command = (await w.agent.next('server.archive_delete')).payload;
     w.agent.send(
       envelope('agent.archive_delete_result', {

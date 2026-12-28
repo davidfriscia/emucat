@@ -555,15 +555,15 @@ returns the original deletion, even after a replacement VM reuses its name. A ne
 cannot take over an in-progress deletion. No client-supplied filesystem paths or keys are
 accepted.
 
-| Route                                                         | Access and response                                                                                  |
-| ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `POST /admin/vms/:emulatorType/:vmName/deletion`              | Administrator, 202 with the native receipt.                                                          |
-| `GET /admin/vm-deletions/:deletionId`                         | Administrator, current native receipt.                                                               |
-| `POST /admin/vm-deletions/:deletionId/retry`                  | Administrator, 202. `{}` retries server cleanup; `{ agentId }` retries a safe pre-move refusal only. |
-| `POST /admin/vm-deletions/:deletionId/agents/:agentId/retire` | Administrator, `{ reason }`. Revoked Agent only; no claim that files were deleted.                   |
-| `POST /browser/vms/pcjs/:vmName/deletion`                     | Browser VM owner, 202 with the Browser receipt.                                                      |
-| `GET /browser/vm-deletions/:deletionId`                       | Browser VM owner, current Browser receipt and immutable local storage identity.                      |
-| `POST /browser/vm-deletions/:deletionId/retry`                | Browser VM owner, `{}`, 202.                                                                         |
+| Route                                                         | Access and response                                                                              |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `POST /admin/vms/:emulatorType/:vmName/deletion`              | Administrator, 202 with the native receipt.                                                      |
+| `GET /admin/vm-deletions/:deletionId`                         | Administrator, current native receipt.                                                           |
+| `POST /admin/vm-deletions/:deletionId/retry`                  | Administrator, 202. `{}` retries deletion; `{ agentId }` retries a safe pre-move refusal only.   |
+| `POST /admin/vm-deletions/:deletionId/agents/:agentId/retire` | VirtualBox only. Administrator, `{ reason }`, for a revoked Agent; no claim of physical cleanup. |
+| `POST /browser/vms/pcjs/:vmName/deletion`                     | Browser VM owner, 202 with the Browser receipt.                                                  |
+| `GET /browser/vm-deletions/:deletionId`                       | Browser VM owner, current Browser receipt and immutable local storage identity.                  |
+| `POST /browser/vm-deletions/:deletionId/retry`                | Browser VM owner, `{}`, 202.                                                                     |
 
 Active or uncertain work causes a conflict. Successful archive, local copy and
 workspace receipts are distinct. A revoked Agent or Browser OPFS that could not

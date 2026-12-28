@@ -46,7 +46,11 @@ function bound<T>(rows: T[], kind: string): T[] {
  * open while recording a writer fence and persisting the manifest. It deliberately returns no
  * local paths, and a Gallery key is only a cleanup candidate until the last reference is checked.
  */
-export async function readVmDeletionInventory(db: PoolConnection, input: CatalogVmIdentity) {
+export async function readVmDeletionInventory(
+  db: PoolConnection,
+  input: CatalogVmIdentity,
+  reservationId?: string,
+) {
   const [vms] = await db.execute<RowDataPacket[]>(
     'SELECT emulator_type, vm_name, execution_model FROM virtual_machines WHERE emulator_type = ? AND vm_name = ? FOR UPDATE',
     [input.emulatorType, input.vmName],
@@ -118,8 +122,10 @@ export async function readVmDeletionInventory(db: PoolConnection, input: Catalog
     ['vm_sessions', 'active_marker = 1', 'a session is active or its termination is uncertain'],
     [
       'vm_workspaces',
-      "active_marker = 1 AND NOT (purpose = 'manual' AND state = 'ready')",
+      `active_marker = 1 AND NOT (purpose = 'manual' AND
+         (state = 'ready' OR (state = 'discarding' AND deletion_reservation_id <=> ?)))`,
       'a working copy still needs reconciliation',
+      [reservationId ?? null],
     ],
     ['restore_operations', 'active_marker = 1', 'a restore is pending'],
     ['registration_operations', 'active_marker = 1', 'a publication is pending'],
@@ -130,8 +136,9 @@ export async function readVmDeletionInventory(db: PoolConnection, input: Catalog
       'local_copy_removals',
       `(active_marker = 1 OR cleanup_pending) AND NOT EXISTS
       (SELECT 1 FROM vm_deletion_local_tasks t
-       WHERE t.id = deletion_task_id AND t.retired_at IS NOT NULL)`,
+       WHERE t.id = deletion_task_id AND (t.retired_at IS NOT NULL OR t.reservation_id <=> ?))`,
       'a local removal is pending',
+      [reservationId ?? null],
     ],
     ['vm_version_deletions', "state = 'deleting'", 'an archive removal is pending'],
     [
@@ -140,10 +147,10 @@ export async function readVmDeletionInventory(db: PoolConnection, input: Catalog
       'a VirtualBox operation is pending or uncertain',
     ],
   ] as const;
-  for (const [table, filter, message] of checks) {
+  for (const [table, filter, message, values = []] of checks) {
     const [busy] = await db.execute<RowDataPacket[]>(
       `SELECT 1 FROM ${table} WHERE emulator_type = ? AND vm_name = ? AND (${filter}) LIMIT 1 LOCK IN SHARE MODE`,
-      keys,
+      [...keys, ...values],
     );
     if (busy.length)
       throw new ApiError(409, 'vm_deletion_busy', `Cannot delete the VM: ${message}.`);

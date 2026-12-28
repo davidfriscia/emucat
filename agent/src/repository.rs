@@ -324,6 +324,18 @@ pub trait ArchiveRepository: Send + Sync {
     /// Removes an object. An object that does not exist is not an error.
     fn delete<'a>(&'a self, key: &'a RepositoryKey) -> BoxFuture<'a, RepositoryResult<()>>;
 
+    fn remove_empty_archive_directory<'a>(
+        &'a self,
+        _archive: &'a RepositoryKey,
+    ) -> BoxFuture<'a, RepositoryResult<()>> {
+        Box::pin(async {
+            Err(RepositoryError::new(
+                RepositoryErrorKind::Protocol,
+                "Empty archive directory removal needs direct SFTP",
+            ))
+        })
+    }
+
     /// How this store is being reached. A store that chooses decides with its first operation.
     fn transport(&self) -> RepositoryTransport {
         RepositoryTransport::Sftp

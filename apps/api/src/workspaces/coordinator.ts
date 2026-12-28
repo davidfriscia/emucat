@@ -233,6 +233,7 @@ const isAutomatic = (purpose: WorkspacePurpose): purpose is RemoteSessionMode | 
  * abandons it.
  */
 export class WorkspaceCoordinator {
+  onDeletionDiscard?: (id: string) => void;
   clones: CloneCoordinator | null = null;
   private readonly options: RemoteSessionOptions;
   private readonly queue = new Map<string, Promise<void>>();
@@ -1180,6 +1181,16 @@ export class WorkspaceCoordinator {
     for (const row of strict) await this.sendReservedDiscard(row);
   }
 
+  async dispatchVmDeletion(id: string): Promise<void> {
+    const [rows] = await this.pool.execute<WorkspaceRow[]>(
+      `${WORKSPACE_QUERY} WHERE w.deletion_reservation_id = ? AND w.state = 'discarding'
+       AND (w.next_retry_at IS NULL OR w.next_retry_at <= UTC_TIMESTAMP(3)) LIMIT 50`,
+      [id],
+    );
+    for (const row of rows)
+      if (this.link.isOnline(row.agent_id)) await this.sendReservedDiscard(row);
+  }
+
   private async sendReservedDiscard(row: WorkspaceRow): Promise<void> {
     await this.pool.execute(
       `UPDATE vm_workspaces SET next_retry_at = DATE_ADD(UTC_TIMESTAMP(3), INTERVAL ? MICROSECOND)
@@ -1262,6 +1273,26 @@ export class WorkspaceCoordinator {
   }
 
   async discardResult(agentId: string, payload: WorkspaceDiscardResultPayload): Promise<void> {
+    if (payload.expectedVersionId && this.onDeletionDiscard) {
+      const [rows] = await this.pool.execute<
+        (RowDataPacket & { deletion_reservation_id: string })[]
+      >(
+        `SELECT deletion_reservation_id FROM vm_workspaces
+         WHERE id = ? AND agent_id = ? AND source_version_id = ? AND deletion_reservation_id IS NOT NULL`,
+        [payload.workspaceId, agentId, payload.expectedVersionId],
+      );
+      const id = rows[0]?.deletion_reservation_id;
+      await this.recordDiscardResult(agentId, payload);
+      if (id) this.onDeletionDiscard(id);
+      return;
+    }
+    await this.recordDiscardResult(agentId, payload);
+  }
+
+  private async recordDiscardResult(
+    agentId: string,
+    payload: WorkspaceDiscardResultPayload,
+  ): Promise<void> {
     if (payload.removed) {
       await this.pool.execute(
         `UPDATE vm_workspaces SET state = 'discarded', finished_at = UTC_TIMESTAMP(3),

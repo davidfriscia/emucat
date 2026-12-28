@@ -217,16 +217,7 @@ export async function retireVmDeletionCopy(
        AND t.removal_confirmed_at IS NULL`,
       [userId, explanation, id, agentId],
     );
-    const [cache] = await db.execute<ResultSetHeader>(
-      `UPDATE agent_archive_cache_cleanup t
-       JOIN vm_deletion_reservations d ON d.id = t.reservation_id
-       JOIN agents a ON a.id = t.agent_id AND a.revoked_at IS NOT NULL
-       SET t.retired_at = UTC_TIMESTAMP(3), t.retired_by_user_id = ?, t.retirement_reason = ?
-       WHERE t.reservation_id = ? AND t.agent_id = ?
-         AND d.completed_at IS NULL AND t.retired_at IS NULL AND t.confirmed_at IS NULL`,
-      [userId, explanation, id, agentId],
-    );
-    if (!result.affectedRows && !virtualBox.affectedRows && !cache.affectedRows)
+    if (!result.affectedRows && !virtualBox.affectedRows)
       throw new ApiError(
         409,
         'vm_deletion_retirement_unavailable',
@@ -264,7 +255,9 @@ export async function deletionCopyProgress(db: PoolConnection, id: string) {
     [id],
   );
   return {
-    pending: tasks.some((task) => !task.retired && !task.confirmed),
+    pendingAgents: tasks
+      .filter((task) => !task.retired && !task.confirmed)
+      .map((task) => task.agent_id),
     retired: new Set(tasks.filter((task) => task.retired).map((task) => task.agent_id)),
     machinesPending: virtualBox.some((task) => !task.retired && !task.confirmed),
     retiredMachines: new Set(

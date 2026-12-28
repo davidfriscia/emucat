@@ -65,7 +65,12 @@ async function purgeVersionTree(db: PoolConnection, keys: [string, string]): Pro
 }
 
 /** Final native metadata transaction. Physical cleanup is checked, never inferred from a missing row. */
-export async function purgeNativeVmDeletion(pool: Pool, vm: VmIdentity, id: string): Promise<void> {
+export async function purgeNativeVmDeletion(
+  pool: Pool,
+  vm: VmIdentity,
+  id: string,
+  waitForAgent: (id: string, resource?: 'workspace') => boolean = () => true,
+): Promise<void> {
   await withTransaction(pool, async (db) => {
     const keys: [string, string] = [vm.emulatorType, vm.vmName];
     await db.execute(
@@ -73,34 +78,30 @@ export async function purgeNativeVmDeletion(pool: Pool, vm: VmIdentity, id: stri
       keys,
     );
     const [rows] = await db.execute<RowDataPacket[]>(
-      `SELECT state, server_media_cleaned_at FROM vm_deletion_reservations
+      `SELECT state, server_media_cleaned_at, repository_dirs_cleaned_at FROM vm_deletion_reservations
        WHERE id = ? AND emulator_type = ? AND vm_name = ? FOR UPDATE`,
       [id, ...keys],
     );
     const reservation = rows[0];
     if (reservation && ['completed', 'completed_unconfirmed'].includes(reservation.state)) return;
-    if (reservation?.state !== 'deleting' || !reservation.server_media_cleaned_at)
+    const zip = vm.emulatorType !== 'virtualbox';
+    if (
+      reservation?.state !== 'deleting' ||
+      !reservation.server_media_cleaned_at ||
+      (zip && !reservation.repository_dirs_cleaned_at)
+    )
       throw new ApiError(
         409,
         'vm_deletion_cleanup_pending',
-        'Server media cleanup is not confirmed.',
+        'Repository directory or server media cleanup is not confirmed.',
       );
 
-    const inventory = await readVmDeletionInventory(db, vm);
-    const copies = await deletionCopyProgress(db, id);
-    const [cache] = await db.execute<RowDataPacket[]>(
-      `SELECT retired_at FROM agent_archive_cache_cleanup
-       WHERE reservation_id = ? AND confirmed_at IS NULL
-       ORDER BY retired_at LIMIT 1 FOR UPDATE`,
-      [id],
+    const inventory = await readVmDeletionInventory(
+      db,
+      vm,
+      vm.emulatorType === 'virtualbox' ? undefined : id,
     );
-    if (cache[0]?.retired_at === null) {
-      throw new ApiError(
-        409,
-        'vm_deletion_cleanup_pending',
-        'Agent archive cache cleanup is not confirmed.',
-      );
-    }
+    const copies = await deletionCopyProgress(db, id);
     if (
       inventory.kind !== 'native' ||
       inventory.machines.some(
@@ -108,13 +109,17 @@ export async function purgeNativeVmDeletion(pool: Pool, vm: VmIdentity, id: stri
       ) ||
       inventory.mediaCandidates.length ||
       inventory.workspaces.some(
-        (workspace) => workspace.reservationId !== id || !copies.retired.has(workspace.agentId),
+        (workspace) =>
+          workspace.reservationId !== id ||
+          (!copies.retired.has(workspace.agentId) &&
+            (!zip || waitForAgent(workspace.agentId, 'workspace'))),
       ) ||
       inventory.copies.some(
         (copy) =>
           copy.executionState !== 'absent' &&
           !copies.retired.has(copy.agentId) &&
-          !copies.retiredMachineAgents.has(copy.agentId),
+          !copies.retiredMachineAgents.has(copy.agentId) &&
+          (!zip || waitForAgent(copy.agentId)),
       )
     )
       throw new ApiError(409, 'vm_deletion_cleanup_pending', 'VM cleanup is not confirmed.');
@@ -128,7 +133,11 @@ export async function purgeNativeVmDeletion(pool: Pool, vm: VmIdentity, id: stri
        LIMIT 1 LOCK IN SHARE MODE`,
       keys,
     );
-    if (archives.length || copies.pending || copies.machinesPending)
+    if (
+      archives.length ||
+      copies.pendingAgents.some((agentId) => !zip || waitForAgent(agentId)) ||
+      copies.machinesPending
+    )
       throw new ApiError(
         409,
         'vm_deletion_cleanup_pending',
@@ -136,9 +145,10 @@ export async function purgeNativeVmDeletion(pool: Pool, vm: VmIdentity, id: stri
       );
 
     await db.execute(
-      `UPDATE vm_deletion_local_tasks
-       SET removal_confirmed_at = IF(retired_at IS NULL, UTC_TIMESTAMP(3), NULL), removal_id = NULL
-       WHERE reservation_id = ?`,
+      `UPDATE vm_deletion_local_tasks t LEFT JOIN local_copy_removals op ON op.id = t.removal_id
+       SET t.removal_confirmed_at = CASE WHEN op.state = 'succeeded' AND NOT op.cleanup_pending
+           THEN UTC_TIMESTAMP(3) ELSE t.removal_confirmed_at END, t.removal_id = NULL
+       WHERE t.reservation_id = ?`,
       [id],
     );
     await db.execute(
@@ -170,7 +180,7 @@ export async function purgeNativeVmDeletion(pool: Pool, vm: VmIdentity, id: stri
     await db.execute(
       'UPDATE vm_deletion_reservations SET state = ?, completed_at = UTC_TIMESTAMP(3) WHERE id = ?',
       [
-        copies.retired.size || copies.retiredMachines.size || cache.length
+        !zip && (copies.retired.size || copies.retiredMachines.size)
           ? 'completed_unconfirmed'
           : 'completed',
         id,

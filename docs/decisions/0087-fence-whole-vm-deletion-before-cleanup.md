@@ -3,6 +3,8 @@
 **Status:** C1e implementation decision. Extends [0041](0041-storage-cleanup.md)
 and [0048](0048-master-and-snapshot-lifecycle.md) only for whole-VM deletion.
 The current master is still not deletable through an individual version action.
+For 86Box and QEMU, [0088](0088-complete-native-zip-deletion-without-offline-agents.md)
+supersedes the offline confirmation and retirement rules below.
 
 - Reserve the canonical VM identity while checking activity and inventory under
   the VM row lock. Block name reuse while cleanup is pending or a retired native

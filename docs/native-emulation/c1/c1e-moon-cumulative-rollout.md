@@ -1,18 +1,18 @@
-# MOON — One cumulative update to C1e-R1
+# MOON — One cumulative update to C1e-R2
 
 Owner only, after MARS acceptance and explicit MOON approval. Expected installed
 baseline: `720311bfcc03f25e4e696692f60c8431592fe0be`, schema
 `0041_browser_vm_publication`, MariaDB `10.11.14`. This is the documented
-baseline, not a live check. The update applies `0042`–`0054` in one operation
-and retains ABI 2. Use the full published commit from the exact-candidate receipt
-where shown as `<C1e-R1 published commit SHA>`.
+baseline, not a live check. The update applies `0042`–`0055` in one operation
+and retains ABI 2. Use the full C1e-R2 commit from the exact-candidate receipt
+after it has been published and accepted on MARS.
 
 ## 1. Release workstation — promote the accepted commit (PowerShell)
 
 From the EmuCat checkout, after acceptance:
 
 ```powershell
-$Approved = '<C1e-R1 published commit SHA>'
+$Approved = '<C1e-R2 published commit SHA>'
 $Baseline = '720311bfcc03f25e4e696692f60c8431592fe0be'
 git fetch origin main develop
 if ($LASTEXITCODE -ne 0) { throw 'Fetch failed' }
@@ -91,7 +91,7 @@ sudo nginx -t && sudo systemctl reload nginx
 
 ```bash
 sudo /opt/emucat/tooling/bin/emucatctl update --yes \
-  --expect '<C1e-R1 published commit SHA>' \
+  --expect '<C1e-R2 published commit SHA>' \
   --qualification-package "$HOME/b5g5b2a-qualification-review.json" --admin david \
   --restore-image mariadb:10.11.14
 ```
@@ -99,14 +99,15 @@ sudo /opt/emucat/tooling/bin/emucatctl update --yes \
 Enter the administrator password at the prompt. The documented `10.11.14`
 restore image matches the production MariaDB patch version; stop if that baseline
 differs. No `--allow-infrastructure` is needed for this baseline-to-target diff.
-Expect `0054_agent_archive_cache_cleanup` and ABI 3 `pcx86-emucat-abi3-b5g5b2a`.
+Expect `0055_native_vm_deletion_progress` and ABI 3 `pcx86-emucat-abi3-b5g5b2a`.
 
 ## 5. Windows Agents and smoke test
 
 After the server update, stop each retained Agent, verify the Release executable
 with `Get-FileHash -Algorithm SHA256` against the receipt, replace the executable
-and restart. No re-pairing. Older/offline Agents can hold cache confirmations
-pending; retire only permanently decommissioned Agents.
+and restart. No re-pairing. For direct-only repository setups, the updated
+Agent is required to remove empty VM archive directories. Offline cache cleanup
+does not hold the catalog deletion open; no retirement is required for ZIP VMs.
 
 Boot one existing Browser VM and an OGC VM if enabled. Restore and start one
 native VM with its bound package and refresh the Agent cache reading. If the

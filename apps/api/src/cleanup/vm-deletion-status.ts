@@ -12,6 +12,13 @@ export async function readVmDeletionStatus(
     const [rows] = await db.execute<RowDataPacket[]>(
       `SELECT d.id, d.emulator_type, d.vm_name, d.state, d.last_error_code, d.created_at, d.completed_at,
          b.namespace_id, b.storage_id,
+         (SELECT COALESCE(a.error_code, 'vm_deletion_repository_timeout') FROM vm_version_deletions a
+           WHERE a.vm_deletion_id = d.id AND a.state = 'deleting'
+             AND (a.error_code IS NOT NULL OR a.attempts > 1)
+           ORDER BY a.version_id LIMIT 1) AS archive_error,
+         (SELECT w.error_code FROM vm_workspaces w
+           WHERE w.deletion_reservation_id = d.id AND w.state = 'discarding' AND w.error_code IS NOT NULL
+           ORDER BY w.id LIMIT 1) AS workspace_error,
          (SELECT COUNT(*) FROM vm_version_deletions a
            WHERE a.vm_deletion_id = d.id AND a.state <> 'deleted') AS pending_archives,
          (SELECT COUNT(*) FROM vm_workspaces w
@@ -29,6 +36,7 @@ export async function readVmDeletionStatus(
     if (!row) throw new ApiError(404, 'vm_deletion_not_found', 'VM deletion not found.');
     const [tasks] = await db.execute<RowDataPacket[]>(
       `SELECT a.id, a.name, a.revoked_at, t.media_only, t.retirement_reason, op.error_code,
+         op.state = 'requested' AND op.created_at < UTC_TIMESTAMP(3) - INTERVAL 90 SECOND AS stalled,
          CASE
            WHEN t.retired_at IS NOT NULL THEN 'retired_unconfirmed'
            WHEN t.removal_confirmed_at IS NOT NULL THEN 'confirmed'
@@ -91,7 +99,14 @@ export async function readVmDeletionStatus(
         errorCode: machine.error_code,
         message: machine.retirement_reason ?? machine.error_message,
       })),
-      lastErrorCode: row.last_error_code,
+      lastErrorCode:
+        row.completed_at || !['86box', 'qemu'].includes(row.emulator_type)
+          ? row.last_error_code
+          : (row.last_error_code ??
+            row.archive_error ??
+            row.workspace_error ??
+            tasks.find((task) => task.state === 'failed' && !task.revoked_at)?.error_code ??
+            (tasks.some((task) => task.stalled) ? 'vm_deletion_agent_timeout' : null)),
       requestedAt: row.created_at.toISOString(),
       completedAt: row.completed_at?.toISOString() ?? null,
       ...(row.storage_id

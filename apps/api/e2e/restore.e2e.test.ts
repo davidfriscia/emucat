@@ -44,7 +44,15 @@ import {
 } from 'playwright-core';
 import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { GENEROUS_RATE_LIMITS, waitFor } from '../test/agent-helpers.js';
+import {
+  GENEROUS_RATE_LIMITS,
+  pairAgent,
+  envelope,
+  TestAgent,
+  waitFor,
+  wsUrl,
+} from '../test/agent-helpers.js';
+import { SshRepositoryAccess } from '../src/repository-access/ssh.js';
 import {
   ADMIN_PASSWORD,
   signedInAdmin,
@@ -432,9 +440,28 @@ describe('restore, public cover and VM details, end to end', () => {
       30_000,
     );
 
+    const knownHosts = join(directory, 'known_hosts');
+    const publicHostKey = (await readFile(`${hostKey}.pub`, 'utf8'))
+      .trim()
+      .split(/\s+/)
+      .slice(0, 2)
+      .join(' ');
+    await writeFile(knownHosts, `[127.0.0.1]:${sftpPort} ${publicHostKey}\n`);
     context = await startBrowserApp({
       pairingRateLimits: GENEROUS_RATE_LIMITS,
-      vmDeletionSweepMs: 500,
+      vmDeletionSweepMs: 0,
+      versionDeletions: { sweepIntervalMs: 600_000 },
+      ...(process.env.EMUCAT_R2_DIRECT_ONLY === '1'
+        ? {}
+        : {
+            repositoryAccess: new SshRepositoryAccess({
+              privateKeyPath: clientKey,
+              knownHostsPath: knownHosts,
+              passphraseFile: undefined,
+              connectTimeoutMs: 5_000,
+              requestTimeoutMs: 15_000,
+            }),
+          }),
     });
     admin = await signedInAdmin(context);
     server = context.app;
@@ -464,6 +491,7 @@ describe('restore, public cover and VM details, end to end', () => {
         `api_url = ${JSON.stringify(`http://127.0.0.1:${port}`)}`,
         '[agent]',
         'name = "E2E restore"',
+        ...(process.env.EMUCAT_R2_RELAY === '1' ? ['[transport]', 'mode = "relay"'] : []),
         '[emulators.86box]',
         `base_path = ${JSON.stringify(box86)}`,
         `executable = ${JSON.stringify(join(directory, 'emulator.exe'))}`,
@@ -1697,7 +1725,7 @@ describe('restore, public cover and VM details, end to end', () => {
   });
 
   it(
-    'deletes a whole disposable 86Box VM after the offline Release Agent reconnects',
+    'deletes a whole disposable 86Box VM while another paired Agent is offline',
     async () => {
       const name = 'C1e disposal';
       const root = await box86Vm(name);
@@ -1755,8 +1783,14 @@ describe('restore, public cover and VM details, end to end', () => {
       }
       const unrelated = join(cacheDir, `${randomUUID()}-${'c'.repeat(64)}.zip`);
       await writeFile(unrelated, 'unrelated');
+      const managedPackage = join(stateDir, 'emulator-packages', 'unrelated-package.zip');
+      await mkdir(join(stateDir, 'emulator-packages'), { recursive: true });
+      await writeFile(managedPackage, 'shared package');
 
-      await killAgent();
+      const offlineAgent = await pairAgent(server, admin);
+      const vmDirectory = `/srv/sftp/repo/${master.archiveKey.slice(0, master.archiveKey.lastIndexOf('/'))}`;
+      const unexpected = `${vmDirectory}/unrelated.txt`;
+      docker('exec', container, 'touch', unexpected);
       const page = await (await browser.newContext()).newPage();
       try {
         await signIn(page);
@@ -1766,34 +1800,132 @@ describe('restore, public cover and VM details, end to end', () => {
           .getByRole('dialog')
           .getByRole('button', { name: 'Delete Virtual Machine' })
           .click();
-        await page.getByText('VM deletion: Waiting for Agent').waitFor();
+        await page
+          .getByRole('heading', { name: `Could not delete ${name}` })
+          .waitFor({ timeout: 25_000 });
         const statusPath = new URL(page.url()).pathname;
-        expect(
-          vmDeletionStatusSchema.parse((await admin.get(statusPath)).json()).agents[0]?.state,
-        ).toBe('queued');
-        expect(
-          vmDeletionStatusSchema.parse((await admin.get(statusPath)).json()).cacheAgents,
-        ).toMatchObject([{ id: agentId, pending: 2 }]);
+        docker('exec', container, 'test', '-f', unexpected);
+        docker('exec', container, 'rm', '--', unexpected);
         expect((await admin.get(vmPath)).statusCode).toBe(404);
-        expect(existsSync(root)).toBe(true);
-        await startDaemon();
-        await page.getByText('VM deletion: Completed').waitFor({ timeout: 90_000 });
+        const retryResponse = page.waitForResponse(
+          (response) => response.request().method() === 'POST' && response.url().endsWith('/retry'),
+        );
+        await page.getByRole('button', { name: 'Retry deletion' }).click();
+        const retried = await retryResponse;
+        expect(retried.status(), await retried.text()).toBe(202);
+        try {
+          await page.getByRole('heading', { name: `Deleted ${name}` }).waitFor({ timeout: 25_000 });
+        } catch (error) {
+          throw new Error(`Retry did not complete: ${(await admin.get(statusPath)).body}`, {
+            cause: error,
+          });
+        }
         const status = vmDeletionStatusSchema.parse((await admin.get(statusPath)).json());
         expect(status.agents[0]?.state).toBe('confirmed');
         expect(status.pendingArchives).toBe(0);
+        expect(status.cacheAgents).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({ id: offlineAgent.agentId, pending: 2 }),
+          ]),
+        );
         expect(existsSync(root)).toBe(false);
         for (const object of objects) docker('exec', container, 'test', '!', '-e', object);
-        expect(targets.every((path) => !existsSync(path))).toBe(true);
+        docker('exec', container, 'test', '!', '-e', vmDirectory);
+        await waitFor(() => targets.every((path) => !existsSync(path)), 'online cache ZIP cleanup');
         expect(await readFile(unrelated, 'utf8')).toBe('unrelated');
+        expect(await readFile(managedPackage, 'utf8')).toBe('shared package');
+        expect((await admin.get(`${vmPath}/media/${gallery.id}/original`)).statusCode).toBe(404);
+        await box86Vm(name);
+        const replacement = await register(name, '86box', 'copy');
+        expect(replacement.versionId).not.toBe(master.versionId);
+        const replacementKeep = await fingerprint(root);
+        const returning = await TestAgent.connect(wsUrl(server), offlineAgent.credential);
+        try {
+          await returning.hello();
+          returning.send(
+            envelope('agent.restore_sync', {
+              operations: [],
+              localCopies: [],
+              capabilities: {
+                emulators: [],
+                repositoryIds: [],
+                cacheMaxBytes: 1000,
+                cacheUsedBytes: 0,
+                archiveCacheCount: 0,
+              },
+            }),
+          );
+          const identities = new Set([master.versionId, snapshot.versionId]);
+          while (identities.size > 0) {
+            const { payload } = await returning.next('server.archive_cache_purge');
+            expect(identities.delete(payload.versionId)).toBe(true);
+            returning.send(
+              envelope('agent.archive_cache_purge_result', {
+                taskId: payload.taskId,
+                outcome: 'confirmed',
+              }),
+            );
+          }
+          await waitFor(
+            async () =>
+              vmDeletionStatusSchema
+                .parse((await admin.get(statusPath)).json())
+                .cacheAgents.every(({ id }) => id !== offlineAgent.agentId),
+            'late cache cleanup receipt',
+          );
+        } finally {
+          returning.close();
+        }
         await page.goto(webUrl(`/admin/agents/${agentId}`));
         const cache = page.getByRole('region', { name: 'VM archive cache' });
         await cache.getByRole('button', { name: 'Refresh cache usage' }).click();
         await cache.getByText(/Refresh cache usage on .*Completed/).waitFor();
         await cache.getByText(/archives.*Enabled.*Least recently used/).waitFor();
-        expect((await admin.get(`${vmPath}/media/${gallery.id}/original`)).statusCode).toBe(404);
+        expect(await fingerprint(root)).toEqual(replacementKeep);
+        docker('exec', container, 'test', '-f', `/srv/sftp/repo/${replacement.archiveKey}`);
         expect(await fingerprint(neighbor)).toEqual(keep);
       } finally {
         await page.context().close();
+      }
+    },
+    LONG,
+  );
+
+  it.runIf(process.env.EMUCAT_R2_DIRECT_ONLY !== '1').each(['present', 'already absent'] as const)(
+    'completes repository cleanup with its only repository Agent offline (%s)',
+    async (repositoryState) => {
+      const name = `Offline archive ${repositoryState}`;
+      const local = await box86Vm(name);
+      const archive = await register(name, '86box', 'copy');
+      const remote = `/srv/sftp/repo/${archive.archiveKey}`;
+      const remoteDirectory = remote.slice(0, remote.lastIndexOf('/'));
+      if (repositoryState === 'already absent') {
+        docker('exec', container, 'rm', '--', remote);
+        docker('exec', container, 'rmdir', '--', remoteDirectory);
+      }
+      await killAgent();
+      try {
+        const answer = await admin.request({
+          method: 'POST',
+          url: `/admin/vms/86box/${encodeURIComponent(name)}/deletion`,
+          payload: { requestId: randomUUID() },
+        });
+        expect(answer.statusCode, answer.body).toBe(202);
+        const statusPath = `/admin/vm-deletions/${vmDeletionStatusSchema.parse(answer.json()).id}`;
+        const done = await waitFor(
+          async () => {
+            const deletion = vmDeletionStatusSchema.parse((await admin.get(statusPath)).json());
+            if (deletion.lastErrorCode) throw new Error(deletion.lastErrorCode);
+            return deletion.state === 'completed' ? deletion : null;
+          },
+          'repository and catalog deletion without a live Agent',
+          25_000,
+        );
+        expect(done.agents[0]?.state).toBe('queued');
+        expect(existsSync(local)).toBe(true);
+        docker('exec', container, 'test', '!', '-e', remoteDirectory);
+      } finally {
+        await startDaemon();
       }
     },
     LONG,

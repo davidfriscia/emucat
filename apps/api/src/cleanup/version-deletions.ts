@@ -177,6 +177,14 @@ export class VersionDeletionCoordinator {
   private readonly options: VersionDeletionOptions;
   private timer: NodeJS.Timeout | null = null;
   private sweeping: Promise<void> | null = null;
+  private readonly directoryRequests = new Map<
+    string,
+    {
+      agentId: string;
+      versionId: string;
+      complete(result: ArchiveDeleteResultPayload): void;
+    }
+  >();
 
   constructor(
     private readonly pool: Pool,
@@ -213,6 +221,7 @@ export class VersionDeletionCoordinator {
   async deleterFor(
     repositoryId: string,
     emulatorType: string | null = null,
+    directoryOnly = false,
   ): Promise<string | null> {
     const [rows] = await this.pool.execute<RowDataPacket[]>(
       `SELECT a.id FROM agents AS a
@@ -227,6 +236,7 @@ export class VersionDeletionCoordinator {
       if (
         this.link.isOnline(agentId) &&
         capabilities?.deleteArchives === true &&
+        (!directoryOnly || capabilities.removeEmptyArchiveDirectory === true) &&
         (emulatorType !== 'virtualbox' || capabilities.deleteVirtualBoxArchives === true) &&
         capabilities.repositoryIds.includes(repositoryId)
       ) {
@@ -493,13 +503,130 @@ export class VersionDeletionCoordinator {
     }
   }
 
-  private async attempt(versionId: string, reconnectingAgentId?: string): Promise<boolean> {
+  async dispatchVmArchives(
+    id: string,
+    fallback?: (
+      archive: Omit<ArchiveDeletePayload, 'operationId' | 'directoryOnly'>,
+    ) => Promise<'deleted' | 'already_absent'>,
+  ): Promise<boolean> {
+    const [rows] = await this.pool.execute<(RowDataPacket & { version_id: string })[]>(
+      `SELECT v.id AS version_id FROM vm_deletion_reservations r
+       JOIN vm_versions v ON v.emulator_type = r.emulator_type AND v.vm_name = r.vm_name
+       JOIN vm_version_deletions d ON d.version_id = v.id
+       WHERE r.id = ? AND r.state = 'deleting' AND d.state = 'deleting'
+         AND (d.next_retry_at IS NULL OR d.next_retry_at <= UTC_TIMESTAMP(3))
+       ORDER BY d.requested_at, d.version_id LIMIT 50`,
+      [id],
+    );
+    let completed = 0;
+    for (const row of rows) {
+      if (fallback) {
+        const [archives] = await this.pool.execute<DeletionRow[]>(
+          `${DELETION_QUERY} WHERE d.version_id = ? AND d.state = 'deleting'
+             AND (d.next_retry_at IS NULL OR d.next_retry_at <= UTC_TIMESTAMP(3))`,
+          [row.version_id],
+        );
+        const archive = archives[0];
+        if (!archive) continue;
+        if (!(await this.deleterFor(archive.repository_id, archive.emulator_type))) {
+          const outcome = await fallback({
+            versionId: archive.version_id,
+            vmName: archive.vm_name,
+            emulatorType: archive.emulator_type,
+            repositoryId: archive.repository_id,
+            archiveKey: archive.archive_key,
+            archiveSizeBytes: Number(archive.archive_size_bytes),
+            archiveSha256: archive.archive_sha256,
+          });
+          await this.pool.execute(
+            `UPDATE vm_version_deletions
+             SET state = 'deleted', completed_at = UTC_TIMESTAMP(3), archive_outcome = ?,
+                 next_retry_at = NULL, error_code = NULL, error_message = NULL
+             WHERE version_id = ? AND state = 'deleting'`,
+            [outcome, archive.version_id],
+          );
+          ++completed;
+          continue;
+        }
+      }
+      await this.attempt(row.version_id, undefined, true);
+    }
+    return completed === 50;
+  }
+
+  /** Direct-only setups use their existing repository Agent. The reservation still fences the name. */
+  async removeVmArchiveDirectory(
+    payload: Omit<ArchiveDeletePayload, 'operationId' | 'directoryOnly'>,
+  ) {
+    const agentId = await this.deleterFor(payload.repositoryId, payload.emulatorType, true);
+    if (!agentId)
+      throw new ApiError(
+        409,
+        'vm_deletion_directory_agent_unavailable',
+        'Connect an updated Agent that can access this repository over SFTP.',
+      );
+    const operationId = randomUUID();
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(
+          () =>
+            reject(
+              new ApiError(
+                504,
+                'vm_deletion_repository_directory',
+                'The repository Agent did not confirm directory removal.',
+              ),
+            ),
+          30_000,
+        );
+        timer.unref();
+        this.directoryRequests.set(operationId, {
+          agentId,
+          versionId: payload.versionId,
+          complete: (result) => {
+            clearTimeout(timer);
+            if (result.outcome === 'failed') {
+              this.log.warn(
+                { code: result.code, agentId, versionId: payload.versionId },
+                'Cannot remove an empty VM archive directory',
+              );
+              reject(
+                new ApiError(
+                  409,
+                  'vm_deletion_repository_directory',
+                  'The repository directory could not be removed.',
+                ),
+              );
+            } else resolve();
+          },
+        });
+        if (
+          !this.link.send(agentId, {
+            type: 'server.archive_delete',
+            payload: { ...payload, operationId, directoryOnly: true },
+          })
+        ) {
+          clearTimeout(timer);
+          reject(refuse('repository_unavailable'));
+        }
+      });
+    } finally {
+      this.directoryRequests.delete(operationId);
+    }
+  }
+
+  private async attempt(
+    versionId: string,
+    reconnectingAgentId?: string,
+    onlyDue = false,
+  ): Promise<boolean> {
     const [rows] = await this.pool.execute<DeletionRow[]>(
       `${DELETION_QUERY} WHERE d.version_id = ? AND d.state = 'deleting'`,
       [versionId],
     );
     const row = rows[0];
     if (!row) return false;
+    if (onlyDue && row.next_retry_at && row.next_retry_at.getTime() > Date.now()) return false;
     if (
       row.vm_deletion_id &&
       row.attempt_id &&
@@ -531,7 +658,8 @@ export class VersionDeletionCoordinator {
       `UPDATE vm_version_deletions
        SET attempt_id = ?, agent_id = ?, attempts = ?, dispatched_at = UTC_TIMESTAMP(3),
            next_retry_at = DATE_ADD(UTC_TIMESTAMP(3), INTERVAL ? MICROSECOND)
-       WHERE version_id = ? AND state = 'deleting' AND attempt_id <=> ?`,
+       WHERE version_id = ? AND state = 'deleting' AND attempt_id <=> ?
+         ${onlyDue ? 'AND (next_retry_at IS NULL OR next_retry_at <= UTC_TIMESTAMP(3))' : ''}`,
       [attemptId, agentId, attempts, this.delay(attempts) * 1000, versionId, row.attempt_id],
     );
     if (claimed.affectedRows === 0) return false;
@@ -557,9 +685,10 @@ export class VersionDeletionCoordinator {
         const [due] = await this.pool.execute<RowDataPacket[]>(
           `SELECT version_id FROM vm_version_deletions
            WHERE state = 'deleting' AND (next_retry_at IS NULL OR next_retry_at <= UTC_TIMESTAMP(3))
+             AND (vm_deletion_id IS NULL OR emulator_type = 'virtualbox')
            ORDER BY requested_at LIMIT 50`,
         );
-        for (const row of due) await this.attempt(row.version_id as string);
+        for (const row of due) await this.attempt(row.version_id as string, undefined, true);
       } catch (error) {
         this.log.error({ err: error }, 'Cannot retry snapshot deletions');
       } finally {
@@ -591,8 +720,14 @@ export class VersionDeletionCoordinator {
     }
   }
 
-  async result(agentId: string, payload: ArchiveDeleteResultPayload): Promise<void> {
+  async result(agentId: string, payload: ArchiveDeleteResultPayload): Promise<string | undefined> {
     const { versionId, operationId, outcome } = payload;
+    const directory = this.directoryRequests.get(operationId);
+    if (directory) {
+      if (directory.versionId === versionId && directory.agentId === agentId)
+        directory.complete(payload);
+      return;
+    }
     const connection = await this.pool.getConnection();
     try {
       await connection.beginTransaction();
@@ -659,6 +794,7 @@ export class VersionDeletionCoordinator {
         this.log.warn({ versionId, code: payload.code }, 'Archive deletion failed; will retry');
       }
       await connection.commit();
+      return typeof row.vm_deletion_id === 'string' ? row.vm_deletion_id : undefined;
     } catch (error) {
       await connection.rollback();
       throw error;

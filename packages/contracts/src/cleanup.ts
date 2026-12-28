@@ -379,6 +379,7 @@ export const archiveDeletePayloadSchema = z.strictObject({
   archiveKey: z.string().min(1).max(512),
   archiveSizeBytes: safeSizeSchema.positive(),
   archiveSha256: sha256HexSchema,
+  directoryOnly: z.literal(true).optional(),
 });
 export type ArchiveDeletePayload = z.infer<typeof archiveDeletePayloadSchema>;
 

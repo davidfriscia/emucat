@@ -3289,6 +3289,7 @@ impl Harness {
             archive_key: archive_key(&self.vm_name, self.version),
             archive_size_bytes: self.archive.len() as u64,
             archive_sha256: sha256(&self.archive),
+            directory_only: false,
         }
     }
 

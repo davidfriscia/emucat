@@ -187,6 +187,22 @@ export class RelayAuthorization {
     throw notAllowed();
   }
 
+  /** A deletion Agent may stat its exact object without obtaining a download grant. */
+  async statForDeletion(agentId: string, repositoryId: string, key: string): Promise<void> {
+    if (!isRepositoryKey(key) || !(await this.assignedDeletion(agentId, repositoryId, key)))
+      throw notAllowed();
+  }
+
+  private async assignedDeletion(agentId: string, repositoryId: string, key: string) {
+    const [rows] = await this.pool.execute<RowDataPacket[]>(
+      `SELECT 1 FROM vm_version_deletions
+       WHERE repository_id = ? AND archive_key = ? AND state = 'deleting' AND agent_id = ?
+       LIMIT 1`,
+      [repositoryId, key, agentId],
+    );
+    return rows.length !== 0;
+  }
+
   /** An upload: only the staging key of one of this agent's own operations that is still running. */
   async write(
     agentId: string,
@@ -270,12 +286,7 @@ export class RelayAuthorization {
       [agentId, repositoryId, key],
     );
     if (uncommitted[0]) return;
-    const [deletions] = await this.pool.execute<RowDataPacket[]>(
-      `SELECT 1 FROM vm_version_deletions
-       WHERE repository_id = ? AND archive_key = ? AND state = 'deleting' AND agent_id = ?`,
-      [repositoryId, key, agentId],
-    );
-    if (deletions[0]) return;
+    if (await this.assignedDeletion(agentId, repositoryId, key)) return;
     throw notAllowed();
   }
 }

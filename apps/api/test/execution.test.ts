@@ -329,6 +329,7 @@ describe('options', () => {
           '0052_vm_notes_publication',
           '0053_vm_deletion_reservations',
           '0054_agent_archive_cache_cleanup',
+          '0055_native_vm_deletion_progress',
         ]);
       } else {
         expect((await migrate(w.context.database.options)).applied).toEqual([]);

@@ -117,12 +117,17 @@ export class ArchiveCacheCleanup {
     await this.dispatch(agentId);
   }
 
-  private async dispatch(agentId: string): Promise<void> {
+  async dispatchVmDeletion(id: string): Promise<void> {
+    for (const agentId of this.link.capableAgentIds()) await this.dispatch(agentId, id);
+  }
+
+  private async dispatch(agentId: string, reservationId?: string): Promise<void> {
     const [tasks] = await this.pool.execute<CacheTask[]>(
       `SELECT id, version_id, archive_sha256 FROM agent_archive_cache_cleanup
        WHERE agent_id = ? AND confirmed_at IS NULL AND retired_at IS NULL AND next_attempt_at <= UTC_TIMESTAMP(3)
+         ${reservationId ? 'AND reservation_id = ?' : ''}
        ORDER BY next_attempt_at, id LIMIT 16`,
-      [agentId],
+      reservationId ? [agentId, reservationId] : [agentId],
     );
     for (const task of tasks) {
       const [claimed] = await this.pool.execute<ResultSetHeader>(
@@ -142,13 +147,19 @@ export class ArchiveCacheCleanup {
     }
   }
 
-  async result(agentId: string, result: ArchiveCachePurgeResult): Promise<void> {
-    await this.pool.execute(
+  async result(agentId: string, result: ArchiveCachePurgeResult): Promise<string | undefined> {
+    const [changed] = await this.pool.execute<ResultSetHeader>(
       `UPDATE agent_archive_cache_cleanup
        SET confirmed_at = IF(? = 'confirmed', UTC_TIMESTAMP(3), NULL),
            last_error = NULLIF(?, 'confirmed')
        WHERE id = ? AND agent_id = ? AND confirmed_at IS NULL AND retired_at IS NULL`,
       [result.outcome, result.outcome, result.taskId, agentId],
     );
+    if (!changed.affectedRows) return;
+    const [rows] = await this.pool.execute<(RowDataPacket & { reservation_id: string | null })[]>(
+      'SELECT reservation_id FROM agent_archive_cache_cleanup WHERE id = ? AND agent_id = ?',
+      [result.taskId, agentId],
+    );
+    return rows[0]?.reservation_id ?? undefined;
   }
 }

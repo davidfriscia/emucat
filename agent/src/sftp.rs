@@ -1041,6 +1041,46 @@ impl ArchiveRepository for SftpArchiveRepository {
         }
         .boxed()
     }
+
+    fn remove_empty_archive_directory<'a>(
+        &'a self,
+        archive: &'a RepositoryKey,
+    ) -> BoxFuture<'a, RepositoryResult<()>> {
+        async move {
+            let parents = archive.parents();
+            if parents.len() != 3 || !matches!(parents[1], "archives/86box" | "archives/qemu") {
+                return Err(RepositoryError::new(
+                    Kind::Protocol,
+                    "Not a ZIP VM archive path",
+                ));
+            }
+            let connection = self.connect().await?;
+            for parent in &parents {
+                match connection.sftp.lstat(self.remote_path(parent)).await {
+                    Ok(found) if found.attrs.is_dir() => (),
+                    Err(error) if is_no_such_file(&error) => return Ok(()),
+                    Err(error) => {
+                        return Err(sftp_error(error, "Cannot inspect an archive directory"));
+                    }
+                    Ok(_) => {
+                        return Err(RepositoryError::new(
+                            Kind::Protocol,
+                            "Archive path is not a plain directory",
+                        ));
+                    }
+                }
+            }
+            match connection.sftp.rmdir(self.remote_path(parents[2])).await {
+                Ok(_) => Ok(()),
+                Err(error) if is_no_such_file(&error) => Ok(()),
+                Err(error) => Err(sftp_error(
+                    error,
+                    "Cannot remove the empty VM archive directory",
+                )),
+            }
+        }
+        .boxed()
+    }
 }
 
 /// The repositories in this agent's configuration. A repository the configuration does not name cannot

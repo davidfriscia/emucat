@@ -1085,6 +1085,7 @@ async fn deleting_a_snapshot_archive_removes_that_object_only_and_can_be_repeate
         archive_key: String::new(),
         archive_size_bytes: contents.len() as u64,
         archive_sha256: sha(contents),
+        directory_only: false,
     };
     let key = derived_key(&request);
     request.archive_key = key.as_str().to_owned();

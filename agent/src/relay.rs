@@ -1144,6 +1144,16 @@ impl ArchiveRepository for FallbackArchiveRepository {
             .boxed()
     }
 
+    fn remove_empty_archive_directory<'a>(
+        &'a self,
+        archive: &'a RepositoryKey,
+    ) -> BoxFuture<'a, RepositoryResult<()>> {
+        self.route(move |repository| async move {
+            repository.remove_empty_archive_directory(archive).await
+        })
+        .boxed()
+    }
+
     fn transport(&self) -> RepositoryTransport {
         self.chosen().unwrap_or(RepositoryTransport::Sftp)
     }

@@ -132,6 +132,7 @@ export async function registerBrowserRoutes(
   workspaces: WorkspaceCoordinator,
   virtualbox: VirtualBoxManagement,
   cleanup: {
+    vmDeletions?: import('../cleanup/vm-deletion-coordinator.js').VmDeletionCoordinator | undefined;
     removals: LocalCopyRemovalCoordinator;
     deletions: VersionDeletionCoordinator;
     remasters?: RemasterCoordinator;
@@ -219,7 +220,13 @@ export async function registerBrowserRoutes(
     cleanup.deletions,
     cleanup.remasters ?? null,
   );
-  registerAdminCleanupRoutes(api, dependencies, cleanup.removals, cleanup.deletions);
+  registerAdminCleanupRoutes(
+    api,
+    dependencies,
+    cleanup.removals,
+    cleanup.deletions,
+    cleanup.vmDeletions,
+  );
   const clones = new CloneCoordinator(
     dependencies.pool,
     repositories.clones,

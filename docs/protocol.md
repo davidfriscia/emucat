@@ -440,6 +440,13 @@ Milestone 7, [decision 0041](decisions/0041-storage-cleanup.md). Both commands n
 2. `server.local_copy_remove` asks for one persistent copy's removal. The server sends it when the operation is created and after each welcome, only until the agent has listed it or reported on it; an operation the agent accepted and later no longer lists is failed with `agent_lost_operation`, and never sent again. The agent finds the directory from its own base path, refuses while the VM runs or anything works on it, checks that the copy is the `expectedVersionId` and, unless `discardLocalChanges`, that it matches that version and loses no screenshot. It then renames it to `.emucat-removing-{operationId}` in the same base path and deletes that, never following a link or junction. Its answer is repeated on each heartbeat and after each welcome until `server.local_copy_remove_ack`.
 3. `server.archive_delete` asks for one archive's deletion. `emulatorType` may be `virtualbox` only for an agent whose `agent.restore_sync` says `deleteVirtualBoxArchives: true`; it then derives `archives/virtualbox/<key>/<versionId>.ova` ([decision 0048](decisions/0048-master-and-snapshot-lifecycle.md)). The same command deletes the archives a remaster leaves behind: nothing else is needed from the agent, and a local remaster reaches it as an ordinary copy or VirtualBox export. Each attempt has a new `operationId`. The agent derives the key from the VM and version itself and refuses one that differs, never deletes an object of another size (`archive_mismatch`), and answers `deleted` or `absent` only after looking again and finding nothing. It keeps no journal: every step can be repeated. The server only counts an answer from an agent it may send to, and a failure only for the current attempt.
 
+   For whole-VM ZIP deletion only, an Agent reporting `removeEmptyArchiveDirectory`
+   may receive the same command with `directoryOnly: true` after known archives
+   are gone. It removes only the empty parent of the derived archive key over
+   direct SFTP. A missing directory is success and a non-empty or redirected
+   directory is refused. When the server has repository SSH access it performs
+   this step itself; the relay API does not expose a directory deletion endpoint.
+
 ## Screenshots
 
 Screenshot bytes never travel over this connection, and only a status does: see [the REST routes](api.md#agent-media).

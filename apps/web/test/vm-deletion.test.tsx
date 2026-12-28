@@ -52,29 +52,27 @@ it('requires button confirmation, shows activity immediately, and opens the pers
   );
   fireEvent.click(screen.getByRole('button', { name: 'Delete Virtual Machine' }));
   const dialog = screen.getByRole('dialog');
-  expect(within(dialog).getByText(/master, all snapshots, Gallery/)).toBeTruthy();
+  expect(within(dialog).getByText(/archives, Gallery/)).toBeTruthy();
   expect(within(dialog).queryByRole('textbox')).toBeNull();
   expect(mock.callsTo('POST', deletePath)).toHaveLength(0);
   fireEvent.click(within(dialog).getByRole('button', { name: 'Delete Virtual Machine' }));
   expect((await within(dialog).findByRole('status')).textContent).toContain('Request submitted');
   finish();
-  expect(await screen.findByRole('heading', { name: 'VM deletion: Win98' })).toBeTruthy();
-  expect(await screen.findByText('Offline Agent')).toBeTruthy();
+  expect(await screen.findByRole('heading', { name: 'Deleting Win98' })).toBeTruthy();
+  expect(screen.queryByText('Offline Agent')).toBeNull();
   expect(mock.callsTo('POST', deletePath)).toHaveLength(1);
 });
 
-it('does not claim files were removed from a retired Agent', async () => {
+it('shows deletion as complete without claiming that the offline Agent was cleaned', async () => {
   mockApi({
     [`GET ${detailPath}`]: {
       ...base,
-      state: 'completed_unconfirmed',
+      state: 'completed',
       completedAt: '2026-01-02T00:00:00.000Z',
       agents: [
         {
           ...base.agents[0],
-          revoked: true,
-          state: 'retired_unconfirmed',
-          retirementReason: 'Machine retired',
+          revoked: false,
         },
       ],
     },
@@ -86,10 +84,7 @@ it('does not claim files were removed from a retired Agent', async () => {
       </Routes>
     </MemoryRouter>,
   );
-  expect(
-    await screen.findByText(
-      'Server cleanup completed. Physical cleanup on retired Agents was not confirmed.',
-    ),
-  ).toBeTruthy();
-  expect(screen.queryByRole('button', { name: 'Retry server cleanup' })).toBeNull();
+  expect(await screen.findByText(/Cleanup was not confirmed on every Agent/)).toBeTruthy();
+  expect(screen.getByRole('heading', { name: 'Deleted Win98' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: /retire/i })).toBeNull();
 });
