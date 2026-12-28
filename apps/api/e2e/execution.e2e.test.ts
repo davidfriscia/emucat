@@ -1537,7 +1537,7 @@ describe('running and verifying VMs, end to end', () => {
             expect(response.statusCode, response.body).toBe(202);
             const { id } = vmSessionSchema.parse(response.json());
             started.add(id);
-            const dialog = page.getByRole('dialog', { name: 'Review virtual machine media' });
+            const dialog = page.getByRole('dialog', { name: 'Start: review media' });
             await dialog.waitFor({ timeout: 30_000 });
             expect(await dialog.getByRole('listitem').textContent()).toContain(
               'Synthetic external floppy.img',

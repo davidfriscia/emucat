@@ -22,9 +22,11 @@ import {
   discoveryStateResponseSchema,
   executionOptionsResponseSchema,
   isRegistrationTerminal,
+  mediaConfirmationsSchema,
   packageOperationSchema,
   pairingRequestReviewSchema,
   registrationOperationSchema,
+  remasterOperationSchema,
   remoteSessionSchema,
   restoreOperationSchema,
   vmSessionSchema,
@@ -576,6 +578,20 @@ describe.runIf(process.platform === 'win32')('registration with nothing simulate
         ['succeeded', 'failed', 'cancelled', 'partial_success'].includes(operation.state),
       'the operation to finish',
     );
+
+  async function expectPublicationLabel(
+    operationId: string | null,
+    kind: 'snapshot' | 'remaster' | 'apply',
+  ) {
+    expect(operationId).not.toBeNull();
+    const challenge = await waitFor(async () => {
+      const response = await admin.get('/admin/86box-media-confirmations');
+      return mediaConfirmationsSchema
+        .parse(response.json())
+        .find((item) => item.operationId === operationId);
+    }, `the blocked ${kind} media dialog`);
+    expect(challenge).toMatchObject({ operation: 'publish', publication: kind, blocking: true });
+  }
 
   /** Waits for the upload `held` (from `sftp.holdUploads()`) to be held, and reported as under way. */
   const uploading = async (operationId: string, held: Promise<void>) => {
@@ -3259,6 +3275,7 @@ describe.runIf(process.platform === 'win32')('registration with nothing simulate
         state: 'failed',
         error: { code: 'source_media_invalid' },
       });
+      await expectPublicationLabel(snapshot.id, 'snapshot');
       expect(await fingerprint(root)).toEqual(beforeSnapshot);
       expect(await readFile(outside)).toEqual(Buffer.alloc(512, 7));
       expect(sftp.files().sort()).toEqual(stored);
@@ -3277,10 +3294,13 @@ describe.runIf(process.platform === 'win32')('registration with nothing simulate
         },
       });
       expect(remaster.statusCode, remaster.body).toBe(202);
-      await waitFor(async () => {
-        const status = (await admin.get(`/admin/remasters/${remaster.json().id}`)).json();
+      const failedRemaster = await waitFor(async () => {
+        const status = remasterOperationSchema.parse(
+          (await admin.get(`/admin/remasters/${remaster.json().id}`)).json(),
+        );
         return status.state === 'failed' ? status : null;
       }, 'the remaster to refuse the active external disk');
+      await expectPublicationLabel(failedRemaster.registrationOperationId, 'remaster');
       expect(await fingerprint(root)).toEqual(beforeSnapshot);
       expect(sftp.files().sort()).toEqual(stored);
       expect(await mastersOf(name)).toMatchObject([{ id: registered.versionId }]);
@@ -3658,6 +3678,7 @@ describe.runIf(process.platform === 'win32')('registration with nothing simulate
           60_000,
         );
         expect(failed.snapshot?.error).toMatchObject({ code: 'source_media_invalid' });
+        await expectPublicationLabel(failed.snapshotOperationId, 'apply');
         expect(await readFile(applyConfig, 'utf8')).toBe(invalid);
         expect(await mastersOf(name)).toMatchObject([{ id: master.versionId }]);
         const [binding] = await context.pool.execute<RowDataPacket[]>(

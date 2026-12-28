@@ -15,6 +15,7 @@ export type MediaDecision = z.infer<typeof mediaDecisionSchema>;
 export const mediaConfirmationSchema = mediaChallengeSchema.omit({ kind: true }).extend({
   vmName: z.string(),
   operation: z.enum(['start', 'volatile', 'dry_run', 'register', 'publish', 'clone']),
+  publication: z.enum(['snapshot', 'remaster', 'apply']).optional(),
   expiresAt: z.iso.datetime(),
   blocking: z.literal(true).optional(),
 });

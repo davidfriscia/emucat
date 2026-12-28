@@ -10,6 +10,7 @@ interface Source {
   vmName: string;
   userId: string;
   operation: MediaConfirmation['operation'];
+  publication?: MediaConfirmation['publication'];
 }
 
 interface Pending {
@@ -62,25 +63,28 @@ export class MediaConfirmations {
     }
 
     const [rows] = await this.pool.execute<RowDataPacket[]>(
-      `SELECT op.vm_name, COALESCE(op.requested_by_user_id, w.requested_by_user_id) AS owner_id, op.mode
+      `SELECT op.vm_name, COALESCE(op.requested_by_user_id, w.requested_by_user_id) AS owner_id,
+              op.mode, op.dry_run_migration_workspace_id
        FROM registration_operations op LEFT JOIN vm_workspaces w ON w.id = op.workspace_id
        WHERE op.id = ? AND op.agent_id <=> ? AND op.emulator_type = '86box'
          AND ${blocked ? "op.state = 'failed' AND op.error_code = 'source_media_invalid'" : "op.state IN ('queued', 'validating', 'archiving') AND op.cancel_requested_at IS NULL"}`,
       [challenge.operationId, agentId],
     );
     const row = rows[0];
-    return row?.owner_id
-      ? {
-          vmName: row.vm_name as string,
-          userId: row.owner_id as string,
-          operation:
-            row.mode === 'clone'
-              ? 'clone'
-              : row.mode === 'copy' || row.mode === 'transfer'
-                ? 'register'
-                : 'publish',
-        }
-      : null;
+    if (!row?.owner_id) return null;
+    const identity = { vmName: row.vm_name as string, userId: row.owner_id as string };
+    if (row.mode === 'clone') return { ...identity, operation: 'clone' };
+    if (row.mode === 'copy' || row.mode === 'transfer')
+      return { ...identity, operation: 'register' };
+    return {
+      ...identity,
+      operation: 'publish',
+      ...(row.dry_run_migration_workspace_id
+        ? { publication: 'apply' }
+        : row.mode === 'snapshot' || row.mode === 'remaster'
+          ? { publication: row.mode }
+          : {}),
+    };
   }
 
   async offer(
@@ -128,6 +132,7 @@ export class MediaConfirmations {
         warnings: challenge.warnings,
         vmName: source.vmName,
         operation: source.operation,
+        ...(source.publication ? { publication: source.publication } : {}),
         expiresAt: new Date(expires).toISOString(),
         ...(blocking ? { blocking } : {}),
       }));

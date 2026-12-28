@@ -1,7 +1,40 @@
-import { useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useRef, useState, type FormEvent, type ReactNode, type RefObject } from 'react';
 import { useModalDialog } from './Gallery';
 import { FormError } from './States';
 import { AgentActivity } from './operations/AgentActivity';
+
+export function DialogFrame({
+  titleId,
+  descriptionId,
+  initialFocus,
+  onClose,
+  centered = false,
+  children,
+}: {
+  titleId: string;
+  descriptionId?: string;
+  initialFocus: RefObject<HTMLElement | null>;
+  onClose: () => void;
+  centered?: boolean;
+  children: ReactNode;
+}) {
+  const dialog = useRef<HTMLDivElement>(null);
+  useModalDialog(dialog, initialFocus, onClose);
+  return (
+    <div className={`modal-backdrop-custom${centered ? ' align-items-center' : ''}`}>
+      <div
+        ref={dialog}
+        className={`card restore-dialog${centered ? ' mh-100 shadow' : ''}`}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        aria-describedby={descriptionId}
+      >
+        {children}
+      </div>
+    </div>
+  );
+}
 
 /**
  * A single click confirms a consequential action. Focus starts on Cancel for destructive actions.
@@ -27,11 +60,9 @@ export function ConfirmDialog({
   onConfirm: () => Promise<void>;
   onClose: () => void;
 }) {
-  const dialog = useRef<HTMLDivElement>(null);
   const first = useRef<HTMLButtonElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
-  useModalDialog(dialog, first, onClose);
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -47,46 +78,38 @@ export function ConfirmDialog({
   };
 
   return (
-    <div className="modal-backdrop-custom">
-      <div
-        ref={dialog}
-        className="card restore-dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="confirm-dialog-title"
-      >
-        <form className="card-body" onSubmit={(event) => void submit(event)}>
-          <h2 id="confirm-dialog-title" className="h5 card-title">
-            {title}
-          </h2>
-          <div className="small mb-3">{children}</div>
-          <FormError error={error} />
-          {busy && (agent || showActivity) ? (
-            <div className="mb-2">
-              <AgentActivity operation={action} agent={agent} phase="dispatching" />
-            </div>
-          ) : null}
-          <div className="d-flex flex-wrap gap-2">
-            <button
-              type="submit"
-              ref={danger ? undefined : first}
-              className={`btn ${danger ? 'btn-danger' : 'btn-primary'}`}
-              disabled={busy}
-            >
-              {busy ? 'Working…' : action}
-            </button>
-            <button
-              type="button"
-              ref={danger ? first : undefined}
-              className="btn btn-outline-secondary theme-button"
-              onClick={onClose}
-            >
-              {cancelLabel}
-            </button>
+    <DialogFrame titleId="confirm-dialog-title" initialFocus={first} onClose={onClose}>
+      <form className="card-body" onSubmit={(event) => void submit(event)}>
+        <h2 id="confirm-dialog-title" className="h5 card-title">
+          {title}
+        </h2>
+        <div className="small mb-3">{children}</div>
+        <FormError error={error} />
+        {busy && (agent || showActivity) ? (
+          <div className="mb-2">
+            <AgentActivity operation={action} agent={agent} phase="dispatching" />
           </div>
-        </form>
-      </div>
-    </div>
+        ) : null}
+        <div className="d-flex flex-wrap gap-2">
+          <button
+            type="submit"
+            ref={danger ? undefined : first}
+            className={`btn ${danger ? 'btn-danger' : 'btn-primary'}`}
+            disabled={busy}
+          >
+            {busy ? 'Working…' : action}
+          </button>
+          <button
+            type="button"
+            ref={danger ? first : undefined}
+            className="btn btn-outline-secondary theme-button"
+            onClick={onClose}
+          >
+            {cancelLabel}
+          </button>
+        </div>
+      </form>
+    </DialogFrame>
   );
 }
 
@@ -138,35 +161,25 @@ export function InfoDialog({
   children: ReactNode;
   onClose: () => void;
 }) {
-  const dialog = useRef<HTMLDivElement>(null);
   const close = useRef<HTMLButtonElement>(null);
-  useModalDialog(dialog, close, onClose);
   return (
-    <div className="modal-backdrop-custom">
-      <div
-        ref={dialog}
-        className="card restore-dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="info-dialog-title"
-      >
-        <div className="card-body">
-          <div className="d-flex align-items-start gap-2 mb-3">
-            <h2 id="info-dialog-title" className="h5 card-title mb-0 flex-grow-1">
-              {title}
-            </h2>
-            <button
-              ref={close}
-              type="button"
-              className="btn btn-sm btn-outline-secondary theme-button"
-              onClick={onClose}
-            >
-              Close
-            </button>
-          </div>
-          {children}
+    <DialogFrame titleId="info-dialog-title" initialFocus={close} onClose={onClose}>
+      <div className="card-body">
+        <div className="d-flex align-items-start gap-2 mb-3">
+          <h2 id="info-dialog-title" className="h5 card-title mb-0 flex-grow-1">
+            {title}
+          </h2>
+          <button
+            ref={close}
+            type="button"
+            className="btn btn-sm btn-outline-secondary theme-button"
+            onClick={onClose}
+          >
+            Close
+          </button>
         </div>
+        {children}
       </div>
-    </div>
+    </DialogFrame>
   );
 }
