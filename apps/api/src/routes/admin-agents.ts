@@ -177,6 +177,19 @@ export function registerAdminAgentRoutes(
         },
       );
 
+      for (const method of ['GET', 'POST'] as const) {
+        api.route({
+          method,
+          url: '/agents/:agentId/archive-cache',
+          schema: { params: agentPathParamsSchema },
+          handler: async (request) => {
+            const { agentId } = agentPathParamsSchema.parse(request.params);
+            if (!(await getAgent(pool, agentId, isOnline))) throw agentNotFound();
+            return method === 'POST' ? hub.refreshArchiveCache(agentId) : hub.archiveCache(agentId);
+          },
+        });
+      }
+
       api.get(
         '/agents/:agentId/discovery',
         { schema: { params: agentPathParamsSchema } },

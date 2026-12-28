@@ -526,6 +526,7 @@ impl RestoreManager {
             config.settings.cache_dir.clone(),
             config.settings.cache_max_bytes,
         );
+        cache.enforce_budget();
         let manager = Arc::new(Self {
             config,
             cache,
@@ -978,6 +979,7 @@ impl RestoreManager {
     }
 
     fn capabilities(&self) -> RestoreCapabilities {
+        let usage = self.cache.usage();
         RestoreCapabilities {
             emulators: self
                 .config
@@ -995,7 +997,8 @@ impl RestoreManager {
                 .collect(),
             repository_ids: self.config.repositories.repository_ids(),
             cache_max_bytes: self.cache.max_bytes(),
-            cache_used_bytes: self.cache.usage().total_bytes,
+            cache_used_bytes: usage.total_bytes,
+            archive_cache_count: Some(usage.entries),
             replace_local: true,
             remove_local: true,
             remove_proven_local: Some(true),
@@ -1101,6 +1104,45 @@ impl RestoreManager {
     /// Acts on a message for this module. Anything else is ignored.
     pub fn handle(self: &Arc<Self>, message: Message) {
         match message {
+            Message::ServerArchiveCachePurge(request) => {
+                use crate::protocol::{ArchiveCachePurgeOutcome, ArchiveCachePurgeResult};
+                let this = Arc::clone(self);
+                tokio::task::spawn_blocking(move || {
+                    let outcome = match this
+                        .cache
+                        .purge(request.version_id, &request.archive_sha256)
+                    {
+                        Ok(()) => ArchiveCachePurgeOutcome::Confirmed,
+                        Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                            ArchiveCachePurgeOutcome::Busy
+                        }
+                        Err(error) => {
+                            tracing::warn!(%error, task_id = %request.task_id, "Cannot remove the archive cache entry");
+                            ArchiveCachePurgeOutcome::Failed
+                        }
+                    };
+                    this.send(Message::AgentArchiveCachePurgeResult(
+                        ArchiveCachePurgeResult {
+                            task_id: request.task_id,
+                            outcome,
+                        },
+                    ));
+                });
+            }
+            Message::ServerArchiveCacheObserve(request) => {
+                let this = Arc::clone(self);
+                tokio::task::spawn_blocking(move || {
+                    let usage = this.cache.usage();
+                    this.send(Message::AgentArchiveCacheObservation(
+                        crate::protocol::ArchiveCacheObservation {
+                            request_id: request.request_id,
+                            used_bytes: usage.total_bytes,
+                            max_bytes: this.cache.max_bytes(),
+                            archive_count: usage.entries,
+                        },
+                    ));
+                });
+            }
             Message::ServerRestoreRequest(request) => self.start(request),
             Message::ServerRestoreCancel(cancel) => self.cancel(&cancel),
             Message::ServerRestoreAck(ack) => self.acknowledged(&ack),

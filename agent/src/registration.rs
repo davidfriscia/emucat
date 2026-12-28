@@ -542,7 +542,9 @@ impl AgentOperations {
             | Message::ServerVmVerify(_)
             | Message::ServerVmVerifyAck(_)
             | Message::ServerLocalCopyRemove(_)
-            | Message::ServerLocalCopyRemoveAck(_)) => self.restores.handle(message),
+            | Message::ServerLocalCopyRemoveAck(_)
+            | Message::ServerArchiveCachePurge(_)
+            | Message::ServerArchiveCacheObserve(_)) => self.restores.handle(message),
             Message::ServerArchiveDelete(request) => self.delete_archive(request),
             message @ (Message::ServerVmLaunch(_)
             | Message::ServerVmLaunchManaged(_)

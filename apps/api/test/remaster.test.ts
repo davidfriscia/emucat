@@ -189,7 +189,7 @@ const sorted = (ids: readonly string[]) => [...ids].sort();
 
 describe('promoting a snapshot to master', () => {
   it('keeps the snapshot and its descendants, re-rooted, and removes its ancestors', async () => {
-    const w = await remasterWorld();
+    const w = await remasterWorld({ ...CLEANUP, archiveCacheCount: 2 });
     const [m0, s1, s2, s3, s4] = (await linear(w)) as [string, string, string, string, string];
     const before = await versionRow(w, s2);
 
@@ -244,6 +244,19 @@ describe('promoting a snapshot to master', () => {
     // The obsolete archives, and only those, are deleted by the agent; then the remaster is complete.
     const named = await answerDeletions(w, 2);
     expect(sorted(named.map((item) => item.versionId))).toEqual(sorted([m0, s1]));
+    const cacheTasks = await Promise.all(
+      [0, 1].map(async () => {
+        const { payload } = await w.agent.next('server.archive_cache_purge');
+        w.agent.send(
+          envelope('agent.archive_cache_purge_result', {
+            taskId: payload.taskId,
+            outcome: 'confirmed',
+          }),
+        );
+        return payload;
+      }),
+    );
+    expect(sorted(cacheTasks.map((item) => item.versionId))).toEqual(sorted([m0, s1]));
     for (const item of named) {
       expect(item.archiveKey).toBe(
         archiveObjectKey({ emulatorType: 'qemu', vmName: 'Win98' }, item.versionId),
@@ -504,8 +517,10 @@ describe('promoting a snapshot to master', () => {
         `INSERT INTO vm_version_deletions
            (version_id, emulator_type, vm_name, request_id, repository_id, archive_key,
             archive_sha256, archive_size_bytes)
-         VALUES (?, 'qemu', 'Win98', ?, ?, 'k', ?, 1)`,
-        [w.masterId, randomUUID(), w.repository.id, SHA],
+         SELECT id, emulator_type, vm_name, ?, repository_id, archive_key,
+                archive_sha256, archive_size_bytes
+         FROM vm_versions WHERE id = ?`,
+        [randomUUID(), w.masterId],
       ),
     ).rejects.toThrow(/current master never is/);
     // A retired master stays retired.

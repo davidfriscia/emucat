@@ -278,6 +278,7 @@ it('preserves populated B4 through the current schema and enforces immutable con
       '0051_dry_run_version_migration',
       '0052_vm_notes_publication',
       '0053_vm_deletion_reservations',
+      '0054_agent_archive_cache_cleanup',
     ]);
     expect(await snapshot()).toEqual(before);
     const storageIdentities = async () => {

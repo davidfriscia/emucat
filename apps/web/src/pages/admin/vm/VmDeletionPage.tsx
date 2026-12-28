@@ -120,6 +120,7 @@ function VmDeletionView({ deletionId, browser }: { deletionId: string; browser: 
   const waiting =
     status &&
     (status.pendingWorkspaces > 0 ||
+      status.cacheAgents.some((agent) => agent.pending > 0) ||
       status.virtualBoxMachines.some((machine) => machine.state === 'queued') ||
       status.agents.some((agent) => !['confirmed', 'retired_unconfirmed'].includes(agent.state)));
   return (
@@ -158,6 +159,32 @@ function VmDeletionView({ deletionId, browser }: { deletionId: string; browser: 
           )}
           {status.pendingArchives > 0 && (
             <p className="mb-0">Archives pending: {status.pendingArchives}</p>
+          )}
+          {status.cacheAgents.length > 0 && (
+            <ul className="list-unstyled mb-0" aria-label="Agent archive cache cleanup">
+              {status.cacheAgents.map((agent) => (
+                <li key={agent.id}>
+                  {agent.name}:{' '}
+                  {agent.pending > 0
+                    ? `${agent.pending} cached archive checks pending`
+                    : `${agent.retired} cache deletions unconfirmed (retired)`}
+                  {agent.lastError && agent.pending > 0
+                    ? ` — ${agent.lastError === 'busy' ? 'archive in use; retrying' : 'cleanup failed; retrying'}`
+                    : ''}
+                  {!done && agent.revoked && agent.pending > 0 && (
+                    <button
+                      className="btn btn-sm btn-outline-danger ms-2"
+                      onClick={() => {
+                        setReason('');
+                        setRetiring(agent);
+                      }}
+                    >
+                      Retire cache cleanup
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
           )}
           {status.pendingWorkspaces > 0 && (
             <p className="mb-0">Workspaces pending: {status.pendingWorkspaces}</p>

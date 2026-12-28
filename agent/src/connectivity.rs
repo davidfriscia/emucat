@@ -632,6 +632,8 @@ async fn run_session<F: Future<Output = ()>>(
                         | Message::ServerLocalCopyRemove(_)
                         | Message::ServerLocalCopyRemoveAck(_)
                         | Message::ServerArchiveDelete(_)
+                        | Message::ServerArchiveCachePurge(_)
+                        | Message::ServerArchiveCacheObserve(_)
                         | Message::ServerVirtualBoxRegistrationRequest(_)
                         | Message::ServerCloneRequest(_)
                         | Message::ServerVirtualBoxControl(_)

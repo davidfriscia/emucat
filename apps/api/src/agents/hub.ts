@@ -6,6 +6,8 @@ import {
   PROTOCOL_VERSION,
   WS_CLOSE_CODES,
   type AgentHelloPayload,
+  type AgentArchiveCache,
+  type ArchiveCachePurgeResult,
   type AgentMessage,
   type AdminMediaSyncResponse,
   type Envelope,
@@ -45,6 +47,7 @@ import type {
 } from '@emucat/contracts';
 import type { CaptureAgentReport } from '../execution/captures.js';
 import { DiscoveryCoordinator, type DiscoveryRecord } from './discovery.js';
+import { ApiError } from '../errors.js';
 
 /**
  * Where presence is recorded. `connected` and `seen` return false for an agent that has been revoked,
@@ -124,6 +127,7 @@ export interface AgentWorkspacesHandler {
 
 /** What is done with storage cleanup messages (decision 0041). Every call is for the active connection. */
 export interface AgentCleanupHandler {
+  cachePurgeResult(agentId: string, payload: ArchiveCachePurgeResult): Promise<void>;
   /** After the restore coordinator has handled the same sync. */
   synced(agentId: string, payload: RestoreSyncPayload): Promise<void>;
   removalResult(agentId: string, payload: LocalCopyRemoveResultPayload): Promise<void>;
@@ -227,6 +231,76 @@ function parseJson(raw: string): unknown {
  * agent offline or disturb what the new connection is doing.
  */
 export class AgentHub {
+  private readonly cacheObservations = new Map<
+    string,
+    NonNullable<AgentArchiveCache['observation']>
+  >();
+  private readonly cacheRefreshes = new Map<
+    string,
+    {
+      requestId: string;
+      connection: Connection;
+      complete: () => void;
+    }
+  >();
+
+  cacheCapableAgentIds(): string[] {
+    return [...this.active]
+      .filter(([, connection]) => connection.restoreCapabilities?.archiveCacheCount !== undefined)
+      .map(([agentId]) => agentId);
+  }
+
+  archiveCache(agentId: string): AgentArchiveCache {
+    const connection = this.active.get(agentId);
+    return {
+      online: Boolean(connection),
+      refreshSupported: connection?.restoreCapabilities?.archiveCacheCount !== undefined,
+      observation: this.cacheObservations.get(agentId) ?? null,
+    };
+  }
+
+  async refreshArchiveCache(agentId: string): Promise<AgentArchiveCache> {
+    const connection = this.active.get(agentId);
+    if (!connection || connection.restoreCapabilities?.archiveCacheCount === undefined)
+      throw new ApiError(
+        409,
+        'cache_refresh_unavailable',
+        'The Agent is offline or does not support cache refresh.',
+      );
+    if (this.cacheRefreshes.has(agentId))
+      throw new ApiError(409, 'cache_refresh_busy', 'A cache refresh is already pending.');
+    const requestId = randomUUID();
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(
+        () =>
+          reject(
+            new ApiError(
+              504,
+              'cache_refresh_timeout',
+              'The Agent did not report its cache usage in time.',
+            ),
+          ),
+        10_000,
+      );
+      // A route may close during server shutdown; this timer must not hold the process open.
+      timer.unref();
+      this.cacheRefreshes.set(agentId, {
+        requestId,
+        connection,
+        complete: () => {
+          clearTimeout(timer);
+          resolve();
+        },
+      });
+      if (
+        !this.sendToAgent(agentId, { type: 'server.archive_cache_observe', payload: { requestId } })
+      ) {
+        clearTimeout(timer);
+        reject(new ApiError(409, 'cache_refresh_unavailable', 'The Agent disconnected.'));
+      }
+    }).finally(() => this.cacheRefreshes.delete(agentId));
+    return this.archiveCache(agentId);
+  }
   readonly options: AgentHubOptions;
   readonly discovery: DiscoveryCoordinator;
   private readonly connections = new Set<Connection>();
@@ -712,6 +786,7 @@ export class AgentHub {
         break;
       case 'agent.local_copy_remove_result':
       case 'agent.archive_delete_result':
+      case 'agent.archive_cache_purge_result':
         if (this.active.get(agentId) !== connection || !this.cleanup) {
           connection.log.warn({ agentId }, 'Ignored a message from an inactive connection');
           break;
@@ -719,6 +794,8 @@ export class AgentHub {
         try {
           if (message.type === 'agent.local_copy_remove_result') {
             await this.cleanup.removalResult(agentId, message.payload);
+          } else if (message.type === 'agent.archive_cache_purge_result') {
+            await this.cleanup.cachePurgeResult(agentId, message.payload);
           } else {
             await this.cleanup.archiveDeleteResult(agentId, message.payload);
           }
@@ -727,6 +804,24 @@ export class AgentHub {
           connection.log.error({ agentId, err: error }, 'Cannot handle an agent report');
         }
         break;
+      case 'agent.archive_cache_observation': {
+        const refresh = this.cacheRefreshes.get(agentId);
+        if (
+          this.active.get(agentId) !== connection ||
+          refresh?.connection !== connection ||
+          refresh.requestId !== message.payload.requestId
+        )
+          break;
+        const { usedBytes, maxBytes, archiveCount } = message.payload;
+        this.cacheObservations.set(agentId, {
+          usedBytes,
+          maxBytes,
+          archiveCount,
+          observedAt: new Date().toISOString(),
+        });
+        refresh.complete();
+        break;
+      }
       case 'agent.workspace_discard_result':
         if (this.active.get(agentId) !== connection || !this.workspaces) {
           connection.log.warn({ agentId }, 'Ignored a message from an inactive connection');
@@ -841,6 +936,12 @@ export class AgentHub {
       switch (message.type) {
         case 'agent.restore_sync':
           connection.restoreCapabilities = message.payload.capabilities;
+          this.cacheObservations.set(agentId, {
+            usedBytes: message.payload.capabilities.cacheUsedBytes,
+            maxBytes: message.payload.capabilities.cacheMaxBytes,
+            archiveCount: message.payload.capabilities.archiveCacheCount ?? null,
+            observedAt: new Date().toISOString(),
+          });
           connection.workspacesSupported = message.payload.workspaces !== undefined;
           await restores.synced(agentId, message.payload);
           if (message.payload.workspaces && this.workspaces) {

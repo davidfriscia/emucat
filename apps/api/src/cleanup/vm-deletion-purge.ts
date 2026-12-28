@@ -88,6 +88,19 @@ export async function purgeNativeVmDeletion(pool: Pool, vm: VmIdentity, id: stri
 
     const inventory = await readVmDeletionInventory(db, vm);
     const copies = await deletionCopyProgress(db, id);
+    const [cache] = await db.execute<RowDataPacket[]>(
+      `SELECT retired_at FROM agent_archive_cache_cleanup
+       WHERE reservation_id = ? AND confirmed_at IS NULL
+       ORDER BY retired_at LIMIT 1 FOR UPDATE`,
+      [id],
+    );
+    if (cache[0]?.retired_at === null) {
+      throw new ApiError(
+        409,
+        'vm_deletion_cleanup_pending',
+        'Agent archive cache cleanup is not confirmed.',
+      );
+    }
     if (
       inventory.kind !== 'native' ||
       inventory.machines.some(
@@ -157,7 +170,9 @@ export async function purgeNativeVmDeletion(pool: Pool, vm: VmIdentity, id: stri
     await db.execute(
       'UPDATE vm_deletion_reservations SET state = ?, completed_at = UTC_TIMESTAMP(3) WHERE id = ?',
       [
-        copies.retired.size || copies.retiredMachines.size ? 'completed_unconfirmed' : 'completed',
+        copies.retired.size || copies.retiredMachines.size || cache.length
+          ? 'completed_unconfirmed'
+          : 'completed',
         id,
       ],
     );

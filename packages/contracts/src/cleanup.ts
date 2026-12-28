@@ -149,6 +149,18 @@ export const vmDeletionStatusSchema = z.object({
   vmName: vmNameSchema,
   state: vmDeletionStateSchema,
   pendingArchives: z.number().int().nonnegative(),
+  cacheAgents: z
+    .array(
+      z.object({
+        id: z.uuid(),
+        name: z.string(),
+        revoked: z.boolean(),
+        pending: z.number().int().nonnegative(),
+        retired: z.number().int().nonnegative(),
+        lastError: z.enum(['busy', 'failed']).nullable(),
+      }),
+    )
+    .default([]),
   pendingWorkspaces: z.number().int().nonnegative(),
   virtualBoxMachines: z
     .array(
@@ -194,6 +206,33 @@ export const vmDeletionStatusSchema = z.object({
     }),
   ),
 });
+
+export const archiveCachePurgeSchema = z.strictObject({
+  taskId: z.uuid(),
+  versionId: z.uuid(),
+  archiveSha256: sha256HexSchema,
+});
+export const archiveCachePurgeResultSchema = z.strictObject({
+  taskId: z.uuid(),
+  outcome: z.enum(['confirmed', 'busy', 'failed']),
+});
+export const archiveCacheObserveSchema = z.strictObject({ requestId: z.uuid() });
+const archiveCacheUsageSchema = z.object({
+  usedBytes: safeSizeSchema,
+  maxBytes: safeSizeSchema,
+  archiveCount: safeSizeSchema.nullable(),
+});
+export const archiveCacheObservationSchema = archiveCacheUsageSchema.extend({
+  requestId: z.uuid(),
+  archiveCount: safeSizeSchema,
+});
+export const agentArchiveCacheSchema = z.object({
+  online: z.boolean(),
+  refreshSupported: z.boolean(),
+  observation: archiveCacheUsageSchema.extend({ observedAt: z.iso.datetime() }).nullable(),
+});
+export type AgentArchiveCache = z.infer<typeof agentArchiveCacheSchema>;
+export type ArchiveCachePurgeResult = z.infer<typeof archiveCachePurgeResultSchema>;
 export type VmDeletionStatus = z.infer<typeof vmDeletionStatusSchema>;
 
 /**

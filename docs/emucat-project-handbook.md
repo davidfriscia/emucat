@@ -26,6 +26,10 @@ Info and Run & Verify entry points, explicit notes publication and the distribut
 development work. The local checkpoint includes separate native and owner-only
 Browser deletion paths, but is not deployable.
 
+[C1e-R1](native-emulation/c1/c1e-r1-implementation.md) extends the native deletion fence to
+the Agent's ZIP cache, applies the existing LRU budget at daemon startup, and reports
+cache usage on demand. The cache and the managed emulator package library remain separate.
+
 The native implementation assessment below remains distinct from the [approved B0.5 browser architecture](browser-emulation/README.md).
 The browser closeout was checked against `develop` at `4a3e81ca26007e26cf95299eee73949fc8ba8c2f`;
 it did not re-assess all implemented subsystems or authorize B1.

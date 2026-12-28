@@ -17,22 +17,20 @@ that is still far less than downloading it, and is the point.
 **Incomplete files cannot be mistaken for entries.** A copy from another volume is written to a name ending in `.part`, synchronized, and only then renamed, without replacing anything. Anything ending in `.part`
 is removed on the next start. In the common case the staging directory shares a volume with the cache, and the download is moved in whole, after its hash has been checked.
 
-**Eviction is conservative.** Oldest first, only when something new needs the room, and only if that frees enough: there is no point in losing entries for an archive that will not fit
-anyway. An entry in use is pinned in memory and also held open with no delete sharing, so it cannot go away underneath a restore. Only names that look exactly like entries are ever touched.
+**Eviction is conservative.** Oldest first, at daemon startup when a positive budget is exceeded or when an admission needs room, and only if that can free enough. An entry in use is pinned in memory and also held open with no delete sharing, so it cannot go away underneath a restore. Only exact cache entry names are eligible.
 
 **A cache failure never fails a restore.** If an archive will not fit, or the cache cannot be written, it stays in staging, is used from there, and is removed afterwards. A size of zero turns the
-cache off altogether.
+cache lookup and admission off without deleting existing ZIPs.
 
 **Concurrent downloads of one archive do not arise,** because an agent runs one operation at a time. There is no coordination between agents, and none is planned.
 
 **Separate from everything else.** `storage.cache_dir`, by default `archive-cache` in the state directory, and refused inside a base path by both `check-config` and the restore itself. Credentials, journals
 and the screenshot queue live beside it in that default location, but not in it, and nothing else reads this directory.
 
-**Reported, not managed.** `emucat-agent cache-status` prints the directory, the limit, and what it holds. Each restore's result says whether it was a hit and how many bytes were transferred, and each connection reports usage. Beyond
-that there is no dashboard, since nothing here needs a decision from anyone. To empty it, stop the agent and delete the directory.
+**Reported and cleaned by identity.** `emucat-agent cache-status` prints the directory, limit, and usage. Agent details shows the latest observation and can request a fresh measurement. Restore details shows the historical value recorded by that restore. The server schedules exact, idempotent unlink requests for deleted or retired native archive identities. Pins are respected; an absent file confirms cleanup. Whole-VM completion waits for the receipts or explicit unconfirmed retirement. There is no general remote cache-clear action.
 
 ## Consequences
 
 - Up to `cache_max_bytes` of disk, 20 GiB by default, holds copies of what is also in the repository.
 - A hit still reads the whole archive, so it is not instant.
-- An entry that outlives its VM's registration stays until it is evicted. It holds nothing the repository did not.
+- Offline or older Agents do not confirm targeted cleanup. Server archive deletion remains independent of cache cleanup.

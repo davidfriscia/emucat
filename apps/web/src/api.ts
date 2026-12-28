@@ -157,6 +157,7 @@ import {
   agentListResponseSchema,
   applicationUpdatesResponseSchema,
   agentSummarySchema,
+  agentArchiveCacheSchema,
   API_PREFIX,
   authenticatedSessionSchema,
   CSRF_HEADER,
@@ -1581,6 +1582,22 @@ export function fetchAgent(agentId: string, signal?: AbortSignal): Promise<Agent
   return requestJson(`/admin/agents/${encodeURIComponent(agentId)}`, agentSummarySchema, {
     signal,
   });
+}
+
+export function fetchArchiveCache(agentId: string, signal?: AbortSignal) {
+  return requestJson(
+    `/admin/agents/${encodeURIComponent(agentId)}/archive-cache`,
+    agentArchiveCacheSchema,
+    { signal },
+  );
+}
+
+export function refreshArchiveCache(agentId: string) {
+  return requestJson(
+    `/admin/agents/${encodeURIComponent(agentId)}/archive-cache`,
+    agentArchiveCacheSchema,
+    { method: 'POST' },
+  );
 }
 
 export function revokeAgent(agentId: string): Promise<AgentSummary> {

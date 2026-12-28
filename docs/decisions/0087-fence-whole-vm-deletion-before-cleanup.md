@@ -33,3 +33,10 @@ owner's existing local storage namespace for optional deletion in that browser.
 An offline browser's OPFS cannot be remotely erased. VirtualBox checks attachment
 ownership separately from the machine UUID and refuses unverified layouts.
 Neither platform treats a missing response as proof of physical cleanup.
+
+For native ZIP caches, C1e-R1 adds a durable task per previously paired Agent
+and archive identity (version UUID and SHA-256). The reservation waits for
+confirmed unlink/absence or explicit unconfirmed retirement. Repository cleanup
+does not wait for these receipts. Snapshot tombstones and master retirement
+enqueue the same exact cleanup asynchronously without blocking those operations
+on an offline Agent. This does not alter server archive retention.

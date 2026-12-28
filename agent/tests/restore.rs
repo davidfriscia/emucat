@@ -924,6 +924,58 @@ fn opening_the_cache_clears_what_an_interrupted_write_left() {
     );
 }
 
+#[test]
+fn cache_startup_budget_keeps_recent_zip_and_leaves_disabled_cache_alone() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path().join("cache");
+    let cache = ArchiveCache::open(root.clone(), 200);
+    let digest = "a".repeat(64);
+    let first = cache.entry_path(Uuid::new_v4(), &digest);
+    let second = cache.entry_path(Uuid::new_v4(), &digest);
+    for (file, seconds) in [(&first, 1), (&second, 2)] {
+        fs::write(file, [0; 80]).unwrap();
+        fs::OpenOptions::new()
+            .write(true)
+            .open(file)
+            .unwrap()
+            .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(seconds))
+            .unwrap();
+    }
+    ArchiveCache::open(root.clone(), 0).enforce_budget();
+    assert!(first.exists() && second.exists());
+    ArchiveCache::open(root, 100).enforce_budget();
+    assert!(!first.exists() && second.exists());
+}
+
+#[test]
+fn exact_cache_cleanup_retries_pins_and_preserves_other_identities_and_packages() {
+    let fixture = tempfile::tempdir().unwrap();
+    let root = fixture.path().join("cache");
+    fs::create_dir(&root).unwrap();
+    let cache = ArchiveCache::open(root, 0);
+    let digest = "a".repeat(64);
+    let version = Uuid::new_v4();
+    let target = cache.entry_path(version, &digest);
+    let other = cache.entry_path(Uuid::new_v4(), &digest);
+    let other_digest = cache.entry_path(version, &"b".repeat(64));
+    let package = fixture.path().join("emulator-packages");
+    fs::create_dir(&package).unwrap();
+    let package = package.join("payload.zip");
+    for file in [&target, &other, &other_digest, &package] {
+        fs::write(file, b"fixture").unwrap();
+    }
+    let pinned = cache.pin(version, &digest);
+    assert_eq!(
+        cache.purge(version, &digest).unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock
+    );
+    assert!(target.exists());
+    drop(pinned);
+    cache.purge(version, &digest).unwrap();
+    cache.purge(version, &digest).unwrap();
+    assert!(!target.exists() && other.exists() && other_digest.exists() && package.exists());
+}
+
 // The workflow.
 
 #[derive(Default)]

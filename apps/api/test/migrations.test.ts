@@ -153,6 +153,7 @@ describe('migration runner', () => {
           '0051_dry_run_version_migration',
           '0052_vm_notes_publication',
           '0053_vm_deletion_reservations',
+          '0054_agent_archive_cache_cleanup',
         ]);
         const after = await Promise.all([db.query(vms), db.query(receipt)]);
         expect(after.map(([results]) => results)).toEqual(before.map(([results]) => results));
@@ -259,6 +260,7 @@ describe('migration runner', () => {
           '0051_dry_run_version_migration',
           '0052_vm_notes_publication',
           '0053_vm_deletion_reservations',
+          '0054_agent_archive_cache_cleanup',
         ]);
         expect(await inspect()).toEqual(before);
         expect(
@@ -355,6 +357,7 @@ describe('migration runner', () => {
         expect((await migrate(scratch.options)).applied).toEqual([
           '0052_vm_notes_publication',
           '0053_vm_deletion_reservations',
+          '0054_agent_archive_cache_cleanup',
         ]);
         expect((await db.query('SELECT * FROM public_vm_notes'))[0]).toEqual([]);
         expect(
@@ -363,6 +366,97 @@ describe('migration runner', () => {
           { vm_name: 'Previously private', visibility: 'private' },
           { vm_name: 'Previously public', visibility: 'public' },
         ]);
+      } finally {
+        await db.end();
+      }
+    });
+
+    it('backfills exact obsolete and unfinished whole-VM cache tasks from 0053', async () => {
+      for (const { version, sql } of await loadMigrations()) {
+        if (version < '0054') await writeFile(join(directory, `${version}.sql`), sql);
+      }
+      expect((await migrate(scratch.options, directory)).applied.at(-1)).toBe(
+        '0053_vm_deletion_reservations',
+      );
+      const db = scratch.createPool();
+      try {
+        const agent = randomUUID();
+        const repository = randomUUID();
+        const reservation = randomUUID();
+        const active = randomUUID();
+        const tombstone = randomUUID();
+        const pending = randomUUID();
+        await db.execute(
+          `INSERT INTO agents (id, name, platform, architecture, paired_at)
+           VALUES (?, 'Prior holder', 'windows', 'x86_64', UTC_TIMESTAMP(3)),
+                  (UUID(), 'Never paired', 'windows', 'x86_64', NULL)`,
+          [agent],
+        );
+        await db.execute("INSERT INTO repositories (id,name,kind) VALUES (?, 'Fixture', 'sftp')", [
+          repository,
+        ]);
+        await db.execute(
+          `INSERT INTO virtual_machines (emulator_type,vm_name)
+           VALUES ('qemu','Still active'), ('qemu','Pending')`,
+        );
+        for (const [id, name, kind, parent] of [
+          [active, 'Still active', 'master', null],
+          [tombstone, 'Still active', 'snapshot', active],
+          [pending, 'Pending', 'master', null],
+        ] as const) {
+          await db.execute(
+            `INSERT INTO vm_versions (id,emulator_type,vm_name,kind,parent_version_id,snapshot_name,
+               repository_id,archive_key,archive_sha256,archive_size_bytes)
+             VALUES (?,'qemu',?,?,?,?,?,?,?,1)`,
+            [
+              id,
+              name,
+              kind,
+              parent,
+              parent ? 'Historical' : null,
+              repository,
+              `${id}.zip`,
+              hash('f'),
+            ],
+          );
+        }
+        await db.execute(
+          `INSERT INTO vm_version_deletions
+             (version_id, emulator_type, vm_name, request_id, repository_id, archive_key,
+              archive_sha256, archive_size_bytes)
+           SELECT id, emulator_type, vm_name, UUID(), repository_id, archive_key,
+                  archive_sha256, archive_size_bytes FROM vm_versions WHERE id = ?`,
+          [tombstone],
+        );
+        await db.execute(
+          `INSERT INTO vm_deletion_reservations (id, request_id, emulator_type, vm_name, manifest)
+           VALUES (?, UUID(), 'qemu', 'Pending', '{}')`,
+          [reservation],
+        );
+        expect((await migrate(scratch.options)).applied).toEqual([
+          '0054_agent_archive_cache_cleanup',
+        ]);
+        const [tasks] = await db.query<RowDataPacket[]>(
+          `SELECT agent_id, version_id, archive_sha256, reservation_id
+           FROM agent_archive_cache_cleanup`,
+        );
+        expect(tasks).toHaveLength(2);
+        expect(tasks).toEqual(
+          expect.arrayContaining([
+            {
+              agent_id: agent,
+              version_id: tombstone,
+              archive_sha256: hash('f'),
+              reservation_id: null,
+            },
+            {
+              agent_id: agent,
+              version_id: pending,
+              archive_sha256: hash('f'),
+              reservation_id: reservation,
+            },
+          ]),
+        );
       } finally {
         await db.end();
       }
@@ -587,6 +681,7 @@ describe('migration runner', () => {
           '0051_dry_run_version_migration',
           '0052_vm_notes_publication',
           '0053_vm_deletion_reservations',
+          '0054_agent_archive_cache_cleanup',
         ]);
         expect(await vmSnapshot()).toEqual(before);
         const [identity] = await db.query(
@@ -670,6 +765,7 @@ describe('migration runner', () => {
           '0051_dry_run_version_migration',
           '0052_vm_notes_publication',
           '0053_vm_deletion_reservations',
+          '0054_agent_archive_cache_cleanup',
         ]);
         expect(await snapshot()).toEqual(before);
         await db.execute('DELETE FROM browser_reference_bindings WHERE vm_name = ?', [
@@ -805,6 +901,7 @@ describe('migration runner', () => {
           '0051_dry_run_version_migration',
           '0052_vm_notes_publication',
           '0053_vm_deletion_reservations',
+          '0054_agent_archive_cache_cleanup',
         ]);
         expect(await snapshot()).toEqual(before);
         const [[legacyNvram]] = await db.query<RowDataPacket[]>(

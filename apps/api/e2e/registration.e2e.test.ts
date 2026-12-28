@@ -798,8 +798,9 @@ describe.runIf(process.platform === 'win32')('registration with nothing simulate
       const templateFingerprint = await fingerprint(template);
       expect(await dosBootReceipt(join(template, 'dos.img'))).toBeNull();
       await cp(template, join(box86, sourceName), { recursive: true, dereference: false });
-      const registration = await register(sourceName, '86box', 'copy', source.packageId);
-      expect(await finished(registration.id)).toMatchObject({ state: 'succeeded' });
+      const sourceRegistration = await register(sourceName, '86box', 'copy', source.packageId);
+      const registration = await finished(sourceRegistration.id);
+      expect(registration.state).toBe('succeeded');
       const before = await fingerprint(join(box86, sourceName));
       const clonePath = `/admin/vms/86box/${encodeURIComponent(cloneName)}`;
       const sourcePath = `/admin/vms/86box/${encodeURIComponent(sourceName)}`;
@@ -813,6 +814,7 @@ describe.runIf(process.platform === 'win32')('registration with nothing simulate
       const library = join(directory, 'state', 'emulator-packages', '86box');
       const installedPackage = join(library, target.packageId);
       if (process.env.EMUCAT_C1DR1_MIGRATION === '1') {
+        const requireGuestBoot = process.env.EMUCAT_C1ER1_CACHE_ONLY !== '1';
         const gallery = await insertMedia(
           context,
           { emulatorType: '86box', vmName: sourceName },
@@ -842,6 +844,12 @@ describe.runIf(process.platform === 'win32')('registration with nothing simulate
           registrationOperationSchema.parse(snapshotResponse.json()).id,
         );
         expect(snapshot.state, JSON.stringify(snapshot.error)).toBe('succeeded');
+        const cachePath = ({ versionId, archive }: RegistrationOperation) => {
+          if (!archive) throw new Error('Expected a verified archive identity');
+          return join(directory, 'state', 'archive-cache', `${versionId}-${archive.sha256}.zip`);
+        };
+        const snapshotCache = cachePath(snapshot);
+        const masterCache = cachePath(registration);
         const beforeArchive = sftp.exec(`sha256sum '/srv/sftp/repo/${registration.archiveKey}'`);
         const beforeSnapshot = sftp.exec(`sha256sum '/srv/sftp/repo/${snapshot.archiveKey}'`);
         const vmState = async () => {
@@ -888,7 +896,7 @@ describe.runIf(process.platform === 'win32')('registration with nothing simulate
           expect(session.dryRun).toBe(normal ? undefined : true);
           const path = join(directory, 'state', 'workspaces', id, sourceName);
           try {
-            if (checkGuestBoot) {
+            if (checkGuestBoot && requireGuestBoot) {
               expect(
                 await waitFor(
                   () => dosBootReceipt(join(path, 'dos.img')),
@@ -926,6 +934,7 @@ describe.runIf(process.platform === 'win32')('registration with nothing simulate
           );
         };
         const historyTest = await stoppedTest(snapshot.versionId, target.packageId);
+        const snapshotCacheBefore = await readFile(snapshotCache);
         expect((await historyTest.read()).dryRun).toMatchObject({
           migrationAvailable: true,
           applyAvailable: false,
@@ -955,6 +964,7 @@ describe.runIf(process.platform === 'win32')('registration with nothing simulate
           master_id: registration.versionId,
         });
         verifyArchives();
+        expect(await readFile(snapshotCache)).toEqual(snapshotCacheBefore);
         expect(await fingerprint(join(box86, sourceName))).toEqual(before);
         expect(await sourceLaunchOptions()).toEqual({
           eligible: true,
@@ -977,6 +987,7 @@ describe.runIf(process.platform === 'win32')('registration with nothing simulate
           master_id: registration.versionId,
         });
         const masterTest = await stoppedTest(registration.versionId, target.packageId);
+        expect(existsSync(masterCache)).toBe(true);
         expect((await masterTest.read()).dryRun).toMatchObject({
           migrationAvailable: true,
           applyAvailable: true,
@@ -990,9 +1001,13 @@ describe.runIf(process.platform === 'win32')('registration with nothing simulate
         expect(edited).not.toBe(config);
         await writeFile(configuration, edited);
         const testDisk = join(masterTest.path, 'dos.img');
-        const previousBoot = await dosBootReceipt(testDisk, 'EMUVER  TXT', 'PREVVER TXT');
-        expect(previousBoot).toMatch(/DOS.*Version/i);
-        expect(await dosBootReceipt(testDisk)).toBeNull();
+        const previousBoot = requireGuestBoot
+          ? await dosBootReceipt(testDisk, 'EMUVER  TXT', 'PREVVER TXT')
+          : null;
+        if (requireGuestBoot) {
+          expect(previousBoot).toMatch(/DOS.*Version/i);
+          expect(await dosBootReceipt(testDisk)).toBeNull();
+        }
 
         const applyId = randomUUID();
         const stage = '/srv/sftp/repo/archives/.staging';
@@ -1077,6 +1092,8 @@ describe.runIf(process.platform === 'win32')('registration with nothing simulate
         });
         expect((await masterTest.submit('apply', applyId)).statusCode).toBe(202);
         verifyArchives();
+        await waitFor(() => !existsSync(masterCache), 'retired master cache removal');
+        expect(await readFile(snapshotCache)).toEqual(snapshotCacheBefore);
         expect(await metadata()).toEqual(originalMetadata);
         expect(await fingerprint(join(box86, sourceName))).toEqual(before);
         const versions = (await admin.get(`${sourcePath}/versions`)).json();
@@ -1143,8 +1160,10 @@ describe.runIf(process.platform === 'win32')('registration with nothing simulate
           new RegExp(`^mem_size = ${memory}`, 'm'),
         );
         const syncedDisk = join(box86, sourceName, 'dos.img');
-        expect(await dosBootReceipt(syncedDisk, 'PREVVER TXT')).toBe(previousBoot);
-        expect(await dosBootReceipt(syncedDisk)).toBeNull();
+        if (requireGuestBoot) {
+          expect(await dosBootReceipt(syncedDisk, 'PREVVER TXT')).toBe(previousBoot);
+          expect(await dosBootReceipt(syncedDisk)).toBeNull();
+        }
         const launched = await start();
         expect(launched.statusCode, launched.body).toBe(202);
         const launchedId = vmSessionSchema.parse(launched.json()).id;
@@ -1164,13 +1183,15 @@ describe.runIf(process.platform === 'win32')('registration with nothing simulate
             emulatorPackageId: target.packageId,
             versionId: newMaster,
           });
-          expect(
-            await waitFor(
-              () => dosBootReceipt(syncedDisk),
-              'a fresh boot from the migrated master',
-              45_000,
-            ),
-          ).toMatch(/DOS.*Version/i);
+          if (requireGuestBoot) {
+            expect(
+              await waitFor(
+                () => dosBootReceipt(syncedDisk),
+                'a fresh boot from the migrated master',
+                45_000,
+              ),
+            ).toMatch(/DOS.*Version/i);
+          }
         } finally {
           const stop = await admin.request({
             method: 'POST',

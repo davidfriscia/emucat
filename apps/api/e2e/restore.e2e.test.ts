@@ -12,7 +12,7 @@
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
-import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, open, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import type { AddressInfo, Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -1305,6 +1305,7 @@ describe('restore, public cover and VM details, end to end', () => {
           const details = page.getByRole('dialog', { name: 'Restore details' });
           await details.getByText(join(qemu, 'Via Browser')).waitFor();
           await details.getByText(/files were verified by the agent/).waitFor();
+          await details.getByText('Cache usage at restore', { exact: true }).waitFor();
           await details.getByText(/The VM was not started/).waitFor();
           await shot(page, '8-restored');
           await page.keyboard.press('Escape');
@@ -1735,6 +1736,25 @@ describe('restore, public cover and VM details, end to end', () => {
         (key) => `/srv/sftp/repo/${key}`,
       );
       for (const object of objects) docker('exec', container, 'test', '-f', object);
+      await mkdir(cacheDir, { recursive: true });
+      const targets = [master, snapshot].map(({ versionId, archive }) => {
+        if (!archive) throw new Error('Expected archive receipt');
+        return join(cacheDir, `${versionId}-${archive.sha256}.zip`);
+      });
+      for (const [index, object] of objects.entries()) {
+        const target = targets[index]!;
+        const output = await open(target, 'wx');
+        try {
+          execFileSync('docker', ['exec', container, 'cat', object], {
+            stdio: ['ignore', output.fd, 'pipe'],
+          });
+        } finally {
+          await output.close();
+        }
+        expect(sha256(await readFile(target))).toBe([master, snapshot][index]?.archive?.sha256);
+      }
+      const unrelated = join(cacheDir, `${randomUUID()}-${'c'.repeat(64)}.zip`);
+      await writeFile(unrelated, 'unrelated');
 
       await killAgent();
       const page = await (await browser.newContext()).newPage();
@@ -1751,6 +1771,9 @@ describe('restore, public cover and VM details, end to end', () => {
         expect(
           vmDeletionStatusSchema.parse((await admin.get(statusPath)).json()).agents[0]?.state,
         ).toBe('queued');
+        expect(
+          vmDeletionStatusSchema.parse((await admin.get(statusPath)).json()).cacheAgents,
+        ).toMatchObject([{ id: agentId, pending: 2 }]);
         expect((await admin.get(vmPath)).statusCode).toBe(404);
         expect(existsSync(root)).toBe(true);
         await startDaemon();
@@ -1760,6 +1783,13 @@ describe('restore, public cover and VM details, end to end', () => {
         expect(status.pendingArchives).toBe(0);
         expect(existsSync(root)).toBe(false);
         for (const object of objects) docker('exec', container, 'test', '!', '-e', object);
+        expect(targets.every((path) => !existsSync(path))).toBe(true);
+        expect(await readFile(unrelated, 'utf8')).toBe('unrelated');
+        await page.goto(webUrl(`/admin/agents/${agentId}`));
+        const cache = page.getByRole('region', { name: 'VM archive cache' });
+        await cache.getByRole('button', { name: 'Refresh cache usage' }).click();
+        await cache.getByText(/Refresh cache usage on .*Completed/).waitFor();
+        await cache.getByText(/archives.*Enabled.*Least recently used/).waitFor();
         expect((await admin.get(`${vmPath}/media/${gallery.id}/original`)).statusCode).toBe(404);
         expect(await fingerprint(neighbor)).toEqual(keep);
       } finally {

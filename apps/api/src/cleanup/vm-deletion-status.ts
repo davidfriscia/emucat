@@ -58,12 +58,28 @@ export async function readVmDeletionStatus(
        WHERE t.reservation_id = ? ORDER BY a.name, t.id`,
       [id],
     );
+    const [cache] = await db.execute<RowDataPacket[]>(
+      `SELECT a.id, a.name, a.revoked_at, SUM(t.retired_at IS NULL) AS pending,
+         SUM(t.retired_at IS NOT NULL) AS retired, MAX(t.last_error) AS last_error
+       FROM agent_archive_cache_cleanup t JOIN agents a ON a.id = t.agent_id
+       WHERE t.reservation_id = ? AND t.confirmed_at IS NULL
+       GROUP BY a.id, a.name, a.revoked_at ORDER BY a.name, a.id`,
+      [id],
+    );
     return vmDeletionStatusSchema.parse({
       id: row.id,
       emulatorType: row.emulator_type,
       vmName: row.vm_name,
       state: row.state,
       pendingArchives: Number(row.pending_archives),
+      cacheAgents: cache.map((agent) => ({
+        id: agent.id,
+        name: agent.name,
+        revoked: agent.revoked_at !== null,
+        pending: Number(agent.pending),
+        retired: Number(agent.retired),
+        lastError: agent.last_error,
+      })),
       pendingWorkspaces: Number(row.pending_workspaces),
       virtualBoxMachines: machines.map((machine) => ({
         id: machine.id,

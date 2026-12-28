@@ -2,6 +2,7 @@ import {
   adminVmRoute,
   isRegistrationCommitted,
   isRegistrationTerminal,
+  type AgentArchiveCache,
   type AgentSummary,
   type DiscoveryEmulatorStatus,
   type DiscoveryOperation,
@@ -18,9 +19,11 @@ import { Link, useParams } from 'react-router';
 import {
   ApiRequestError,
   fetchAgent,
+  fetchArchiveCache,
   fetchDiscovery,
   fetchRegistrations,
   fetchRepositories,
+  refreshArchiveCache,
   revokeAgent,
   startDiscovery,
 } from '../../api';
@@ -28,8 +31,10 @@ import {
   AgentFacts,
   AgentOnlineBadge,
   AgentPairingBadge,
+  formatBytes,
   formatTime,
 } from '../../components/Agents';
+import { AgentActivity } from '../../components/operations/AgentActivity';
 import {
   RegistrationCard,
   RegistrationDialog,
@@ -756,6 +761,7 @@ export function AgentDetailPage() {
         </div>
       ) : null}
       <AgentFacts agent={agent} />
+      <ArchiveCachePanel key={agent.id} agent={agent} />
       <dl className="settings-facts small">
         <dt>Protocol</dt>
         <dd>{agent.protocolVersion ?? 'Not reported yet'}</dd>
@@ -772,4 +778,74 @@ export function AgentDetailPage() {
     </>
   );
 }
-import { AgentActivity } from '../../components/operations/AgentActivity';
+
+function ArchiveCachePanel({ agent }: { agent: AgentSummary }) {
+  const { id, online } = agent;
+  const load = useCallback((signal: AbortSignal) => fetchArchiveCache(id, signal), [id]);
+  const { data, error, setData, refresh } = usePolledData(load, null);
+  const [pending, setPending] = useState(false);
+  const [requestError, setRequestError] = useState<unknown>(null);
+  const [refreshed, setRefreshed] = useState(false);
+  useEffect(() => {
+    refresh();
+  }, [online, refresh]);
+  const observation: AgentArchiveCache['observation'] = data?.observation ?? null;
+  const update = async () => {
+    setPending(true);
+    setRefreshed(false);
+    setRequestError(null);
+    try {
+      setData(await refreshArchiveCache(id));
+      setRefreshed(true);
+    } catch (failure) {
+      setRequestError(failure);
+    } finally {
+      setPending(false);
+    }
+  };
+  return (
+    <section className="mb-3" aria-labelledby="archive-cache-heading">
+      <h2 id="archive-cache-heading" className="h5">
+        VM archive cache
+      </h2>
+      {observation ? (
+        <p className="small">
+          {formatBytes(observation.usedBytes)} used / {formatBytes(observation.maxBytes)} limit
+          {' · '}
+          {observation.archiveCount === null
+            ? 'Archive count not reported'
+            : `${observation.archiveCount} archives`}
+          {' · '}
+          {observation.maxBytes === 0 ? 'Disabled' : 'Enabled'}
+          {' · '}Least recently used
+          <br />
+          {online ? 'Last observed' : 'Offline — historical observation'}:{' '}
+          {formatTime(observation.observedAt)}
+        </p>
+      ) : (
+        <p className="small">
+          Cache information is not available{online ? '.' : ' while the Agent is offline.'}
+        </p>
+      )}
+      <button
+        type="button"
+        className="btn btn-sm btn-outline-secondary"
+        disabled={!online || !data?.refreshSupported || pending}
+        onClick={() => void update()}
+      >
+        Refresh cache usage
+      </button>
+      {online && data?.online && !data.refreshSupported ? (
+        <p className="small mb-0">Live refresh is not supported by this Agent connection.</p>
+      ) : null}
+      {pending || requestError || refreshed ? (
+        <AgentActivity
+          operation="Refresh cache usage"
+          agent={agent.name}
+          phase={pending ? 'waiting' : requestError ? 'failed' : 'completed'}
+        />
+      ) : null}
+      <FormError error={requestError ?? error} />
+    </section>
+  );
+}

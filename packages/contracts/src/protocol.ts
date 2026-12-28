@@ -8,6 +8,10 @@ import { z } from 'zod';
 import { localPackageProbeSchema, localPackageReportSchema } from './emulator-package.js';
 import { agentVersionSchema } from './agents.js';
 import {
+  archiveCacheObservationSchema,
+  archiveCacheObserveSchema,
+  archiveCachePurgeResultSchema,
+  archiveCachePurgeSchema,
   archiveDeletePayloadSchema,
   archiveDeleteResultPayloadSchema,
   localCopyRemoveAckPayloadSchema,
@@ -225,6 +229,14 @@ export const agentMessageSchema = z.discriminatedUnion('type', [
     payload: archiveDeleteResultPayloadSchema,
   }),
   envelopeSchema.extend({
+    type: z.literal('agent.archive_cache_purge_result'),
+    payload: archiveCachePurgeResultSchema,
+  }),
+  envelopeSchema.extend({
+    type: z.literal('agent.archive_cache_observation'),
+    payload: archiveCacheObservationSchema,
+  }),
+  envelopeSchema.extend({
     type: z.literal('agent.virtualbox_registration_result'),
     payload: virtualBoxRegistrationResultPayloadSchema,
   }),
@@ -347,6 +359,14 @@ export const serverMessageSchema = z.discriminatedUnion('type', [
   envelopeSchema.extend({
     type: z.literal('server.archive_delete'),
     payload: archiveDeletePayloadSchema,
+  }),
+  envelopeSchema.extend({
+    type: z.literal('server.archive_cache_purge'),
+    payload: archiveCachePurgeSchema,
+  }),
+  envelopeSchema.extend({
+    type: z.literal('server.archive_cache_observe'),
+    payload: archiveCacheObserveSchema,
   }),
   envelopeSchema.extend({
     type: z.literal('server.virtualbox_registration_request'),

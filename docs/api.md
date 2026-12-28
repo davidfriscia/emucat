@@ -296,6 +296,8 @@ and contain no credential, polling secret, code or digest.
 | ------------------------------------------------------- | ------------------------------------------------------------------------- |
 | `GET /admin/agents`                                     | Every agent: details, `online`, `pairingStatus`, `lastSeenAt`             |
 | `GET /admin/agents/:agentId`                            | One agent                                                                 |
+| `GET /admin/agents/:agentId/archive-cache`              | Availability and last VM archive cache observation, or `null`             |
+| `POST /admin/agents/:agentId/archive-cache`             | Fresh observation; 409 if offline, unsupported or busy; 504 on timeout    |
 | `POST /admin/agents/:agentId/revoke`                    | Revokes and disconnects it. Safe to repeat                                |
 | `POST /admin/agents/:agentId/discovery`                 | Starts a scan, or returns the running one. 202. 409 if offline or revoked |
 | `GET /admin/agents/:agentId/discovery`                  | `{ operation }`: the latest scan since the API started, or `null`         |

@@ -165,6 +165,14 @@ pub enum Message {
     ServerArchiveDelete(ArchiveDelete),
     #[serde(rename = "agent.archive_delete_result")]
     AgentArchiveDeleteResult(ArchiveDeleteResult),
+    #[serde(rename = "server.archive_cache_purge")]
+    ServerArchiveCachePurge(ArchiveCachePurge),
+    #[serde(rename = "agent.archive_cache_purge_result")]
+    AgentArchiveCachePurgeResult(ArchiveCachePurgeResult),
+    #[serde(rename = "server.archive_cache_observe")]
+    ServerArchiveCacheObserve(ArchiveCacheObserve),
+    #[serde(rename = "agent.archive_cache_observation")]
+    AgentArchiveCacheObservation(ArchiveCacheObservation),
     #[serde(rename = "server.virtualbox_registration_request")]
     ServerVirtualBoxRegistrationRequest(VirtualBoxRegistrationRequest),
     #[serde(rename = "agent.virtualbox_registration_result")]
@@ -673,6 +681,8 @@ pub struct RestoreCapabilities {
     pub repository_ids: Vec<Uuid>,
     pub cache_max_bytes: u64,
     pub cache_used_bytes: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub archive_cache_count: Option<u64>,
     /// This agent can replace a persistent copy safely (decision 0040).
     #[serde(default)]
     pub replace_local: bool,
@@ -1004,6 +1014,10 @@ fn is_known_type(message_type: &str) -> bool {
             | "agent.local_copy_remove_result"
             | "server.archive_delete"
             | "agent.archive_delete_result"
+            | "server.archive_cache_purge"
+            | "agent.archive_cache_purge_result"
+            | "server.archive_cache_observe"
+            | "agent.archive_cache_observation"
             | "server.virtualbox_registration_request"
             | "agent.virtualbox_registration_result"
             | "server.virtualbox_control"
@@ -1482,4 +1496,41 @@ pub struct VirtualBoxStates {
     pub complete: bool,
     pub available: bool,
     pub machines: Vec<VirtualBoxObservation>,
+}
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ArchiveCachePurge {
+    pub task_id: Uuid,
+    pub version_id: Uuid,
+    pub archive_sha256: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArchiveCachePurgeResult {
+    pub task_id: Uuid,
+    pub outcome: ArchiveCachePurgeOutcome,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ArchiveCachePurgeOutcome {
+    Confirmed,
+    Busy,
+    Failed,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ArchiveCacheObserve {
+    pub request_id: Uuid,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArchiveCacheObservation {
+    pub request_id: Uuid,
+    pub used_bytes: u64,
+    pub max_bytes: u64,
+    pub archive_count: u64,
 }

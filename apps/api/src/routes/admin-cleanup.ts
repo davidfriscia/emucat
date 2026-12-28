@@ -112,6 +112,11 @@ export function registerAdminCleanupRoutes(
             "UPDATE vm_version_deletions SET next_retry_at = NULL WHERE vm_deletion_id = ? AND state = 'deleting'",
             [deletionId],
           );
+          await pool.execute(
+            `UPDATE agent_archive_cache_cleanup SET next_attempt_at = UTC_TIMESTAMP(3)
+             WHERE reservation_id = ? AND confirmed_at IS NULL AND retired_at IS NULL`,
+            [deletionId],
+          );
           reply.status(202);
           return readVmDeletionStatus(pool, deletionId);
         },

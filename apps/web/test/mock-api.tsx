@@ -35,6 +35,7 @@ const DEFAULTS: Record<string, Handler> = {
 };
 
 const OPERATIONS_PATH = /^\/admin\/vms\/[^/]+\/[^/]+\/operations$/;
+const CACHE_PATH = /^\/admin\/agents\/[^/]+\/archive-cache$/;
 
 /** A VM with no operation to show. */
 export function noOperations() {
@@ -65,6 +66,11 @@ export function mockApi(routes: Record<string, Handler> = {}, { defaults = true 
     // Every VM's management follows its operations (decision 0060). Unless a test says otherwise, there are none.
     if (!(key in table) && method === 'GET' && OPERATIONS_PATH.test(call.path)) {
       return new Response(JSON.stringify(noOperations()));
+    }
+    if (!(key in table) && method === 'GET' && CACHE_PATH.test(call.path)) {
+      return new Response(
+        JSON.stringify({ online: false, refreshSupported: false, observation: null }),
+      );
     }
     if (!(key in table)) throw new TypeError('Failed to fetch');
     const handler = table[key];

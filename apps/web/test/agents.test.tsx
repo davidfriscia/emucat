@@ -400,6 +400,48 @@ describe('pairing', () => {
 describe('agent details', () => {
   const noOperation = { operation: null };
 
+  it('refreshes cache usage on request and reports the measured values', async () => {
+    const cachePath = `${AGENT_PATH}/archive-cache`;
+    const api = mockApi({
+      ...signedInAsAdmin,
+      [`GET ${AGENT_PATH}`]: agent(),
+      [`GET ${AGENT_PATH}/discovery`]: noOperation,
+      [`GET ${cachePath}`]: { online: true, refreshSupported: true, observation: null },
+      [`POST ${cachePath}`]: {
+        online: true,
+        refreshSupported: true,
+        observation: { usedBytes: 1024, maxBytes: 2048, archiveCount: 1, observedAt: WHEN },
+      },
+    });
+    renderAt(AGENT_PATH);
+    const refresh = await screen.findByRole('button', { name: 'Refresh cache usage' });
+    await waitFor(() => expect((refresh as HTMLButtonElement).disabled).toBe(false));
+    expect(api.callsTo('POST', cachePath)).toHaveLength(0);
+    fireEvent.click(refresh);
+    expect(
+      await screen.findByText(/1\.0 KiB used \/ 2\.0 KiB limit.*Least recently used/),
+    ).toBeTruthy();
+    expect(api.callsTo('POST', cachePath)[0]?.headers['x-csrf-token']).toBe('test-csrf-token');
+  });
+
+  it('labels a previous cache measurement as historical while the Agent is offline', async () => {
+    mockApi({
+      ...signedInAsAdmin,
+      [`GET ${AGENT_PATH}`]: agent({ online: false }),
+      [`GET ${AGENT_PATH}/discovery`]: noOperation,
+      [`GET ${AGENT_PATH}/archive-cache`]: {
+        online: false,
+        refreshSupported: false,
+        observation: { usedBytes: 1024, maxBytes: 0, archiveCount: 1, observedAt: WHEN },
+      },
+    });
+    renderAt(AGENT_PATH);
+    expect(await screen.findByText(/Offline — historical observation/)).toBeTruthy();
+    expect(
+      (screen.getByRole('button', { name: 'Refresh cache usage' }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+  });
+
   it('says when an agent does not exist', async () => {
     mockApi({
       ...signedInAsAdmin,

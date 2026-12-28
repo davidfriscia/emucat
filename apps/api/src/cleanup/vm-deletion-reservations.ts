@@ -4,6 +4,7 @@ import type { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql
 import { withTransaction } from '../db/pool.js';
 import { ApiError } from '../errors.js';
 import { readVmDeletionInventory } from './vm-deletion-inventory.js';
+import { reserveArchiveCacheCleanup } from './archive-cache-cleanup.js';
 
 interface Reservation extends RowDataPacket {
   id: string;
@@ -37,6 +38,12 @@ export async function reserveNativeVmDeletion(
   }
   return withTransaction(pool, async (db) => {
     const keys = [input.emulatorType, input.vmName];
+    if (input.emulatorType === '86box' || input.emulatorType === 'qemu') {
+      // Acquire locks in restore order: the cache inventory references every paired Agent.
+      await db.execute(
+        'SELECT id FROM agents WHERE paired_at IS NOT NULL ORDER BY id LOCK IN SHARE MODE',
+      );
+    }
     const [vms] = await db.execute<RowDataPacket[]>(
       `SELECT vm_name FROM virtual_machines
        WHERE emulator_type = ? AND vm_name = ? AND execution_model = 'native' FOR UPDATE`,
@@ -110,6 +117,9 @@ export async function reserveNativeVmDeletion(
     }
     if (inventory.vm.emulatorType === 'virtualbox') {
       return { id, state: 'reserved' as const };
+    }
+    if (input.emulatorType === '86box' || input.emulatorType === 'qemu') {
+      await reserveArchiveCacheCleanup(db, id, input.emulatorType, inventory.vm.vmName);
     }
     const present = new Set(
       inventory.copies
@@ -207,7 +217,16 @@ export async function retireVmDeletionCopy(
        AND t.removal_confirmed_at IS NULL`,
       [userId, explanation, id, agentId],
     );
-    if (!result.affectedRows && !virtualBox.affectedRows)
+    const [cache] = await db.execute<ResultSetHeader>(
+      `UPDATE agent_archive_cache_cleanup t
+       JOIN vm_deletion_reservations d ON d.id = t.reservation_id
+       JOIN agents a ON a.id = t.agent_id AND a.revoked_at IS NOT NULL
+       SET t.retired_at = UTC_TIMESTAMP(3), t.retired_by_user_id = ?, t.retirement_reason = ?
+       WHERE t.reservation_id = ? AND t.agent_id = ?
+         AND d.completed_at IS NULL AND t.retired_at IS NULL AND t.confirmed_at IS NULL`,
+      [userId, explanation, id, agentId],
+    );
+    if (!result.affectedRows && !virtualBox.affectedRows && !cache.affectedRows)
       throw new ApiError(
         409,
         'vm_deletion_retirement_unavailable',

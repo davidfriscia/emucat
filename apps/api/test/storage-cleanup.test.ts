@@ -522,10 +522,17 @@ describe('whole VM deletion inventory and reservation', () => {
     await expect(purgeNativeVmDeletion(pool, vm, reserved.id)).rejects.toMatchObject({
       code: 'vm_deletion_cleanup_pending',
     });
-    await resync(w, { ...CLEANUP, removeProvenLocal: true });
+    await resync(w, { ...CLEANUP, removeProvenLocal: true, archiveCacheCount: 3 });
     const { operationId } = (await w.agent.next('server.local_copy_remove')).payload;
     w.agent.send(removed(operationId));
     await w.agent.next('server.local_copy_remove_ack');
+    await expect(purgeNativeVmDeletion(pool, vm, reserved.id)).rejects.toMatchObject({
+      code: 'vm_deletion_cleanup_pending',
+    });
+    const cleaned = await confirmCacheCleanup(w.agent, 3);
+    expect(new Set(cleaned.map((task) => task.versionId))).toEqual(
+      new Set([w.masterId, snapshotId, childId]),
+    );
     await purgeNativeVmDeletion(pool, vm, reserved.id);
     await purgeNativeVmDeletion(pool, vm, reserved.id);
     const [receipts] = await pool.execute<RowDataPacket[]>(
@@ -563,6 +570,13 @@ describe('whole VM deletion inventory and reservation', () => {
     });
     await stageNativeVmArchives(pool, vm, reserved.id);
     await purgeNativeVmDeletion(pool, vm, reserved.id);
+    w.agent.send(
+      envelope('agent.archive_cache_purge_result', {
+        taskId: cleaned[0]!.taskId,
+        outcome: 'confirmed',
+      }),
+    );
+    await barrier(w.agent);
     expect((await w.admin.get('/admin/vms/qemu/Win98')).statusCode).toBe(200);
   });
 
@@ -594,12 +608,13 @@ describe('whole VM deletion inventory and reservation', () => {
     await restarted.listen({ host: '127.0.0.1', port: 0 });
     const agent = await TestAgent.connect(wsUrl(restarted), w.paired.credential);
     await agent.hello();
-    await resync({ ...w, agent }, { ...CLEANUP, removeProvenLocal: true });
+    await resync({ ...w, agent }, { ...CLEANUP, removeProvenLocal: true, archiveCacheCount: 0 });
     const removal = await agent.next('server.local_copy_remove');
     agent.send(removed(removal.payload.operationId));
     await agent.next('server.local_copy_remove_ack');
     const archive = await agent.next('server.archive_delete');
     agent.send(archiveResult(archive, 'deleted'));
+    await confirmCacheCleanup(agent, 1);
     await waitFor(async () => {
       const [rows] = await pool.execute<RowDataPacket[]>(
         'SELECT state FROM vm_deletion_reservations WHERE id = ?',
@@ -608,6 +623,61 @@ describe('whole VM deletion inventory and reservation', () => {
       return rows[0]?.state === 'completed';
     });
     await expect(stat(join(storageRoot, media.jpegKey))).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it('replays exact cache tasks for a cache-only Agent and preserves historical identities', async () => {
+    const w = await cleanupWorld();
+    const { pool } = w.context;
+    const vm = { emulatorType: 'qemu', vmName: 'Win98' } as const;
+    const historical = await leaf(w);
+    const deletion = await w.admin.request({
+      method: 'POST',
+      url: `/admin/vms/qemu/Win98/versions/${historical}/deletion`,
+      payload: { versionId: historical, requestId: randomUUID() },
+    });
+    expect(deletion.statusCode, deletion.body).toBe(202);
+    w.agent.send(archiveResult(await w.agent.next('server.archive_delete'), 'deleted'));
+    await barrier(w.agent);
+    const former = await pairAgent(w.context.app, w.admin);
+    const [users] = await pool.execute<RowDataPacket[]>(
+      "SELECT id FROM users WHERE role = 'admin' LIMIT 1",
+    );
+    const reserved = await reserveNativeVmDeletion(pool, vm, randomUUID(), users[0]?.id as string);
+    await stageNativeVmArchives(pool, vm, reserved.id);
+    const offline = await w.admin.get(`/admin/vm-deletions/${reserved.id}`);
+    expect(offline.json().cacheAgents).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: former.agentId, pending: 2 }),
+        expect.objectContaining({ id: w.paired.agentId, pending: 2 }),
+      ]),
+    );
+    const agent = await TestAgent.connect(wsUrl(w.context.app), former.credential);
+    await agent.hello();
+    await resync({ ...w, agent, paired: former }, CLEANUP);
+    await nothing(agent, 'server.archive_cache_purge');
+    await resync({ ...w, agent, paired: former }, { ...CLEANUP, archiveCacheCount: 2 });
+    const { payload: first } = await agent.next('server.archive_cache_purge');
+    agent.send(
+      envelope('agent.archive_cache_purge_result', { taskId: first.taskId, outcome: 'failed' }),
+    );
+    const [second] = await confirmCacheCleanup(agent, 1);
+    expect(new Set([first.versionId, second?.versionId])).toEqual(
+      new Set([historical, w.masterId]),
+    );
+    expect((await w.admin.get(`/admin/vm-deletions/${reserved.id}`)).json().cacheAgents).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: former.agentId, pending: 1, lastError: 'failed' }),
+      ]),
+    );
+    agent.close();
+    const back = await TestAgent.connect(wsUrl(w.context.app), former.credential);
+    await back.hello();
+    await resync({ ...w, agent: back, paired: former }, { ...CLEANUP, archiveCacheCount: 1 });
+    const [replayed] = await confirmCacheCleanup(back, 1);
+    expect(replayed).toEqual(first);
+    expect((await w.admin.get(`/admin/vm-deletions/${reserved.id}`)).json().cacheAgents).toEqual([
+      expect.objectContaining({ id: w.paired.agentId, pending: 2 }),
+    ]);
   });
 
   it('records a retired revoked Agent without claiming physical deletion', async () => {
@@ -925,6 +995,22 @@ async function cleanupWorld(capabilities: Capabilities = CLEANUP, retryBaseMs = 
     {},
     { versionDeletions: { retryBaseMs, retryMaxMs: retryBaseMs * 4, sweepIntervalMs: 50 } },
   );
+}
+
+async function confirmCacheCleanup(agent: TestAgent, count: number) {
+  const tasks = [];
+  for (let index = 0; index < count; index += 1) {
+    const { payload } = await agent.next('server.archive_cache_purge');
+    tasks.push(payload);
+    agent.send(
+      envelope('agent.archive_cache_purge_result', {
+        taskId: payload.taskId,
+        outcome: 'confirmed',
+      }),
+    );
+  }
+  await barrier(agent);
+  return tasks;
 }
 
 function removalRequest(w: World, overrides: object = {}) {
@@ -1365,6 +1451,7 @@ describe('deleting a snapshot', () => {
   it('records a tombstone, deletes the archive through an agent, and keeps history', async () => {
     const w = await cleanupWorld();
     const a = await leaf(w);
+    await resync(w, { ...CLEANUP, archiveCacheCount: 1 });
     const deletion = await requestDeletion(w, a);
     expect(deletion).toMatchObject({
       versionId: a,
@@ -1383,6 +1470,9 @@ describe('deleting a snapshot', () => {
       archiveKey: archiveObjectKey({ emulatorType: 'qemu', vmName: 'Win98' }, a),
       archiveSizeBytes: 4096,
     });
+    expect(await confirmCacheCleanup(w.agent, 1)).toEqual([
+      expect.objectContaining({ versionId: a, archiveSha256: attempt.payload.archiveSha256 }),
+    ]);
 
     // From the tombstone on, the version is unusable, however it is asked for.
     const node = (await tree(w)).versions.find((item) => item.id === a);

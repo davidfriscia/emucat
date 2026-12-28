@@ -64,6 +64,7 @@ export interface Capabilities {
   removeProvenWorkspace?: boolean;
   deleteArchives?: boolean;
   deleteVirtualBoxArchives?: boolean;
+  archiveCacheCount?: number;
   /** The removals the agent lists as journaled. */
   removals?: { operationId: string; phase: string }[];
 }
@@ -137,6 +138,9 @@ export async function resync(w: World, capabilities: Capabilities = {}): Promise
         repositoryIds: [w.repository.id],
         cacheMaxBytes: 1_000_000,
         cacheUsedBytes: 0,
+        ...(capabilities.archiveCacheCount === undefined
+          ? {}
+          : { archiveCacheCount: capabilities.archiveCacheCount }),
         ...(capabilities.replaceLocal === undefined
           ? {}
           : { replaceLocal: capabilities.replaceLocal }),

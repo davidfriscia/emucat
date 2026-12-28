@@ -240,6 +240,7 @@ export const restoreSyncPayloadSchema = z.object({
     repositoryIds: z.array(z.uuid()).max(64),
     cacheMaxBytes: safeSizeSchema,
     cacheUsedBytes: safeSizeSchema,
+    archiveCacheCount: safeSizeSchema.optional(),
     /** Whether the agent can replace a persistent copy safely (decision 0040). Older agents do not say. */
     replaceLocal: z.boolean().optional(),
     /** Whether the agent can remove a persistent copy (decision 0041). Older agents do not say. */

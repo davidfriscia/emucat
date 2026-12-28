@@ -1,114 +1,115 @@
-# C1e cumulative rollout on MOON
+# MOON — One cumulative update to C1e-R1
 
-**NO-GO on MOON until the exact C1e candidate is accepted on MARS.**
-This guide does not authorize publication or deployment. No live state was inspected.
-The observed GitHub `main` baseline is `720311bfcc03f25e4e696692f60c8431592fe0be`,
-whose schema ends at `0041_browser_vm_publication`. Confirm these values on MOON before
-using this procedure; GitHub `main` does not prove what is installed. The final
-candidate must be identified by its full SHA in the exact-candidate receipt. Do not
-substitute the accepted C1d-R1 baseline, a partial C1e checkout, or a moving branch tip.
+Owner only, after MARS acceptance and explicit MOON approval. Expected installed
+baseline: `720311bfcc03f25e4e696692f60c8431592fe0be`, schema
+`0041_browser_vm_publication`, MariaDB `10.11.14`. This is the documented
+baseline, not a live check. The update applies `0042`–`0054` in one operation
+and retains ABI 2. Use the full published commit from the exact-candidate receipt
+where shown as `<C1e-R1 published commit SHA>`.
 
-## Configuration to verify
+## 1. Release workstation — promote the accepted commit (PowerShell)
 
-| Host and file                               | Value or change                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | Requirement                                                                                          |
-| ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| MOON `/opt/emucat/config/app.env`           | `EMULATOR_LIBRARY_ENABLED=true` to use managed 86Box. Otherwise keep it disabled. Retain live secrets and settings.                                                                                                                                                                                                                                                                                                                                                                     | Mandatory for managed 86Box, optional for external-only operation.                                   |
-| MOON `/opt/emucat/config/app.env`           | Preserve `TRANSFER_RELAY_ENABLED` (set `true` only if enabling the relay) and the installed Browser flags. For already approved Browser production operation retain `BROWSER_EMULATION_ENABLED=true` and the existing `BROWSER_SERVER_PERSISTENCE_ENABLED` value. Keep `BROWSER_RUNTIME_ORIGIN=https://emucat-runtime.dfri.info` and `BROWSER_CONSTRUCTION_RUNTIME_ORIGIN=https://emucat-runtime-abi3.dfri.info` where those origins are in use. Do not copy the MARS environment file. | Already satisfied on an approved Browser deployment; C1e does not require enabling Browser features. |
-| MOON deployment wiring                      | Preserve existing app data mounts, notes, transfers, repository SSH, Browser media and firmware inbox/staging. Verify deployed mount paths and service ownership using `emucatctl check`; a ready installation from the expected baseline should already provision these.                                                                                                                                                                                                               | Already present at the expected deployment; verify, do not invent replacement mounts.                |
-| Repositories and Agent PCs                  | Preserve NAS roots and SSH grants. To pilot managed 86Box set `mode = "managed"` in `[emulators.86box]` on that Agent's TOML, use only verified private package sources, and bind an eligible VM explicitly. Keep external Agents external.                                                                                                                                                                                                                                             | Mandatory only where managed operation is enabled.                                                   |
-| Agent PCs, existing TOML                    | Existing `[transport].mode` and `sftp_connect_timeout_seconds` remain supported. Do not add overrides solely for C1e; relay-only Agents still need a server-side repository grant and a working relay.                                                                                                                                                                                                                                                                                  | Optional tuning, no required TOML migration.                                                         |
-| MOON tooling checkout                       | Install tooling from the approved SHA before updating. Since the expected `main`, the ABI 3 runtime verifier and profile schema changed.                                                                                                                                                                                                                                                                                                                                                | Mandatory when these cumulative Browser changes are included.                                        |
-| Runtime origin / Nginx or VPS configuration | The cumulative diff already pins ABI 3 `pcx86-emucat-abi3-b5g5b2a`, not a new C1e pin. Keep the ABI 2 pin. An explicit proxy allowlist for immutable ABI 3 digests must include the new digest **alongside** the old one before activation.                                                                                                                                                                                                                                             | Conditional; no ingress rewrite or VPS update otherwise.                                             |
-| MOON private catalog                        | Confirm the matching reviewed qualification package and exact firmware references for the cumulative Browser change. Validate them against the candidate's `deploy/release-qualification.json`, not a historical `main` bundle.                                                                                                                                                                                                                                                         | Mandatory if that Browser scope is in production; missing required inputs are a stop.                |
+From the EmuCat checkout, after acceptance:
 
-## Private inputs and ingress (manual)
+```powershell
+$Approved = '<C1e-R1 published commit SHA>'
+$Baseline = '720311bfcc03f25e4e696692f60c8431592fe0be'
+git fetch origin main develop
+if ($LASTEXITCODE -ne 0) { throw 'Fetch failed' }
+if ((git rev-parse origin/main) -cne $Baseline -or
+    (git rev-parse origin/develop) -cne $Approved) { throw 'Unexpected release refs' }
+git merge-base --is-ancestor $Baseline $Approved
+if ($LASTEXITCODE -ne 0) { throw 'Not a fast-forward' }
+git push origin "${Approved}:refs/heads/main"
+if ($LASTEXITCODE -ne 0) { throw 'Promotion not confirmed; inspect remote main' }
+```
 
-Keep the existing approved `FIRMWARE_LIBRARY_ENABLED`,
-`HARDWARE_CONFIGURATION_ENABLED` and `GENERATED_BROWSER_EXECUTION_ENABLED`
-values in `/opt/emucat/config/app.env`. Where the previously approved generated
-Browser scope is active, its flags remain `true`; do not enable them just for C1e.
+## 2. MOON preparation — baseline, configuration and private inputs
 
-For the existing ABI 3 Browser production scope, obtain the privately reviewed
-`b5g5b2a-qualification-review.json` and verify SHA-256
-`6d28b5998134cde89618a10343648fdcddaf8ae1a96cccbfa6ede2cb7bbda702`.
-The qualification inventory has 28 validated and 16 experimental entries; its
-revision-impact SHA-256 is `edbd550661a3bf66d50e16b4b67e58e44c5e805c8350f18e63cf2ff6f4eeb1e3`.
-If the exact required 4096-byte Olivetti GO380 character ROM is not already in
-the private library, the owner checks SHA-256
-`2e0388c9e5c53432679a4a87fbe7705f55585420a55d2004ad2c1ea78119fda8`,
-places it under the configured inbox (default
-`/opt/emucat/firmware-inbox/olivetti-go380-258-pqbq.bin`, mode `0640`, same
-owner/group as the inbox), and imports it through **Firmware Library → Scan
-inbox → Inspect inbox → Commit** before the update. Do not add unrelated
-assets, substitute bytes, or reuse the historical production bundle.
+Run `sudo /opt/emucat/tooling/bin/emucatctl status --json` once. Proceed only from
+the baseline above with no incomplete deployment. Confirm there is space for the
+managed checkpoint and that native repository archives are recoverable from a
+known backup. The deployer creates and rehearses its matched local checkpoint;
+do not assume it also backs up the NAS.
 
-Only if the ABI 3 proxy on `doubu1` has a fixed digest allowlist: locate the
-effective source file with `sudo nginx -T` (use the file shown above the
-`emucat-runtime-abi3.dfri.info` location, not a guessed filename). Back it up
-outside the include tree; add
-`e7a1cb937dc02205035f6f0eb8204b06c5104a2d753593b72d9945131867852d` alongside
-`c0786cc3333b10fbb2d10d599cd952272dafcf67c5f786386fa01310d830048c` and any
-installed rollback digest. Preserve allowed paths, methods and headers.
-Run `sudo nginx -t` before `sudo systemctl reload nginx`. Do not alter the
-ABI 2 origin or share the runtime origin with the app.
+### Consolidated configuration delta
 
-## Owner procedure
+| File / setting                                                         | Action                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| ---------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| MOON `/opt/emucat/config/app.env`: Browser                             | **Preserve** `PUBLIC_ORIGIN=https://emucat.dfri.info`, `BROWSER_RUNTIME_ORIGIN=https://emucat-runtime.dfri.info`, `BROWSER_CONSTRUCTION_RUNTIME_ORIGIN=https://emucat-runtime-abi3.dfri.info`, `BROWSER_EMULATION_ENABLED=true`, `BROWSER_SERVER_PERSISTENCE_ENABLED=true`, `FIRMWARE_LIBRARY_ENABLED=true`, `HARDWARE_CONFIGURATION_ENABLED=true` and `GENERATED_BROWSER_EXECUTION_ENABLED=true` from the documented production baseline. Do not copy MARS settings or change live secrets, mounts, inbox or relay settings. Do not add a runtime pin override. |
+| MOON `/opt/emucat/config/app.env`: managed 86Box                       | **Optional:** add or set `EMULATOR_LIBRARY_ENABLED=true` if MOON will use managed 86Box. Otherwise leave unset or `false`. Preserve `TRANSFER_RELAY_ENABLED` as configured; no transport change is required.                                                                                                                                                                                                                                                                                                                                                     |
+| MOON `/opt/emucat/config/deploy.env`                                   | **Preserve** `EMUCAT_ENVIRONMENT=production`, `EMUCAT_BRANCH=main` and the existing deployment and database settings. No removals or new settings.                                                                                                                                                                                                                                                                                                                                                                                                               |
+| Windows Agent's existing TOML (normally `%APPDATA%\EmuCat\agent.toml`) | **No required change.** Preserve pairing, storage paths, cache limit, repositories and transport settings. Only when opting a workstation into managed 86Box, set `mode = "managed"` under `[emulators.86box]`, keep `base_path`, and remove that section's external `executable` setting (and any `EMUCAT_AGENT_86BOX_EXECUTABLE` override on that workstation). Keep external Agents unchanged.                                                                                                                                                                |
+| `doubu1` Nginx                                                         | **Only if the ABI 3 allowlist is present:** add the new digest in step 3. Preserve existing digest entries, methods, filenames, upstreams and ABI 2. No app ingress change.                                                                                                                                                                                                                                                                                                                                                                                      |
 
-1. Record `emucatctl status --json`, installed app/schema/runtime and repository health.
-   Confirm MARS acceptance of the exact candidate and the matching production inputs above.
-   Quiesce writers and verify a restorable matched checkpoint: MariaDB, application media
-   (including notes and Browser data), native archives, and emulator packages. Verify
-   the backup destination and restore receipt; an operational NAS backup is **not** assumed.
-2. Promote the accepted revision from the release operator's checkout, not from
-   MOON. Use the full commit SHA in the receipt as `APPROVED`; stop if either
-   remote comparison fails.
+No parameters need to be removed for the ordinary update.
 
-   ```bash
-   git fetch origin main develop
-   test "$(git rev-parse origin/main)" = 720311bfcc03f25e4e696692f60c8431592fe0be
-   test "$(git rev-parse origin/develop)" = "$APPROVED"
-   git merge-base --is-ancestor origin/main "$APPROVED"
-   git push origin "$APPROVED:refs/heads/main"
-   test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$APPROVED"
-   ```
+### PCjs prerequisites (prepare once)
 
-   On MOON, in the tooling checkout:
+- Use **`--qualification-package`**, with the reviewed private
+  `b5g5b2a-qualification-review.json` (SHA-256
+  `6d28b5998134cde89618a10343648fdcddaf8ae1a96cccbfa6ede2cb7bbda702`).
+  Transfer it privately to the MOON operator's home directory and keep it mode
+  `0600`. The [target descriptor](../../../deploy/release-qualification.json)
+  approves this standalone review for the existing 44 scopes (no additions).
+  The pin and descriptor differ from 0041, so a new qualification import is
+  required. Do **not** supply `--cumulative-bundle`: the older target-bound
+  package was for an earlier baseline and is neither needed nor approved by this
+  descriptor. The deployer refuses a mismatch in existing scope or asset identities.
+- Keep the existing private BIOS 1.43 (normalized SHA-256
+  `708e321b6638ae26918d85ea2156af56b3aa098db41b723a5e2eb4b5d856982b`). For the
+  native Olivetti/AT&T OGC presets, import the original 4096-byte GO380 character
+  ROM if that representation is absent (SHA-256
+  `2e0388c9e5c53432679a4a87fbe7705f55585420a55d2004ad2c1ea78119fda8`).
+  Place it in the configured private firmware inbox (default
+  `/opt/emucat/firmware-inbox/olivetti-go380-258-pqbq.bin`, mode `0640` with the
+  existing inbox ownership) and use **Firmware Library → Scan inbox → Inspect
+  inbox → Commit**. This font is needed for OGC, not an extra input to the
+  existing 44-scope review. Do not import an older corpus or substitute files.
+- The new ABI 3 verifier is needed, but **no separate `emucatctl install`**:
+  the documented baseline already supports root `update`, which selects the
+  approved commit's tooling before running the managed update. The deployer
+  obtains and verifies the already published runtime, checks the existing
+  catalog, rehearses the checkpoint, applies migrations and the review, and runs
+  postflight. No manual SQL, container rebuild or runtime publication.
 
-   ```bash
-   test -z "$(git status --porcelain)"
-   git fetch origin main
-   test "$(git rev-parse FETCH_HEAD)" = "$APPROVED"
-   git switch --detach "$APPROVED"
-   ```
+## 3. VPS `doubu1` — only if the ABI 3 allowlist is present (Bash)
 
-3. Run `sudo bash deploy/bin/emucatctl install` from that checkout. Use the
-   managed `sudo /opt/emucat/tooling/bin/emucatctl update --expect "$APPROVED"` command,
-   with `--qualification-package "$REVIEW" --admin "$ADMIN"` where required by the
-   cumulative Browser release. Supply the admin credential at the normal prompt. The
-   managed update applies the forward-only schema from 0041; the accepted native work
-   requires 0042–0051. C1e's current local inventory adds 0052 for notes and
-   0053 for VM deletion reservations. `emucatctl` selects and verifies the
-   pinned runtime, runs the migrations and required qualification import, and
-   checks service readiness. It does not provision the private qualification
-   inputs, edit the VPS allowlist, or replace Windows Agents.
-4. Confirm exact app/schema/readiness, runtime digest where applicable, private and
-   public catalog and notes policy, repository reachability, native launch and safe
-   restore. Update supported Agents only after the server is ready. Keep existing
-   state, pairing and configuration. Verify a known VM still uses its exact bound package.
-   Agents without the negotiated whole-VM cleanup capabilities remain eligible for their
-   existing workflows, but do not confirm cleanup of their local copies or workspaces.
-   For ABI 3, compare the active manifest with SHA-256
-   `c68b0663fa9e8de313d6ba18d4036dd61b7db5fd14f67c01416d2f504ccd253c`:
+Find the source file for `emucat-runtime-abi3.dfri.info` using `sudo nginx -T`
+(the filename is host-specific). Back it up outside the include tree, then
+`sudoedit` that file. Add
+`e7a1cb937dc02205035f6f0eb8204b06c5104a2d753593b72d9945131867852d`
+as an alternative in the existing digest match, alongside
+`c0786cc3333b10fbb2d10d599cd952272dafcf67c5f786386fa01310d830048c`
+and any retained rollback digests. Leave the six-file allowlist intact. Apply:
 
-   ```bash
-   sudo /opt/emucat/tooling/bin/emucatctl status --json
-   curl -fsS --max-time 15 \
-     https://emucat-runtime-abi3.dfri.info/e7a1cb937dc02205035f6f0eb8204b06c5104a2d753593b72d9945131867852d/manifest.json |
-     sha256sum | grep -Fx 'c68b0663fa9e8de313d6ba18d4036dd61b7db5fd14f67c01416d2f504ccd253c  -'
-   ```
+```bash
+sudo nginx -t && sudo systemctl reload nginx
+```
 
-5. If recovery is necessary, keep writers quiesced and preserve post-checkpoint data.
-   Use the [managed coordinated recovery procedure](../../deployment.md) with the
-   matching previous app/runtime and database/storage checkpoint for a schema rollback.
-   Do not swap old images over a newer schema without an explicit compatibility result.
-   An application-only recovery is appropriate only where schema and catalog inputs match.
+## 4. MOON — run one managed update (Bash)
+
+```bash
+sudo /opt/emucat/tooling/bin/emucatctl update --yes \
+  --expect '<C1e-R1 published commit SHA>' \
+  --qualification-package "$HOME/b5g5b2a-qualification-review.json" --admin david \
+  --restore-image mariadb:10.11.14
+```
+
+Enter the administrator password at the prompt. The documented `10.11.14`
+restore image matches the production MariaDB patch version; stop if that baseline
+differs. No `--allow-infrastructure` is needed for this baseline-to-target diff.
+Expect `0054_agent_archive_cache_cleanup` and ABI 3 `pcx86-emucat-abi3-b5g5b2a`.
+
+## 5. Windows Agents and smoke test
+
+After the server update, stop each retained Agent, verify the Release executable
+with `Get-FileHash -Algorithm SHA256` against the receipt, replace the executable
+and restart. No re-pairing. Older/offline Agents can hold cache confirmations
+pending; retire only permanently decommissioned Agents.
+
+Boot one existing Browser VM and an OGC VM if enabled. Restore and start one
+native VM with its bound package and refresh the Agent cache reading. If the
+managed update fails, follow its operation report or the
+[matched recovery procedure](../../deployment.md); do not roll back only the
+application over the newer schema.

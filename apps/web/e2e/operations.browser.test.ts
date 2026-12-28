@@ -537,6 +537,7 @@ describe.skipIf(CAPTURE_ONLY)('General', () => {
       state: 'pending_agent_cleanup',
       pendingArchives: 0,
       pendingWorkspaces: 0,
+      cacheAgents: [],
       virtualBoxMachines: [],
       requestedAt: new Date().toISOString(),
       completedAt: null,

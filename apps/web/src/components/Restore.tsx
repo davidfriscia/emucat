@@ -294,7 +294,7 @@ function RestoreOutcome({
           ) : null}
           {operation.cache.totalBytes !== null ? (
             <>
-              <dt>Cache usage</dt>
+              <dt>Cache usage at restore</dt>
               <dd>{formatBytes(operation.cache.totalBytes)}</dd>
             </>
           ) : null}

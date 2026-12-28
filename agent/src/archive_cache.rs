@@ -57,11 +57,19 @@ pub struct ArchiveCache {
 
 fn is_entry_name(name: &str) -> bool {
     name.strip_suffix(".zip").is_some_and(|stem| {
-        stem.len() == 36 + 1 + 64
-            && stem
-                .bytes()
-                .all(|byte| byte.is_ascii_hexdigit() || byte == b'-')
+        stem.get(..36).is_some_and(|id| {
+            Uuid::parse_str(id).is_ok_and(|uuid| uuid.hyphenated().to_string() == id)
+                && stem.as_bytes().get(36) == Some(&b'-')
+                && stem.get(37..).is_some_and(is_digest)
+        })
     })
+}
+
+fn is_digest(sha256: &str) -> bool {
+    sha256.len() == 64
+        && sha256
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
 impl ArchiveCache {
@@ -91,6 +99,9 @@ impl ArchiveCache {
     }
 
     fn remove_unfinished(&self) {
+        if !self.safe_directory().unwrap_or(false) {
+            return;
+        }
         let Ok(listing) = fs::read_dir(&self.directory) else {
             return;
         };
@@ -156,6 +167,9 @@ impl ArchiveCache {
     }
 
     fn entries(&self) -> Vec<(String, u64, SystemTime)> {
+        if !self.safe_directory().unwrap_or(false) {
+            return Vec::new();
+        }
         let Ok(listing) = fs::read_dir(&self.directory) else {
             return Vec::new();
         };
@@ -163,8 +177,11 @@ impl ArchiveCache {
             .flatten()
             .filter_map(|item| {
                 let name = item.file_name().to_string_lossy().into_owned();
-                let metadata = item.metadata().ok()?;
-                (is_entry_name(&name) && metadata.is_file()).then(|| {
+                let metadata = fs::symlink_metadata(item.path()).ok()?;
+                (is_entry_name(&name)
+                    && metadata.is_file()
+                    && !crate::discovery::is_link_like(&metadata))
+                .then(|| {
                     (
                         name,
                         metadata.len(),
@@ -194,20 +211,14 @@ impl ArchiveCache {
         if total.saturating_add(wanted) <= self.max_bytes {
             return true;
         }
-        let pinned: Vec<String> = self
-            .pins
-            .lock()
-            .expect("poisoned")
-            .counts
-            .keys()
-            .cloned()
-            .collect();
-        entries.retain(|(name, _, _)| !pinned.contains(name));
+        let pins = self.pins.lock().expect("poisoned");
+        entries.retain(|(name, _, _)| !pins.counts.contains_key(name));
         entries.sort_by_key(|(_, _, used)| *used);
         let evictable: u64 = entries.iter().map(|(_, size, _)| size).sum();
         if total - evictable + wanted > self.max_bytes {
             return false;
         }
+
         for (name, size, _) in entries {
             if total + wanted <= self.max_bytes {
                 break;
@@ -224,6 +235,79 @@ impl ArchiveCache {
             }
         }
         total + wanted <= self.max_bytes
+    }
+
+    /// Used at daemon startup only; inspecting the cache must not evict valid entries.
+    pub fn enforce_budget(&self) {
+        if self.max_bytes > 0 {
+            self.make_room(0);
+        }
+    }
+
+    fn safe_directory(&self) -> io::Result<bool> {
+        if !self.directory.is_absolute() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "cache directory must be absolute",
+            ));
+        }
+        let ancestors: Vec<_> = self
+            .directory
+            .ancestors()
+            .filter(|dir| dir.has_root())
+            .collect();
+        for dir in ancestors.into_iter().rev() {
+            match fs::symlink_metadata(dir) {
+                Ok(metadata) if metadata.is_dir() && !crate::discovery::is_link_like(&metadata) => {
+                }
+                Ok(_) => {
+                    return Err(io::Error::new(
+                        io::ErrorKind::PermissionDenied,
+                        "unsafe cache directory",
+                    ));
+                }
+                Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(true)
+    }
+
+    /// Removes an exact identity without following links, even when cache admission is disabled.
+    pub fn purge(&self, version_id: Uuid, sha256: &str) -> io::Result<()> {
+        if !is_digest(sha256) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "invalid archive digest",
+            ));
+        }
+        if !self.safe_directory()? {
+            return Ok(());
+        }
+        let name = Self::entry_name(version_id, sha256);
+        let pins = self.pins.lock().expect("poisoned");
+        if pins.counts.contains_key(&name) {
+            return Err(io::Error::new(
+                io::ErrorKind::WouldBlock,
+                "archive is pinned",
+            ));
+        }
+        let file = self.directory.join(name);
+        match fs::symlink_metadata(&file) {
+            Ok(metadata) if metadata.is_file() && !crate::discovery::is_link_like(&metadata) => (),
+            Ok(_) => {
+                return Err(io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    "unsafe cache entry",
+                ));
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+            Err(error) => return Err(error),
+        }
+        match fs::remove_file(file) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+            result => result,
+        }
     }
 
     /// Moves a verified download into the cache. Returns where it now is, or the original path if it

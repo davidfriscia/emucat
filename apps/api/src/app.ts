@@ -7,6 +7,7 @@ import { AgentHub, NO_PRESENCE } from './agents/hub.js';
 import type { AgentAuthenticator } from './auth/agent-auth.js';
 import { registerErrorHandling } from './errors.js';
 import { LocalCopyRemovalCoordinator } from './cleanup/local-removals.js';
+import { ArchiveCacheCleanup } from './cleanup/archive-cache-cleanup.js';
 import { VmDeletionCoordinator } from './cleanup/vm-deletion-coordinator.js';
 import { VersionDeletionCoordinator } from './cleanup/version-deletions.js';
 import { RemasterCoordinator } from './versions/remaster.js';
@@ -187,6 +188,16 @@ export async function buildApp(dependencies: AppDependencies): Promise<FastifyIn
             hub.sendToAgent(agentId, message),
         };
         const removals = new LocalCopyRemovalCoordinator(browser.pool, cleanupLink, app.log);
+        const cacheCleanup = new ArchiveCacheCleanup(
+          browser.pool,
+          {
+            capableAgentIds: () => hub.cacheCapableAgentIds(),
+            send: cleanupLink.send,
+          },
+          app.log,
+        );
+        cacheCleanup.start();
+        app.addHook('onClose', () => cacheCleanup.close());
         removals.start();
         app.addHook('onClose', () => removals.close());
         if (browser.notes || browser.browserEmulationEnabled) {
@@ -216,7 +227,10 @@ export async function buildApp(dependencies: AppDependencies): Promise<FastifyIn
           synced: async (agentId, payload) => {
             await removals.synced(agentId, payload);
             await deletions.synced(agentId, payload);
+            if (payload.capabilities.archiveCacheCount !== undefined)
+              await cacheCleanup.reconnected(agentId);
           },
+          cachePurgeResult: (agentId, payload) => cacheCleanup.result(agentId, payload),
           removalResult: (agentId, payload) => removals.result(agentId, payload),
           archiveDeleteResult: (agentId, payload) => deletions.result(agentId, payload),
           agentRevoked: (agentId) => removals.agentRevoked(agentId),
