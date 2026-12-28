@@ -1586,6 +1586,22 @@ impl RestoreManager {
         }
 
         let staged = staged_directory(&base_path, operation_id);
+        let legacy_media_source =
+            if request.emulator_type == EmulatorType::Box86 && request.workspace_id.is_some() {
+                self.config
+                    .emulators
+                    .get(&EmulatorType::Box86)
+                    .and_then(|cfg| {
+                        crate::packaging::resolve_vm_root(
+                            &cfg.base_path,
+                            &request.vm_name,
+                            EmulatorType::Box86,
+                        )
+                        .ok()
+                    })
+            } else {
+                None
+            };
         let extracting = self.progress_reporter(operation_id, RestoreStage::Extracting, Some(hit));
         let staged_identity = {
             let (staged, inspected, limits, cancel) = (
@@ -1603,6 +1619,13 @@ impl RestoreManager {
                     &mut |done, total| extracting(done, total),
                     &cancel,
                 )?;
+                // Extraction has verified the original bytes. Only this disposable
+                // destination can be normalized, and only from a real local source root.
+                if let Some(source) = legacy_media_source
+                    && let Err(cause) = crate::launcher::normalize_workspace_media(&staged, Some(&source), operation_id)
+                {
+                    tracing::warn!(%operation_id, %cause, "Kept the original 86Box configuration in the restored working copy");
+                }
                 directory_identity(&staged).map_err(|error| {
                     failure(
                         "restore_staging_failed",

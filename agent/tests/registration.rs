@@ -619,6 +619,85 @@ fn box86_request(name: &str, mode: RegistrationMode) -> RegistrationRequest {
     }
 }
 
+#[tokio::test]
+async fn box86_copy_and_transfer_reject_nonportable_disks_before_upload() {
+    for mode in [RegistrationMode::Copy, RegistrationMode::Transfer] {
+        let world = World::new();
+        let root = world.box86.join("Box");
+        fs::create_dir_all(root.join("screenshots")).unwrap();
+        fs::write(root.join("disk.img"), b"local HDD").unwrap();
+        fs::write(root.join("screenshots/excluded.img"), b"excluded HDD").unwrap();
+        let external = world.box86.join("external.img");
+        fs::write(&external, b"external HDD").unwrap();
+        let config = format!(
+            concat!(
+                "[Hard disks]\n",
+                "hdd_01_parameters = 63, 16, 200, 0, ide\nhdd_01_fn = {}\n",
+                "hdd_02_parameters = 63, 16, 200, 0, scsi\nhdd_02_fn = ../external.img\n",
+                "hdd_03_parameters = 63, 16, 200, 0, scsi\nhdd_03_fn = missing.img\n",
+                "hdd_04_parameters = 63, 16, 200, 0, scsi\nhdd_04_fn = screenshots/excluded.img\n",
+            ),
+            root.join("disk.img").display(),
+        );
+        fs::write(root.join("86box.cfg"), &config).unwrap();
+        let operations = world.start();
+        let registration = box86_request("Box", mode);
+        start(&operations, &registration);
+        let (code, message) = failure_of(&operations).await;
+        assert_eq!(code, "source_media_invalid");
+        for expected in [
+            "absolute hard disk",
+            "external hard disk",
+            "missing hard disk",
+            "not included",
+        ] {
+            assert!(message.contains(expected), "{message}");
+        }
+        assert_eq!(world.repository.store.lock().unwrap().uploads, 0);
+        assert!(world.repository.object(&registration.archive_key).is_none());
+        assert_eq!(fs::read_to_string(root.join("86box.cfg")).unwrap(), config);
+        assert_eq!(fs::read(&external).unwrap(), b"external HDD");
+    }
+}
+
+#[tokio::test]
+async fn box86_archive_contains_its_active_relative_disks_without_config_rewrite() {
+    let world = World::new();
+    let root = world.box86.join("Box");
+    fs::create_dir_all(root.join("disks")).unwrap();
+    fs::write(
+        root.join("disks/System disk.vhd"),
+        b"standalone synthetic HDD",
+    )
+    .unwrap();
+    let config = concat!(
+        "[Hard disks]\r\n",
+        "hdd_01_parameters = 63, 16, 200, 0, scsi\r\n",
+        "hdd_01_fn = disks\\..\\disks/system disk.vhd\r\n",
+        "hdd_02_parameters = 63, 16, 200, 0, none\r\n",
+        "hdd_02_fn = C:/Unused disk.vhd\r\n",
+        "[Floppy and CD-ROM drives]\r\n",
+        "fdd_01_image_history_01 = C:/Missing History/old.img\r\n",
+        "cdrom_01_image_history_01 = non-file value\r\n",
+    );
+    fs::write(root.join("86box.cfg"), config).unwrap();
+    let operations = world.start();
+    let request = box86_request("Box", RegistrationMode::Copy);
+    start(&operations, &request);
+    let result = result_of(&operations).await;
+    let bytes = world.repository.object(&result.archive_key).unwrap();
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+    let mut archived_config = String::new();
+    std::io::Read::read_to_string(
+        &mut archive.by_name("86box.cfg").unwrap(),
+        &mut archived_config,
+    )
+    .unwrap();
+    assert_eq!(archived_config, config);
+    assert!(archive.by_name("disks/System disk.vhd").is_ok());
+    assert_eq!(fs::read_to_string(root.join("86box.cfg")).unwrap(), config);
+}
+
 /// Everything that must stop a commit from deleting the source, applied just after publication.
 async fn transfer_and_change(
     change: impl FnOnce(&Path),

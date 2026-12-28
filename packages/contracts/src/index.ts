@@ -10,6 +10,7 @@ export * from './discovery.js';
 export * from './emulator.js';
 export * from './execution.js';
 export * from './media.js';
+export * from './native-media.js';
 export * from './notes.js';
 export * from './operations.js';
 export * from './ova-import.js';

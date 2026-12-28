@@ -187,6 +187,7 @@ interface Connection {
   /** Whether `agent.registration_sync` said this agent can clone versions into new VMs (decision 0052). */
   cloneCapable: boolean;
   dryRunMigrationCapable: boolean;
+  box86PersistentMedia: boolean;
   /** Whether `agent.restore_sync` listed working copies, which only agents that keep them do. */
   workspacesSupported: boolean;
   /** Whether `agent.registration_sync` said this agent can export and run VirtualBox machines. */
@@ -231,6 +232,14 @@ function parseJson(raw: string): unknown {
  * agent offline or disturb what the new connection is doing.
  */
 export class AgentHub {
+  private mediaConfirmations?: import('../box86/media-confirmations.js').MediaConfirmations;
+
+  setMediaConfirmations(
+    confirmation: import('../box86/media-confirmations.js').MediaConfirmations,
+  ): void {
+    this.mediaConfirmations = confirmation;
+  }
+
   private readonly cacheObservations = new Map<
     string,
     NonNullable<AgentArchiveCache['observation']>
@@ -385,6 +394,10 @@ export class AgentHub {
     return this.active.get(agentId)?.dryRunMigrationCapable ?? false;
   }
 
+  validatesBox86PersistentMedia(agentId: string): boolean {
+    return this.active.get(agentId)?.box86PersistentMedia ?? false;
+  }
+
   workspacesSupported(agentId: string): boolean {
     return this.active.get(agentId)?.workspacesSupported ?? false;
   }
@@ -498,6 +511,7 @@ export class AgentHub {
       snapshotCapable: false,
       cloneCapable: false,
       dryRunMigrationCapable: false,
+      box86PersistentMedia: false,
       workspacesSupported: false,
       virtualboxCapable: false,
       virtualboxManagementCapable: false,
@@ -668,6 +682,33 @@ export class AgentHub {
   private async handleMessage(connection: Connection, message: AgentMessage): Promise<void> {
     const { agentId, log } = connection;
     switch (message.type) {
+      case 'agent.86box_media_challenge': {
+        const respond = (proceed: boolean) =>
+          this.send(connection, {
+            type: 'server.86box_media_decision',
+            payload: { challengeId: message.payload.challengeId, proceed },
+          });
+        const accepted = await this.mediaConfirmations
+          ?.offer(
+            message.payload,
+            agentId,
+            connection.id,
+            () => !connection.closed && this.active.get(agentId) === connection,
+            respond,
+          )
+          .catch((error: unknown) => {
+            connection.log.warn(
+              { err: error, agentId, operationId: message.payload.operationId },
+              'Cannot offer 86Box media confirmation',
+            );
+            return false;
+          });
+        if (!accepted) respond(false);
+        return;
+      }
+      case 'agent.86box_media_challenge_closed':
+        this.mediaConfirmations?.closed(message.payload.challengeId, connection.id);
+        return;
       case 'agent.managed_package_checked': {
         const check = this.packageChecks.get(agentId);
         if (
@@ -869,6 +910,7 @@ export class AgentHub {
           connection.snapshotCapable = message.payload.snapshots === true;
           connection.cloneCapable = message.payload.clones === true;
           connection.dryRunMigrationCapable = message.payload.dryRunMigration === true;
+          connection.box86PersistentMedia = message.payload.box86PersistentMedia === true;
           connection.virtualboxCapable = message.payload.virtualbox === true;
           connection.virtualboxManagementCapable =
             connection.virtualboxCapable && message.payload.virtualboxManagement === true;
@@ -1122,7 +1164,11 @@ export class AgentHub {
       connection,
       {
         type: 'server.welcome',
-        payload: { agentId, heartbeatIntervalSeconds: this.options.heartbeatIntervalSeconds },
+        payload: {
+          agentId,
+          heartbeatIntervalSeconds: this.options.heartbeatIntervalSeconds,
+          ...(this.mediaConfirmations ? { box86MediaConsent: true } : {}),
+        },
       },
       messageId,
     );
@@ -1175,6 +1221,7 @@ export class AgentHub {
   private release(connection: Connection, code: number): void {
     if (connection.closed) return;
     connection.closed = true;
+    this.mediaConfirmations?.disconnected(connection.id);
     if (connection.helloTimer) clearTimeout(connection.helloTimer);
     if (connection.silenceTimer) clearTimeout(connection.silenceTimer);
     this.connections.delete(connection);

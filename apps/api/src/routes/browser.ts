@@ -6,6 +6,8 @@ import type { AgentHub } from '../agents/hub.js';
 import type { AgentAuthenticator } from '../auth/agent-auth.js';
 import type { PairingPolicy } from '../agents/pairing.js';
 import type { SessionCookiePolicy } from '../auth/guards.js';
+import { registerAdminMediaConfirmations } from './admin-media-confirmations.js';
+import type { MediaConfirmations } from '../box86/media-confirmations.js';
 import type { PasswordHasher } from '../auth/passwords.js';
 import type { RateLimiter } from '../auth/rate-limiter.js';
 import type { SessionPolicy } from '../auth/sessions.js';
@@ -112,6 +114,7 @@ export interface BrowserDependencies {
 
 /** What the server does in repositories itself (decision 0055). */
 export interface RepositoryServices {
+  mediaConfirmations: MediaConfirmations;
   access: RepositoryAccess;
   transfers: TransferService;
   inspection: ArchiveInspection;
@@ -147,6 +150,7 @@ export async function registerBrowserRoutes(
     reply.header('x-content-type-options', 'nosniff');
   });
   registerAuthRoutes(api, dependencies);
+  registerAdminMediaConfirmations(api, dependencies, repositories.mediaConfirmations);
   registerPublicCatalogRoutes(api, dependencies);
   if (dependencies.emulatorLibraryEnabled) {
     registerEmulatorPackageRoutes(api, dependencies, authenticateAgent, hub);

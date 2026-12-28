@@ -374,6 +374,7 @@ export async function hashEntry(
   entry: ZipEntry,
   onBytes: (count: number) => void,
   signal?: AbortSignal,
+  onChunk?: (chunk: Buffer, offset: number) => void,
 ): Promise<string> {
   const { dataOffset } = await localDataOffset(source, entry);
   const hash = createHash('sha256');
@@ -382,8 +383,10 @@ export async function hashEntry(
   const consume = (chunk: Buffer) => {
     hash.update(chunk);
     crc = crc32(chunk, crc);
+    const offset = size;
     size += chunk.length;
     if (size > entry.uncompressedSize) throw malformed(`${entry.name} is larger than recorded`);
+    onChunk?.(chunk, offset);
     onBytes(chunk.length);
   };
   if (entry.compressedSize > 0) {

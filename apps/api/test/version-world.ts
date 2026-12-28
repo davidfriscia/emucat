@@ -127,6 +127,7 @@ export async function resync(w: World, capabilities: Capabilities = {}): Promise
   agent.send(
     envelope('agent.registration_sync', {
       operations: [],
+      box86PersistentMedia: true,
       ...(capabilities.snapshots === false ? {} : { snapshots: true }),
       ...(capabilities.clones === false ? {} : { clones: true }),
     }),

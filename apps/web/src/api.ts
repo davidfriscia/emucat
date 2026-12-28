@@ -11,6 +11,7 @@ import {
   type PackageOperationCreate,
   type PackageRunAction,
 } from '@emucat/contracts';
+import { mediaConfirmationsSchema } from '@emucat/contracts';
 import {
   browserNvramReceiptSchema,
   browserNvramSourceSchema,
@@ -2154,6 +2155,17 @@ export function stopSession(sessionId: string, request: StopSessionRequest): Pro
   return requestJson(`/admin/sessions/${sessionId}/stop`, vmSessionSchema, {
     method: 'POST',
     body: request,
+  });
+}
+
+export function listBox86MediaConfirmations(signal?: AbortSignal) {
+  return requestJson('/admin/86box-media-confirmations', mediaConfirmationsSchema, { signal });
+}
+
+export async function confirmBox86Media(challengeId: string, proceed: boolean): Promise<void> {
+  await send(`/admin/86box-media-confirmations/${encodeURIComponent(challengeId)}`, {
+    method: 'POST',
+    body: { proceed },
   });
 }
 

@@ -41,6 +41,7 @@ pub enum LaunchErrorKind {
     ExecutableInvalid,
     VmMissing,
     VmUnsafe,
+    MediaSourceChanged,
     ConfigurationMissing,
     /// The VM has a launcher, but not one this agent can safely interpret.
     ConfigurationRequired,
@@ -55,6 +56,7 @@ impl LaunchErrorKind {
             Self::ExecutableInvalid => "executable_invalid",
             Self::VmMissing => "vm_not_available",
             Self::VmUnsafe => "vm_unsafe",
+            Self::MediaSourceChanged => "media_source_changed",
             Self::ConfigurationMissing => "vm_configuration_missing",
             Self::ConfigurationRequired => "launch_configuration_required",
         }
@@ -188,7 +190,7 @@ pub fn check_executable(emulator: EmulatorType, path: &Path) -> Result<PathBuf, 
     }
 }
 
-fn vm_root(
+pub(crate) fn vm_root(
     base_path: &Path,
     vm_name: &VmName,
     emulator: EmulatorType,
@@ -303,7 +305,6 @@ pub fn plan_managed_box86(
             ));
         }
     }
-    validate_managed_resources(vm)?;
     plan.spawn.args.splice(
         0..0,
         [
@@ -314,104 +315,27 @@ pub fn plan_managed_box86(
     Ok(plan)
 }
 
-fn map_managed_resources(
+pub(crate) fn normalize_workspace_media(
     vm: &Path,
-    normalize_tested_paths: bool,
-) -> Result<Option<String>, LaunchError> {
-    fn internal_path(file: &str, vm: &Path) -> Option<String> {
-        let full = std::fs::canonicalize(file).ok()?;
-        let root = std::fs::canonicalize(vm).ok()?;
-        Some(full.strip_prefix(root).ok()?.to_str()?.replace('\\', "/"))
-    }
-    let unsafe_layout = |message| error(LaunchErrorKind::VmUnsafe, message);
-    let config_file = crate::emulator_package::source_file(vm, BOX86_CONFIG_FILE)
-        .map_err(|_| unsafe_layout("Cannot inspect 86box.cfg"))?;
-    let mut config = Vec::new();
-    use std::io::Read;
-    config_file
-        .take(1_048_577)
-        .read_to_end(&mut config)
-        .map_err(|_| unsafe_layout("Cannot read 86box.cfg"))?;
-    if config.len() > 1_048_576 {
-        return Err(unsafe_layout(
-            "86box.cfg exceeds the managed configuration limit",
-        ));
-    }
-    let config = std::str::from_utf8(&config)
-        .map_err(|_| unsafe_layout("Managed 86box.cfg must be UTF-8"))?;
-    let mut replacements = Vec::new();
-    let mut offset = 0;
-    for with_ending in config.split_inclusive('\n') {
-        let start = offset;
-        offset += with_ending.len();
-        let line = with_ending.trim_end_matches(['\r', '\n']);
-        let Some((key, value)) = line.split_once('=') else {
-            continue;
-        };
-        let key = key.trim().to_ascii_lowercase();
-        if key.contains("_history") || key.starts_with([';', '#']) {
-            continue;
-        }
-        let raw_value = value;
-        let value = value.trim().trim_matches('"');
-        let resource = (key.starts_with("hdd_") && key.ends_with("_fn"))
-            || key.ends_with("_image_path")
-            || key.ends_with("_image")
-            || (normalize_tested_paths
-                && (key.ends_with("_fn")
-                    || key.ends_with("_filename")
-                    || key.ends_with("_file")
-                    || matches!(key.as_str(), "cassette_file" | "host_path")));
-        let mut candidate = value.replace('\\', "/");
-        let external = candidate
-            .as_bytes()
-            .windows(2)
-            .any(|part| part[0].is_ascii_alphabetic() && part[1] == b':')
-            || candidate.starts_with('/')
-            || (normalize_tested_paths && resource && candidate.contains(':'))
-            || candidate.split('/').any(|segment| segment == "..");
-        if normalize_tested_paths && external && resource && Path::new(value).is_absolute() {
-            candidate = internal_path(value, vm).ok_or_else(|| unsafe_layout(
-                "A test attachment is missing or outside the test VM. Move it into the copy or eject it.",
-            ))?;
-            let value_start = start + line.len() - raw_value.len();
-            replacements.push((value_start..start + line.len(), format!(" {candidate}")));
-        } else if external {
-            return Err(unsafe_layout(
-                "An active 86Box reference is outside the VM or ambiguous. Move the resource into the VM and use a relative path, or eject it.",
-            ));
-        }
-        if resource
-            && !value.is_empty()
-            && (crate::extraction::check_entry_path(&candidate).is_err()
-                || crate::emulator_package::source_file(vm, &candidate).is_err())
-        {
-            return Err(unsafe_layout(
-                "An attached disk or image is not a plain file inside the VM directory",
-            ));
-        }
-    }
-    if replacements.is_empty() {
-        return Ok(None);
-    }
-    let mut normalized = config.to_owned();
-    for (range, replacement) in replacements.into_iter().rev() {
-        normalized.replace_range(range, &replacement);
-    }
-    Ok(Some(normalized))
-}
-
-pub(crate) fn validate_managed_resources(vm: &Path) -> Result<(), LaunchError> {
-    map_managed_resources(vm, false).map(|_| ())
-}
-
-pub(crate) fn normalize_tested_resources(
-    vm: &Path,
+    source: Option<&Path>,
     operation_id: uuid::Uuid,
 ) -> Result<(), LaunchError> {
-    validate_independent_workspace(vm)?;
-    if let Some(config) = map_managed_resources(vm, true)? {
-        // The staging name is outside the VM, so even an interrupted rewrite cannot enter a later archive.
+    let original = match crate::box86_media::read_local_config(vm) {
+        Ok(config) => config,
+        Err(cause) => {
+            tracing::warn!(%operation_id, %cause, "Cannot inspect 86Box media before launch");
+            return Ok(());
+        }
+    };
+    let normalized = crate::box86_media::normalize_copy(&original, source.unwrap_or(vm), vm)
+        .map_err(|cause| {
+            error(
+                LaunchErrorKind::VmUnsafe,
+                format!("Cannot verify workspace media: {cause}"),
+            )
+        })?;
+    if let Some(config) = normalized {
+        // A stage outside the VM cannot enter a later archive.
         let staged = vm
             .parent()
             .ok_or_else(|| {
@@ -441,23 +365,68 @@ pub(crate) fn normalize_tested_resources(
 
             return Err(error(
                 LaunchErrorKind::VmUnsafe,
-                format!("Cannot make the test attachment paths relative: {cause}"),
+                format!("Cannot normalize the copied 86Box configuration: {cause}"),
             ));
         }
     }
     Ok(())
 }
 
-pub(crate) fn prepare_dry_run_workspace(
+pub(crate) fn prepare_box86_workspace(
     base: &Path,
+    source_base: &Path,
     name: &VmName,
     session_id: uuid::Uuid,
+    dry_run: bool,
 ) -> Result<(), LaunchError> {
     let root = vm_root(base, name, EmulatorType::Box86)?;
-    normalize_tested_resources(&root, session_id)
+    if dry_run {
+        validate_independent_workspace(&root)?;
+    }
+    let source = resolve_vm_root(source_base, name, EmulatorType::Box86).ok();
+    normalize_workspace_media(&root, source.as_deref(), session_id)
 }
 
-fn validate_independent_workspace(root: &Path) -> Result<(), LaunchError> {
+#[derive(PartialEq, Eq)]
+pub(crate) struct LaunchMediaReview {
+    config: Option<String>,
+    pub(crate) warnings: Vec<String>,
+}
+
+pub(crate) fn review_box86_media(
+    root: &Path,
+    volatile: bool,
+    session_id: uuid::Uuid,
+) -> LaunchMediaReview {
+    use crate::box86_media::{Inspection, media_warnings, read_local_config};
+    let inspection = if volatile {
+        Inspection::VolatileStart
+    } else {
+        Inspection::OrdinaryStart
+    };
+    let config = match read_local_config(root) {
+        Ok(config) => Some(config),
+        Err(cause) => {
+            tracing::warn!(%session_id, %cause, "Cannot inspect the 86Box configuration before launch");
+            None
+        }
+    };
+    let warnings = match config
+        .as_ref()
+        .map(|config| media_warnings(root, config, inspection, None))
+    {
+        Some(Ok(warnings)) => warnings,
+        unresolved => {
+            if let Some(Err(cause)) = unresolved {
+                tracing::warn!(%session_id, %cause, "Cannot resolve 86Box media before launch");
+            }
+            vec!["The active 86Box media could not be inspected. Their location and availability could not be verified.".to_owned()]
+        }
+    };
+    LaunchMediaReview { config, warnings }
+}
+
+pub(crate) fn validate_independent_workspace(root: &Path) -> Result<(), LaunchError> {
     fn inspect(root: &Path, budget: &mut usize, depth: usize) -> std::io::Result<()> {
         use std::io::{Error, ErrorKind};
         if depth > 64 {
@@ -528,7 +497,47 @@ mod tested_resources_tests {
     use super::*;
 
     #[test]
-    fn converts_only_contained_absolute_attachment_names_and_leaves_external_config_unchanged() {
+    fn managed_launch_does_not_reject_scsi_locations_or_media_history() {
+        let base = tempfile::tempdir().unwrap();
+        let name = VmName::new("Synthetic VM").unwrap();
+        let vm = base.path().join(name.as_str());
+        fs::create_dir(&vm).unwrap();
+        let cfg = vm.join(BOX86_CONFIG_FILE);
+        fs::write(vm.join("disk.vhd"), [0]).unwrap();
+        fs::create_dir(vm.join("Synthetic Disc")).unwrap();
+        fs::write(vm.join("Synthetic Disc").join("disc.iso"), [0]).unwrap();
+        let config = concat!(
+            "[Hard disks]\n",
+            "hdd_01_parameters = 63, 16, 2054, 0, scsi\n",
+            "hdd_01_scsi_location = 0:00\n",
+            "hdd_01_fn = disk.vhd\n",
+            "[Floppy and CD-ROM drives]\n",
+            "fdd_01_image_history_01 = C:/Missing History/old.img\n",
+            "fdd_01_image_history_02 = missing.img\n",
+            "cdrom_01_image_history_01 = not a file\n",
+            "cdrom_01_parameters = 1, scsi\n",
+            "cdrom_01_scsi_location = 0:05\n",
+            "cdrom_01_image_path = Synthetic Disc/disc.iso\n",
+        );
+        let payload = tempfile::tempdir().unwrap();
+        let mut executable = vec![0; 128];
+        executable[..2].copy_from_slice(b"MZ");
+        executable[60] = 64;
+        executable[64..68].copy_from_slice(b"PE\0\0");
+        fs::write(payload.path().join("86Box.exe"), executable).unwrap();
+        for configured in [
+            config.to_owned(),
+            format!("{config}\n[Other peripherals]\ncustom = a:b\n"),
+            config.replace("hdd_01_fn = disk.vhd", "hdd_01_fn = ../Outside disk.vhd"),
+        ] {
+            fs::write(&cfg, &configured).unwrap();
+            plan_managed_box86(payload.path(), base.path(), &name).unwrap();
+            assert_eq!(fs::read_to_string(&cfg).unwrap(), configured);
+        }
+    }
+
+    #[test]
+    fn converts_only_contained_absolute_hdd_paths_and_leaves_external_config_unchanged() {
         let root = tempfile::tempdir().unwrap();
         let vm = root.path().join("tested");
         std::fs::create_dir(&vm).unwrap();
@@ -538,21 +547,24 @@ mod tested_resources_tests {
         std::fs::write(
             &cfg,
             format!(
-                "[Machine]\r\nmem_size = 32768\r\n[Hard disks]\r\nhdd_01_ide_channel = 0:0\r\nhdd_01_fn = {}\r\n",
+                "[Machine]\r\nmem_size = 32768\r\n[Hard disks]\r\nhdd_01_parameters = 63, 16, 512, 0, ide\r\nhdd_01_ide_channel = 0:0\r\nhdd_01_fn = {}\r\n",
                 disk.display(),
             ),
         )
         .unwrap();
-        normalize_tested_resources(&vm, uuid::Uuid::new_v4()).unwrap();
+        normalize_workspace_media(&vm, None, uuid::Uuid::new_v4()).unwrap();
         assert_eq!(
             std::fs::read_to_string(&cfg).unwrap(),
-            "[Machine]\r\nmem_size = 32768\r\n[Hard disks]\r\nhdd_01_ide_channel = 0:0\r\nhdd_01_fn = disk.img\r\n"
+            "[Machine]\r\nmem_size = 32768\r\n[Hard disks]\r\nhdd_01_parameters = 63, 16, 512, 0, ide\r\nhdd_01_ide_channel = 0:0\r\nhdd_01_fn = disk.img\r\n"
         );
         let external = root.path().join("other.img");
         std::fs::write(&external, [1]).unwrap();
-        let outside = format!("[Hard disks]\nhdd_01_fn = {}\n", external.display());
+        let outside = format!(
+            "[Hard disks]\nhdd_01_parameters = 63, 16, 512, 0, ide\nhdd_01_fn = {}\n",
+            external.display()
+        );
         std::fs::write(&cfg, &outside).unwrap();
-        assert!(normalize_tested_resources(&vm, uuid::Uuid::new_v4()).is_err());
+        normalize_workspace_media(&vm, None, uuid::Uuid::new_v4()).unwrap();
         assert_eq!(std::fs::read_to_string(&cfg).unwrap(), outside);
     }
 
@@ -566,7 +578,7 @@ mod tested_resources_tests {
         fs::hard_link(&original, vm.join("disk.img")).unwrap();
         let config = "[Hard disks]\nhdd_01_fn = disk.img\n";
         fs::write(vm.join(BOX86_CONFIG_FILE), config).unwrap();
-        let failure = normalize_tested_resources(&vm, uuid::Uuid::new_v4()).unwrap_err();
+        let failure = validate_independent_workspace(&vm).unwrap_err();
         assert!(failure.message.contains("hard links"));
         assert_eq!(fs::read(&original).unwrap(), b"source disk");
         assert_eq!(
@@ -596,7 +608,7 @@ mod tested_resources_tests {
         );
         #[cfg(unix)]
         std::os::unix::fs::symlink(&original, vm.join("nvr")).unwrap();
-        let failure = normalize_tested_resources(&vm, uuid::Uuid::new_v4()).unwrap_err();
+        let failure = validate_independent_workspace(&vm).unwrap_err();
         assert!(failure.message.contains("reparse point"));
         assert_eq!(
             fs::read(original.join("cmos.bin")).unwrap(),

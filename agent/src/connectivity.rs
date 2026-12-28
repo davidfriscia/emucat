@@ -210,7 +210,11 @@ pub async fn run(
 
     loop {
         let started = Instant::now();
-        match run_session(&settings, &mut recent_operations, shutdown.as_mut()).await {
+        let end = run_session(&settings, &mut recent_operations, shutdown.as_mut()).await;
+        if let Some(operations) = &settings.operations {
+            operations.set_media_consent_support(false);
+        }
+        match end {
             SessionEnd::Final(end) => {
                 // Whatever is running ends now, and the journals say how far it got. This also means
                 // that a revoked agent stops touching anything at once.
@@ -555,6 +559,7 @@ async fn run_session<F: Future<Output = ()>>(
                             last_ack = Instant::now();
                             tracing::info!(agent_id = %welcome.agent_id, "Connected to the server");
                             if let Some(operations) = &settings.operations {
+                                operations.set_media_consent_support(welcome.box86_media_consent);
                                 if let Err(error) = send_all(&mut sink, operations.sync_messages()).await {
                                     return SessionEnd::Lost(error);
                                 }
@@ -608,7 +613,8 @@ async fn run_session<F: Future<Output = ()>>(
                                 packages.start(request.operation_id);
                             }
                         }
-                        message @ (Message::ServerRegistrationRequest(_)
+                        message @ (Message::ServerMediaDecision(_)
+                        | Message::ServerRegistrationRequest(_)
                         | Message::ServerCloneTestedRequest(_)
                         | Message::ServerRegistrationCancel(_)
                         | Message::ServerRegistrationAck(_)

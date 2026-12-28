@@ -3208,6 +3208,482 @@ describe.runIf(process.platform === 'win32')('registration with nothing simulate
   );
 
   it(
+    'refuses a nonportable 86Box copy or transfer and a later invalid snapshot without changing the source',
+    async () => {
+      const associated = await admin.request({
+        method: 'PUT',
+        url: `/admin/repositories/${repositoryId}/agents/${agentId}`,
+      });
+      expect(associated.statusCode, associated.body).toBe(200);
+      const name = 'C2 synthetic media';
+      const root = join(box86, name);
+      const outside = join(box86, 'C2 external.img');
+      await mkdir(root, { recursive: true });
+      await writeFile(outside, Buffer.alloc(512, 7));
+      await writeFile(join(root, 'disk.img'), Buffer.alloc(512, 13));
+      const settings = '[Hard disks]\nhdd_01_parameters = 63, 16, 200, 0, scsi\n';
+      const invalid = `${settings}hdd_01_fn = ../C2 external.img\n`;
+      const config = join(root, '86box.cfg');
+      await writeFile(config, invalid);
+      const originalArchivePaths = sftp.files().sort();
+      const before = await fingerprint(root);
+      for (const mode of ['copy', 'transfer'] as const) {
+        const request = await register(name, '86box', mode);
+        const done = await finished(request.id);
+        expect(done).toMatchObject({
+          state: 'failed',
+          error: {
+            code: 'source_media_invalid',
+            message: expect.stringContaining('../C2 external.img'),
+          },
+        });
+        expect(await fingerprint(root)).toEqual(before);
+        expect(await mastersOf(name)).toHaveLength(0);
+        expect(sftp.files().sort()).toEqual(originalArchivePaths);
+      }
+
+      await writeFile(config, `${settings}hdd_01_fn = disk.img\n`);
+      const registered = await finished((await register(name, '86box', 'copy')).id);
+      expect(registered.state, JSON.stringify(registered)).toBe('succeeded');
+      const stored = sftp.files().sort();
+      await writeFile(config, invalid);
+      const beforeSnapshot = await fingerprint(root);
+      const response = await admin.request({
+        method: 'POST',
+        url: `/admin/vms/86box/${encodeURIComponent(name)}/snapshots`,
+        payload: { agentId, parentVersionId: registered.versionId, requestId: randomUUID() },
+      });
+      expect(response.statusCode, response.body).toBe(202);
+      const snapshot = registrationOperationSchema.parse(response.json());
+      expect(await finished(snapshot.id)).toMatchObject({
+        state: 'failed',
+        error: { code: 'source_media_invalid' },
+      });
+      expect(await fingerprint(root)).toEqual(beforeSnapshot);
+      expect(await readFile(outside)).toEqual(Buffer.alloc(512, 7));
+      expect(sftp.files().sort()).toEqual(stored);
+      expect(await mastersOf(name)).toMatchObject([{ id: registered.versionId }]);
+      const remasterPath = `/admin/vms/86box/${encodeURIComponent(name)}/remaster/local`;
+      const preview = await admin.get(`${remasterPath}?agentId=${agentId}`);
+      expect(preview.statusCode, preview.body).toBe(200);
+      const remaster = await admin.request({
+        method: 'POST',
+        url: remasterPath,
+        payload: {
+          agentId,
+          requestId: randomUUID(),
+          expectedRevision: preview.json().revision,
+          confirmVmName: name,
+        },
+      });
+      expect(remaster.statusCode, remaster.body).toBe(202);
+      await waitFor(async () => {
+        const status = (await admin.get(`/admin/remasters/${remaster.json().id}`)).json();
+        return status.state === 'failed' ? status : null;
+      }, 'the remaster to refuse the active external disk');
+      expect(await fingerprint(root)).toEqual(beforeSnapshot);
+      expect(sftp.files().sort()).toEqual(stored);
+      expect(await mastersOf(name)).toMatchObject([{ id: registered.versionId }]);
+      await writeFile(config, `${settings}hdd_01_fn = disk.img\n`);
+      const corrected = await admin.request({
+        method: 'POST',
+        url: `/admin/vms/86box/${encodeURIComponent(name)}/snapshots`,
+        payload: { agentId, parentVersionId: registered.versionId, requestId: randomUUID() },
+      });
+      expect(corrected.statusCode, corrected.body).toBe(202);
+      const saved = await finished(registrationOperationSchema.parse(corrected.json()).id);
+      expect(saved).toMatchObject({ state: 'succeeded', parentVersionId: registered.versionId });
+      expect(sftp.exec(`unzip -l '/srv/sftp/repo/${saved.archiveKey}'`)).toContain('disk.img');
+      expect(await mastersOf(name)).toMatchObject([{ id: registered.versionId }]);
+    },
+    LONG,
+  );
+
+  it(
+    'requires a fresh operation-scoped confirmation for external removable media before publishing',
+    async () => {
+      const associated = await admin.request({
+        method: 'PUT',
+        url: `/admin/repositories/${repositoryId}/agents/${agentId}`,
+      });
+      expect(associated.statusCode, associated.body).toBe(200);
+      const name = 'C2 removable media';
+      const root = join(box86, name);
+      const config = join(root, '86box.cfg');
+      const external = join(box86, 'C2 removable floppy.img');
+      const floppy = Buffer.alloc(512, 29);
+      await mkdir(root, { recursive: true });
+      await writeFile(external, floppy);
+      await writeFile(join(root, 'disk.img'), Buffer.alloc(512, 23));
+      const configured =
+        '[Hard disks]\nhdd_01_parameters = 63, 16, 200, 0, scsi\nhdd_01_fn = disk.img\n' +
+        '[Floppy and CD-ROM drives]\nfdd_01_fn = ../C2 removable floppy.img\n' +
+        'cdrom_01_parameters = 1, scsi\ncdrom_01_image_path = ../Missing disc.iso\n';
+      await writeFile(config, configured);
+      const initialArchivePaths = sftp.files().sort();
+      const path = '/admin/86box-media-confirmations';
+      for (const action of ['cancel', 'stale', 'continue'] as const) {
+        const registration = await register(
+          name,
+          '86box',
+          action === 'cancel' ? 'transfer' : 'copy',
+        );
+        const challenge = await waitFor(async () => {
+          const response = await admin.get(path);
+          expect(response.statusCode).toBe(200);
+          return response
+            .json<{ challengeId: string; operationId: string; warnings: string[] }[]>()
+            .find((item) => item.operationId === registration.id);
+        }, 'the registration media confirmation');
+        expect(challenge.warnings).toHaveLength(2);
+        expect(sftp.files().sort()).toEqual(initialArchivePaths);
+        expect(await mastersOf(name)).toHaveLength(0);
+        if (action === 'stale')
+          await writeFile(config, `${configured}\n[Other peripherals]\ncustom = changed\n`);
+        const response = await admin.request({
+          method: 'POST',
+          url: `${path}/${challenge.challengeId}`,
+          payload: { proceed: action !== 'cancel' },
+        });
+        expect(response.statusCode, response.body).toBe(204);
+        const outcome = await finished(registration.id);
+        if (action === 'continue') {
+          expect(outcome).toMatchObject({ state: 'succeeded', error: null });
+          const listing = sftp.exec(`unzip -l '/srv/sftp/repo/${outcome.archiveKey}'`);
+          expect(listing).toContain('disk.img');
+          expect(listing).not.toContain('C2 removable floppy.img');
+          expect(await mastersOf(name)).toHaveLength(1);
+        } else {
+          expect(outcome).toMatchObject(
+            action === 'cancel'
+              ? { state: 'cancelled' }
+              : { state: 'failed', error: { code: 'source_changed' } },
+          );
+          expect(sftp.files().sort()).toEqual(initialArchivePaths);
+          expect(await mastersOf(name)).toHaveLength(0);
+        }
+        if (action === 'stale') await writeFile(config, configured);
+      }
+      expect(await readFile(external)).toEqual(floppy);
+      expect(await readFile(config, 'utf8')).toBe(configured);
+    },
+    LONG,
+  );
+
+  it.runIf(
+    Boolean(process.env.EMUCAT_C21_86BOX_421_PACKAGE && process.env.EMUCAT_C21_86BOX_53_PACKAGE),
+  )(
+    'C2.1 confirms managed package starts and Dry Run, then clones the normalized tested workspace',
+    async () => {
+      const associated = await admin.request({
+        method: 'PUT',
+        url: `/admin/repositories/${repositoryId}/agents/${agentId}`,
+      });
+      expect(associated.statusCode, associated.body).toBe(200);
+      const roots = [
+        process.env.EMUCAT_C21_86BOX_421_PACKAGE!,
+        process.env.EMUCAT_C21_86BOX_53_PACKAGE!,
+      ];
+      const packages: string[] = [];
+      for (const root of roots) {
+        const inspected = await inspectPackageSource(root);
+        const operation = await authorizePackage('import');
+        const upload = registerPackage(root, operation.id, inspected.packageId);
+        expect(await upload.exited, upload.output().slice(-3000)).toBe(0);
+        packages.push(inspected.packageId);
+      }
+      const [targetPackageId, emulatorPackageId] = packages;
+      const name = 'C2 managed fixture';
+      const root = join(box86, name);
+      const outside = join(box86, 'C2 managed external floppy.img');
+      const outsideBytes = Buffer.alloc(360 * 1024);
+      await mkdir(root, { recursive: true });
+      await writeFile(outside, outsideBytes);
+      const boot = Buffer.from(outsideBytes);
+      Buffer.from(
+        'fa31c08ed0bc007c8ed88ec0fbbb007ec7074331c747024542c747044f4fc747065421b80103b9020031d2cd13ebfe',
+        'hex',
+      ).copy(boot);
+      boot.writeUInt16LE(0xaa55, 510);
+      await writeFile(join(root, 'boot.img'), boot);
+      const config = [
+        '[Machine]',
+        'machine = ibmpc82',
+        'cpu_family = 8088',
+        'cpu_speed = 4772728',
+        'cpu_multi = 1',
+        'mem_size = 640',
+        '[Video]',
+        'gfxcard = cga',
+        '[Floppy and CD-ROM drives]',
+        'fdd_01_type = 525_2dd',
+        'fdd_01_fn = boot.img',
+        'fdd_02_type = 525_2dd',
+        `fdd_02_fn = ${outside}`,
+        '',
+      ].join('\n');
+      await writeFile(join(root, '86box.cfg'), config);
+      await killAgent();
+      await writeConfig(true);
+      await startDaemon();
+      const path = `/admin/vms/86box/${encodeURIComponent(name)}`;
+      const mediaPath = '/admin/86box-media-confirmations';
+      const confirm = async (operation: string, proceed: boolean) => {
+        const challenge = await waitFor(
+          async () => {
+            const response = await admin.get(mediaPath);
+            expect(response.statusCode).toBe(200);
+            return response
+              .json<
+                { challengeId: string; operation: string; vmName: string; warnings: string[] }[]
+              >()
+              .find((item) => item.vmName === name && item.operation === operation);
+          },
+          `the ${operation} confirmation`,
+          30_000,
+        );
+        expect(challenge.warnings.join(' ')).toContain('C2 managed external floppy.img');
+        const decision = await admin.request({
+          method: 'POST',
+          url: `${mediaPath}/${challenge.challengeId}`,
+          payload: { proceed },
+        });
+        expect(decision.statusCode, decision.body).toBe(204);
+      };
+      const readSession = async (id: string) =>
+        vmSessionSchema.parse((await admin.get(`/admin/sessions/${id}`)).json());
+      const active = new Set<string>();
+      const stop = async (id: string) => {
+        const response = await admin.request({
+          method: 'POST',
+          url: `/admin/sessions/${id}/stop`,
+          payload: { force: true, confirmVmName: name },
+        });
+        expect(response.statusCode, response.body).toBe(202);
+        await waitFor(
+          async () => (await readSession(id)).state === 'stopped',
+          'the managed 86Box process to end',
+          30_000,
+        );
+        active.delete(id);
+      };
+      const start = async (id: string) => {
+        active.add(id);
+        return waitFor(
+          async () => {
+            const session = await readSession(id);
+            if (session.state === 'failed') throw new Error(JSON.stringify(session.error));
+            return session.state === 'running' ? session : null;
+          },
+          'the managed 86Box window',
+          65_000,
+        );
+      };
+      try {
+        const request = await register(name, '86box', 'copy', emulatorPackageId);
+        await confirm('register', true);
+        const master = await finished(request.id);
+        expect(master.state).toBe('succeeded');
+        for (const emulatorExecution of ['persistent', 'volatile']) {
+          const response = await admin.request({
+            method: 'POST',
+            url: '/admin/sessions',
+            payload: {
+              agentId,
+              emulatorType: '86box',
+              vmName: name,
+              mode: 'local',
+              emulatorExecution,
+              requestId: randomUUID(),
+            },
+          });
+          expect(response.statusCode, response.body).toBe(202);
+          const { id } = vmSessionSchema.parse(response.json());
+          await confirm('start', true);
+          const running = await start(id);
+          expect(running).toMatchObject({ emulatorPackageId, mode: 'local' });
+          expect(running.emulatorExecution ?? 'persistent').toBe(emulatorExecution);
+          if (emulatorExecution === 'volatile') expect(running.packagePlacement).toBe('temporary');
+          else expect(['installed', 'reused']).toContain(running.packagePlacement);
+          await stop(id);
+        }
+        const original = await fingerprint(root);
+        const volatileRequest = await admin.request({
+          method: 'POST',
+          url: `${path}/workspaces`,
+          payload: {
+            agentId,
+            versionId: master.versionId,
+            mode: 'remote_volatile',
+            requestId: randomUUID(),
+          },
+        });
+        expect(volatileRequest.statusCode, volatileRequest.body).toBe(202);
+        const volatile = remoteSessionSchema.parse(volatileRequest.json());
+        const remote = async () =>
+          remoteSessionSchema.parse((await admin.get(`/admin/workspaces/${volatile.id}`)).json());
+        await confirm('volatile', true);
+        const remoteId = await waitFor(
+          async () => (await remote()).sessionId,
+          'the volatile session',
+        );
+        expect(await start(remoteId)).toMatchObject({ mode: 'remote_volatile', emulatorPackageId });
+        await stop(remoteId);
+        await waitFor(
+          async () => (await remote()).state === 'discarded',
+          'the volatile workspace cleanup',
+          90_000,
+        );
+        const dryRun = async () => {
+          const response = await admin.request({
+            method: 'POST',
+            url: `${path}/dry-runs`,
+            payload: {
+              agentId,
+              versionId: master.versionId,
+              targetPackageId,
+              requestId: randomUUID(),
+            },
+          });
+          expect(response.statusCode, response.body).toBe(202);
+          const ws = remoteSessionSchema.parse(response.json());
+          return async () =>
+            remoteSessionSchema.parse((await admin.get(`/admin/workspaces/${ws.id}`)).json());
+        };
+        const cancelled = await dryRun();
+        await confirm('dry_run', false);
+        await waitFor(
+          async () => (await cancelled()).state === 'discarded',
+          'the cancelled Dry Run to discard its copy',
+          60_000,
+        );
+        const tested = await dryRun();
+        await confirm('dry_run', true);
+        const id = await waitFor(async () => (await tested()).sessionId, 'the Dry Run session');
+        expect(await start(id)).toMatchObject({
+          dryRun: true,
+          packagePlacement: 'temporary',
+          emulatorPackageId: targetPackageId,
+        });
+        const work = (await tested()).localDirectory!;
+        await waitFor(
+          async () =>
+            (await readFile(join(work, 'boot.img'))).subarray(512, 520).toString('ascii') ===
+            'C1EBOOT!',
+          'a synthetic guest boot receipt in the tested copy',
+          45_000,
+        );
+        await stop(id);
+        const finishedTest = await waitFor(async () => {
+          const current = await tested();
+          return current.state === 'held' ? current : null;
+        }, 'the stopped test workspace');
+        const disk = join(work, 'tested.img');
+        await writeFile(disk, Buffer.alloc(512, 35));
+        await writeFile(
+          join(work, '86box.cfg'),
+          `${config}\n[Hard disks]\nhdd_01_parameters = 63, 16, 200, 0, ide\nhdd_01_fn = ${disk}\n`,
+        );
+        const result = await admin.request({
+          method: 'POST',
+          url: `/admin/workspaces/${finishedTest.id}/clone-tested`,
+          payload: { vmName: 'C2 normalized clone', requestId: randomUUID() },
+        });
+        expect(result.statusCode, result.body).toBe(202);
+        // The confirmation names the newly reserved clone, not the tested VM.
+        const pending = await waitFor(
+          async () =>
+            (await admin.get(mediaPath))
+              .json<{ challengeId: string; operation: string; vmName: string }[]>()
+              .find((item) => item.vmName === 'C2 normalized clone' && item.operation === 'clone'),
+          'the tested clone media confirmation',
+        );
+        expect(
+          (
+            await admin.request({
+              method: 'POST',
+              url: `${mediaPath}/${pending.challengeId}`,
+              payload: { proceed: true },
+            })
+          ).statusCode,
+        ).toBe(204);
+        const completed = await waitFor(
+          async () =>
+            (await tested()).snapshot?.state === 'succeeded' ? (await tested()).snapshot : null,
+          'the tested clone to publish',
+          90_000,
+        );
+        expect(sftp.exec(`unzip -p '/srv/sftp/repo/${completed.archiveKey}' 86box.cfg`)).toMatch(
+          /hdd_01_fn = tested\.img/,
+        );
+        await waitFor(
+          async () => {
+            const current = await tested();
+            if (current.state === 'lost' || current.state === 'publish_failed') {
+              throw new Error(JSON.stringify(current.error));
+            }
+            return current.state === 'discarded';
+          },
+          'the cloned test workspace cleanup',
+          90_000,
+        );
+        const application = await dryRun();
+        await confirm('dry_run', true);
+        const applySession = await waitFor(
+          async () => (await application()).sessionId,
+          'the Apply test session',
+        );
+        await start(applySession);
+        await stop(applySession);
+        const toApply = await waitFor(async () => {
+          const current = await application();
+          return current.state === 'held' ? current : null;
+        }, 'the Apply test workspace to be held');
+        const applyConfig = join(toApply.localDirectory!, '86box.cfg');
+        const invalid = `${config}\n[Hard disks]\nhdd_01_parameters = 63, 16, 200, 0, ide\nhdd_01_fn = ${outside}\n`;
+        await writeFile(applyConfig, invalid);
+        const archives = sftp.files().sort();
+        const apply = await admin.request({
+          method: 'POST',
+          url: `/admin/workspaces/${toApply.id}/migrate-emulator-version`,
+          payload: { action: 'apply', requestId: randomUUID() },
+        });
+        expect(apply.statusCode, apply.body).toBe(202);
+        const failed = await waitFor(
+          async () => {
+            const current = await application();
+            return current.state === 'publish_failed' ? current : null;
+          },
+          'the Apply operation to reject the external hard disk',
+          60_000,
+        );
+        expect(failed.snapshot?.error).toMatchObject({ code: 'source_media_invalid' });
+        expect(await readFile(applyConfig, 'utf8')).toBe(invalid);
+        expect(await mastersOf(name)).toMatchObject([{ id: master.versionId }]);
+        const [binding] = await context.pool.execute<RowDataPacket[]>(
+          "SELECT emulator_package_id FROM virtual_machines WHERE emulator_type = '86box' AND vm_name = ?",
+          [name],
+        );
+        expect(binding).toEqual([{ emulator_package_id: emulatorPackageId }]);
+        expect(sftp.files().sort()).toEqual(archives);
+        expect(await fingerprint(root)).toEqual(original);
+        expect(await readFile(outside)).toEqual(outsideBytes);
+      } finally {
+        try {
+          for (const id of active) {
+            if ((await readSession(id)).state === 'running') await stop(id);
+          }
+        } finally {
+          await killAgent();
+          await writeConfig(false);
+          await startDaemon();
+        }
+      }
+    },
+    480_000,
+  );
+
+  it(
     'retries an upload that was interrupted once, and ends with one verified master',
     async () => {
       const root = await makeQemuVm('Interrupted Once', 96);

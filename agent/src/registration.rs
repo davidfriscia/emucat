@@ -26,8 +26,8 @@ use crate::emulators::{EmulatorType, VmIdentity};
 use crate::execution::{ActivityProbe, ExecutionConfig, ExecutionManager, ExecutionSettings};
 use crate::media_sync::{DetachReport, MediaPreservation, detach_without_synchronization};
 use crate::packaging::{
-    BuildRequest, DirectoryIdentity, MANIFEST_VERSION, Manifest, SourceError, build_archive,
-    directory_identity, remove_staging_files, resolve_vm_root,
+    BuildRequest, DirectoryIdentity, MANIFEST_VERSION, Manifest, SourceError,
+    build_persistent_archive, directory_identity, remove_staging_files, resolve_vm_root,
 };
 use crate::protocol::{
     AckOutcome, LocalCopyStatus, Message, RegistrationAck, RegistrationCancel, RegistrationCleanup,
@@ -153,6 +153,7 @@ struct Inner {
     activity: OnceLock<ActivityProbe>,
     /// VMs whose working copy is being removed. Nothing may launch, archive or restore them meanwhile.
     discarding: Mutex<std::collections::HashSet<VmIdentity>>,
+    media_consent: Arc<crate::media_consent::MediaConsent>,
 }
 
 pub struct AgentOperations {
@@ -177,6 +178,7 @@ impl AgentOperations {
     /// as failed, and no source directory is touched by this.
     pub fn load(config: OperationsConfig) -> Result<Arc<Self>, String> {
         let (outbound, receiver) = mpsc::channel(OUTBOUND_CAPACITY);
+        let media_consent = Arc::new(crate::media_consent::MediaConsent::default());
         let directory = journal_directory(&config.state_dir);
         fs::create_dir_all(&directory)
             .map_err(|error| format!("Cannot create {}: {error}", directory.display()))?;
@@ -232,6 +234,7 @@ impl AgentOperations {
             stopping.clone(),
         )?;
         execution.set_package_repositories(Arc::clone(&config.repositories));
+        execution.set_media_consent(Arc::clone(&media_consent));
         let captures = crate::capture::CaptureManager::load(
             config.state_dir.clone(),
             execution.clone(),
@@ -263,6 +266,7 @@ impl AgentOperations {
             Arc::clone(&running),
             stopping.clone(),
         )?;
+        clones.set_media_consent(Arc::clone(&media_consent));
         let management = crate::virtualbox_management::VirtualBoxManagement::load(
             crate::virtualbox_management::VirtualBoxManagementConfig {
                 settings: config.virtualbox.clone(),
@@ -323,6 +327,7 @@ impl AgentOperations {
             stopping,
             activity: OnceLock::new(),
             discarding: Mutex::default(),
+            media_consent,
         });
 
         // Each side asks the other, so neither can start on a VM the other is using. Weak references, so
@@ -373,6 +378,10 @@ impl AgentOperations {
         &self.execution
     }
 
+    pub(crate) fn set_media_consent_support(&self, available: bool) {
+        self.inner.media_consent.connected(available);
+    }
+
     /// Where VirtualBox screenshots are uploaded. Without one, none are taken.
     pub fn set_capture_uploader(
         &self,
@@ -406,6 +415,7 @@ impl AgentOperations {
             clones: true,
             dry_run_clone: cfg!(all(windows, target_arch = "x86_64")).then_some(true),
             dry_run_migration: cfg!(all(windows, target_arch = "x86_64")).then_some(true),
+            box86_persistent_media: true,
         })];
         messages.push(self.restores.sync_message());
         // Leftovers of a removed copy are deleted again on each connection, off the connection's task.
@@ -467,6 +477,7 @@ impl AgentOperations {
     /// Acts on a message for this module. Anything else is ignored.
     pub fn handle(&self, message: Message) {
         match message {
+            Message::ServerMediaDecision(decision) => self.inner.media_consent.decide(decision),
             Message::ServerQemuCapture(request) => self.captures.start(request),
             // VirtualBox captures share the QEMU answers, routed by operation.
             Message::ServerQemuCaptureAck(ack)
@@ -1186,7 +1197,7 @@ impl Inner {
             }) {
                 return Err(failure("vm_running", reason));
             }
-            crate::launcher::normalize_tested_resources(&root, operation_id)
+            crate::launcher::validate_independent_workspace(&root)
                 .map_err(|error| failure("source_changed", error.message))?;
             root
         } else {
@@ -1226,6 +1237,13 @@ impl Inner {
         })?;
 
         let archiving_progress = self.progress_reporter(operation_id, RegistrationStage::Archiving);
+        let normalize_clone = journal
+            .tested_source
+            .as_ref()
+            .is_some_and(|source| source.apply_migration != Some(true));
+        let media_consent = Arc::clone(&self.media_consent);
+        let outbound = self.outbound.clone();
+        let runtime = tokio::runtime::Handle::current();
         let built = {
             let (staging_dir, emulator, vm_name, root, cancel) = (
                 self.config.staging_dir.clone(),
@@ -1235,7 +1253,7 @@ impl Inner {
                 cancel.clone(),
             );
             blocking(move || {
-                build_archive(
+                build_persistent_archive(
                     &BuildRequest {
                         emulator,
                         vm_name: &vm_name,
@@ -1247,6 +1265,16 @@ impl Inner {
                         archiving_progress(progress.done_bytes, progress.total_bytes);
                     },
                     &cancel,
+                    normalize_clone,
+                    &mut |warnings| {
+                        runtime.block_on(media_consent.confirm(
+                            &outbound,
+                            operation_id,
+                            crate::protocol::MediaChallengeKind::Archive,
+                            warnings,
+                            &cancel,
+                        ))
+                    },
                 )
             })
             .await??

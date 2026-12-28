@@ -158,7 +158,12 @@ describe('cloning a managed 86Box VM to a different package', () => {
   const targetPackageId = 'b'.repeat(64);
   const failedPackage = 'c'.repeat(64);
 
-  async function setup(config = '[Hard disks]\nhdd_01_fn = disks\\test.img\n') {
+  const activeHdd = '[Hard disks]\nhdd_01_parameters = 63, 16, 512, 0, ide\n';
+  async function setup(
+    config = `${activeHdd}hdd_01_fn = disks\\..\\disks/TEST.img\n`,
+    snapshotConfig = config,
+    snapshotDisk = Buffer.from('snapshot disk bytes'),
+  ) {
     const w = await serverWorld({ overrides: { emulatorLibraryEnabled: true } });
     await insertVm(w.context.pool, source);
     for (const [packageId, variant, verification] of [
@@ -189,7 +194,8 @@ describe('cloning a managed 86Box VM to a different package', () => {
     const snapshot = await w.insertVersion(
       vmZip('86box', source.vmName, {
         ...files,
-        'disks/test.img': Buffer.from('snapshot disk bytes'),
+        '86box.cfg': Buffer.from(snapshotConfig),
+        'disks/test.img': snapshotDisk,
       }).zip,
       { vm: source, kind: 'snapshot', parentVersionId: master.id, snapshotName: 'TestPC_20261225' },
     );
@@ -279,7 +285,7 @@ describe('cloning a managed 86Box VM to a different package', () => {
   });
 
   it('rejects unavailable or identical packages and unsafe external disk references', async () => {
-    const { w, master, request } = await setup('[Hard disks]\nhdd_01_fn = C:outside.img\n');
+    const { w, master, request } = await setup(`${activeHdd}hdd_01_fn = C:outside.img\n`);
     expect(
       await errorCode(
         await request(master.id, 'Same package', { targetPackageId: originalPackage }),
@@ -295,8 +301,29 @@ describe('cloning a managed 86Box VM to a different package', () => {
     const operation = registrationOperationSchema.parse(result.json());
     expect(await finished(w, operation.id)).toMatchObject({
       state: 'failed',
-      error: { code: 'source_archive_invalid', message: expect.stringContaining('relative paths') },
+      error: {
+        code: 'source_media_invalid',
+        message: expect.stringContaining('hard disk containment could not be established'),
+      },
     });
+    const path = '/admin/86box-media-confirmations';
+    const blocked = await waitFor(
+      async () =>
+        (await w.admin.get(path))
+          .json<{ challengeId: string; operationId: string; blocking?: true }[]>()
+          .find((item) => item.operationId === operation.id),
+      'the blocking clone diagnostics',
+    );
+    expect(blocked.blocking).toBe(true);
+    expect(
+      (
+        await w.admin.request({
+          method: 'POST',
+          url: `${path}/${blocked.challengeId}`,
+          payload: { proceed: true },
+        })
+      ).statusCode,
+    ).toBe(409);
     expect(
       await rows(w, "SELECT 1 FROM virtual_machines WHERE vm_name = 'External attachment'"),
     ).toEqual([]);
@@ -328,6 +355,92 @@ describe('cloning a managed 86Box VM to a different package', () => {
     }
     expect(await finished(w, operation.id)).toMatchObject({ state: 'succeeded' });
     expect(await errorCode(await deleteTarget())).toBe('emulator_package_conflict');
+  });
+
+  it('uses the selected snapshot for ordinary clones and never publishes an external HDD', async () => {
+    const config = `${activeHdd}hdd_01_fn = disks/test.img\n`;
+    const { w, master, snapshot, request } = await setup(
+      config,
+      `${activeHdd}hdd_01_fn = ../shared.img\n`,
+    );
+    const original = await readFile(join(w.sftp.root, snapshot.key));
+    const result = await request(snapshot.id, 'Invalid snapshot clone', {});
+    expect(result.statusCode, result.body).toBe(202);
+    const refused = registrationOperationSchema.parse(result.json());
+    expect(await finished(w, refused.id)).toMatchObject({
+      state: 'failed',
+      error: { code: 'source_media_invalid', message: expect.stringContaining('../shared.img') },
+    });
+    await expect(readFile(join(w.sftp.root, refused.archiveKey))).rejects.toMatchObject({
+      code: 'ENOENT',
+    });
+    expect(await readFile(join(w.sftp.root, snapshot.key))).toEqual(original);
+    const allowed = await request(master.id, 'Independent master clone', {});
+    expect(allowed.statusCode, allowed.body).toBe(202);
+    expect(await finished(w, allowed.json().id)).toMatchObject({ state: 'succeeded' });
+  });
+
+  it('rejects a differencing VHD after reading the exact archived disk bytes', async () => {
+    const config = `${activeHdd}hdd_01_fn = disks/test.img\n`;
+    const image = Buffer.alloc(1049);
+    image.write('conectix', image.length - 512);
+    image.writeUInt32BE(4, image.length - 512 + 60);
+    const { w, snapshot, request } = await setup(config, config, image);
+    const result = await request(snapshot.id, 'Disallowed VHD clone', {});
+    expect(result.statusCode, result.body).toBe(202);
+    const operation = registrationOperationSchema.parse(result.json());
+    expect(await finished(w, operation.id)).toMatchObject({
+      state: 'failed',
+      error: { code: 'source_media_invalid', message: expect.stringContaining('differencing VHD') },
+    });
+    await expect(readFile(join(w.sftp.root, operation.archiveKey))).rejects.toMatchObject({
+      code: 'ENOENT',
+    });
+  });
+
+  it('lets the administrator cancel or confirm the selected archive’s removable-media dependencies', async () => {
+    const config =
+      `${activeHdd}hdd_01_fn = disks/test.img\n[Floppy and CD-ROM drives]\n` +
+      'fdd_01_fn = ../Shared floppy.img\ncdrom_01_parameters = 1, scsi\n' +
+      'cdrom_01_image_path = C:/Shared Library/Disc.iso\nfdd_01_image_history_01 = C:/Missing History.img\n';
+    const { w, snapshot, request } = await setup(config);
+    for (const proceed of [false, true]) {
+      const result = await request(
+        snapshot.id,
+        proceed ? 'Confirmed clone' : 'Cancelled clone',
+        {},
+      );
+      expect(result.statusCode, result.body).toBe(202);
+      const operation = registrationOperationSchema.parse(result.json());
+      const path = '/admin/86box-media-confirmations';
+      const challenge = await waitFor(async () => {
+        const response = await w.admin.get(path);
+        expect(response.statusCode).toBe(200);
+        return response
+          .json<{ challengeId: string; operationId: string; warnings: string[] }[]>()
+          .find((item) => item.operationId === operation.id);
+      }, 'the clone media confirmation');
+      expect(challenge.warnings).toHaveLength(2);
+      expect(challenge.warnings.join(' ')).toContain('Shared floppy.img');
+      expect(challenge.warnings.join(' ')).toContain('Shared Library/Disc.iso');
+      await expect(readFile(join(w.sftp.root, operation.archiveKey))).rejects.toMatchObject({
+        code: 'ENOENT',
+      });
+      const decide = () =>
+        w.admin.request({
+          method: 'POST',
+          url: `${path}/${challenge.challengeId}`,
+          payload: { proceed },
+        });
+      expect((await decide()).statusCode).toBe(204);
+      expect((await finished(w, operation.id)).state).toBe(proceed ? 'succeeded' : 'cancelled');
+      expect((await decide()).statusCode).toBe(409);
+      if (!proceed) {
+        await expect(readFile(join(w.sftp.root, operation.archiveKey))).rejects.toMatchObject({
+          code: 'ENOENT',
+        });
+      }
+    }
   });
 });
 

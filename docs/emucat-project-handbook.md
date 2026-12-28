@@ -33,6 +33,10 @@ cache usage on demand. The cache and the managed emulator package library remain
 waiting for offline cache holders or requiring Agent retirement, and removes only empty,
 verified VM archive directories. Browser and VirtualBox deletion retain their existing rules.
 
+The [C2.1 media consistency policy](native-emulation/c2/c2.1-media-consistency.md) separates
+86Box launch compatibility from HDD admission for new archives and clones. It uses bounded,
+operation-scoped confirmation for external media and does not backfill legacy archives.
+
 The native implementation assessment below remains distinct from the [approved B0.5 browser architecture](browser-emulation/README.md).
 The browser closeout was checked against `develop` at `4a3e81ca26007e26cf95299eee73949fc8ba8c2f`;
 it did not re-assess all implemented subsystems or authorize B1.

@@ -4,6 +4,7 @@ import websocket from '@fastify/websocket';
 import { AGENT_MAX_MESSAGE_BYTES, API_PREFIX } from '@emucat/contracts';
 import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
 import { AgentHub, NO_PRESENCE } from './agents/hub.js';
+import { MediaConfirmations } from './box86/media-confirmations.js';
 import type { AgentAuthenticator } from './auth/agent-auth.js';
 import { registerErrorHandling } from './errors.js';
 import { LocalCopyRemovalCoordinator } from './cleanup/local-removals.js';
@@ -76,6 +77,8 @@ export async function buildApp(dependencies: AppDependencies): Promise<FastifyIn
       dependencies.extraRoutes?.(api);
       if (dependencies.browser) {
         const { browser } = dependencies;
+        const mediaConfirmations = new MediaConfirmations(browser.pool);
+        hub.setMediaConfirmations(mediaConfirmations);
         const registrations = new RegistrationCoordinator(
           browser.pool,
           {
@@ -86,6 +89,7 @@ export async function buildApp(dependencies: AppDependencies): Promise<FastifyIn
             isVirtualBoxCapable: (agentId) => hub.isVirtualBoxCapable(agentId),
             isCloneCapable: (agentId) => hub.isCloneCapable(agentId),
             isDryRunMigrationCapable: (agentId) => hub.isDryRunMigrationCapable(agentId),
+            validatesBox86PersistentMedia: (agentId) => hub.validatesBox86PersistentMedia(agentId),
             activeConnectionId: (agentId) => hub.activeConnectionId(agentId),
             latestDiscovery: (agentId) => hub.discovery.get(agentId),
             send: (agentId, message) => hub.sendToAgent(agentId, message),
@@ -93,6 +97,7 @@ export async function buildApp(dependencies: AppDependencies): Promise<FastifyIn
           app.log,
           browser.registrationPolicy,
         );
+        registrations.mediaConfirmations = mediaConfirmations;
         hub.setOperations(registrations);
         const virtualbox = new VirtualBoxCoordinator(
           browser.pool,
@@ -318,6 +323,7 @@ export async function buildApp(dependencies: AppDependencies): Promise<FastifyIn
           staging,
           app.log,
         );
+        serverClones.setMediaConfirmations(mediaConfirmations);
         const archivePolicy = browser.archives ?? DEFAULT_ARCHIVE_POLICY;
         const inspection = new ArchiveInspection(browser.pool, access, app.log, archivePolicy);
         const explorer = new ArchiveExplorer(inspection, app.log, archivePolicy);
@@ -341,11 +347,12 @@ export async function buildApp(dependencies: AppDependencies): Promise<FastifyIn
           });
         });
         app.addHook('onClose', async () => {
+          mediaConfirmations.close();
           await serverClones.close();
           await transfers.close();
         });
-        await api.register(async (scope) =>
-          registerBrowserRoutes(
+        await api.register(async (scope) => {
+          await registerBrowserRoutes(
             scope,
             browser,
             hub,
@@ -364,10 +371,11 @@ export async function buildApp(dependencies: AppDependencies): Promise<FastifyIn
               explorer,
               disks,
               clones: serverClones,
+              mediaConfirmations,
               chunkBytes: transferPolicy.chunkBytes,
             },
-          ),
-        );
+          );
+        });
       }
     },
     { prefix: API_PREFIX },

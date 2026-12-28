@@ -60,8 +60,9 @@ async function connectAgent(app: FastifyInstance, credential: string): Promise<T
 async function sync(
   agent: TestAgent,
   operations: { operationId: string; phase: string }[],
+  box86PersistentMedia = true,
 ): Promise<void> {
-  agent.send(envelope('agent.registration_sync', { operations }));
+  agent.send(envelope('agent.registration_sync', { operations, box86PersistentMedia }));
   await barrier(agent);
 }
 
@@ -601,6 +602,67 @@ describe('what cannot be registered', () => {
     expect(response.statusCode).toBe(409);
     expect(response.json<{ error: { code: string } }>().error.code).toBe('agent_cannot_register');
     older.close();
+  });
+
+  it('refuses new 86Box registrations from an older Agent without dispatching', async () => {
+    const w = await world();
+    await sync(w.agent, [], false);
+    const vm = { emulatorType: '86box' as const, vmName: 'Legacy PC', markers: ['86box.cfg'] };
+    const discovery = await discover(w.admin, w.agent, w.paired.agentId, [vm]);
+    const result = await registerRequest(w, discovery, {
+      emulatorType: vm.emulatorType,
+      vmName: vm.vmName,
+    });
+    expect(result.statusCode).toBe(409);
+    expect(result.json<{ error: { code: string } }>().error.code).toBe(
+      'agent_cannot_validate_86box_media',
+    );
+    expect(
+      w.agent.received.filter((message) => message.type === 'server.registration_request'),
+    ).toEqual([]);
+  });
+
+  it('only surfaces and sends a decision for an active 86Box registration on its assigned Agent', async () => {
+    const w = await world();
+    const vm = { emulatorType: '86box' as const, vmName: 'Media PC', markers: ['86box.cfg'] };
+    const discovery = await discover(w.admin, w.agent, w.paired.agentId, [vm]);
+    const result = await registerRequest(w, discovery, {
+      emulatorType: vm.emulatorType,
+      vmName: vm.vmName,
+    });
+    expect(result.statusCode, result.body).toBe(202);
+    const operationId = registrationOperationSchema.parse(result.json()).id;
+    await w.agent.next('server.registration_request');
+    const path = '/admin/86box-media-confirmations';
+    const offered = {
+      challengeId: randomUUID(),
+      operationId,
+      warnings: ['Floppy fdd_01: external media'],
+      kind: 'archive' as const,
+    };
+    const unavailable = { ...offered, challengeId: randomUUID(), operationId: randomUUID() };
+    w.agent.send(envelope('agent.86box_media_challenge', unavailable));
+    expect((await w.agent.next('server.86box_media_decision')).payload).toMatchObject({
+      challengeId: unavailable.challengeId,
+      proceed: false,
+    });
+    w.agent.send(envelope('agent.86box_media_challenge', offered));
+    await barrier(w.agent);
+    expect((await w.admin.get(path)).json()).toMatchObject([
+      { challengeId: offered.challengeId, operationId, operation: 'register' },
+    ]);
+    const respond = () =>
+      w.admin.request({
+        method: 'POST',
+        url: `${path}/${offered.challengeId}`,
+        payload: { proceed: true },
+      });
+    expect((await respond()).statusCode).toBe(204);
+    expect((await w.agent.next('server.86box_media_decision')).payload).toMatchObject({
+      challengeId: offered.challengeId,
+      proceed: true,
+    });
+    expect((await respond()).statusCode).toBe(409);
   });
 
   it('refuses a discovery that is not the latest, or that does not list the VM', async () => {

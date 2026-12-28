@@ -36,6 +36,11 @@ import {
   vmVerifyResultPayloadSchema,
 } from './execution.js';
 import { mediaSyncStatusPayloadSchema } from './media.js';
+import {
+  mediaChallengeIdSchema,
+  mediaChallengeSchema,
+  mediaDecisionSchema,
+} from './native-media.js';
 import { workspaceDiscardPayloadSchema, workspaceDiscardResultPayloadSchema } from './versions.js';
 import { architectureSchema, platformSchema } from './platform.js';
 import {
@@ -129,6 +134,7 @@ export type AgentHelloPayload = z.infer<typeof agentHelloPayloadSchema>;
 export const serverWelcomePayloadSchema = z.object({
   agentId: z.uuid(),
   heartbeatIntervalSeconds: z.number().int().positive(),
+  box86MediaConsent: z.boolean().optional(),
 });
 export type ServerWelcomePayload = z.infer<typeof serverWelcomePayloadSchema>;
 
@@ -145,6 +151,14 @@ const emptyPayloadSchema = z.object({}).strict();
  * a registration result only counts for an operation the server itself created for this agent.
  */
 export const agentMessageSchema = z.discriminatedUnion('type', [
+  envelopeSchema.extend({
+    type: z.literal('agent.86box_media_challenge'),
+    payload: mediaChallengeSchema,
+  }),
+  envelopeSchema.extend({
+    type: z.literal('agent.86box_media_challenge_closed'),
+    payload: mediaChallengeIdSchema,
+  }),
   envelopeSchema.extend({
     type: z.literal('agent.managed_package_checked'),
     payload: localPackageReportSchema,
@@ -281,6 +295,10 @@ export const serverMessageSchema = z.discriminatedUnion('type', [
     payload: z.strictObject({ operationId: z.uuid() }),
   }),
   envelopeSchema.extend({ type: z.literal('server.welcome'), payload: serverWelcomePayloadSchema }),
+  envelopeSchema.extend({
+    type: z.literal('server.86box_media_decision'),
+    payload: mediaDecisionSchema,
+  }),
   envelopeSchema.extend({ type: z.literal('server.heartbeat_ack'), payload: emptyPayloadSchema }),
   envelopeSchema.extend({ type: z.literal('server.qemu_capture'), payload: captureCommandSchema }),
   envelopeSchema.extend({ type: z.literal('server.qemu_capture_ack'), payload: captureAckSchema }),

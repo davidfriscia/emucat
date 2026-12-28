@@ -4,6 +4,7 @@ import { useAuth } from '../auth';
 import { ADMIN_PATH, CATALOG_PATH, globalAreaOf } from '../navigation';
 import { BrandLogo } from './Brand';
 import { HeaderActions } from './HeaderActions';
+import { Box86MediaConfirmations } from './Box86MediaConfirmations';
 
 /**
  * A global area is active anywhere inside it, which a link's own path matching cannot tell: a VM's management is
@@ -16,9 +17,11 @@ export function Layout() {
   const closeMenu = () => setMenuOpen(false);
   const { state, signOut } = useAuth();
   const navigate = useNavigate();
-  const area = globalAreaOf(useLocation().pathname);
+  const { pathname } = useLocation();
+  const area = globalAreaOf(pathname);
   const session = state.status === 'authenticated' ? state.session : null;
   const isAdmin = session?.user.role === 'admin';
+  const nativeMediaPage = /^\/admin\/(?:agents|registrations|vms\/86box)(?:\/|$)/.test(pathname);
 
   const handleSignOut = async () => {
     closeMenu();
@@ -79,6 +82,7 @@ export function Layout() {
       <main className="container flex-grow-1 py-4">
         <Outlet />
       </main>
+      {isAdmin && nativeMediaPage ? <Box86MediaConfirmations /> : null}
     </div>
   );
 }

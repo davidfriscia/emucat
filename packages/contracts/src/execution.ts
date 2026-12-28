@@ -242,6 +242,10 @@ export const EXECUTION_ERROR_CODES = [
   'executable_invalid',
   'vm_not_available',
   'vm_unsafe',
+  'media_confirmation_cancelled',
+  'media_confirmation_unavailable',
+  'media_confirmation_expired',
+  'media_source_changed',
   'vm_configuration_missing',
   'launch_configuration_required',
   'launch_failed',
@@ -281,7 +285,11 @@ const EXECUTION_RECOVERY: Partial<Record<string, string>> = {
   executable_invalid:
     'Point the agent’s executable setting at the real 86Box.exe or qemu-system-*.exe, and restart the agent.',
   vm_not_available: 'The VM is not in the agent’s base path. Restore it first.',
-  vm_unsafe: 'The VM directory is a link or reparse point, which the agent never launches.',
+  vm_unsafe:
+    'Check the VM directory, configuration and working-copy layout for links, reparse points or competing runtime files.',
+  media_confirmation_unavailable: 'Check that the Agent and server are connected and up to date.',
+  media_confirmation_expired: 'Start again to review the current media.',
+  media_source_changed: 'Start again to review the current media.',
   vm_configuration_missing:
     'The VM has no configuration file the emulator can start from. Check the VM directory.',
   launch_configuration_required:

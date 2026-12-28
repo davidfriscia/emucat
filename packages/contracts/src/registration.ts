@@ -78,6 +78,10 @@ export const REGISTRATION_ERROR_CODES = [
   'source_invalid',
   'source_unsafe',
   'source_changed',
+  'source_media_invalid',
+  'media_confirmation_unavailable',
+  'media_confirmation_expired',
+  'agent_cannot_validate_86box_media',
   'source_in_use',
   'source_unreadable',
   'insufficient_staging_space',
@@ -147,6 +151,12 @@ const RECOVERY: Partial<Record<string, string>> = {
   source_unsafe:
     'Links and junctions inside a VM are never followed. Replace them with real files and try again.',
   source_changed: 'Stop the VM, or whatever was changing its files, and try again.',
+  source_media_invalid:
+    'Correct the hard disk configuration before retrying. Active disks must be included in the archive and referenced relative to the virtual machine directory.',
+  media_confirmation_unavailable: 'Check that the Agent and server are connected and up to date.',
+  media_confirmation_expired: 'Retry the operation to review the current media.',
+  agent_cannot_validate_86box_media:
+    'Update this Agent before registering or saving a persistent 86Box version.',
   source_in_use: 'Stop the VM, and try again.',
   source_unreadable: 'Check the permissions of the VM’s files, and try again.',
   insufficient_staging_space:
@@ -384,6 +394,7 @@ export const registrationSyncPayloadSchema = z.object({
    * not say, and are never sent one.
    */
   clones: z.boolean().optional(),
+  box86PersistentMedia: z.boolean().optional(),
   dryRunClone: z.boolean().optional(),
   dryRunMigration: z.boolean().optional(),
 });

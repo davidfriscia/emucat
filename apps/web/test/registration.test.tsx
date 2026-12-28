@@ -6,8 +6,9 @@ import {
   type RegistrationOperation,
   type RepositorySummary,
 } from '@emucat/contracts';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { RegistrationCard } from '../src/components/Registration';
 import { apiError, mockApi, renderAt, resetApiState, signedInAsAdmin } from './mock-api';
 
 afterEach(() => {
@@ -760,6 +761,35 @@ describe('the outcome', () => {
     expect(alert.textContent).toMatch(/The host key differs/);
     expect(alert.textContent).toMatch(/Find out why/);
     expect(dialog.getByText(/No master was created, and the local VM is unchanged/)).toBeTruthy();
+  });
+
+  it('lists every reported blocking hard disk on a failed transfer without offering an override', () => {
+    render(
+      <RegistrationCard
+        operation={operation({
+          emulatorType: '86box',
+          mode: 'transfer',
+          state: 'failed',
+          localCopy: 'preserved',
+          error: {
+            code: 'source_media_invalid',
+            message:
+              'Hard disk hdd_01 ("C:/VM/disk.img"): absolute hard disk reference\n' +
+              'Hard disk hdd_02 ("missing.img"): missing hard disk image',
+          },
+          finishedAt: WHEN,
+        })}
+        onChanged={vi.fn()}
+      />,
+    );
+    const alert = within(screen.getByRole('alert'));
+    expect(alert.getByText('Cannot register virtual machine')).toBeTruthy();
+    expect(alert.getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+      'Hard disk hdd_01 ("C:/VM/disk.img"): absolute hard disk reference',
+      'Hard disk hdd_02 ("missing.img"): missing hard disk image',
+    ]);
+    expect(screen.queryByRole('button', { name: 'Continue' })).toBeNull();
+    expect(screen.getByText(/the local VM is unchanged/)).toBeTruthy();
   });
 
   it('keeps a partial success in view until it is acknowledged', async () => {

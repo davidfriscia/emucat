@@ -78,6 +78,10 @@ const PERMANENT_PUBLICATION_ERRORS = new Set([
   'host_key_changed',
   'ssh_authentication_failed',
   'publication_unsupported',
+  'source_media_invalid',
+  'media_confirmation_unavailable',
+  'media_confirmation_expired',
+  'agent_cannot_validate_86box_media',
 ]);
 
 interface WorkspaceRow extends RowDataPacket {
@@ -972,6 +976,14 @@ export class WorkspaceCoordinator {
     if (row.abandoned_at && (outcome === 'ended' || outcome === 'never_started')) {
       return this.move(row, row.state, 'discarding');
     }
+    if (
+      outcome === 'never_started' &&
+      session?.error &&
+      (session.error.code.startsWith('media_confirmation_') ||
+        session.error.code === 'media_source_changed')
+    ) {
+      return this.move(row, row.state, 'discarding', session.error);
+    }
     if (row.purpose === 'dry_run') {
       return row.state === 'held'
         ? false
@@ -1121,6 +1133,10 @@ export class WorkspaceCoordinator {
     const retry =
       row.purpose !== 'dry_run' &&
       !PERMANENT_PUBLICATION_ERRORS.has(error.code) &&
+      !(
+        row.emulator_type === '86box' &&
+        (error.code === 'cancelled' || error.code === 'source_changed')
+      ) &&
       attempts < this.options.maxAutomaticAttempts;
     const delays = this.options.publishRetryDelaysMs;
     const delay = delays[Math.min(Math.max(attempts - 1, 0), delays.length - 1)] ?? 60_000;

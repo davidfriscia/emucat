@@ -51,8 +51,9 @@ export interface RemasterCommitter {
   committed(registrationOperationId: string): Promise<void>;
 }
 
-/** How a registration's start is dispatched once its row exists. */
+/** Admission and dispatch for the registration behind a local-copy remaster. */
 export interface RegistrationDispatcher {
+  requireBox86MediaValidation(emulatorType: VmIdentity['emulatorType'], agentId: string): void;
   dispatchOperation(agentId: string, operationId: string): Promise<void>;
 }
 
@@ -578,6 +579,7 @@ export class RemasterCoordinator implements RemasterCommitter {
   ): Promise<RemasterOperation> {
     const repeated = await this.byRequest(input.requestId);
     if (repeated) return this.sameRequest(repeated, vm, 'local_copy', null, input.agentId);
+    this.registrations.requireBox86MediaValidation(vm.emulatorType, input.agentId);
     await this.reconcile();
 
     const id = randomUUID();

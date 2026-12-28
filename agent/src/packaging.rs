@@ -114,6 +114,10 @@ pub enum SourceErrorKind {
     Invalid,
     /// A link, junction, reparse point or special file.
     Unsafe,
+    /// The VM's active hard disks would not be self-contained in the archive.
+    MediaInvalid,
+    MediaConfirmationUnavailable,
+    MediaConfirmationExpired,
     /// It changed while it was being read.
     Changed,
     /// A file is held open by another program, probably a running emulator.
@@ -134,6 +138,9 @@ impl SourceErrorKind {
             Self::Missing => "source_missing",
             Self::Invalid => "source_invalid",
             Self::Unsafe => "source_unsafe",
+            Self::MediaInvalid => "source_media_invalid",
+            Self::MediaConfirmationUnavailable => "media_confirmation_unavailable",
+            Self::MediaConfirmationExpired => "media_confirmation_expired",
             Self::Changed => "source_changed",
             Self::InUse => "source_in_use",
             Self::Unreadable => "source_unreadable",
@@ -657,7 +664,31 @@ pub fn build_archive(
     progress: &mut dyn FnMut(BuildProgress),
     cancel: &CancelFlag,
 ) -> Result<BuiltArchive, SourceError> {
-    let result = build_inner(request, progress, cancel);
+    build_with_media_policy(request, progress, cancel, None)
+}
+
+pub(crate) fn build_persistent_archive<'a>(
+    request: &BuildRequest<'_>,
+    progress: &mut dyn FnMut(BuildProgress),
+    cancel: &CancelFlag,
+    normalize_clone: bool,
+    confirm: &'a mut MediaConfirmation<'a>,
+) -> Result<BuiltArchive, SourceError> {
+    let policy = (request.emulator == EmulatorType::Box86).then_some((normalize_clone, confirm));
+    build_with_media_policy(request, progress, cancel, policy)
+}
+
+type MediaConfirmation<'a> =
+    dyn FnMut(&[String]) -> Result<(), crate::media_consent::ConsentError> + 'a;
+type MediaPolicy<'a> = Option<(bool, &'a mut MediaConfirmation<'a>)>;
+
+fn build_with_media_policy(
+    request: &BuildRequest<'_>,
+    progress: &mut dyn FnMut(BuildProgress),
+    cancel: &CancelFlag,
+    media_policy: MediaPolicy<'_>,
+) -> Result<BuiltArchive, SourceError> {
+    let result = build_inner(request, progress, cancel, media_policy);
     if result.is_err() {
         remove_staging_files(request.staging_dir, request.operation_id);
     }
@@ -681,6 +712,7 @@ fn build_inner(
     request: &BuildRequest<'_>,
     progress: &mut dyn FnMut(BuildProgress),
     cancel: &CancelFlag,
+    media_policy: MediaPolicy<'_>,
 ) -> Result<BuiltArchive, SourceError> {
     let check_cancel = || {
         if cancel.is_cancelled() {
@@ -690,7 +722,65 @@ fn build_inner(
         }
     };
     let before = scan_tree(request.root, request.emulator)?;
-    let total_bytes = before.total_bytes();
+    let media = if let Some((normalize_clone, confirm)) = media_policy {
+        use crate::box86_media::{
+            CONFIG_NAME, Inspection, media_warnings, publication, read_local_config,
+        };
+        let config =
+            read_local_config(request.root).map_err(|error| unreadable(CONFIG_NAME, &error))?;
+        let mut files: HashSet<_> = before
+            .archived
+            .iter()
+            .filter(|(_, entry)| matches!(entry, TreeEntry::File(_)))
+            .map(|(name, _)| name.to_lowercase())
+            .collect();
+        let validated =
+            publication(request.root, &config, &files, normalize_clone).map_err(media_failure)?;
+        files.extend(
+            before
+                .archived
+                .iter()
+                .filter(|(_, entry)| matches!(entry, TreeEntry::Directory))
+                .map(|(name, _)| name.to_lowercase()),
+        );
+        let warnings = || {
+            media_warnings(
+                request.root,
+                &validated.archived_config,
+                Inspection::Publication,
+                Some(&files),
+            )
+            .map_err(|error| unreadable(CONFIG_NAME, &error))
+        };
+        let reviewed = warnings()?;
+        if !reviewed.is_empty() {
+            confirm(&reviewed).map_err(|cause| {
+                use crate::media_consent::ConsentError;
+                let kind = match cause {
+                    ConsentError::Cancelled => SourceErrorKind::Cancelled,
+                    ConsentError::Unavailable => SourceErrorKind::MediaConfirmationUnavailable,
+                    ConsentError::TimedOut => SourceErrorKind::MediaConfirmationExpired,
+                };
+                SourceError::new(kind, cause.message())
+            })?;
+            if read_local_config(request.root).map_err(|error| unreadable(CONFIG_NAME, &error))?
+                != config
+                || warnings()? != reviewed
+            {
+                return Err(changed(CONFIG_NAME));
+            }
+        }
+        Some((config, validated))
+    } else {
+        None
+    };
+    let total_bytes = before.total_bytes()
+        - media
+            .as_ref()
+            .map_or(0, |(original, _)| original.len() as u64)
+        + media
+            .as_ref()
+            .map_or(0, |(_, validated)| validated.archived_config.len() as u64);
 
     fs::create_dir_all(request.staging_dir).map_err(|error| staging_failure(&error))?;
     // Configuration validation refuses this too. This check also sees through links, and it is what
@@ -762,13 +852,34 @@ fn build_inner(
                 if FileStamp::of(&opened) != *stamp {
                     return Err(changed(relative));
                 }
+                let mut config_bytes = None;
+                if let Some((original, validated)) = &media {
+                    use crate::box86_media::{CONFIG_NAME, check_disk, read_config};
+                    if relative == CONFIG_NAME {
+                        let effective =
+                            read_config(&mut file).map_err(|error| unreadable(relative, &error))?;
+                        if &effective != original || effective.len() as u64 != stamp.size_bytes {
+                            return Err(changed(relative));
+                        }
+                        config_bytes = Some(validated.archived_config.as_bytes());
+                    } else if let Some(diagnostic) = validated.disks.get(&relative.to_lowercase())
+                        && check_disk(&mut file).map_err(|error| unreadable(relative, &error))?
+                    {
+                        return Err(media_failure(diagnostic.clone()));
+                    }
+                }
                 zip.start_file(relative, &entry_options(relative, stamp))
                     .map_err(|error| staging_failure(&error))?;
                 let mut hasher = Sha256::new();
                 let mut read_bytes = 0u64;
+                let mut config_reader = config_bytes;
+                let reader: &mut dyn Read = match &mut config_reader {
+                    Some(bytes) => bytes,
+                    None => &mut file,
+                };
                 loop {
                     check_cancel()?;
-                    let count = file
+                    let count = reader
                         .read(&mut buffer)
                         .map_err(|error| unreadable(relative, &error))?;
                     if count == 0 {
@@ -799,7 +910,7 @@ fn build_inner(
                     restart_points += written.restart_points as u64;
                     seek_index_bytes += bytes as u64;
                 }
-                if read_bytes != stamp.size_bytes
+                if read_bytes != config_bytes.map_or(stamp.size_bytes, |bytes| bytes.len() as u64)
                     || FileStamp::of(&after_read) != *stamp
                     || FileStamp::of(&by_name) != *stamp
                     || is_link_like(&by_name)
@@ -879,6 +990,11 @@ fn changed(relative: &str) -> SourceError {
         SourceErrorKind::Changed,
         format!("{relative} changed while the VM was being archived. Stop the VM and try again"),
     )
+}
+
+fn media_failure(details: String) -> SourceError {
+    tracing::warn!(%details, "Persistent 86Box hard disk validation failed");
+    SourceError::new(SourceErrorKind::MediaInvalid, details)
 }
 
 fn first_difference(before: &TreeSnapshot, after: &TreeSnapshot) -> String {

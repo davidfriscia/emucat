@@ -1264,7 +1264,7 @@ impl Harness {
 
     fn operations(&self) -> Arc<AgentOperations> {
         let emulators: BTreeMap<EmulatorType, EmulatorConfig> = [(
-            EmulatorType::Qemu,
+            self.manifest.emulator_type,
             EmulatorConfig {
                 base_path: self.base.clone(),
                 executable: PathBuf::from("unused"),
@@ -1296,11 +1296,19 @@ impl Harness {
     fn request(&self) -> RestoreRequest {
         RestoreRequest {
             operation_id: Uuid::new_v4(),
-            emulator_type: EmulatorType::Qemu,
+            emulator_type: self.manifest.emulator_type,
             vm_name: self.vm_name.clone(),
             repository_id: REPOSITORY,
             version_id: self.version,
-            archive_key: archive_key(&self.vm_name, self.version),
+            archive_key: RepositoryKey::for_version(
+                &VmIdentity {
+                    emulator_type: self.manifest.emulator_type,
+                    vm_name: self.vm_name.clone(),
+                },
+                VersionId(self.version),
+            )
+            .as_str()
+            .to_owned(),
             archive_size_bytes: self.archive.len() as u64,
             archive_sha256: sha256(&self.archive),
             manifest_sha256: Some(self.manifest_sha256.clone()),
@@ -2494,6 +2502,71 @@ async fn nothing_restores_or_verifies_a_vm_that_may_be_running() {
 }
 
 // Remote Snapshot working copies: a restore into one, a snapshot of it, and its removal. Decision 0038.
+
+#[tokio::test]
+async fn restores_a_legacy_box86_disk_to_a_working_copy_without_sharing_the_source_disk() {
+    let mut harness = Harness::new();
+    let legacy = harness.destination();
+    fs::create_dir(&legacy).unwrap();
+    fs::write(legacy.join("disk.img"), b"synthetic HDD").unwrap();
+    let original = format!(
+        "[Hard disks]\nhdd_01_parameters = 63, 16, 200, 0, ide\nhdd_01_fn = {}\n",
+        legacy.join("disk.img").display(),
+    );
+    fs::write(legacy.join("86box.cfg"), &original).unwrap();
+    let built = build_archive(
+        &BuildRequest {
+            emulator: EmulatorType::Box86,
+            vm_name: &harness.vm_name,
+            root: &legacy,
+            staging_dir: &harness.staging,
+            operation_id: Uuid::new_v4(),
+        },
+        &mut |_| {},
+        &CancelFlag::new(),
+    )
+    .unwrap();
+    harness.archive = fs::read(&built.path).unwrap();
+    harness.manifest = built.manifest;
+    harness.manifest_sha256 = built.manifest_sha256;
+    let operations = harness.operations();
+    let workspace_id = Uuid::new_v4();
+    let request = RestoreRequest {
+        workspace_id: Some(workspace_id),
+        ..harness.request()
+    };
+    harness
+        .repository
+        .store
+        .lock()
+        .unwrap()
+        .objects
+        .insert(request.archive_key.clone(), harness.archive.clone());
+    start(&operations, &request);
+    outcome(&operations)
+        .await
+        .expect("a legacy archive still restores");
+    let copy = emucat_agent::workspaces::workspace_base(&harness.state, workspace_id)
+        .join(harness.vm_name.as_str());
+    let restored = fs::read_to_string(copy.join("86box.cfg")).unwrap();
+    assert!(restored.contains("hdd_01_fn = disk.img"), "{restored}");
+    fs::write(copy.join("disk.img"), b"modified working copy").unwrap();
+    assert_eq!(fs::read(legacy.join("disk.img")).unwrap(), b"synthetic HDD");
+    assert_eq!(
+        fs::read_to_string(legacy.join("86box.cfg")).unwrap(),
+        original
+    );
+    assert_eq!(
+        harness
+            .repository
+            .store
+            .lock()
+            .unwrap()
+            .objects
+            .get(&request.archive_key),
+        Some(&harness.archive)
+    );
+}
 
 #[tokio::test]
 async fn a_working_copy_is_restored_beside_the_persistent_copy_and_never_touches_it() {

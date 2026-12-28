@@ -49,6 +49,7 @@ import { recordHealthResult } from './repositories.js';
 /** What the coordinator needs from the hub, which owns the sockets. */
 export interface AgentLink {
   box86Mode?(agentId: string): 'managed' | 'external' | undefined;
+  validatesBox86PersistentMedia(agentId: string): boolean;
   isOnline(agentId: string): boolean;
   isRegistrationCapable(agentId: string): boolean;
   /** Whether this connection's agent said it can create snapshots. */
@@ -437,6 +438,8 @@ const FAILURE_TEXT: Record<string, string> = {
  * All the handlers are idempotent, because an agent repeats a report until it gets an answer.
  */
 export class RegistrationCoordinator {
+  mediaConfirmations?: import('../box86/media-confirmations.js').MediaConfirmations;
+
   private readonly healthTimers = new Map<string, NodeJS.Timeout>();
   /** `repositoryId/agentId` of the health checks in progress. Their results are stored when they come. */
   private readonly healthChecks = new Map<string, string>();
@@ -516,16 +519,34 @@ export class RegistrationCoordinator {
 
   /** Ends an operation the server performs itself with a failure. One already ended keeps its outcome. */
   async serverFailed(operationId: string, code: string, message: string): Promise<void> {
-    await this.pool.execute<ResultSetHeader>(
+    const [result] = await this.pool.execute<ResultSetHeader>(
       `UPDATE registration_operations
-       SET state = IF(cancel_requested_at IS NULL, 'failed', 'cancelled'),
+       SET state = IF(cancel_requested_at IS NULL AND ? <> 'cancelled', 'failed', 'cancelled'),
            error_code = IF(cancel_requested_at IS NULL, ?, 'cancelled'),
            error_message = IF(cancel_requested_at IS NULL, ?, 'Cancelled by an administrator.'),
            finished_at = UTC_TIMESTAMP(3), progress_done_bytes = NULL, progress_total_bytes = NULL
        WHERE id = ? AND agent_id IS NULL AND state NOT IN ('succeeded', 'failed', 'cancelled',
          'partial_success', 'committing')`,
-      [code, message, operationId],
+      [code, code, message, operationId],
     );
+    if (result.affectedRows > 0) await this.showMediaBlock(operationId, null, code, message);
+  }
+
+  private async showMediaBlock(
+    operationId: string,
+    agentId: string | null,
+    code: string,
+    message: string,
+  ): Promise<void> {
+    if (code !== 'source_media_invalid') return;
+    await this.mediaConfirmations
+      ?.showBlock(operationId, agentId, message)
+      .catch((error: unknown) =>
+        this.log.warn(
+          { err: error, operationId },
+          'Cannot show the blocking 86Box media diagnostics',
+        ),
+      );
   }
 
   /**
@@ -556,7 +577,14 @@ export class RegistrationCoordinator {
   async dispatchOperation(agentId: string, operationId: string): Promise<void> {
     const row = await this.rowFor(agentId, operationId);
     // An import is driven by the agent's command line over HTTP: there is nothing to send (decision 0049).
-    if (row?.state === 'queued' && row.mode !== 'import') this.dispatch(requestFor(row), agentId);
+    if (row?.state !== 'queued' || row.mode === 'import') return;
+    if (row.emulator_type === '86box' && !this.link.validatesBox86PersistentMedia(agentId)) {
+      if (this.link.isRegistrationCapable(agentId)) {
+        await this.markFailed(row.id, 'agent_cannot_validate_86box_media');
+      }
+      return;
+    }
+    this.dispatch(requestFor(row), agentId);
   }
 
   // What an administrator does.
@@ -565,6 +593,7 @@ export class RegistrationCoordinator {
     const { agentId, repositoryId, emulatorType, vmName, mode } = input;
     const machineUuid = input.virtualboxUuid ?? null;
     const packageId = input.emulatorPackageId ?? null;
+    this.requireBox86MediaValidation(emulatorType, agentId);
     if (
       emulatorType === '86box' &&
       (this.link.box86Mode?.(agentId) === 'managed') !== (packageId !== null)
@@ -689,22 +718,22 @@ export class RegistrationCoordinator {
     }
 
     // If this cannot be delivered, the operation stays queued and goes out when the agent reconnects.
-    this.dispatch(
-      requestFor({
-        id: operationId,
-        emulator_type: emulatorType,
-        vm_name: vmName,
-        virtualbox_uuid: machineUuid,
-        mode,
-        repository_id: repositoryId,
-        version_id: versionId,
-        archive_key: archiveKey,
-        parent_version_id: null,
-        workspace_id: null,
-      }),
-      agentId,
-    );
+    await this.dispatchOperation(agentId, operationId);
     return this.require(operationId);
+  }
+
+  requireBox86MediaValidation(emulatorType: string, agentId: string): void {
+    if (
+      emulatorType === '86box' &&
+      this.link.isRegistrationCapable(agentId) &&
+      !this.link.validatesBox86PersistentMedia(agentId)
+    ) {
+      throw new ApiError(
+        409,
+        'agent_cannot_validate_86box_media',
+        'Update this Agent before registering or saving a persistent 86Box version.',
+      );
+    }
   }
 
   /**
@@ -727,6 +756,7 @@ export class RegistrationCoordinator {
     const virtualbox = vm.emulatorType === 'virtualbox';
     if (virtualbox && workspaceId) throw refuseSnapshot('not_supported');
     if (!this.link.isOnline(agentId)) throw refuseSnapshot('agent_offline');
+    this.requireBox86MediaValidation(vm.emulatorType, agentId);
     const capable = virtualbox
       ? this.link.isVirtualBoxCapable(agentId)
       : this.link.isSnapshotCapable(agentId);
@@ -906,9 +936,8 @@ export class RegistrationCoordinator {
       connection.release();
     }
 
-    const row = await this.rowFor(agentId, operationId);
     // If this cannot be delivered, the operation stays queued and goes out when the agent reconnects.
-    if (row) this.dispatch(requestFor(row), agentId);
+    await this.dispatchOperation(agentId, operationId);
     return this.require(operationId);
   }
 
@@ -1420,12 +1449,16 @@ export class RegistrationCoordinator {
       row?.state === 'queued' &&
       (row.clone_workspace_id || (row.dry_run_migration_workspace_id && this.canMigrate(agentId)))
     ) {
-      this.dispatch(requestFor(row), agentId);
+      await this.dispatchOperation(agentId, operationId);
     }
   }
 
   canMigrate(agentId: string): boolean {
-    return this.link.isOnline(agentId) && this.link.isDryRunMigrationCapable?.(agentId) === true;
+    return (
+      this.link.isOnline(agentId) &&
+      this.link.validatesBox86PersistentMedia(agentId) &&
+      this.link.isDryRunMigrationCapable?.(agentId) === true
+    );
   }
 
   private dispatch(request: RequestMessage, agentId: string): boolean {
@@ -1487,7 +1520,7 @@ export class RegistrationCoordinator {
         // The agent was replaced by one that cannot export VirtualBox machines. Nothing was done.
         await this.markFailed(row.id, 'virtualbox_unavailable');
       } else if (row.state === 'queued') {
-        this.dispatch(requestFor(row), agentId);
+        await this.dispatchOperation(agentId, row.id);
       } else if (row.state === 'cleaning_local') {
         await this.markPartial(row.id, 'agent_lost_operation', 'unknown');
       } else {
@@ -1607,6 +1640,20 @@ export class RegistrationCoordinator {
         operationId,
         outcome: 'rejected',
         deletePublished: payload.versionId === row.version_id,
+      };
+    }
+    if (
+      row.agent_id !== null &&
+      row.emulator_type === '86box' &&
+      row.state !== 'committing' &&
+      !this.link.validatesBox86PersistentMedia(agentId)
+    ) {
+      await this.markFailed(operationId, 'agent_cannot_validate_86box_media');
+      return {
+        operationId,
+        outcome: 'rejected',
+        deletePublished:
+          payload.versionId === row.version_id && payload.archiveKey === row.archive_key,
       };
     }
     if (row.dry_run_migration_workspace_id && row.state === 'committing') {
@@ -2030,6 +2077,7 @@ export class RegistrationCoordinator {
       [cancelled ? 'cancelled' : 'failed', code, message, operationId, agentId],
     );
     await this.notifyWorkspace(operationId);
+    if (!cancelled) await this.showMediaBlock(operationId, agentId, code, message);
     this.ack(agentId, { operationId, outcome: 'closed' });
   }
 

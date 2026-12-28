@@ -92,5 +92,6 @@ file for a new decision. To change one, add a new record that supersedes it.
 | [0085](0085-native-86box-version-migration.md)                  | Allow exact-package migration only after an accounted-for native Dry Run       |
 | [0086](0086-publish-saved-vm-notes-explicitly.md)               | Explicit persistent visibility for native VM notes                             |
 | [0087](0087-fence-whole-vm-deletion-before-cleanup.md)          | Fence whole-VM deletion before distributed cleanup                             |
+| [0088](0088-86box-media-execution-and-publication.md)           | Separate 86Box execution compatibility from persistent HDD consistency         |
 
 [tech-licensing]: 0071-separate-technical-development-and-licensing.md

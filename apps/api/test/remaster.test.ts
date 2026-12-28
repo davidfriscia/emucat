@@ -26,7 +26,6 @@ import {
   MANIFEST_SHA,
   resultFor,
   resync,
-  SHA,
   snapshot,
   snapshotRequest,
   tree,

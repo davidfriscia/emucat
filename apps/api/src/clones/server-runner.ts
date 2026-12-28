@@ -31,6 +31,11 @@ import {
   type RepositorySession,
 } from '../repository-access/ssh.js';
 import { StagingBusyError, StagingFullError, type StagingArea } from '../transfers/staging.js';
+import {
+  archived86BoxHardDisks,
+  archived86BoxRemovableMedia,
+  hasVhdParent,
+} from './box86-media.js';
 
 /**
  * Server-side clones (decision 0055). A clone is a registration operation with no agent (`agent_id IS NULL`): this
@@ -122,31 +127,7 @@ interface CloneRow {
   sourceSha256: string;
   sourceSizeBytes: number;
   sourceManifestSha256: string | null;
-  toEmulatorVersion: boolean;
   attempts: number;
-}
-
-function check86BoxCloneAttachments(config: string, files: Set<string>): void {
-  for (const line of config.split(/\r?\n/)) {
-    const equals = line.indexOf('=');
-    if (equals < 0 || /^[;#]/.test(line.trimStart())) continue;
-    const key = line.slice(0, equals).trim().toLowerCase();
-    if (key.includes('_history')) continue;
-    const value = line
-      .slice(equals + 1)
-      .trim()
-      .replace(/^"+|"+$/g, '');
-    if (!value) continue;
-    const path = value.replaceAll('\\', '/');
-    const external = path.startsWith('/') || /[a-z]:/i.test(path) || path.split('/').includes('..');
-    const attachment = /_(?:fn|image_path|image|file|filename)$/.test(key);
-    if (external || (attachment && !files.has(path.toLowerCase()))) {
-      throw fail(
-        'source_archive_invalid',
-        'The 86Box configuration references a file outside the archived VM. Put attached files inside the VM directory, use relative paths, and archive it again.',
-      );
-    }
-  }
 }
 
 async function hashFile(
@@ -163,9 +144,16 @@ async function hashFile(
 }
 
 export class ServerCloneRunner {
+  private mediaConfirmations?: import('../box86/media-confirmations.js').MediaConfirmations;
   private readonly running = new Map<string, { abort: AbortController; done: Promise<void> }>();
   private readonly waiting: string[] = [];
   private closed = false;
+
+  setMediaConfirmations(
+    confirmations: import('../box86/media-confirmations.js').MediaConfirmations,
+  ): void {
+    this.mediaConfirmations = confirmations;
+  }
 
   constructor(
     private readonly pool: Pool,
@@ -279,7 +267,7 @@ export class ServerCloneRunner {
     const [rows] = await this.pool.execute<RowDataPacket[]>(
       `SELECT id, state, repository_id, emulator_type, vm_name, version_id, archive_key, clone_source_vm_name,
               clone_source_archive_key, clone_source_archive_sha256, clone_source_archive_size_bytes,
-              clone_source_manifest_sha256, clone_to_emulator_version, server_attempts,
+              clone_source_manifest_sha256, server_attempts,
               cancel_requested_at
        FROM registration_operations
        WHERE id = ? AND agent_id IS NULL AND mode = 'clone'`,
@@ -300,7 +288,6 @@ export class ServerCloneRunner {
       sourceSha256: row.clone_source_archive_sha256 as string,
       sourceSizeBytes: Number(row.clone_source_archive_size_bytes),
       sourceManifestSha256: (row.clone_source_manifest_sha256 as string | null) ?? null,
-      toEmulatorVersion: Boolean(row.clone_to_emulator_version),
       attempts: Number(row.server_attempts),
     };
   }
@@ -452,7 +439,12 @@ export class ServerCloneRunner {
       } else {
         this.log.warn({ operationId, code: failure.code }, 'A server-side clone failed');
       }
-      await this.registrations.serverFailed(operationId, failure.code, failure.message);
+      // Registration operation messages share a 1024-character storage boundary.
+      const message =
+        failure.message.length > 1024
+          ? `${failure.message.slice(0, 1000)}\nAdditional details omitted.`
+          : failure.message;
+      await this.registrations.serverFailed(operationId, failure.code, message);
       if (session) {
         await session.delete(stagingKey).catch(() => undefined);
         // Published but never committed: nothing refers to it.
@@ -512,6 +504,7 @@ export class ServerCloneRunner {
   private async rewrite(row: CloneRow, downloaded: string, output: string, signal: AbortSignal) {
     const source = await openLocal(downloaded);
     let inspected;
+    let disks: ReadonlyMap<string, string> | undefined;
     try {
       inspected = await inspectZip(
         source,
@@ -522,7 +515,7 @@ export class ServerCloneRunner {
         },
         this.options.limits,
       );
-      if (row.toEmulatorVersion) {
+      if (row.emulatorType === '86box') {
         const cfg = inspected.entries.find((entry) => entry.name === '86box.cfg');
         if (!cfg) {
           throw fail('source_archive_invalid', 'The source archive does not contain 86box.cfg.');
@@ -534,14 +527,46 @@ export class ServerCloneRunner {
         } catch {
           throw fail('source_archive_invalid', 'The archived 86box.cfg must be UTF-8.');
         }
-        check86BoxCloneAttachments(
-          config,
-          new Set(
-            inspected.entries
-              .filter((entry) => !isDirectoryName(entry) && entry.name !== MANIFEST_ENTRY_NAME)
-              .map((entry) => entry.name.toLowerCase()),
-          ),
+        const entries = new Map(
+          inspected.entries
+            .filter((entry) => !isDirectoryName(entry) && entry.name !== MANIFEST_ENTRY_NAME)
+            .map((entry) => [entry.name.toLowerCase(), entry]),
         );
+        const files = new Set(entries.keys());
+        const media = archived86BoxHardDisks(config, files);
+        if (media.problems.length > 0) {
+          throw fail('source_media_invalid', media.problems.join('\n'));
+        }
+        disks = media.disks;
+        const directories = new Set(
+          inspected.entries
+            .filter(isDirectoryName)
+            .map(({ name }) => name.slice(0, -1).toLowerCase()),
+        );
+        const warnings = await archived86BoxRemovableMedia(
+          config,
+          files,
+          directories,
+          async (key) => {
+            const entry = entries.get(key);
+            if (!entry) throw fail('source_archive_invalid', 'The archived CUE is missing.');
+            return new TextDecoder('utf-8', { fatal: true }).decode(
+              await readSmallEntry(source, entry, 1024 * 1024),
+            );
+          },
+        );
+        if (warnings.length > 0) {
+          this.log.warn(
+            { operationId: row.id, warnings },
+            '86Box clone requires media confirmation',
+          );
+          const confirmed = await this.mediaConfirmations?.confirmClone(row.id, warnings, signal);
+          if (!confirmed)
+            throw fail(
+              'cancelled',
+              'Media confirmation was declined or expired. No clone was published.',
+            );
+        }
       }
     } finally {
       await source.close();
@@ -585,10 +610,14 @@ export class ServerCloneRunner {
       }
       const listed = new Map(manifest.entries.map((entry) => [entry.path, entry]));
       const reportVerify = this.reporter(row.id, 'archiving');
+      const violations: string[] = [];
       let done = 0;
       for (const entry of checked.entries) {
         if (isDirectoryName(entry) || entry.name === MANIFEST_ENTRY_NAME) continue;
         const expected = listed.get(entry.name);
+        const disk = disks?.get(entry.name.toLowerCase());
+        const footer = disk && entry.uncompressedSize >= 512 ? Buffer.alloc(512) : undefined;
+        const footerOffset = entry.uncompressedSize - 512;
         const sha256 = await hashEntry(
           output,
           clone,
@@ -598,6 +627,17 @@ export class ServerCloneRunner {
             reportVerify(done, manifest.totalUncompressedBytes);
           },
           signal,
+          footer
+            ? (chunk, offset) => {
+                if (offset + chunk.length > footerOffset) {
+                  chunk.copy(
+                    footer,
+                    Math.max(0, offset - footerOffset),
+                    Math.max(0, footerOffset - offset),
+                  );
+                }
+              }
+            : undefined,
         ).catch((error: unknown) => {
           if (signal.aborted) throw error;
           throw fail(
@@ -605,10 +645,12 @@ export class ServerCloneRunner {
             `${entry.name} cannot be read back: ${(error as Error).message}.`,
           );
         });
+        if (disk && footer && hasVhdParent(footer)) violations.push(disk);
         if (!expected || expected.sha256 !== sha256) {
           throw fail('hash_mismatch', `${entry.name} differs from the source’s manifest.`);
         }
       }
+      if (violations.length > 0) throw fail('source_media_invalid', violations.join('\n'));
     } finally {
       await clone.close();
     }

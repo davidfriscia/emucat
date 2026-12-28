@@ -20,6 +20,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import {
+  adminVmRoute,
   discoveryOperationSchema,
   discoveryStateResponseSchema,
   executionOptionsResponseSchema,
@@ -1510,6 +1511,62 @@ describe('running and verifying VMs, end to end', () => {
         const after = await verify(VM, '86box');
         expect(['verified', 'modified']).toContain(after.status);
         console.log('86Box copy after a run:', JSON.stringify(after));
+      },
+      LONG,
+    );
+
+    it(
+      'lets Chromium cancel or confirm an external floppy before starting real 86Box',
+      async () => {
+        const fixture = join(box86, 'Synthetic external floppy.img');
+        const floppy = Buffer.alloc(1_474_560);
+        const config = join(box86, VM, '86box.cfg');
+        const original = await readFile(config);
+        await writeFile(fixture, floppy);
+        await writeFile(
+          config,
+          `${BOX86_CONFIG}\r\n[Floppy and CD-ROM drives]\r\nfdd_01_type = 35_2hd\r\nfdd_01_fn = ../Synthetic external floppy.img\r\n`,
+        );
+        const context = await browser.newContext();
+        try {
+          const page = await context.newPage();
+          await signIn(page);
+          await page.goto(webUrl(`${adminVmRoute({ emulatorType: '86box', vmName: VM })}/run`));
+          for (const proceed of [false, true]) {
+            const response = await launch(VM, '86box');
+            expect(response.statusCode, response.body).toBe(202);
+            const { id } = vmSessionSchema.parse(response.json());
+            started.add(id);
+            const dialog = page.getByRole('dialog', { name: 'Review virtual machine media' });
+            await dialog.waitFor({ timeout: 30_000 });
+            expect(await dialog.getByRole('listitem').textContent()).toContain(
+              'Synthetic external floppy.img',
+            );
+            expect(await readSession(id)).toMatchObject({ state: 'starting', pid: null });
+            await dialog.getByRole('button', { name: proceed ? 'Continue' : 'Cancel' }).click();
+            const current = await sessionIn(id, ['running', 'failed']);
+            if (!proceed) {
+              expect(current).toMatchObject({
+                state: 'failed',
+                pid: null,
+                error: { code: 'media_confirmation_cancelled' },
+              });
+              continue;
+            }
+            expect(current, JSON.stringify(current)).toMatchObject({ state: 'running' });
+            const stopped = await admin.request({
+              method: 'POST',
+              url: `/admin/sessions/${id}/stop`,
+              payload: { force: true, confirmVmName: VM },
+            });
+            expect(stopped.statusCode, stopped.body).toBe(202);
+            await sessionIn(id, ['stopped']);
+          }
+          expect(await readFile(fixture)).toEqual(floppy);
+        } finally {
+          await context.close();
+          await writeFile(config, original);
+        }
       },
       LONG,
     );

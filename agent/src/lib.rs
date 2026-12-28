@@ -41,6 +41,7 @@
 pub mod archive_cache;
 pub mod archive_deletion;
 pub mod archives;
+mod box86_media;
 pub mod capture;
 pub mod cli;
 pub mod config;
@@ -57,6 +58,7 @@ pub mod launcher;
 pub mod logging;
 pub mod managed_package;
 pub mod media;
+mod media_consent;
 pub mod media_queue;
 pub mod media_sync;
 pub mod ova;

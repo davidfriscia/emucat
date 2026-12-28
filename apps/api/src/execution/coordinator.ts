@@ -151,6 +151,7 @@ const toDate = (value: string | null): Date | null => (value === null ? null : n
 /** Codes that describe how a session ended rather than a failure. */
 const INFORMATIONAL_CODES = new Set(['forced']);
 const PREPARATION_CODES = new Set([
+  'awaiting_media_confirmation',
   'preparing_emulator',
   'downloading_emulator',
   'verifying_emulator',

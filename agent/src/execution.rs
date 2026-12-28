@@ -163,6 +163,7 @@ pub struct ExecutionManager {
     managed_starts: Mutex<HashSet<Uuid>>,
     captures: Mutex<HashMap<Uuid, VmIdentity>>,
     stopping: CancelFlag,
+    media_consent: OnceLock<Arc<crate::media_consent::MediaConsent>>,
 }
 
 struct ManagedStart<'a>(&'a ExecutionManager, Uuid);
@@ -235,6 +236,7 @@ impl ExecutionManager {
             managed_starts: Mutex::default(),
             captures: Mutex::default(),
             stopping,
+            media_consent: OnceLock::new(),
         });
         manager.reconcile(None);
         Ok(manager)
@@ -248,6 +250,21 @@ impl ExecutionManager {
         if self.package_repositories.set(repositories).is_err() {
             tracing::error!("The package repository provider was set twice");
         }
+    }
+
+    pub(crate) fn set_media_consent(&self, consent: Arc<crate::media_consent::MediaConsent>) {
+        if self.media_consent.set(consent).is_err() {
+            tracing::error!("The 86Box media confirmation channel was already configured");
+        }
+    }
+
+    fn fail_preparation(&self, session_id: Uuid, code: &str, message: &str) {
+        self.update(session_id, |journal| {
+            journal.state = AgentExecutionState::Failed;
+            journal.ended_at = Some(OffsetDateTime::now_utc());
+            journal.code = Some(code.into());
+            journal.message = Some(message.into());
+        });
     }
 
     pub fn set_busy_probe(&self, probe: ActivityProbe) {
@@ -1096,6 +1113,78 @@ impl ExecutionManager {
             let managed = package.is_some();
             let mut job_id = None;
             let _managed_start = managed.then_some(ManagedStart(&this, session_id));
+            let volatile_vm = this
+                .journal(session_id)
+                .is_some_and(|journal| journal.request.mode == ExecutionMode::RemoteVolatile);
+            let media_review = if vm.emulator_type == EmulatorType::Box86 {
+                let base = base_path.clone();
+                let source_base = emulator.base_path.clone();
+                let name = vm_name.clone();
+                let inspected = blocking(move || {
+                    if volatile_vm {
+                        crate::launcher::prepare_box86_workspace(
+                            &base,
+                            &source_base,
+                            &name,
+                            session_id,
+                            dry_run,
+                        )?;
+                    }
+                    let root = crate::launcher::vm_root(&base, &name, EmulatorType::Box86)?;
+                    Ok::<_, LaunchError>(crate::launcher::review_box86_media(
+                        &root,
+                        volatile_vm,
+                        session_id,
+                    ))
+                })
+                .await;
+                let review = match inspected {
+                    Some(Ok(review)) => review,
+                    Some(Err(error)) => {
+                        this.fail_preparation(session_id, error.kind.code(), &error.message);
+                        return;
+                    }
+                    None => {
+                        this.fail_preparation(
+                            session_id,
+                            "launch_failed",
+                            "The 86Box workspace could not be prepared.",
+                        );
+                        return;
+                    }
+                };
+                if !review.warnings.is_empty() {
+                    this.update(session_id, |journal| {
+                        journal.code = Some("awaiting_media_confirmation".into());
+                        journal.message = Some("Waiting for media confirmation".into());
+                    });
+                    let choice = match this.media_consent.get() {
+                        Some(consent) => {
+                            consent
+                                .confirm(
+                                    &this.outbound,
+                                    session_id,
+                                    crate::protocol::MediaChallengeKind::Launch,
+                                    &review.warnings,
+                                    &this.stopping,
+                                )
+                                .await
+                        }
+                        None => Err(crate::media_consent::ConsentError::Unavailable),
+                    };
+                    if let Err(cause) = choice {
+                        this.fail_preparation(session_id, cause.code(), cause.message());
+                        return;
+                    }
+                    this.update(session_id, |journal| {
+                        journal.code = managed.then(|| "preparing_emulator".into());
+                        journal.message = managed.then(|| "Preparing emulator package".into());
+                    });
+                }
+                Some(review)
+            } else {
+                None
+            };
             let payload = if let Some((repository, expected)) = package {
                 let stage = |phase: &'static str| {
                     this.update(session_id, |journal| {
@@ -1215,13 +1304,6 @@ impl ExecutionManager {
             let state_dir = this.config.state_dir.clone();
             let planned = blocking(move || {
                 let plan = if let Some(payload) = payload.as_ref() {
-                    if dry_run {
-                        crate::launcher::prepare_dry_run_workspace(
-                            &base_path,
-                            &vm.vm_name,
-                            session_id,
-                        )?;
-                    }
                     crate::launcher::plan_managed_box86(payload, &base_path, &vm.vm_name)?
                 } else {
                     plan_launch(
@@ -1231,6 +1313,14 @@ impl ExecutionManager {
                         &vm.vm_name,
                     )?
                 };
+                if let Some(review) = media_review
+                    && review != crate::launcher::review_box86_media(&plan.spawn.working_dir, volatile_vm, session_id)
+                {
+                    return Err(LaunchError {
+                        kind: crate::launcher::LaunchErrorKind::MediaSourceChanged,
+                        message: "The 86Box media changed after inspection. Start again to review the current media.".into(),
+                    });
+                }
                 tracing::info!(
                     %session_id,
                     program = %plan.spawn.program.display(),
@@ -1491,6 +1581,13 @@ impl ExecutionManager {
         }
         if !journal.is_active() {
             self.send(Message::AgentVmExecutionStatus(self.status(&journal)));
+            return;
+        }
+        if self
+            .media_consent
+            .get()
+            .is_some_and(|consent| consent.cancel_operation(session_id))
+        {
             return;
         }
         let live = {

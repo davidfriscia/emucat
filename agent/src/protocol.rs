@@ -61,6 +61,12 @@ impl Envelope {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", content = "payload")]
 pub enum Message {
+    #[serde(rename = "agent.86box_media_challenge")]
+    AgentMediaChallenge(MediaChallenge),
+    #[serde(rename = "agent.86box_media_challenge_closed")]
+    AgentMediaChallengeClosed(MediaChallengeId),
+    #[serde(rename = "server.86box_media_decision")]
+    ServerMediaDecision(MediaDecision),
     #[serde(rename = "agent.hello")]
     AgentHello(AgentHello),
     #[serde(rename = "agent.heartbeat")]
@@ -229,6 +235,37 @@ fn is_false(value: &bool) -> bool {
 pub struct ServerWelcome {
     pub agent_id: Uuid,
     pub heartbeat_interval_seconds: u32,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub box86_media_consent: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MediaChallengeKind {
+    Launch,
+    Archive,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MediaChallenge {
+    pub challenge_id: Uuid,
+    pub operation_id: Uuid,
+    pub kind: MediaChallengeKind,
+    pub warnings: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MediaChallengeId {
+    pub challenge_id: Uuid,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MediaDecision {
+    pub challenge_id: Uuid,
+    pub proceed: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -449,6 +486,8 @@ pub struct RegistrationSync {
     pub dry_run_clone: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dry_run_migration: Option<bool>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub box86_persistent_media: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -1004,6 +1043,9 @@ fn is_known_type(message_type: &str) -> bool {
             | "server.restore_ack"
             | "agent.execution_sync"
             | "agent.vm_execution_status"
+            | "agent.86box_media_challenge"
+            | "agent.86box_media_challenge_closed"
+            | "server.86box_media_decision"
             | "agent.vm_verify_result"
             | "server.vm_launch"
             | "server.vm_stop"

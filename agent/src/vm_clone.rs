@@ -22,7 +22,7 @@ use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::{BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
@@ -260,6 +260,60 @@ fn zip_problem(message: impl Into<String>) -> JobFailure {
     failure("source_archive_invalid", message)
 }
 
+type CloneConfirmation<'a> = dyn FnMut(&[String]) -> Result<(), JobFailure> + 'a;
+
+fn check_archived_media(
+    archive: &mut ZipArchive<File>,
+    manifest: &Manifest,
+    confirm: Option<&mut CloneConfirmation<'_>>,
+) -> Result<HashMap<String, String>, JobFailure> {
+    use crate::box86_media::{
+        CONFIG_NAME, MediaKind, archived_disks, archived_warnings, read_config,
+    };
+    let config = archive
+        .by_name(CONFIG_NAME)
+        .map_err(|error| zip_problem(format!("Cannot open the archived 86box.cfg: {error}")))?;
+    let config = read_config(config).map_err(|error| zip_problem(error.to_string()))?;
+    let files = manifest
+        .entries
+        .iter()
+        .filter(|entry| entry.entry_type == ManifestEntryType::File)
+        .map(|entry| entry.path.to_lowercase())
+        .collect();
+    let disks = archived_disks(&config, &files)
+        .map_err(|details| failure("source_media_invalid", details))?;
+    if let Some(confirm) = confirm {
+        let names: HashMap<_, _> = manifest
+            .entries
+            .iter()
+            .filter(|entry| entry.entry_type == ManifestEntryType::File)
+            .map(|entry| (entry.path.to_lowercase(), entry.path.as_str()))
+            .collect();
+        let directories: std::collections::HashSet<_> = manifest
+            .entries
+            .iter()
+            .filter(|entry| entry.entry_type == ManifestEntryType::Directory)
+            .map(|entry| entry.path.trim_end_matches('/').to_lowercase())
+            .collect();
+        let warnings = archived_warnings(
+            &config,
+            |path, kind| {
+                let path = path.to_lowercase();
+                files.contains(&path) || kind == MediaKind::CdRom && directories.contains(&path)
+            },
+            |path| {
+                let name = names
+                    .get(&path.to_lowercase())
+                    .ok_or(std::io::ErrorKind::NotFound)?;
+                let file = archive.by_name(name).map_err(std::io::Error::other)?;
+                read_config(file)
+            },
+        );
+        confirm(&warnings)?;
+    }
+    Ok(disks)
+}
+
 fn local_problem(error: &std::io::Error) -> JobFailure {
     if error.kind() == std::io::ErrorKind::StorageFull {
         return failure(
@@ -286,6 +340,38 @@ pub fn rewrite_zip(
     manifest_sha256: Option<&str>,
     limits: &ExtractionLimits,
     cancel: &CancelFlag,
+) -> Result<RewrittenZip, JobFailure> {
+    rewrite_zip_with_media(
+        source,
+        target,
+        emulator,
+        source_name,
+        target_name,
+        manifest_sha256,
+        limits,
+        cancel,
+        &mut |warnings| {
+            if warnings.is_empty() {
+                Ok(())
+            } else {
+                let cause = crate::media_consent::ConsentError::Unavailable;
+                Err(failure(cause.code(), cause.message()))
+            }
+        },
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn rewrite_zip_with_media(
+    source: &Path,
+    target: &Path,
+    emulator: EmulatorType,
+    source_name: &VmName,
+    target_name: &VmName,
+    manifest_sha256: Option<&str>,
+    limits: &ExtractionLimits,
+    cancel: &CancelFlag,
+    confirm: &mut CloneConfirmation<'_>,
 ) -> Result<RewrittenZip, JobFailure> {
     let mut file = File::open(source).map_err(|error| local_problem(&error))?;
     let inspected = inspect_archive(
@@ -321,6 +407,9 @@ pub fn rewrite_zip(
         .collect();
 
     let mut archive = ZipArchive::new(file).map_err(|error| zip_problem(error.to_string()))?;
+    if emulator == EmulatorType::Box86 {
+        check_archived_media(&mut archive, &inspected.manifest, Some(confirm))?;
+    }
     let output = File::options()
         .write(true)
         .create_new(true)
@@ -483,7 +572,13 @@ pub fn verify_zip(
     progress(done, total);
     let mut archive =
         ZipArchive::new(file).map_err(|error| failure("hash_mismatch", error.to_string()))?;
+    let disks = if emulator == EmulatorType::Box86 {
+        check_archived_media(&mut archive, &inspected.manifest, None)?
+    } else {
+        HashMap::new()
+    };
     let mut buffer = vec![0u8; READ_BUFFER_BYTES];
+    let mut violations = Vec::new();
     for listed in &inspected.manifest.entries {
         if listed.entry_type != ManifestEntryType::File {
             continue;
@@ -493,6 +588,8 @@ pub fn verify_zip(
             .map_err(|error| failure("hash_mismatch", format!("{}: {error}", listed.path)))?;
         let mut hasher = Sha256::new();
         let mut size = 0u64;
+        let disk_violation = disks.get(&listed.path.to_lowercase());
+        let mut footer = [0; 512];
         loop {
             if cancel.is_cancelled() {
                 return Err(RepositoryError::cancelled().into());
@@ -508,6 +605,12 @@ pub fn verify_zip(
                 break;
             }
             hasher.update(&buffer[..count]);
+            if disk_violation.is_some() {
+                let keep = count.min(footer.len());
+                footer.rotate_left(keep);
+                let start = footer.len() - keep;
+                footer[start..].copy_from_slice(&buffer[count - keep..count]);
+            }
             size += count as u64;
             done += count as u64;
             progress(done, total);
@@ -520,6 +623,15 @@ pub fn verify_zip(
                 format!("{} differs from the source's manifest", listed.path),
             ));
         }
+        if let Some(reason) = disk_violation
+            && size >= 512
+            && crate::box86_media::has_vhd_parent(&footer)
+        {
+            violations.push(reason.as_str());
+        }
+    }
+    if !violations.is_empty() {
+        return Err(failure("source_media_invalid", violations.join("\n")));
     }
     Ok(())
 }
@@ -535,6 +647,7 @@ pub struct VmClones {
     /// Shared with every other operation: one at a time on this agent.
     running: Arc<Mutex<HashMap<Uuid, CancelFlag>>>,
     stopping: CancelFlag,
+    media_consent: OnceLock<Arc<crate::media_consent::MediaConsent>>,
 }
 
 pub struct VmClonesConfig {
@@ -589,6 +702,7 @@ impl VmClones {
             journals: Mutex::new(journals),
             running,
             stopping,
+            media_consent: OnceLock::new(),
         });
         clones.recover_interrupted();
         Ok(clones)
@@ -600,6 +714,12 @@ impl VmClones {
             .lock()
             .expect("poisoned")
             .contains_key(&operation_id)
+    }
+
+    pub(crate) fn set_media_consent(&self, consent: Arc<crate::media_consent::MediaConsent>) {
+        if self.media_consent.set(consent).is_err() {
+            tracing::error!("The 86Box clone confirmation channel was already configured");
+        }
     }
 
     pub fn sync_entries(&self) -> Vec<RegistrationSyncEntry> {
@@ -1023,8 +1143,11 @@ impl VmClones {
                     cancel.clone(),
                 );
                 let verifying = self.progress_reporter(operation_id, RegistrationStage::Archiving);
+                let media_consent = self.media_consent.get().cloned();
+                let outbound = self.outbound.clone();
+                let runtime = tokio::runtime::Handle::current();
                 let rewritten = blocking(move || -> Result<RewrittenZip, JobFailure> {
-                    let rewritten = rewrite_zip(
+                    let rewritten = rewrite_zip_with_media(
                         &source_path,
                         &output_path,
                         emulator,
@@ -1033,6 +1156,28 @@ impl VmClones {
                         manifest_sha256.as_deref(),
                         &limits,
                         &cancel_job,
+                        &mut |warnings| {
+                            if warnings.is_empty() {
+                                return Ok(());
+                            }
+                            let choice = match &media_consent {
+                                Some(consent) => runtime.block_on(consent.confirm(
+                                    &outbound,
+                                    operation_id,
+                                    crate::protocol::MediaChallengeKind::Archive,
+                                    warnings,
+                                    &cancel_job,
+                                )),
+                                None => Err(crate::media_consent::ConsentError::Unavailable),
+                            };
+                            choice.map_err(|cause| {
+                                if matches!(cause, crate::media_consent::ConsentError::Cancelled) {
+                                    failure("cancelled", cause.message())
+                                } else {
+                                    failure(cause.code(), cause.message())
+                                }
+                            })
+                        },
                     )?;
                     // The downloaded copy is no longer needed: give its room back before verifying.
                     let _ = fs::remove_file(&source_path);

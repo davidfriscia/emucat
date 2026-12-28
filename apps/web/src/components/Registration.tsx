@@ -304,7 +304,24 @@ export function RegistrationCard({
             }`}
             role="alert"
           >
-            {operation.error.message}
+            {operation.error.code === 'source_media_invalid' ? (
+              <>
+                <strong>
+                  {operation.mode === 'clone'
+                    ? 'Cannot clone virtual machine'
+                    : operation.mode === 'snapshot' || operation.mode === 'remaster'
+                      ? 'Cannot save virtual machine version'
+                      : 'Cannot register virtual machine'}
+                </strong>
+                <ul className="mb-1 mt-1">
+                  {operation.error.message.split('\n').map((detail, index) => (
+                    <li key={index}>{detail}</li>
+                  ))}
+                </ul>
+              </>
+            ) : (
+              operation.error.message
+            )}
             {operation.recovery ? <div className="mt-1">{operation.recovery}</div> : null}
           </div>
         ) : null}
