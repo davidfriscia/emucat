@@ -287,6 +287,7 @@ const EXECUTION_RECOVERY: Partial<Record<string, string>> = {
   vm_not_available: 'The VM is not in the agent’s base path. Restore it first.',
   vm_unsafe:
     'Check the VM directory, configuration and working-copy layout for links, reparse points or competing runtime files.',
+  media_confirmation_cancelled: 'Start again if you want to review the current media and continue.',
   media_confirmation_unavailable: 'Check that the Agent and server are connected and up to date.',
   media_confirmation_expired: 'Start again to review the current media.',
   media_source_changed: 'Start again to review the current media.',
