@@ -13,6 +13,8 @@
     "test:e2e": "vitest run --config e2e/vitest.config.ts",
     "db:migrate": "tsx src/db/migrate-cli.ts",
     "pcx86:construction": "tsx src/browser-construction/cli.ts",
+    "hardware:inspect": "tsx src/box86-hardware/cli.ts",
+    "hardware:generate": "tsx scripts/box86-hardware/cli.ts",
     "build:ntfs-wasm": "node scripts/build-ntfs-wasm.mjs",
     "build:deflate-wasm": "node scripts/build-deflate-wasm.mjs"
   },

@@ -37,6 +37,12 @@ The [C2.1 media consistency policy](native-emulation/c2/c2.1-media-consistency.m
 86Box launch compatibility from HDD admission for new archives and clones. It uses bounded,
 operation-scoped confirmation for external media and does not backfill legacy archives.
 
+The [C3b Hardware Inspector developer module](native-emulation/c3/c3b-implementation-report.md)
+generates pinned 86Box 4.2.1/5.3 knowledge offline and reads synthetic or local CFG files with
+`pnpm hardware:inspect`. The TypeScript resolver in `apps/api/src/box86-hardware` is not wired
+into API routes, VM operations, the catalog or the Agent. C3b qualifies from source; real
+Windows executable comparison is separately scoped to C3c.
+
 The native implementation assessment below remains distinct from the [approved B0.5 browser architecture](browser-emulation/README.md).
 The browser closeout was checked against `develop` at `4a3e81ca26007e26cf95299eee73949fc8ba8c2f`;
 it did not re-assess all implemented subsystems or authorize B1.
