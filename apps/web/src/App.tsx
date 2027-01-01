@@ -20,6 +20,7 @@ import { VmManageLayout } from './pages/admin/vm/VmManageLayout';
 import { VmNotesPage } from './pages/admin/vm/VmNotesPage';
 import { VmScreenshotsPage } from './pages/admin/vm/VmScreenshotsPage';
 import { VmVersionsPage } from './pages/admin/vm/VmVersionsPage';
+import { VmHardwarePage } from './pages/admin/vm/VmHardwarePage';
 import { CatalogPage } from './pages/CatalogPage';
 import { BrowserVmCreatorPage } from './pages/BrowserVmCreatorPage';
 import { BrowserSoftwareLibraryPage } from './pages/BrowserSoftwareLibrary';
@@ -155,6 +156,7 @@ export function App() {
                   <Route index element={<VmGeneralPage />} />
                   <Route path={VM_SECTIONS.run} element={<VmRunPage />} />
                   <Route path={VM_SECTIONS.versions} element={<VmVersionsPage />} />
+                  <Route path={VM_SECTIONS.hardware} element={<VmHardwarePage />} />
                   <Route path={VM_SECTIONS.copies} element={<VmCopiesPage />} />
                   <Route path={VM_SECTIONS.notes} element={<VmNotesPage />} />
                   <Route path={VM_SECTIONS.screenshots} element={<VmScreenshotsPage />} />

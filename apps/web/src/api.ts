@@ -1,4 +1,6 @@
 import {
+  archivedHardwareResponseSchema,
+  type ArchivedHardwareResponse,
   box86BindingSchema,
   box86ModeResponseSchema,
   packageReferencesSchema,
@@ -2263,6 +2265,25 @@ export function fetchVersionTree(
   return requestJson(`${relative(adminVmApiPath(vm))}/versions`, versionTreeResponseSchema, {
     signal,
   });
+}
+
+export function fetchArchivedHardware(
+  vm: VmIdentity,
+  versionId: string,
+  release: string,
+  signal: AbortSignal,
+  refresh = false,
+): Promise<ArchivedHardwareResponse> {
+  const base = `${relative(adminVmApiPath(vm))}/versions/${encodeURIComponent(versionId)}/hardware`;
+  const query = release ? `?${new URLSearchParams({ release })}` : '';
+  return requestJson(
+    `${base}${refresh ? '/refresh' : ''}${query}`,
+    archivedHardwareResponseSchema,
+    {
+      method: refresh ? 'POST' : 'GET',
+      signal,
+    },
+  );
 }
 
 /** The operations that concern a VM's versions (decision 0060). Polled once per VM, by `VmOperationsProvider`. */

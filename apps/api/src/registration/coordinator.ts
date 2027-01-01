@@ -474,6 +474,7 @@ export class RegistrationCoordinator {
    * call is harmless: the next welcome sends the whole list again.
    */
   onVirtualBoxRegistered: ((agentId: string) => void) | null = null;
+  on86BoxPublished: ((versionId: string, cloneCfgSha256?: string) => void) | null = null;
 
   private async notifyVirtualBox(operationId: string): Promise<void> {
     if (!this.onVirtualBoxRegistered) return;
@@ -554,7 +555,10 @@ export class RegistrationCoordinator {
    * same checks of identities. `false` when it was refused (cancelled meanwhile, or the name was taken), in which
    * case the caller removes the object it published.
    */
-  async commitServerClone(payload: VerifiedArchive): Promise<RegistrationAckPayload> {
+  async commitServerClone(
+    payload: VerifiedArchive,
+    cloneCfgSha256?: string,
+  ): Promise<RegistrationAckPayload> {
     const [rows] = await this.pool.execute<OperationRow[]>(
       `${OPERATION_QUERY} WHERE op.id = ? AND op.agent_id IS NULL AND op.mode = 'clone'`,
       [payload.operationId],
@@ -565,7 +569,7 @@ export class RegistrationCoordinator {
       await this.serverFailed(payload.operationId, 'cancelled', 'Cancelled by an administrator.');
       return { operationId: payload.operationId, outcome: 'rejected', deletePublished: true };
     }
-    return this.verifiedOutcome('server', payload, row);
+    return this.verifiedOutcome('server', payload, row, cloneCfgSha256);
   }
 
   close(): void {
@@ -1618,6 +1622,7 @@ export class RegistrationCoordinator {
     agentId: string,
     payload: VerifiedArchive,
     row: OperationRow | null,
+    cloneCfgSha256?: string,
   ): Promise<RegistrationAckPayload> {
     const { operationId } = payload;
     if (!row) {
@@ -1714,25 +1719,26 @@ export class RegistrationCoordinator {
     );
     // If this throws, nothing was committed and no answer is sent. The agent will report this again,
     // and the archive stays where it is, ready for that.
-    return this.commit(operationId);
+    return this.commit(operationId, cloneCfgSha256);
   }
 
   /**
    * One transaction: the VM, its master, and what this agent's copy is, together with the operation's
    * new state. It either all exists afterwards, or none of it does.
    */
-  private async commit(operationId: string): Promise<RegistrationAckPayload> {
+  private async commit(
+    operationId: string,
+    cloneCfgSha256?: string,
+  ): Promise<RegistrationAckPayload> {
     const connection = await this.pool.getConnection();
+    let published86Box: string | undefined;
+    let outcome: RegistrationAckPayload;
     try {
       await connection.beginTransaction();
-      const outcome = await this.commitIn(connection, operationId);
+      outcome = await this.commitIn(connection, operationId, (versionId) => {
+        published86Box = versionId;
+      });
       await connection.commit();
-      await this.notifyWorkspace(operationId, outcome.outcome === 'committed');
-      if (outcome.outcome === 'committed') {
-        await this.notifyVirtualBox(operationId);
-        await this.notifyRemaster(operationId);
-      }
-      return outcome;
     } catch (error) {
       await connection.rollback();
       if (isDuplicateEntry(error)) {
@@ -1744,6 +1750,19 @@ export class RegistrationCoordinator {
     } finally {
       connection.release();
     }
+    if (published86Box) {
+      try {
+        this.on86BoxPublished?.(published86Box, cloneCfgSha256);
+      } catch {
+        this.log.warn({ versionId: published86Box }, 'Cannot dispatch archived hardware capture');
+      }
+    }
+    await this.notifyWorkspace(operationId, outcome.outcome === 'committed');
+    if (outcome.outcome === 'committed') {
+      await this.notifyVirtualBox(operationId);
+      await this.notifyRemaster(operationId);
+    }
+    return outcome;
   }
 
   /** A remaster's obsolete archives go once its new master is durable. A missed call is retried by the sweep. */
@@ -1764,6 +1783,7 @@ export class RegistrationCoordinator {
   private async commitIn(
     connection: PoolConnection,
     operationId: string,
+    published86Box: (versionId: string) => void,
   ): Promise<RegistrationAckPayload> {
     const [rows] = await connection.execute<RowDataPacket[]>(
       `SELECT op.*, a.revoked_at AS agent_revoked_at, ar.agent_id AS authorized, r.enabled
@@ -1822,6 +1842,31 @@ export class RegistrationCoordinator {
       );
     }
 
+    const outcome = await this.commitPublicationIn(connection, row, committed, refuse);
+    if (row.emulator_type === '86box' && outcome.outcome === 'committed') {
+      await connection.execute(
+        `UPDATE vm_versions v JOIN virtual_machines vm
+           ON vm.emulator_type = v.emulator_type AND vm.vm_name = v.vm_name
+         LEFT JOIN emulator_packages p ON p.package_id = COALESCE(?, vm.emulator_package_id)
+         SET v.published_86box_release = p.emulator_version WHERE v.id = ?`,
+        [row.emulator_package_id, row.version_id],
+      );
+      published86Box(row.version_id as string);
+    }
+    return outcome;
+  }
+
+  private async commitPublicationIn(
+    connection: PoolConnection,
+    row: RowDataPacket,
+    committed: RegistrationAckPayload,
+    refuse: (
+      state: 'failed' | 'cancelled',
+      code: string,
+      message: string,
+    ) => Promise<RegistrationAckPayload>,
+  ): Promise<RegistrationAckPayload> {
+    const operationId = committed.operationId;
     if (row.mode === 'snapshot') {
       await this.commitSnapshotIn(connection, row);
       return committed;

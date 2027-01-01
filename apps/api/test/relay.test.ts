@@ -7,6 +7,7 @@ import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
+  archivedHardwareResponseSchema,
   archiveObjectKey,
   PROTOCOL_VERSION,
   relayInfoResponseSchema,
@@ -14,11 +15,11 @@ import {
   type TransferStatus,
 } from '@emucat/contracts';
 import { afterEach, describe, expect, it } from 'vitest';
-import { waitFor } from './agent-helpers.js';
+import { envelope, waitFor } from './agent-helpers.js';
 import { insertVm } from './browser-app.js';
 import { closeServers, serverWorld, type ServerWorld } from './server-world.js';
 import { closeWorlds } from './version-world.js';
-import { sha256 } from './zip-builder.js';
+import { sha256, vmZip } from './zip-builder.js';
 
 afterEach(async () => {
   await closeWorlds();
@@ -27,6 +28,68 @@ afterEach(async () => {
 
 const CHUNK = 256 * 1024;
 const BASE = '/api/v1/agent/repositories';
+
+it('captures a relayed 86Box publication from its final repository object', async () => {
+  const w = await relayWorld();
+  const vm = { emulatorType: '86box', vmName: 'Relay PC' } as const;
+  const operationId = randomUUID();
+  const versionId = randomUUID();
+  const archiveKey = archiveObjectKey(vm, versionId);
+  const key = `archives/.staging/${operationId}.part`;
+  const cfg = Buffer.from('[Machine]\nmachine = ibmpc\nmem_size = 64\n');
+  const { zip, manifestSha256 } = vmZip('86box', vm.vmName, { '86box.cfg': cfg });
+  await w.context.pool.execute(
+    `INSERT INTO registration_operations
+      (id, agent_id, repository_id, emulator_type, vm_name, mode, state, version_id, archive_key)
+     VALUES (?, ?, ?, '86box', ?, 'copy', 'uploading', ?, ?)`,
+    [operationId, w.paired.agentId, w.repository.id, vm.vmName, versionId, archiveKey],
+  );
+  const identity = { key, sizeBytes: zip.length, sha256: sha256(zip) };
+  const init = transferStatusSchema.parse((await call(w, 'POST', '/uploads', identity)).json());
+  const put = await call(w, 'PUT', `/uploads/${init.transferId}/chunks/0`, zip, {
+    'x-emucat-chunk-sha256': identity.sha256,
+  });
+  expect(put.statusCode, put.body).toBe(200);
+  expect((await call(w, 'POST', `/uploads/${init.transferId}/complete`)).statusCode).toBe(200);
+  await waitForState(w, `/uploads/${init.transferId}`, ['published']);
+  await waitFor(async () => {
+    const reply = await call(w, 'POST', '/verify', identity);
+    expect(reply.statusCode, reply.body).toBe(200);
+    return reply.json().state === 'verified' ? true : undefined;
+  });
+  const published = await call(w, 'POST', '/publish', { stagingKey: key, finalKey: archiveKey });
+  expect(published.statusCode, published.body).toBe(204);
+  w.agent.send(
+    envelope('agent.registration_result', {
+      operationId,
+      versionId,
+      archiveKey,
+      archiveSizeBytes: zip.length,
+      archiveSha256: identity.sha256,
+      manifestVersion: 1,
+      manifestSha256,
+      fileCount: 1,
+      totalUncompressedBytes: cfg.length,
+    }),
+  );
+  expect((await w.agent.next('server.registration_ack')).payload).toMatchObject({
+    outcome: 'committed',
+    versionId,
+  });
+  const [captured] = await waitFor(async () => {
+    const [rows] = await w.context.pool.execute<import('mysql2/promise').RowDataPacket[]>(
+      'SELECT cfg_bytes, registered_manifest FROM archived_86box_cfg WHERE version_id = ?',
+      [versionId],
+    );
+    return rows.length ? rows : undefined;
+  });
+  expect(captured?.cfg_bytes).toEqual(cfg);
+  expect(Number(captured?.registered_manifest)).toBe(1);
+  const url = `/admin/vms/86box/Relay%20PC/versions/${versionId}/hardware?release=4.2.1`;
+  expect(
+    archivedHardwareResponseSchema.parse((await w.admin.get(url)).json()).description,
+  ).toMatchObject({ profile: 'versionMatched', release: '4.2.1' });
+}, 50_000);
 
 function agentHeaders(w: ServerWorld, extra: Record<string, string> = {}) {
   return {

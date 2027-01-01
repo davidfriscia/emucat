@@ -155,6 +155,7 @@ describe('migration runner', () => {
           '0053_vm_deletion_reservations',
           '0054_agent_archive_cache_cleanup',
           '0055_native_vm_deletion_progress',
+          '0056_archived_86box_cfg',
         ]);
         const after = await Promise.all([db.query(vms), db.query(receipt)]);
         expect(after.map(([results]) => results)).toEqual(before.map(([results]) => results));
@@ -263,6 +264,7 @@ describe('migration runner', () => {
           '0053_vm_deletion_reservations',
           '0054_agent_archive_cache_cleanup',
           '0055_native_vm_deletion_progress',
+          '0056_archived_86box_cfg',
         ]);
         expect(await inspect()).toEqual(before);
         expect(
@@ -361,6 +363,7 @@ describe('migration runner', () => {
           '0053_vm_deletion_reservations',
           '0054_agent_archive_cache_cleanup',
           '0055_native_vm_deletion_progress',
+          '0056_archived_86box_cfg',
         ]);
         expect((await db.query('SELECT * FROM public_vm_notes'))[0]).toEqual([]);
         expect(
@@ -439,6 +442,7 @@ describe('migration runner', () => {
         expect((await migrate(scratch.options)).applied).toEqual([
           '0054_agent_archive_cache_cleanup',
           '0055_native_vm_deletion_progress',
+          '0056_archived_86box_cfg',
         ]);
         const [tasks] = await db.query<RowDataPacket[]>(
           `SELECT agent_id, version_id, archive_sha256, reservation_id
@@ -489,6 +493,7 @@ describe('migration runner', () => {
         );
         expect((await migrate(scratch.options)).applied).toEqual([
           '0055_native_vm_deletion_progress',
+          '0056_archived_86box_cfg',
         ]);
         const [rows] = await db.execute<RowDataPacket[]>(
           `SELECT state, last_error_code, next_retry_at, server_media_cleaned_at, repository_dirs_cleaned_at
@@ -736,6 +741,7 @@ describe('migration runner', () => {
           '0053_vm_deletion_reservations',
           '0054_agent_archive_cache_cleanup',
           '0055_native_vm_deletion_progress',
+          '0056_archived_86box_cfg',
         ]);
         expect(await vmSnapshot()).toEqual(before);
         const [identity] = await db.query(
@@ -821,6 +827,7 @@ describe('migration runner', () => {
           '0053_vm_deletion_reservations',
           '0054_agent_archive_cache_cleanup',
           '0055_native_vm_deletion_progress',
+          '0056_archived_86box_cfg',
         ]);
         expect(await snapshot()).toEqual(before);
         await db.execute('DELETE FROM browser_reference_bindings WHERE vm_name = ?', [
@@ -929,7 +936,7 @@ describe('migration runner', () => {
               async (table) =>
                 (
                   await db.query(
-                    `SELECT t.*${beforeBinding && table === 'virtual_machines' ? ', NULL AS emulator_package_id, 0 AS local_restore_generation' : ''} FROM ${table} AS t`,
+                    `SELECT t.*${beforeBinding && table === 'virtual_machines' ? ', NULL AS emulator_package_id, 0 AS local_restore_generation' : ''}${beforeBinding && table === 'vm_versions' ? ', NULL AS published_86box_release' : ''} FROM ${table} AS t`,
                   )
                 )[0],
             ),
@@ -958,6 +965,7 @@ describe('migration runner', () => {
           '0053_vm_deletion_reservations',
           '0054_agent_archive_cache_cleanup',
           '0055_native_vm_deletion_progress',
+          '0056_archived_86box_cfg',
         ]);
         expect(await snapshot()).toEqual(before);
         const [[legacyNvram]] = await db.query<RowDataPacket[]>(

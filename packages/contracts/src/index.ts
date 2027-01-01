@@ -1,6 +1,7 @@
 export * from './agents.js';
 export * from './api.js';
 export * from './archive-paths.js';
+export * from './archived-hardware.js';
 export * from './auth.js';
 export * from './catalog.js';
 export * from './cleanup.js';

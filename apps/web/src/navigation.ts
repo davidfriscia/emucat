@@ -5,7 +5,7 @@ import {
   type BrowserVmIdentity,
   type VmIdentity,
 } from '@emucat/contracts';
-import { HardDrive, History, Images, Info, Play, type LucideIcon } from 'lucide-react';
+import { Cpu, HardDrive, History, Images, Info, Play, type LucideIcon } from 'lucide-react';
 import { matchPath, useParams } from 'react-router';
 
 /**
@@ -64,6 +64,7 @@ export const VM_SECTIONS = {
   info: '',
   run: 'run',
   versions: 'versions',
+  hardware: 'hardware',
   copies: 'copies',
   notes: 'notes',
   screenshots: 'screenshots',
@@ -82,6 +83,9 @@ export function vmManageNavItems(vm: VmIdentity): NavItem[] {
     { label: 'Info', to: vmSectionRoute(vm, 'info'), end: true, icon: Info },
     { label: 'Run & Verify', to: vmSectionRoute(vm, 'run'), icon: Play },
     { label: 'Version History', to: vmSectionRoute(vm, 'versions'), icon: History },
+    ...(vm.emulatorType === '86box'
+      ? [{ label: 'Hardware', to: vmSectionRoute(vm, 'hardware'), icon: Cpu }]
+      : []),
     { label: 'Local copies and restore', to: vmSectionRoute(vm, 'copies'), icon: HardDrive },
     { label: 'Screenshots', to: vmSectionRoute(vm, 'screenshots'), icon: Images },
   ];

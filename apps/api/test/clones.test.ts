@@ -8,6 +8,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import {
+  archivedHardwareResponseSchema,
   adminVmDetailSchema,
   archiveObjectKey,
   cloneOptionsResponseSchema,
@@ -175,8 +176,15 @@ describe('cloning a managed 86Box VM to a different package', () => {
         `INSERT INTO emulator_packages
            (package_id, emulator_version, repository_id, variant, archive_sha256,
             archive_size_bytes, expanded_size_bytes, file_count, state, verification, verified_at)
-         VALUES (?, '4.2.1', ?, ?, ?, 100, 200, 2, 'ready', ?, UTC_TIMESTAMP(3))`,
-        [packageId, w.repository.id, variant, 'd'.repeat(64), verification],
+         VALUES (?, ?, ?, ?, ?, 100, 200, 2, 'ready', ?, UTC_TIMESTAMP(3))`,
+        [
+          packageId,
+          packageId === targetPackageId ? '6.0' : '4.2.1',
+          w.repository.id,
+          variant,
+          'd'.repeat(64),
+          verification,
+        ],
       );
     }
     await w.context.pool.execute(
@@ -217,6 +225,13 @@ describe('cloning a managed 86Box VM to a different package', () => {
       [master, 'Master clone', 'master disk bytes'],
       [snapshot, 'Snapshot clone', 'snapshot disk bytes'],
     ] as const) {
+      const sourceHardware = await w.admin.get(
+        `/admin/vms/86box/Test%20PC/versions/${sourceVersion.id}/hardware`,
+      );
+      const sourceReport = archivedHardwareResponseSchema.parse(sourceHardware.json());
+      expect(sourceReport.acquiredAt).not.toBeNull();
+      expect(sourceReport.context).toEqual({ release: '4.2.1', source: 'current_package' });
+      const connections = w.sftp.handshakes().length;
       const original = await readFile(join(w.sftp.root, sourceVersion.key));
       const record = { targetPackageId, requestId: randomUUID() };
       const result = await request(sourceVersion.id, name, record);
@@ -232,6 +247,26 @@ describe('cloning a managed 86Box VM to a different package', () => {
       ).toBe('request_id_reused');
       const done = await finished(w, operation.id);
       expect(done.state, JSON.stringify(done.error)).toBe('succeeded');
+      const [capture] = await waitFor(async () => {
+        const rowsForClone = await rows(
+          w,
+          'SELECT cfg_bytes, registered_manifest FROM archived_86box_cfg WHERE version_id = ?',
+          [operation.versionId],
+        );
+        return rowsForClone.length ? rowsForClone : undefined;
+      }, 'the clone CFG to be stored');
+      expect(capture).toMatchObject({
+        cfg_bytes: Buffer.from(`${activeHdd}hdd_01_fn = disks\\..\\disks/TEST.img\n`),
+        registered_manifest: 1,
+      });
+      const hardware = await w.admin.get(
+        `/admin/vms/86box/${encodeURIComponent(name)}/versions/${operation.versionId}/hardware`,
+      );
+      expect(archivedHardwareResponseSchema.parse(hardware.json()).context).toEqual({
+        release: '6.0',
+        source: 'publication',
+      });
+      expect(w.sftp.handshakes()).toHaveLength(connections + 1);
       const bytes = await readFile(join(w.sftp.root, operation.archiveKey));
       const archive = {
         sizeBytes: bytes.length,

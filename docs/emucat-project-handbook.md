@@ -39,11 +39,12 @@ operation-scoped confirmation for external media and does not backfill legacy ar
 
 The [C3c-R1 Hardware Inspector developer module](native-emulation/c3/c3c-r1-implementation-report.md)
 generates seven pinned 86Box profiles offline and describes local CFG files without applying hardware compatibility rules, using
-`pnpm hardware:inspect`. The TypeScript resolver in `apps/api/src/box86-hardware` is not wired
-into API routes, VM operations, the catalog or the Agent. [C3c native qualification](native-emulation/c3/c3c-native-qualification-report.md)
-compares the two exact Windows x64 builds in disposable Settings runs, without claiming runtime parity.
-See [descriptive semantics](native-emulation/c3/c3c-r1-descriptive-semantics.md) and
-[integration readiness](native-emulation/c3/c3c-integration-readiness.md) before proposing a C3d change.
+`pnpm hardware:inspect`. The TypeScript resolver in `apps/api/src/box86-hardware` remains independent.
+[C3c native qualification](native-emulation/c3/c3c-native-qualification-report.md) compares two exact
+Windows x64 builds in disposable Settings runs, without claiming runtime parity.
+The [C3d review candidate](native-emulation/c3/c3d-implementation-report.md) adds an admin-only
+Hardware page for published 86Box versions, selective positioned archive reads, and migration
+`0056_archived_86box_cfg`. It preserves the Agent and launch/restore flows.
 
 The native implementation assessment below remains distinct from the [approved B0.5 browser architecture](browser-emulation/README.md).
 The browser closeout was checked against `develop` at `4a3e81ca26007e26cf95299eee73949fc8ba8c2f`;

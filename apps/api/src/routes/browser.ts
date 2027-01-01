@@ -50,6 +50,8 @@ import { registerAdminRestoreRoutes } from './admin-restores.js';
 import { registerAdminSystemRoutes, type DeploymentDependencies } from './admin-system.js';
 import { registerEmulatorPackageRoutes } from './emulator-packages.js';
 import { registerAdminVersionRoutes } from './admin-versions.js';
+import { registerAdminArchivedHardware } from './admin-archived-hardware.js';
+import type { ArchivedHardware } from '../archived-hardware.js';
 import { registerAdminVirtualBoxRoutes } from './admin-virtualbox.js';
 import type { VirtualBoxManagement } from '../virtualbox/management.js';
 import { registerAgentMediaRoutes } from './agent-media.js';
@@ -120,6 +122,7 @@ export interface RepositoryServices {
   inspection: ArchiveInspection;
   explorer: ArchiveExplorer;
   disks: DiskExplorer;
+  hardware: ArchivedHardware;
   clones: ServerCloneRunner;
   chunkBytes: number;
 }
@@ -214,6 +217,7 @@ export async function registerBrowserRoutes(
   );
   registerAdminArchiveRoutes(api, dependencies, repositories.inspection, repositories.explorer);
   registerAdminDiskRoutes(api, dependencies, repositories.disks);
+  registerAdminArchivedHardware(api, dependencies, repositories.hardware);
   registerAdminRestoreRoutes(api, dependencies, restores);
   registerAdminExecutionRoutes(api, dependencies, execution, captures);
   registerAdminVersionRoutes(

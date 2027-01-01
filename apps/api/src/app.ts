@@ -29,6 +29,7 @@ import { DEFAULT_DISK_POLICY } from './disk/policy.js';
 import { DEFAULT_ARCHIVE_POLICY } from './archives/policy.js';
 import { ServerCloneRunner } from './clones/server-runner.js';
 import { NO_REPOSITORY_ACCESS, SshRepositoryAccess } from './repository-access/ssh.js';
+import { ArchivedHardware } from './archived-hardware.js';
 import { DEFAULT_TRANSFER_POLICY } from './transfers/policy.js';
 import { TransferService } from './transfers/service.js';
 import { StagingArea } from './transfers/staging.js';
@@ -207,6 +208,15 @@ export async function buildApp(dependencies: AppDependencies): Promise<FastifyIn
         removals.start();
         app.addHook('onClose', () => removals.close());
         const access = browser.repositoryAccess ?? NO_REPOSITORY_ACCESS;
+        const archivePolicy = browser.archives ?? DEFAULT_ARCHIVE_POLICY;
+        const hardware = new ArchivedHardware(
+          browser.pool,
+          access,
+          archivePolicy.inspection,
+          app.log,
+        );
+        registrations.on86BoxPublished = (id, cfgSha256) => hardware.published(id, cfgSha256);
+        app.addHook('onClose', () => hardware.close());
         const deletions = new VersionDeletionCoordinator(
           browser.pool,
           cleanupLink,
@@ -324,7 +334,6 @@ export async function buildApp(dependencies: AppDependencies): Promise<FastifyIn
           app.log,
         );
         serverClones.setMediaConfirmations(mediaConfirmations);
-        const archivePolicy = browser.archives ?? DEFAULT_ARCHIVE_POLICY;
         const inspection = new ArchiveInspection(browser.pool, access, app.log, archivePolicy);
         const explorer = new ArchiveExplorer(inspection, app.log, archivePolicy);
         const disks = new DiskExplorer(
@@ -370,6 +379,7 @@ export async function buildApp(dependencies: AppDependencies): Promise<FastifyIn
               inspection,
               explorer,
               disks,
+              hardware,
               clones: serverClones,
               mediaConfirmations,
               chunkBytes: transferPolicy.chunkBytes,

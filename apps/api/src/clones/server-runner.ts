@@ -375,12 +375,12 @@ export class ServerCloneRunner {
         );
       }
 
-      const manifest = zip
+      const clone = zip
         ? await this.rewrite(row, downloaded, output, signal)
         : await this.copyOva(downloaded, output);
       signal.throwIfAborted();
       const built = await hashFile(output, signal);
-      if (!manifest && built.sha256 !== row.sourceSha256) {
+      if (!clone && built.sha256 !== row.sourceSha256) {
         throw fail('hash_mismatch', 'The copied OVA differs from its source.');
       }
       const free = await session.freeSpace();
@@ -416,14 +416,17 @@ export class ServerCloneRunner {
       published = true;
       await session.delete(stagingKey).catch(() => undefined);
 
-      const outcome = await this.registrations.commitServerClone({
-        operationId,
-        versionId: row.versionId,
-        archiveKey: row.archiveKey,
-        archiveSizeBytes: built.sizeBytes,
-        archiveSha256: built.sha256,
-        manifest,
-      });
+      const outcome = await this.registrations.commitServerClone(
+        {
+          operationId,
+          versionId: row.versionId,
+          archiveKey: row.archiveKey,
+          archiveSizeBytes: built.sizeBytes,
+          archiveSha256: built.sha256,
+          manifest: clone?.manifest ?? null,
+        },
+        clone?.cfgSha256,
+      );
       if (outcome.outcome === 'rejected') {
         if (outcome.deletePublished) await session.delete(row.archiveKey).catch(() => undefined);
         this.log.warn({ operationId }, 'A server-side clone was not committed');
@@ -655,10 +658,13 @@ export class ServerCloneRunner {
       await clone.close();
     }
     return {
-      manifestVersion: manifest.manifestVersion,
-      manifestSha256,
-      fileCount: manifest.fileCount,
-      totalUncompressedBytes: manifest.totalUncompressedBytes,
+      manifest: {
+        manifestVersion: manifest.manifestVersion,
+        manifestSha256,
+        fileCount: manifest.fileCount,
+        totalUncompressedBytes: manifest.totalUncompressedBytes,
+      },
+      cfgSha256: manifest.entries.find((entry) => entry.path === '86box.cfg')?.sha256,
     };
   }
 
