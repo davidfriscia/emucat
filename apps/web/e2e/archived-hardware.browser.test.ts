@@ -248,11 +248,12 @@ it('shows the master and device settings in light theme, and allows read-only re
     );
     expect(top[0]).toBe(top[1]);
     expect(await page.getByRole('navigation', { name: 'Hardware categories' }).count()).toBe(0);
-    expect(await page.getByText('166.67 MHz', { exact: true }).isVisible()).toBe(true);
+    expect(await page.getByText(/^166[.,]67 MHz$/).isVisible()).toBe(true);
     expect(await page.getByText('166.666666 MHz', { exact: true }).isVisible()).toBe(false);
-    expect(await page.getByText(/4.3 GiB/).isVisible()).toBe(true);
+    const diskCapacity = page.getByText(/4[.,]3 GiB/);
+    expect(await diskCapacity.isVisible()).toBe(true);
     expect(
-      await page.getByText(/4.3 GiB/).evaluate((element) => element.getBoundingClientRect().bottom),
+      await diskCapacity.evaluate((element) => element.getBoundingClientRect().bottom),
     ).toBeLessThan(950);
     expect(await page.getByText('Floppy drive 2', { exact: true }).isVisible()).toBe(false);
     await screenshot(page, 'master-light');
