@@ -4,12 +4,15 @@ import { describe, expect, it } from 'vitest';
 import { Source, fields, list, literal } from '../scripts/box86-hardware/c-initializers.js';
 import { canonicalProfile, generateProfile } from '../scripts/box86-hardware/generate.js';
 import { Config } from '../src/box86-hardware/config.js';
-import { inspectConfig } from '../src/box86-hardware/inspect.js';
+import { describe86BoxHardware, inspectConfig } from '../src/box86-hardware/inspect.js';
 import { releases } from '../src/box86-hardware/profile.js';
 import { loadProfile } from '../src/box86-hardware/profiles.js';
 import type { Release } from '../src/box86-hardware/profile.js';
 
 const versions = ['4.2.1', '5.3'] as const;
+const allReleases = Object.keys(releases).filter((key): key is Release =>
+  Object.hasOwn(releases, key),
+);
 const fixture = (name: string) =>
   readFileSync(new URL(`./fixtures/box86-hardware/${name}.cfg`, import.meta.url), 'utf8');
 
@@ -45,7 +48,7 @@ describe.each(versions)('source-based fixtures for 86Box %s', (version) => {
     });
     expect(r.hardware.memory).toMatchObject({
       configuredBytes: { value: 655360 },
-      loaderBytes: { value: 65536, resolution: 'derived' },
+      bytes: { value: 655360, resolution: 'explicit' },
       constraints: { minBytes: 16384, maxBytes: 65536, stepBytes: 16384 },
     });
     expect(r.hardware.firmware).toMatchObject({ status: 'expected' });
@@ -56,7 +59,7 @@ describe.each(versions)('source-based fixtures for 86Box %s', (version) => {
     );
   });
 
-  it('resolves an AT and clamps MFM geometry without opening either image', () => {
+  it('describes AT MFM and SCSI geometry without clamping or opening either image', () => {
     const r = inspect(version, fixture('ibmat'));
     expect(r.hardware.system.value?.family.id).toBe('MACHINE_TYPE_286');
     expect(r.hardware.processor.value?.clockHz).toBe(8000000);
@@ -68,9 +71,9 @@ describe.each(versions)('source-based fixtures for 86Box %s', (version) => {
           state: 'configured',
           address: { value: { kind: 'legacy', unit: 1 }, resolution: 'explicit', line: 15 },
           geometry: expect.objectContaining({
-            value: { cylinders: 1024, heads: 15, sectorsPerTrack: 26 },
+            value: { cylinders: 1024, heads: 16, sectorsPerTrack: 63 },
           }),
-          nominalBytes: expect.objectContaining({ value: 204472320 }),
+          nominalBytes: expect.objectContaining({ value: 528482304 }),
         }),
         expect.objectContaining({
           kind: 'hdd',
@@ -85,22 +88,29 @@ describe.each(versions)('source-based fixtures for 86Box %s', (version) => {
     expect(JSON.stringify(r)).not.toMatch(/disk-one|disk-two/);
   });
 
-  it('forces fixed onboard PC1512 video without activating the declared expansion card', () => {
+  it('describes the explicit PC1512 expansion selector alongside onboard capability', () => {
     const r = inspect(version, fixture('pc1512'));
     expect(r.declared.selectors).toContainEqual(
       expect.objectContaining({ key: 'gfxcard', value: 'cga' }),
     );
     expect(r.hardware.devices[0]).toMatchObject({
       category: 'video',
-      origin: 'integrated',
-      state: 'conditional',
-      device: { value: { id: 'vid_1512' } },
+      origin: 'expansion',
+      state: 'selected',
+      device: { value: { id: 'cga' } },
     });
-    expect(r.diagnostics.map(({ code }) => code)).toContain('fixed_internal_video');
-    expect(r.hardware.processor.value?.clockHz).toBe(8000000);
+    expect(r.hardware.system.value?.integrated).toContainEqual(
+      expect.objectContaining({
+        category: 'video',
+        device: expect.objectContaining({ id: 'vid_1512' }),
+      }),
+    );
+    expect(r.hardware.processor.value).toBeNull();
+    const omitted = inspect(version, fixture('pc1512').replace('gfxcard = cga\n', ''));
+    expect(omitted.hardware.devices[0]?.device.value?.id).toBe('vid_1512');
   });
 
-  it('distinguishes the Deskpro 386 machine from 5.3 migration and BIOS fallback', () => {
+  it('distinguishes the Deskpro 386 alias without substituting a different BIOS selector', () => {
     const r = inspect(version, fixture('deskpro'));
     expect(r.hardware.system.value?.id).toBe(newer ? 'deskpro386' : 'deskpro386_05_1988');
     expect(r.hardware.processor.value).toMatchObject({
@@ -110,8 +120,8 @@ describe.each(versions)('source-based fixtures for 86Box %s', (version) => {
     });
     if (newer) {
       expect(r.hardware.firmware.bios).toMatchObject({
-        value: 'deskpro386',
-        resolution: 'derived',
+        value: 'deskpro386_05_1988',
+        resolution: 'unknown',
       });
       expect(r.hardware.firmware.candidates).toContainEqual(
         expect.objectContaining({
@@ -119,7 +129,7 @@ describe.each(versions)('source-based fixtures for 86Box %s', (version) => {
           files: ['roms/machines/deskpro386/1988-05-10.json.bin'],
         }),
       );
-      expect(r.diagnostics.map(({ code }) => code)).toContain('bios_selector_fallback');
+      expect(r.diagnostics.map(({ code }) => code)).toContain('unresolved_bios_selector');
     }
   });
 
@@ -129,9 +139,9 @@ describe.each(versions)('source-based fixtures for 86Box %s', (version) => {
     expect(r.hardware.processor.value?.clockHz).toBe(16000000);
     expect(r.hardware.drives[0]?.address?.value).toEqual({ kind: 'scsi', bus: 0, target: 6 });
     expect(r.hardware.devices).toContainEqual(
-      expect.objectContaining({ category: 'sound', slot: 1, state: 'conditional' }),
+      expect.objectContaining({ category: 'sound', slot: 1, state: 'selected' }),
     );
-    expect(r.diagnostics.map(({ code }) => code)).toContain('machine_bus_mismatch');
+    expect(r.diagnostics.map(({ code }) => code)).not.toContain('machine_bus_mismatch');
     if (newer)
       expect(r.hardware.devices).toContainEqual(
         expect.objectContaining({
@@ -143,20 +153,22 @@ describe.each(versions)('source-based fixtures for 86Box %s', (version) => {
       );
   });
 
-  it('resolves the 486 next-faster row and FPU fallback across the MR BIOS migration', () => {
+  it('keeps a nonmatching 486 tuple and unknown FPU instead of finding a replacement', () => {
     const r = inspect(version, fixture('optisx'));
     expect(r.hardware.system.value?.id).toBe(newer ? 'ami495' : 'mr495');
     expect(r.hardware.processor.value).toMatchObject({
-      type: 'CPU_i486DX',
-      clockHz: 33333333,
-      fpu: { value: { id: 'internal' }, resolution: 'derived' },
+      family: { id: 'i486dx' },
+      clockHz: 30000000,
+      declaredFpuId: 'wrong-fpu',
+      fpu: { value: null, resolution: 'unknown' },
     });
+    expect(r.hardware.processor.value?.selectionLabel).toBeUndefined();
   });
 
   it('reports Socket 7 device defaults, controller migrations, and storage media intent', () => {
     const r = inspect(version, fixture('socket7'));
     const { devices, drives, memory } = r.hardware;
-    expect(memory.loaderBytes.value).toBe((newer ? 300000 : 262144) * 1024);
+    expect(memory.bytes.value).toBe(300000 * 1024);
     expect(memory.constraints?.stepBytes).toBe((newer ? 4096 : 8192) * 1024);
     expect(devices[0]).toMatchObject({
       origin: 'expansion',
@@ -168,7 +180,14 @@ describe.each(versions)('source-based fixtures for 86Box %s', (version) => {
     expect(devices[1]).toMatchObject({ device: { value: { id: 'cga' } } });
     expect(devices.find((d) => d.category === 'sound' && d.slot === 1)).toMatchObject({
       fmModel: 'FM_YMF262',
-      options: { base: { value: 0x220, resolution: 'explicit' } },
+      configuration: {
+        parameters: expect.arrayContaining([
+          expect.objectContaining({
+            key: 'base',
+            value: { value: 0x220, resolution: 'explicit', line: expect.any(Number) },
+          }),
+        ]),
+      },
     });
     expect(devices.find((d) => d.category === 'sound' && d.slot === 2)?.device.value?.id).toBe(
       'adlib',
@@ -183,14 +202,14 @@ describe.each(versions)('source-based fixtures for 86Box %s', (version) => {
       ),
     ).toBeDefined();
     expect(devices.find((d) => d.category === 'network' && d.slot === 1)?.device.value?.id).toBe(
-      'ne2k8',
+      '3c503',
     );
     expect(drives[0]).toMatchObject({
       nominalBytes: { value: 528482304 },
       address: { value: { channel: 0, device: 1 } },
       media: 'referenced',
     });
-    expect(drives[1]).toMatchObject({ state: 'disabled', media: 'none' });
+    expect(drives[1]).toMatchObject({ state: 'configured', media: 'none' });
     expect(drives.find((d) => d.kind === 'floppy')).toMatchObject({
       model: { value: { id: newer ? '35_2hd' : '35_2hd_ps2' } },
     });
@@ -198,7 +217,7 @@ describe.each(versions)('source-based fixtures for 86Box %s', (version) => {
       {
         speedMultiplier: { value: 8, resolution: 'defaulted' },
         media: 'referenced',
-        model: { value: { id: newer ? 'goldstar_r560b' : '86BOX_CD-ROM_1.00' } },
+        model: newer ? { value: { id: 'goldstar_r560b' } } : { value: null, resolution: 'unknown' },
       },
     ]);
     expect(drives.find((d) => d.kind === 'zip')?.model?.value?.label).toMatch(/ZIP 250/);
@@ -207,14 +226,23 @@ describe.each(versions)('source-based fixtures for 86Box %s', (version) => {
       bus: 2,
       target: 5,
     });
-    expect(drives.some((d) => d.kind === 'removable')).toBe(false);
+    expect(drives.some((d) => d.kind === 'removable')).toBe(newer);
     expect(JSON.stringify(r)).not.toMatch(
       /previously-mounted|primary\.img|shadowed\.img|disc\.iso/,
     );
     const defaults = inspect(version, fixture('socket7').replace('memory = 2', ''));
-    expect(defaults.hardware.devices[0]?.options?.memory).toMatchObject({
-      value: 4,
-      resolution: 'defaulted',
+    expect(
+      defaults.hardware.devices[0]?.configuration?.parameters.find(
+        (option) => option.key === 'memory',
+      ),
+    ).toMatchObject({
+      label: 'Memory size',
+      value: { value: 4, resolution: 'defaulted' },
+      choices: [
+        { label: '1 MB', value: 1 },
+        { label: '2 MB', value: 2 },
+        { label: '4 MB', value: 4 },
+      ],
     });
     expect(defaults.hardware.devices[0]?.videoMemoryBytes?.value).toBe(4194304);
   });
@@ -240,12 +268,12 @@ describe.each(versions)('source-based fixtures for 86Box %s', (version) => {
     });
   });
 
-  it('uses the release-specific ASUS P/I-P55T2P4 CPU bus ceiling', () => {
+  it('does not replace a declared CPU because of the release-specific board bus ceiling', () => {
     const { hardware } = inspect(version, fixture('p55t2p4-cpu'));
     expect(hardware.processor.value).toMatchObject({
       family: { id: 'winchip2' },
-      clockHz: newer ? 240000000 : 250000000,
-      nominalBusHz: newer ? 60000000 : 83333333,
+      clockHz: 250000000,
+      nominalBusHz: 83333333,
     });
   });
 
@@ -285,7 +313,7 @@ describe.each(versions)('source-based fixtures for 86Box %s', (version) => {
   });
 });
 
-it('reuses zero-valued 5.3 controller slots after unknown selectors without substituting a board', () => {
+it('does not replace explicitly occupied controller slots with recovered alternatives', () => {
   const r = inspect('5.3', fixture('controller-migration'));
   expect(r.declared.selectors).toContainEqual(
     expect.objectContaining({
@@ -297,9 +325,9 @@ it('reuses zero-valued 5.3 controller slots after unknown selectors without subs
     r.hardware.devices
       .filter(({ category }) => category === 'hdc')
       .map(({ device }) => device.value?.id),
-  ).toEqual(['ide_ter', 'ide_qua', 'none', 'none']);
+  ).toEqual([undefined, undefined, 'ide_ter', 'ide_qua']);
   expect(r.diagnostics.map(({ code }) => code)).toEqual(
-    expect.arrayContaining(['unknown_device_id', 'unknown_legacy_hdc_id']),
+    expect.arrayContaining(['unknown_device_id']),
   );
   const modernOnly = inspect(
     '5.3',
@@ -317,8 +345,11 @@ it('preserves first exact matches and follows the release integer readers withou
   expect(cfg.get('Machine', 'cpu_speed')).toBeUndefined();
   expect(cfg.int('Machine', 'mem_size', 1, '4.2.1')).toMatchObject({ value: 64, line: 3 });
   expect(cfg.int('General', 'flag', 2, '5.3')).toMatchObject({ value: 1, resolution: 'explicit' });
-  expect(cfg.int('General', 'flag', 2, '4.2.1')).toMatchObject({ value: 0, resolution: 'derived' });
-  expect(cfg.int('Video', 'xga', 1, '5.3')).toMatchObject({ value: 0, resolution: 'derived' });
+  expect(cfg.int('General', 'flag', 2, '4.2.1')).toMatchObject({
+    value: null,
+    resolution: 'unknown',
+  });
+  expect(cfg.int('Video', 'xga', 1, '5.3')).toMatchObject({ value: null, resolution: 'unknown' });
   expect(cfg.int('video', 'xga', 1, '5.3')).toMatchObject({ value: 1, resolution: 'defaulted' });
   expect(cfg.diagnostics.map((d) => d.code)).toEqual([
     'shadowed_key',
@@ -348,7 +379,7 @@ it('preserves absent defaults, 5.3 native removable types, and ambiguous input d
     value: { id: 'ibmpc' },
     resolution: 'defaulted',
   });
-  expect(missing.hardware.memory.loaderBytes).toMatchObject({
+  expect(missing.hardware.memory.bytes).toMatchObject({
     value: 65536,
     resolution: 'defaulted',
   });
@@ -391,7 +422,7 @@ const struct item rows[] = {
   expect(source.evidence(rows[1]!.offset, 'rows')).toMatchObject({ path: 'sample.h', line: 7 });
 });
 
-it.each(versions)('bundled %s profile bytes match the listed digest and pin', (version) => {
+it.each(allReleases)('bundled %s profile bytes match the listed digest and pin', (version) => {
   const bytes = readFileSync(
     new URL(`../src/box86-hardware/profiles/${version}.json`, import.meta.url),
   );
@@ -401,12 +432,220 @@ it.each(versions)('bundled %s profile bytes match the listed digest and pin', (v
   expect(matched.sha256).toBe(createHash('sha256').update(bytes).digest('hex'));
 });
 
+it.each(allReleases)(
+  'accounts for %s catalogued registry rows and decodes declared core devices',
+  (version) => {
+    const p = loadProfile(version)!.profile;
+    for (const [category, section, key] of [
+      ['video', 'Video', 'gfxcard'],
+      ['sound', 'Sound', 'sndcard'],
+      ['network', 'Network', 'net_01_card'],
+      ['scsi', 'Storage controllers', 'scsicard_1'],
+      ['fdc', 'Storage controllers', 'fdc'],
+    ] as const) {
+      const devices = p.devices[category]!;
+      const audit = p.extraction.registryRows[category]!;
+      expect(audit.recognized).toBe(devices.length);
+      expect(audit.conditional).toBe(devices.filter((d) => d.conditions).length);
+      for (const device of devices) {
+        if (device.id === 'internal' || Object.hasOwn(p.videoMigrations, device.id)) continue;
+        const output = inspect(
+          version,
+          `[Machine]\nmachine = ibmpc\n[${section}]\n${key} = ${device.id}\n`,
+        ).hardware.devices.find((d) => d.category === category && d.slot === 1);
+        expect(output?.device.value?.id, device.id).toBe(device.id);
+      }
+    }
+  },
+);
+
+it.each(allReleases)(
+  'describes every %s machine, including the PS/1 outside the native test sample',
+  (version) => {
+    const p = loadProfile(version)!.profile;
+    const types = new Set(p.machineTypes.map(({ id }) => id));
+    expect(new Set(p.machines.map(({ id }) => id)).size).toBe(p.machines.length);
+    for (const machine of p.machines) {
+      expect(types.has(machine.family.id), machine.id).toBe(true);
+      expect(
+        inspect(version, `[Machine]\nmachine = ${machine.id}\n`).hardware.system.value?.id,
+        machine.id,
+      ).toBe(machine.id);
+    }
+    const { hardware } = inspect(version, fixture('ps1-2121'));
+    expect(hardware.system.value).toMatchObject({
+      id: 'ibmps1_2121',
+      family: { id: 'MACHINE_TYPE_386SX' },
+      integrated: expect.arrayContaining([
+        expect.objectContaining({
+          category: 'video',
+          device: expect.objectContaining({ label: expect.stringMatching(/PS\/1|VGA|SVGA/i) }),
+        }),
+        expect.objectContaining({
+          category: 'storage',
+          device: expect.objectContaining({ id: 'ide_isa' }),
+        }),
+      ]),
+    });
+    expect(hardware.processor.value).toMatchObject({ clockHz: 16000000, family: { id: 'i386sx' } });
+    expect(hardware.firmware.status).toBe('expected');
+  },
+);
+
+it.each(['6.0', '7.0-beta'] as const)(
+  'resolves %s grouped GPU and variant without imposing its memory limit',
+  (version) => {
+    const video = inspect(version, fixture('grouped-video')).hardware.devices.filter(
+      ({ category }) => category === 'video',
+    );
+    expect(video[0]).toMatchObject({
+      device: { value: { id: 's3_trio64_pci' } },
+      variant: { id: 'n9_9fx_pci' },
+      configuration: {
+        parameters: expect.arrayContaining([
+          expect.objectContaining({
+            key: 'memory',
+            value: expect.objectContaining({ value: 4, resolution: 'explicit' }),
+          }),
+        ]),
+      },
+      videoMemoryBytes: { value: 4194304 },
+    });
+    expect(video[1]).toMatchObject({
+      requestedId: 'px_trio64_pci',
+      device: { value: { id: 's3_trio64_pci' } },
+      variant: { id: 'px_trio64_pci' },
+    });
+  },
+);
+
+it('uses the exact beta layout and does not guess a prerelease for stable version text', () => {
+  expect(loadProfile('7.0')).toBeUndefined();
+  expect(loadProfile('7.0.0')).toBeUndefined();
+  const r = inspect('7.0-beta', fixture('beta-media'));
+  expect(r.profile).toMatchObject({ source: { prerelease: true, tag: 'v7.0-beta' } });
+  expect(
+    r.hardware.devices.find((d) => d.category === 'video' && d.slot === 4)?.device.value?.id,
+  ).toBe('cga');
+  expect(r.hardware.drives).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        kind: 'hdd',
+        slot: 12,
+        address: expect.objectContaining({ value: { kind: 'ide', channel: 10, device: 1 } }),
+      }),
+      expect.objectContaining({
+        kind: 'optical',
+        slot: 12,
+        model: expect.objectContaining({ value: expect.objectContaining({ id: '86bd' }) }),
+        dvdSpeedMultiplier: expect.objectContaining({ value: 6 }),
+      }),
+      expect.objectContaining({
+        kind: 'optical',
+        slot: 13,
+        model: expect.objectContaining({ value: expect.objectContaining({ id: 'philips_cm100' }) }),
+      }),
+      expect.objectContaining({
+        kind: 'removable',
+        slot: 12,
+        model: expect.objectContaining({
+          value: { id: '10', label: expect.stringMatching(/ZIP 750/) },
+        }),
+        address: expect.objectContaining({ value: { kind: 'parallel', port: 2 } }),
+      }),
+      expect.objectContaining({
+        kind: 'usbFlash',
+        slot: 1,
+        media: 'referenced',
+        writeProtected: true,
+      }),
+    ]),
+  );
+  expect(inspect('7.0-beta', '[Machine]\nmachine = ibmps1_2121').hardware.system.value?.id).toBe(
+    'ibmps1_2121',
+  );
+  expect(JSON.stringify(r)).not.toMatch(/sample-(?:disk|flash)/);
+});
+
+it('produces deterministic standalone JSON with board, drive and device parameters but no private values', () => {
+  const text = `${fixture('ps1-2121')}
+[IBM PS/1 model 2121]
+bios_language = english_uk
+
+[Network]
+net_01_card = ne1k
+
+[NE1000 Compatible #1]
+mac = 12:34:56
+
+[Floppy and CD-ROM drives]
+fdd_01_turbo = 1
+`;
+  const result = describe86BoxHardware(text, '7.0-beta');
+  const encoded = JSON.stringify(result);
+  expect(encoded).toBe(JSON.stringify(describe86BoxHardware(text, '7.0-beta')));
+  expect(encoded).not.toContain('12:34:56');
+  expect(result).toMatchObject({
+    documentVersion: 1,
+    level: 'staticallyResolved',
+    hardware: {
+      firmware: { bios: { value: 'english_uk', resolution: 'explicit' } },
+    },
+  });
+  expect(
+    result.hardware?.boardConfiguration?.parameters.find(
+      (option) => option.key === 'bios_language',
+    ),
+  ).toMatchObject({
+    label: 'BIOS Language',
+    kind: 'CONFIG_BIOS',
+    value: { value: 'english_uk', resolution: 'explicit' },
+    choices: expect.arrayContaining([{ label: 'English (UK)', value: 'english_uk' }]),
+  });
+  expect(
+    result.hardware?.drives.find((drive) => drive.kind === 'floppy' && drive.slot === 1)
+      ?.floppyOptions?.turbo,
+  ).toMatchObject({ value: true, resolution: 'explicit' });
+  expect(
+    result.hardware?.devices
+      .find((d) => d.category === 'network' && d.slot === 1)
+      ?.configuration?.parameters.find((option) => option.key === 'mac'),
+  ).toMatchObject({ redacted: true, value: { value: null, line: expect.any(Number) } });
+  result.hardware?.system.value?.cpuPackages.splice(0);
+  expect(JSON.stringify(describe86BoxHardware(text, '7.0-beta'))).toBe(encoded);
+  expect(describe86BoxHardware(text, '7.0')).toMatchObject({ level: 'declared', hardware: null });
+});
+
 const sourceRoot = process.env.BOX86_SOURCE_ROOT;
-it.skipIf(!sourceRoot).each(versions)(
+it.skipIf(!sourceRoot).each(allReleases)(
   'regenerates %s twice from its pinned source with the same exact bytes',
   (version) => {
     const root = new URL(`../src/box86-hardware/profiles/${version}.json`, import.meta.url);
-    const first = canonicalProfile(generateProfile(`${sourceRoot}/v${version}`, version));
+    const checkout = `${sourceRoot}/v${version}`;
+    const profile = generateProfile(checkout, version);
+    const table = readFileSync(`${checkout}/src/machine/machine_table.c`, 'utf8');
+    const ids = [...table.matchAll(/^\s*\.internal_name\s*=\s*"([^"]+)"/gm)].map((m) => m[1]);
+    expect(profile.machines.map((m) => m.id)).toEqual(ids);
+    const types = table.slice(
+      table.indexOf('machine_types[]'),
+      table.indexOf('machine_chipsets[]'),
+    );
+    expect(profile.machineTypes).toEqual(
+      [...types.matchAll(/^\s*\{\s*"([^"]+)"\s*,\s*(MACHINE_TYPE_\w+)\s*\}/gm)].map((match) => ({
+        id: match[2],
+        label: match[1],
+      })),
+    );
+    const declaredRows = [
+      ...new Source('machine_table.c', table).code.matchAll(
+        /^\s*\{?\s*\.name\s*=\s*("(?:\\.|[^"\\])*")\s*,\s*\.internal_name\s*=\s*"([^"]+)"\s*,\s*\.type\s*=\s*(MACHINE_TYPE_\w+)/gm,
+      ),
+    ];
+    expect(declaredRows).toHaveLength(ids.length);
+    expect(profile.machines.map((m) => [m.label, m.id, m.family.id])).toEqual(
+      declaredRows.map((match) => [literal(match[1]), match[2], match[3]]),
+    );
+    const first = canonicalProfile(profile);
     expect(first).toBe(canonicalProfile(generateProfile(`${sourceRoot}/v${version}`, version)));
     expect(first).toBe(readFileSync(root, 'utf8'));
   },

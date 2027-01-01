@@ -2,7 +2,8 @@ import { open } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { parseArgs, TextDecoder } from 'node:util';
 import { configByteLimit } from './config.js';
-import { inspectConfig } from './inspect.js';
+import { describe86BoxHardware } from './inspect.js';
+import type { HardwareDescription } from './inspect.js';
 import { releases } from './profile.js';
 import { loadProfile } from './profiles.js';
 
@@ -30,7 +31,7 @@ async function readConfig(path: string) {
   }
 }
 
-function human(report: ReturnType<typeof inspectConfig>): string {
+function human(report: HardwareDescription): string {
   const { profile, hardware, declared, diagnostics } = report;
   const output = [`86Box ${profile.declaredVersion} — ${profile.status}`];
   if (profile.status !== 'unsupported') {
@@ -56,16 +57,16 @@ function human(report: ReturnType<typeof inspectConfig>): string {
     output.push(`System: ${s?.label ?? 'Unknown'}${s?.chipset ? ` / ${s.chipset.label}` : ''}`);
     if (s?.buses.length) output.push(`Buses: ${s.buses.join(', ')}`);
     output.push(
-      `CPU: ${c ? `${c.manufacturer} ${c.family.label} (${c.selectionLabel}), ${c.clockHz} Hz; FPU: ${c.fpu.value?.label ?? 'Unknown'}` : 'Unknown'}`,
+      `CPU: ${c ? `${[c.manufacturer, c.family?.label ?? c.familyId, c.selectionLabel && `(${c.selectionLabel})`].filter(Boolean).join(' ') || 'Unknown'}${c.clockHz === undefined ? '' : `, ${c.clockHz} Hz`}; FPU: ${c.fpu.value?.label ?? c.declaredFpuId ?? 'Unknown'}` : 'Unknown'}`,
     );
     output.push(
-      `RAM: ${hardware.memory.loaderBytes.value === null ? 'Unknown' : `${hardware.memory.loaderBytes.value} bytes`}`,
+      `RAM: ${hardware.memory.bytes.value === null ? 'Unknown' : `${hardware.memory.bytes.value} bytes`}`,
     );
     for (const d of hardware.devices.filter(
       (item) => item.state !== 'disabled' || item.device.line,
     )) {
       output.push(
-        `${d.category}:${d.slot}: ${d.device.value?.label ?? 'Unknown'} (${d.state}${d.origin === 'integrated' ? ', integrated' : ''})${d.videoMemoryBytes?.value ? `; ${d.videoMemoryBytes.value} bytes VRAM` : ''}`,
+        `${d.category}:${d.slot}: ${d.device.value?.label ?? d.requestedId ?? 'Unknown'} (${d.state}${d.origin === 'integrated' ? ', integrated' : ''})${d.variant ? `; ${d.variant.label}` : ''}${d.videoMemoryBytes?.value ? `; ${d.videoMemoryBytes.value} bytes VRAM` : ''}`,
       );
     }
     for (const d of hardware.drives)
@@ -116,11 +117,7 @@ async function main() {
   if (!values.config || !values.version || values.list) throw new Error(usage);
   if (!/^[0-9][A-Za-z0-9.+_-]{0,63}$/.test(values.version))
     throw new Error('Expected an emulator version identifier.');
-  const report = inspectConfig(
-    await readConfig(values.config),
-    values.version,
-    loadProfile(values.version),
-  );
+  const report = describe86BoxHardware(await readConfig(values.config), values.version);
   console.log(values.format === 'json' ? JSON.stringify(report, null, 2) : human(report));
 }
 

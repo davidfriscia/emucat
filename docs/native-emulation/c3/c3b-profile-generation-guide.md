@@ -1,5 +1,9 @@
 # C3b — Profile generation guide
 
+For the current profiles (generator revision 2, rules revision 3), use the
+[C3c-R1 pins and digests](c3c-r1-release-coverage.md) and [generation commands](c3c-r1-implementation-report.md#reproduce-and-use).
+The two-profile instructions and digests below describe historical C3c inputs and outputs.
+
 Use the repository-pinned Node.js (`.node-version`, `22.22.3`) and pnpm (`packageManager`, `12.10.1`), plus Git. The generator is a TypeScript developer tool in the existing API workspace. Once the dependencies and local 86Box checkouts are available, generation is offline. No C compiler, ROM repository, emulator binary or network service is used.
 
 | Version | Upstream tag and commit                              | Canonical file under `apps/api/src/box86-hardware/profiles/` | SHA-256                                                            |

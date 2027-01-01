@@ -16,7 +16,7 @@ async function main() {
   const { version, source, output, check } = values;
   if (!version || !supportedRelease(version) || !source || !output)
     throw new Error(
-      'Usage: hardware:generate --version <4.2.1|5.3> --source <checkout> --output <json> [--check]',
+      'Usage: hardware:generate --version <supported release> --source <checkout> --output <json> [--check]',
     );
   const working = process.env.INIT_CWD ?? process.cwd();
   const profile = generateProfile(resolve(working, source), version);

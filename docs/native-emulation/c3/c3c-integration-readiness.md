@@ -1,5 +1,8 @@
 # C3c — C3d integration readiness
 
+[C3c-R1](c3c-r1-implementation-report.md) supersedes this report's two-profile and loader-correction
+presentation boundaries. The exact native evidence and the private, archive-scoped integration proposal below remain relevant.
+
 **Recommendation: GO for a private, read-only Hardware view after owner review.** The Inspector is good
 enough to describe common configurations using version-specific rules. It is not a compatibility validator,
 a live inventory, or provenance attestation. [Native evidence](c3c-native-qualification-report.md) applies to
@@ -13,14 +16,14 @@ or registered packages with the same version string. C3d is not started or autho
    before acquiring bytes. Reuse EmuCat's bounded, positioned repository ZIP/ZIP64 reader for the exact
    root `86box.cfg`; do not open media or transfer/extract the whole archive. Keep the 1 MiB CFG bound.
 2. Run the pure Inspector in-process with a bundled exact declared-version profile. Use
-   `versionMatched` for the two version strings; preserve the `unsupported` declared-only response
+   `versionMatched` for the [seven explicit release labels](c3c-r1-release-coverage.md); preserve the `unsupported` declared-only response
    for other versions. Reserve `verified` for a future, independently established binding of the
    exact artifact with evidence; do not require a fingerprint, whitelist or package approval to
    display inferred hardware. Do not fetch an upstream profile or run 86Box on the server.
 3. Present the hardware fields and their resolution in the existing private VM detail flow. Label
    the results as configuration-derived. Show a short summary first (board/chipset/buses, CPU/FPU,
-   RAM, primary graphics, sound, storage, network/input), with details for declared versus loader
-   values and firmware expectations as space permits. Differentiate unknown, unsupported, partial,
+   RAM, primary graphics, sound, storage, network/input), with details for declared versus defaulted
+   values and firmware expectations as space permits. Do not reproduce loader recovery or compatibility filtering. Differentiate unknown, unsupported, partial,
    unavailable repository, and absent CFG. Do not expose paths, host identifiers, raw CFG,
    or diagnostic values.
 4. Prove archive reads are bounded and diskless, repeatable and isolated across owners and versions.

@@ -28,15 +28,19 @@ export class Config {
   private readonly sections = new Map<string, Map<string, Entry>>();
   readonly diagnostics: Diagnostic[] = [];
 
-  constructor(text: string) {
-    if (Buffer.byteLength(text) > configByteLimit) throw new Error('Configuration exceeds 1 MiB.');
+  constructor(text: string, ignorePartialFinalLine = true) {
+    if (
+      text.length > configByteLimit ||
+      new TextEncoder().encode(text).byteLength > configByteLimit
+    )
+      throw new Error('Configuration exceeds 1 MiB.');
     if (text.includes('\0')) throw new Error('Configuration contains a NUL character.');
     text = text.replace(/^\uFEFF/, '');
     let active: Map<string, Entry> | undefined = new Map();
     this.sections.set('', active);
     const lines = text.split(/\r?\n/);
     // Both qualified readers check feof immediately after fgetws and discard its final partial line.
-    const tail = lines.pop();
+    const tail = ignorePartialFinalLine ? lines.pop() : undefined;
     for (let i = 0; i < lines.length; i++) {
       const line = i + 1;
       if (lines[i]!.length >= 1023) {
@@ -103,7 +107,7 @@ export class Config {
   int(section: string, key: string, fallback: number, version: string): Field<number> {
     const entry = this.get(section, key);
     if (!entry) return resolved(fallback, 'defaulted');
-    const converted = parseIntPrefix(entry.value, version === '5.3');
+    const converted = parseIntPrefix(entry.value, version !== '4.2.1');
     if (converted.status === 'valid') {
       if (converted.partial) this.note('numeric_prefix', entry.line, key);
       return resolved(converted.value, 'explicit', entry.line);
@@ -113,9 +117,12 @@ export class Config {
       entry.line,
       key,
     );
-    return converted.status === 'range'
-      ? { value: null, resolution: 'unknown', line: entry.line }
-      : resolved(0, 'derived', entry.line);
+    return { value: null, resolution: 'unknown', line: entry.line };
+  }
+
+  flag(section: string, key: string, fallback: boolean, version: string): Field<boolean> {
+    const value = this.int(section, key, Number(fallback), version);
+    return { ...value, value: value.value === null ? null : value.value !== 0 };
   }
 
   double(section: string, key: string, fallback: number): Field<number> {

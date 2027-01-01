@@ -1,5 +1,8 @@
 # C3c — Native 86Box Hardware Inspector qualification
 
+Historical evidence for rule revision 2. [C3c-R1](c3c-r1-descriptive-semantics.md) intentionally
+stops predicting several observed loader/Settings corrections; the native observations below remain unchanged.
+
 **GO for a bounded, read-only C3d integration after review.** On the two exact Windows x64 builds below,
 the Inspector described eight representative hardware configurations and six targeted variants. All 28
 release/case pairs completed both a Settings/Cancel run and a separate Settings/Save run. The comparison

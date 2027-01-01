@@ -1,7 +1,12 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { generatorRevision, releases, ruleRevision } from '../../src/box86-hardware/profile.js';
+import {
+  generatorRevision,
+  releaseLayout,
+  releases,
+  ruleRevision,
+} from '../../src/box86-hardware/profile.js';
 import type {
   CpuFamily,
   CpuSelection,
@@ -47,10 +52,12 @@ interface Definition {
   source: Source;
   body: Fragment;
   internal: boolean;
+  fields?: Map<string, Fragment>;
 }
 
 export function generateProfile(root: string, version: Release): Profile {
   const { tag, commit } = releases[version];
+  const { modern, groupedVideo, betaMedia } = releaseLayout(version);
   const git = (...args: string[]) =>
     execFileSync('git', ['-C', root, ...args], { encoding: 'utf8' }).trimEnd();
   if (git('rev-parse', 'HEAD') !== commit || git('rev-parse', '--show-prefix') !== '') {
@@ -95,9 +102,24 @@ export function generateProfile(root: string, version: Release): Profile {
 
   const symbols = new Map<string, Definition[]>();
   const schemaDefinitions = new Map<string, Source[]>();
-  for (const path of paths.filter((p) => p.endsWith('.c'))) {
+  const initializers = new Map<string, Definition>();
+  for (const path of paths.filter((p) => /\.(?:c|cpp)$/.test(p))) {
     const text = read(path);
-    if (!/\b(?:device_t|lpt_device_t|device_config_t)\s+\w+\s*(?:\[[^\]]*\])?\s*=\s*\{/.test(text))
+    if (path.startsWith('src/machine/') && path !== machPath) {
+      const src = file(path);
+      for (const match of src.code.matchAll(/^\b(machine_\w+_init)\s*\([^;{}]*\)\s*\{/gm)) {
+        initializers.set(match[1]!, {
+          source: src,
+          body: src.group(match.index + match[0].length - 1),
+          internal: false,
+        });
+      }
+    }
+    if (
+      !/\b(?:device_t|lpt_device_t|device_config_t)\s+\w+\s*(?:\[[^\]]*\])?\s*=\s*\{|^(?:IAB_DEVICE|YMF7XX_DEVICE)\(/m.test(
+        text,
+      )
+    )
       continue;
     const src = file(path);
     for (const match of src.code.matchAll(
@@ -115,6 +137,30 @@ export function generateProfile(root: string, version: Release): Profile {
       const definitions = schemaDefinitions.get(match[1]!) ?? [];
       definitions.push(src);
       schemaDefinitions.set(match[1]!, definitions);
+    }
+    for (const match of src.code.matchAll(/^(IAB_DEVICE|YMF7XX_DEVICE)\(/gm)) {
+      const body = src.group(match.index + match[0].length - 1);
+      const args = list({ ...body, text: `{${body.text.slice(1, -1)}}` });
+      const [symbol, a, b, c, d, e] = args;
+      if (!symbol || !a || !b || !c || !d) continue;
+      const f =
+        match[1] === 'IAB_DEVICE'
+          ? new Map([
+              ['name', a],
+              ['internal_name', b],
+              ['flags', c],
+              ...(e ? [['config', e] as const] : []),
+            ])
+          : new Map([
+              ['name', b],
+              ['internal_name', c],
+              ['flags', { text: 'DEVICE_PCI', offset: body.offset }],
+              ['config', d],
+            ]);
+      symbols.set(symbol.text, [
+        ...(symbols.get(symbol.text) ?? []),
+        { source: src, body, internal: false, fields: f },
+      ]);
     }
   }
 
@@ -201,14 +247,48 @@ export function generateProfile(root: string, version: Release): Profile {
       video: 'vid_device',
       sound: 'snd_device',
       network: 'net_device',
+      pcmcia: 'pcmcia_device',
+      rtc: 'nvr_device',
     })) {
       const part = f.get(key);
       const symbol = symbolName(part?.text);
       if (part && !absent(part.text)) {
-        if (symbol && !file(machPath).conditions(part.offset)?.length) {
+        if (symbol) {
           integrated[category] = symbol;
           onboard.add(symbol);
         } else issue(evidence.source, `Conditional or unsupported integrated ${category} pointer`);
+      }
+    }
+    if (id === 'ibmps1_2121') {
+      const ps1 = file('src/machine/m_ps1.c').code;
+      for (const [category, symbol] of [
+        ['video', 'ibm_ps1_2121_device'],
+        ['storage', 'ide_isa_device'],
+        ['floppyController', modern ? 'fdc_ps2_device' : 'fdc_at_ps1_2121_device'],
+        ['sound', 'ps1snd_device'],
+      ] as const) {
+        if (!integrated[category] && mirrorDeviceAdd(ps1, symbol)) {
+          integrated[category] = symbol;
+          onboard.add(symbol);
+        }
+      }
+    }
+    const initializer = initializers.get(init);
+    if (id === 'p55t2p4' && initializer && mirrorDeviceAdd(initializer.body.text, 'piix3_device')) {
+      integrated.storage = 'piix3_device';
+      onboard.add('piix3_device');
+    }
+    let firmware: Machine['firmware'];
+    if (initializer) {
+      // Only project an unambiguous leading system BIOS load, not later optional ROMs.
+      const load =
+        /^\{\s*(?:(?:int|uint8_t)\s+\w+\s*;\s*)*(?:\w+\s*=\s*)?bios_load_(linear|interleaved)\s*\(\s*("(?:\\.|[^"\\])*")\s*,\s*(?:("(?:\\.|[^"\\])*")\s*,)?/.exec(
+          initializer.body.text,
+        );
+      if (load && (load[1] === 'linear' || load[3])) {
+        const files = [literal(load[2]), literal(load[3])].filter((item): item is string => !!item);
+        if (files.length && files.every((path) => path.startsWith('roms/')))
+          firmware = { files, source: initializer.source.evidence(initializer.body.offset, init) };
       }
     }
     machines.push({
@@ -220,7 +300,9 @@ export function generateProfile(root: string, version: Release): Profile {
       init,
       buses,
       features,
+      availabilityFlag: get(f, 'available_flag'),
       integrated,
+      firmware,
       ram: { minKiB, maxKiB, stepKiB },
       cpu: {
         packages,
@@ -311,6 +393,18 @@ export function generateProfile(root: string, version: Release): Profile {
   }
 
   const schemas: Profile['schemas'] = {};
+  const romMacros = new Map<string, Map<string, string>>();
+  function sourceString(src: Source, token: string | undefined): string | undefined {
+    if (!token) return;
+    const value = literal(token);
+    if (value !== undefined || !/^\w+$/.test(token)) return value;
+    let table = romMacros.get(src.path);
+    if (!table) {
+      table = macros(read(src.path), '[A-Z_]');
+      romMacros.set(src.path, table);
+    }
+    return literal(table.get(token));
+  }
   function schema(src: Source, name: string, evidence: Evidence): string | undefined {
     const definitions = schemaDefinitions.get(name) ?? [];
     const local =
@@ -330,8 +424,9 @@ export function generateProfile(root: string, version: Release): Profile {
       const type = get(f, 'type');
       if (type === 'CONFIG_END') continue;
       const id = str(f, 'name');
-      if (!id || !type || local.conditions(row.offset) || type.includes('CONFIG_DEP')) {
-        issue(local.evidence(row.offset, name), 'Unsupported or conditional device option');
+      const conditions = local.conditions(row.offset);
+      if (!id || !type) {
+        issue(local.evidence(row.offset, name), 'Unsupported device option');
         continue;
       }
       const choices = parts(f, 'selection').flatMap((selection) => {
@@ -360,26 +455,33 @@ export function generateProfile(root: string, version: Release): Profile {
         issue(local.evidence(row.offset, name), 'Nonliteral device default');
       options.push({
         key: id,
-        kind: type,
+        label: str(f, 'description'),
+        kind: type.replace(/\s*\|\s*CONFIG_DEP\b|^CONFIG_DEP\s*\|\s*/g, ''),
+        conditions: type.includes('CONFIG_DEP')
+          ? [...(conditions ?? []), 'CONFIG_DEP']
+          : conditions,
         defaultValue,
         choices: choices.length ? choices : undefined,
         range,
       });
+      const selector = id;
       for (const bios of parts(f, 'bios')) {
         const bf = fields(bios);
         if (/^\{\s*(?:0|NULL)?\s*\}$/.test(bios.text)) continue;
         const id = str(bf, 'internal_name'),
           label = str(bf, 'name');
-        const fileParts = parts(bf, 'files').map((part) => literal(part.text));
-        if (
-          id &&
-          label &&
-          fileParts.length &&
-          !fileParts.includes(undefined) &&
-          !local.conditions(bios.offset)
-        ) {
-          firmware.push({ id, label, files: fileParts.filter((p): p is string => !!p) });
-        } else if (get(bf, 'internal_name') !== 'NULL') {
+        const fileParts = parts(bf, 'files').map((part) => sourceString(local, part.text));
+        if (id && label && number(get(bf, 'files_no')) !== 0) {
+          if (fileParts.includes(undefined))
+            issue(local.evidence(bios.offset, name), 'Unsupported BIOS filenames');
+          firmware.push({
+            id,
+            label,
+            selector,
+            files: fileParts.includes(undefined) ? [] : fileParts.filter((p): p is string => !!p),
+            conditions: local.conditions(bios.offset),
+          });
+        } else if (get(bf, 'internal_name') !== 'NULL' && number(get(bf, 'files_no')) !== 0) {
           issue(local.evidence(bios.offset, name), 'Unsupported BIOS alternative or filenames');
         }
       }
@@ -412,7 +514,7 @@ export function generateProfile(root: string, version: Release): Profile {
       issue(at, `${candidates.length ? 'Ambiguous' : 'Missing'} device descriptor ${symbol}`);
       return;
     }
-    const f = fields(def.body);
+    const f = def.fields ?? fields(def.body);
     const id = idOverride ?? str(f, 'internal_name'),
       label = str(f, 'name');
     const evidence = origin(def.source, def.body, symbol);
@@ -444,38 +546,80 @@ export function generateProfile(root: string, version: Release): Profile {
     };
   }
   const devices: Profile['devices'] = {};
+  const registryRows: Profile['extraction']['registryRows'] = {};
   const registries = {
     ...registry,
-    ...(version === '5.3'
+    ...(modern
       ? {
           keyboard: ['src/device/keyboard.c', 'keyboard_devices'],
           isaRom: ['src/device/isarom.c', 'boards'],
         }
       : {}),
-    parallel: [version === '5.3' ? 'src/device/lpt.c' : 'src/lpt.c', 'lpt_devices'],
+    parallel: groupedVideo
+      ? ['src/char/char.c', 'char_devices']
+      : [modern ? 'src/device/lpt.c' : 'src/lpt.c', 'lpt_devices'],
+    ...(groupedVideo ? { serialAttachment: ['src/char/char.c', 'char_devices'] } : {}),
+    ...(groupedVideo
+      ? {
+          pcmcia: ['src/pcmcia/pcmcia.c', 'pcmcia_controllers'],
+          usbController: ['src/usb_card.c', 'usb_card_devices'],
+          usbHub: ['src/usb_hub.c', 'usb_hub_devices'],
+          usbStorage: ['src/usb_msd.c', 'usb_msd_devices'],
+        }
+      : {}),
+    ...(betaMedia
+      ? {
+          fdc: ['src/floppy/fdc_common_upd765.c', 'fdc_cards'],
+          mcaMemory: ['src/device/mcamem.c', 'mcamem_cards'],
+        }
+      : {}),
   } satisfies Partial<Record<DeviceCategory, [string, string]>>;
   for (const [category, [path, name]] of Object.entries(registries) as [
     DeviceCategory,
     [string, string],
   ][]) {
+    if (!paths.includes(path)) continue;
     const src = file(path);
-    const rows = array(path, name);
+    const rows = src.array(name);
+    if (!rows) {
+      issue(src.evidence(0, name), 'Registry layout not found');
+      continue;
+    }
+    const audit = { recognized: 0, unresolved: 0, conditional: 0 };
+    registryRows[category] = audit;
     devices[category] = rows.flatMap((row) => {
       const symbol = /&\s*(\w+)/.exec(row.text)?.[1];
       const entry = origin(src, row, name);
       const parallelId = category === 'parallel' ? literal(list(row)[0]?.text) : undefined;
       if (!symbol) {
-        if (parallelId === 'none') return [{ id: 'none', label: 'None', ...entry }];
+        if (parallelId === 'none') {
+          audit.recognized++;
+          return [{ id: 'none', label: 'None', ...entry }];
+        }
         if (
           !/^(?:\{\s*(?:\.\w+\s*=\s*)?(?:NULL|0|"")\b|\{\s*"",\s*NULL|NULL$)/.test(row.text) &&
           !/^\{\s*(?:NULL|0)(?:\s*,[^}]*)?\s*\}$/.test(row.text)
-        )
+        ) {
+          audit.unresolved++;
           issue(entry.source, 'Unsupported registry entry');
+        }
         return [];
       }
       const device = descriptor(symbol, entry.source, src, parallelId);
-      if (!device) return [];
+      if (!device) {
+        audit.unresolved++;
+        return [];
+      }
+      if (
+        groupedVideo &&
+        (category === 'parallel' || category === 'serialAttachment') &&
+        device.id !== 'none' &&
+        !device.flags?.includes(category === 'parallel' ? 'DEVICE_LPT' : 'DEVICE_COM')
+      )
+        return [];
       const conditions = [...new Set([...(entry.conditions ?? []), ...(device.conditions ?? [])])];
+      audit.recognized++;
+      if (conditions.length) audit.conditional++;
       return [{ ...device, conditions: conditions.length ? conditions : undefined }];
     });
   }
@@ -504,35 +648,46 @@ export function generateProfile(root: string, version: Release): Profile {
   const mo = models(`${include}mo.h`, 'mo_drive_types', (row, index) =>
     named(String(index), [literal(row[0]), literal(row[1])].filter(Boolean).join(' ')),
   );
-  const optical = models(`${include}cdrom.h`, 'cdrom_drive_types', (row) => {
-    const newer = version === '5.3';
-    const vendor = row[0] === 'EMU_NAME' ? '86Box' : literal(row[0]);
-    const part = literal(row[1])?.split('  ')[0];
-    const revision =
-      row[2] === 'CDV'
-        ? literal(macros(read(`${include}version.h.in`), 'EMU_').get('EMU_VERSION_EX'))
-        : literal(row[2])?.split(' ')[0];
-    const speed = newer ? number(row[6]) : undefined;
-    const model = named(
-      literal(row[newer ? 3 : 4]),
-      newer
-        ? [vendor, part, revision, speed !== undefined && speed > 0 ? `(${speed}x)` : undefined]
-            .filter(Boolean)
-            .join(' ')
-        : literal(row[3]),
-    );
-    return (
-      model && {
-        ...model,
-        bus: row[newer ? 4 : 5],
-        ratedSpeed: speed,
-        legacyId:
-          newer && vendor && part && revision
-            ? [vendor, part.replaceAll(':', ''), revision].join('_').replaceAll(' ', '_')
-            : undefined,
-      }
-    );
-  });
+  const optical = models(
+    betaMedia ? 'src/cdrom/cdrom_table.c' : `${include}cdrom.h`,
+    'cdrom_drive_types',
+    (row) => {
+      const newer = modern;
+      const vendor = row[0] === 'EMU_NAME' ? '86Box' : literal(row[0]);
+      const part = literal(row[1])?.split('  ')[0];
+      const revision =
+        row[2] === 'CDV'
+          ? literal(macros(read(`${include}version.h.in`), 'EMU_').get('EMU_VERSION_EX'))
+          : literal(row[2])?.split(' ')[0];
+      const speed = betaMedia
+        ? number(/CDROM_SPEEDS_CD\(\s*(-?\d+)/.exec(row.at(-1) ?? '')?.[1])
+        : newer
+          ? number(row[6])
+          : undefined;
+      const model = named(
+        literal(row[newer && !betaMedia ? 3 : 4]),
+        newer
+          ? [vendor, part, revision, speed !== undefined && speed > 0 ? `(${speed}x)` : undefined]
+              .filter(Boolean)
+              .join(' ')
+          : literal(row[3]),
+      );
+      return (
+        model && {
+          ...model,
+          bus: row[newer && !betaMedia ? 4 : 5],
+          ratedSpeed: speed,
+          legacyId:
+            newer && vendor && part && revision
+              ? [vendor, part.replaceAll(':', ''), revision].join('_').replaceAll(' ', '_')
+              : undefined,
+        }
+      );
+    },
+  );
+  const removableIds = betaMedia
+    ? array(`${include}rdisk.h`, 'rdisk_type_config_ids').map((row) => number(row.text))
+    : [];
   const drives = {
     floppy: models('src/floppy/fdd.c', 'drive_types', (row) => {
       const model = named(literal(row[3]), literal(row[2]));
@@ -540,20 +695,35 @@ export function generateProfile(root: string, version: Release): Profile {
     }),
     optical,
     mo,
-    removable:
-      version === '5.3'
-        ? models(`${include}rdisk.h`, 'rdisk_drive_types', (row, index) =>
-            named(String(index), [literal(row[0]), literal(row[1])].filter(Boolean).join(' ')),
-          )
-        : ['ZIP 100', 'ZIP 250'].map((label, index) => ({
-            id: String(index),
-            label,
-            source: { path: 'src/disk/zip.c', line: 1, symbol: 'zip_drives.is_250' },
-          })),
+    hddPreset: (() => {
+      const path = betaMedia ? 'src/disk/hdd_table.c' : 'src/disk/hdd.c';
+      return array(path, 'hdd_speed_presets').flatMap((row) => {
+        const f = fields(row);
+        const preset = named(str(f, 'internal_name'), str(f, 'name'));
+        const entry = origin(file(path), row, 'hdd_speed_presets');
+        if (!preset) {
+          issue(entry.source, 'Unsupported HDD preset');
+          return [];
+        }
+        return [{ ...preset, ...entry }];
+      });
+    })(),
+    removable: modern
+      ? models(`${include}rdisk.h`, 'rdisk_drive_types', (row, index) =>
+          named(
+            String(removableIds[index] ?? index),
+            [literal(row[0]), literal(row[1])].filter(Boolean).join(' '),
+          ),
+        )
+      : ['ZIP 100', 'ZIP 250'].map((label, index) => ({
+          id: String(index),
+          label,
+          source: { path: 'src/disk/zip.c', line: 1, symbol: 'zip_drives.is_250' },
+        })),
   };
   const cfg = file(configPath);
   const machineMigrations: Profile['machineMigrations'] = {};
-  if (version === '5.3') {
+  if (cfg.array('machine_migrations')) {
     for (const row of array(configPath, 'machine_migrations')) {
       const f = fields(row),
         old = str(f, 'old'),
@@ -569,8 +739,42 @@ export function generateProfile(root: string, version: Release): Profile {
       machineMigrations[match[1]!] = { id: match[2]! };
     }
   }
+  const videoMigrations: Profile['videoMigrations'] = {};
+  if (groupedVideo) {
+    const path = 'src/video/vid_table.c';
+    for (const row of array(path, 'video_cards_migrate')) {
+      const f = fields(row);
+      const old = str(f, 'old_internal_name');
+      if (!old) continue;
+      const target = devices.video?.find(
+        (device) => device.symbol === symbolName(get(f, 'device')),
+      );
+      if (!target) {
+        issue(
+          file(path).evidence(row.offset, 'video_cards_migrate'),
+          'Unresolved video migration target',
+        );
+        continue;
+      }
+      videoMigrations[old] = { id: target.id, bios: old };
+    }
+    for (const id of ['et4000ax_tc6058af', 'tgkorvga', 'et4000k_tg286_isa', 'kasan16vga'])
+      videoMigrations[id] ??= { id: 'et4000ax', bios: id === 'et4000ax_tc6058af' ? undefined : id };
+  }
+  const biosMigrations: Profile['biosMigrations'] = {};
+  for (const row of file('src/device.c').array('bios_migrations') ?? []) {
+    const f = fields(row),
+      device = str(f, 'dev'),
+      old = str(f, 'old'),
+      id = str(f, 'new');
+    if (device && old && id) (biosMigrations[device] ??= {})[old] = id;
+  }
   function limit(header: string, key: string) {
-    const value = number(macros(read(`${include}${header}`), key.slice(0, -1)).get(key));
+    const expression = macros(read(`${include}${header}`), key.slice(0, -1)).get(key);
+    const value =
+      expression === 'MEDIA_MAX_DRIVES'
+        ? number(macros(read(`${include}media.h`), 'MEDIA_').get(expression))
+        : number(expression);
     if (value === undefined || value < 1 || value > 256)
       throw new Error(`Unsupported slot limit ${header}:${key}`);
     return value;
@@ -580,7 +784,12 @@ export function generateProfile(root: string, version: Release): Profile {
   return {
     formatVersion: 1,
     emulatorVersion: version,
-    upstream: { repository: 'https://github.com/86Box/86Box', tag, commit },
+    upstream: {
+      repository: 'https://github.com/86Box/86Box',
+      tag,
+      commit,
+      prerelease: version === '7.0-beta',
+    },
     generatorRevision,
     ruleRevision,
     buildAssumptions: [
@@ -591,13 +800,15 @@ export function generateProfile(root: string, version: Release): Profile {
       hdd: limit('hdd.h', 'HDD_NUM'),
       optical: limit('cdrom.h', 'CDROM_NUM'),
       floppy: limit('fdd.h', 'FDD_NUM'),
-      removable: version === '5.3' ? limit('rdisk.h', 'RDISK_NUM') : limit('zip.h', 'ZIP_NUM'),
+      removable: modern ? limit('rdisk.h', 'RDISK_NUM') : limit('zip.h', 'ZIP_NUM'),
       mo: limit('mo.h', 'MO_NUM'),
       network: limit('network.h', 'NET_CARD_MAX'),
-      serial: limit('86box.h', 'SERIAL_MAX') - Number(version === '5.3'),
+      serial: limit('86box.h', 'SERIAL_MAX') - Number(modern),
       parallel: limit('86box.h', 'PARALLEL_MAX'),
-      hdc: version === '5.3' ? limit('hdc.h', 'HDC_MAX') : 1,
+      hdc: modern ? limit('hdc.h', 'HDC_MAX') : 1,
       scsi: limit('scsi.h', 'SCSI_CARD_MAX'),
+      video: limit('86box.h', 'GFXCARD_MAX'),
+      usbFlash: betaMedia ? limit('usb.h', 'USB_PORTS_MAX') : 0,
     },
     machines,
     cpuFamilies,
@@ -607,7 +818,10 @@ export function generateProfile(root: string, version: Release): Profile {
     schemas,
     drives,
     machineMigrations,
-    extraction: { unresolved, conditionalEntries },
+    videoMigrations,
+    biosMigrations,
+    machineTypes: [...familyLabels].map(([id, label]) => ({ id, label })),
+    extraction: { unresolved, conditionalEntries, registryRows },
     limitations: [
       'Literal designated and positional initializers only; no preprocessing or arbitrary C evaluation.',
       'Descriptor schemas are data, not runtime availability, resource assignment, or complete conditional widgets.',
@@ -615,6 +829,10 @@ export function generateProfile(root: string, version: Release): Profile {
       'ROMs, disk files, build artifacts, host devices and NVR are not inputs.',
     ],
   };
+}
+
+function mirrorDeviceAdd(code: string, symbol: string) {
+  return new RegExp(String.raw`\bdevice_add\(\s*&${symbol}\s*\)`).test(code);
 }
 
 export function canonicalProfile(profile: Profile): string {

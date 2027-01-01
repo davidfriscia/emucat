@@ -1,5 +1,8 @@
 # C3b — Profile and summary format
 
+Historical C3b/C3c format description. [C3c-R1](c3c-r1-descriptive-semantics.md) changes the presentation
+rules and extends the bundled metadata; see the [new release inventory](c3c-r1-release-coverage.md).
+
 ## Canonical profile
 
 Profile format `1` is an internal JSON artifact, not an API or a database schema. Bytes are UTF-8 compact JSON plus one LF, with stable field order, Git path ordering and upstream table ordering. In particular, do not sort CPU families/selections by name or frequency: first match and last eligible row are inputs to the loader. No absolute path, timestamp, runtime setting, ROM binary or build artifact goes into a profile.

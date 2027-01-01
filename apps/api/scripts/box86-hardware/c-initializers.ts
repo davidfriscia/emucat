@@ -160,28 +160,47 @@ export function flagNames(
   definitions = new Map<string, string>(),
   seen: string[] = [],
 ): string[] | undefined {
-  const text = expression.replace(/[()\s]/g, '');
-  if (/^(?:0x[\da-f]+|\d+)[ul]*$/i.test(text)) return [];
-  if (!/^[\w|&~]+$/.test(text)) return;
-  const [union, ...removals] = text.split('&~');
-  if (!union || union.includes('&') || removals.some((part) => !/^\w+$/.test(part))) return;
-  const output = new Set<string>();
-  for (const token of union.split('|')) {
-    if (!/^\w+$/.test(token) || seen.includes(token)) return;
+  const tokens = expression.replace(/\s/g, '').match(/\w+|&~|[()|]|./g) ?? [];
+  let at = 0;
+  function term(): Set<string> | undefined {
+    const token = tokens[at++];
+    if (token === '(') {
+      const group = union();
+      return tokens[at++] === ')' ? group : undefined;
+    }
+    if (!token || !/^\w+$/.test(token) || seen.includes(token)) return;
+    if (/^(?:0x[\da-f]+|\d+)[ul]*$/i.test(token)) return new Set();
     const definition = definitions.get(token);
-    const result =
+    const names =
       definition && !/^(?:\(?0x[\da-f]+[ul]*\)?|\(?\d+[ul]*\)?)$/i.test(definition)
         ? flagNames(definition, definitions, [...seen, token])
         : [token];
-    if (!result) return;
-    for (const name of result) output.add(name);
+    return names && new Set(names);
   }
-  for (const token of removals) {
-    const removal = flagNames(token, definitions, seen);
-    if (!removal) return;
-    for (const name of removal) output.delete(name);
+  function removal(): Set<string> | undefined {
+    const names = term();
+    if (!names) return;
+    while (tokens[at] === '&~') {
+      at++;
+      const remove = term();
+      if (!remove) return;
+      for (const name of remove) names.delete(name);
+    }
+    return names;
   }
-  return [...output].sort();
+  function union(): Set<string> | undefined {
+    const names = removal();
+    if (!names) return;
+    while (tokens[at] === '|') {
+      at++;
+      const add = removal();
+      if (!add) return;
+      for (const name of add) names.add(name);
+    }
+    return names;
+  }
+  const result = union();
+  if (result && at === tokens.length) return [...result].sort();
 }
 
 export function macros(text: string, prefix: string): Map<string, string> {
