@@ -1,11 +1,9 @@
-import { mkdir, readFile } from 'node:fs/promises';
+import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { ArchivedHardwareResponse } from '@emucat/contracts';
+import type { ArchivedHardwareResponse, ArchivedHardwareSection } from '@emucat/contracts';
 import { chromium, type Browser, type Page } from 'playwright-core';
 import { afterAll, beforeAll, expect, it } from 'vitest';
-import { describeArchivedHardware } from '../../api/src/archived-hardware-description';
-import { releases } from '../../api/src/box86-hardware/profile';
 import { startServer, type HarnessServer } from './server';
 import {
   adminVm,
@@ -24,6 +22,84 @@ const endpoint = (id: string) => `${VM_PATH}/versions/${id}/hardware`;
 let server: HarnessServer;
 let browser: Browser;
 
+const releases = ['4.2.1', '5.0', '5.1', '5.2', '5.3', '6.0', '7.0-beta'];
+
+function descriptionFor(id: string, release: string): ArchivedHardwareResponse['description'] {
+  if (id === SNAP_B) return null;
+  const section = (
+    id: string,
+    title: string,
+    device: string,
+    fields: [string, string][],
+  ): ArchivedHardwareSection => ({
+    id,
+    title,
+    groups: [{ title: device, fields: fields.map(([label, value]) => ({ label, value })) }],
+  });
+  if (!releases.includes(release)) {
+    return {
+      documentVersion: 1,
+      release,
+      level: 'declared',
+      profile: 'unsupported',
+      sections: [
+        section('declared', 'Declared configuration', 'Hardware settings', [
+          ['machine', 'Declared; not interpreted'],
+          ['mem_size', '2048'],
+        ]),
+      ],
+    };
+  }
+  const master = id === MASTER;
+  return {
+    documentVersion: 1,
+    release,
+    level: 'staticallyResolved',
+    profile: 'versionMatched',
+    sections: [
+      section(
+        'machine',
+        'Machine',
+        'System',
+        master
+          ? [
+              ['Machine', '[i430HX] ASUS P/I-P55T2P4'],
+              ['Chipset', 'Intel 430HX'],
+              ['Processor', 'Intel Pentium'],
+              ['Clock', '166 MHz'],
+              ['Memory', '32 MiB'],
+            ]
+          : [
+              ['Machine', '[MCA] IBM PS/2 model 55SX'],
+              ['Expansion buses', 'MCA'],
+              ['Processor', 'Intel i386SX'],
+              ['Clock', '16 MHz'],
+              ['Memory', '2 MiB'],
+            ],
+      ),
+      section('display', 'Display', 'Graphics adapter 1', [
+        ['Device', master ? 'S3 Trio64 PCI (Phoenix)' : 'Integrated VGA'],
+        ['Video memory', master ? '2 MiB' : 'Not known'],
+      ]),
+      section('input', 'Input devices', 'Keyboard 1', [['Device', 'PS/2 Keyboard']]),
+      ...(master
+        ? [
+            section('audio', 'Audio', 'Sound adapter 1', [
+              ['Device', 'Sound Blaster 16'],
+              ['Address', '0x220'],
+              ['IRQ', 'IRQ 5'],
+              ['Low DMA', 'DMA 1'],
+              ['High DMA', 'DMA 5'],
+            ]),
+          ]
+        : []),
+      section('controllers', 'Storage controllers', 'Hard disk controller 1', [
+        ['Device', master ? 'Intel PIIX3 integrated IDE' : 'Integrated controller'],
+      ]),
+    ],
+  };
+}
+
 beforeAll(async () => {
   runVite(['build', '--outDir', dist, '--emptyOutDir', '--logLevel', 'warn']);
   server = await startServer(fileURLToPath(new URL(`../${dist}`, import.meta.url)), {
@@ -41,14 +117,6 @@ beforeAll(async () => {
     retentionHours: 24,
     serverTime: new Date().toISOString(),
   });
-  const fixtures = await Promise.all(
-    ['socket7', 'mca'].map((file) =>
-      readFile(
-        new URL(`../../api/test/fixtures/box86-hardware/${file}.cfg`, import.meta.url),
-        'utf8',
-      ),
-    ),
-  );
   const response = (
     id: string,
     release: string,
@@ -56,13 +124,10 @@ beforeAll(async () => {
   ): ArchivedHardwareResponse => ({
     versionId: id,
     context: { release, source: 'publication' },
-    supportedReleases: Object.keys(releases),
+    supportedReleases: releases,
     acquiredAt: id === SNAP_B ? null : '2027-01-01T09:00:00.000Z',
     issue: id === SNAP_B ? 'cfg_missing' : null,
-    description:
-      id === SNAP_B
-        ? null
-        : describeArchivedHardware(fixtures[id === MASTER ? 0 : 1]!, override ?? release),
+    description: descriptionFor(id, override ?? release),
   });
   server.routes.set(`GET ${endpoint(MASTER)}`, ({ query }) =>
     response(MASTER, '5.3', query.get('release')),

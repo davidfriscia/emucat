@@ -80,8 +80,8 @@ loopback SFTP and a scripted Agent, without recompiling the Agent. It covers res
 ZIP/ZIP64 reads, version scoping and privacy, publication/capture failure isolation, stored data
 while offline, failed refresh, deletion races, and release interpretation. The focused suites
 also exercise migrations, snapshot/remaster, cloned archives and relay.
-The Chromium suite loads the built web application with synthetic API fixtures produced by
-the same server projection, independently of the backend integration tests. It covers two
+The Chromium suite loads the built web application with synthetic fixtures shaped to the
+shared API contract, independently of the backend integration tests. It covers two
 hardware generations, version selection, device-specific settings, unsupported release,
 missing CFG, Refresh and responsive light/dark layouts. Screenshots stay in the review
 session, not in Git.
