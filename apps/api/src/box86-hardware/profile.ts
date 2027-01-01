@@ -4,7 +4,7 @@ export const releases = {
 } as const;
 
 export type Release = keyof typeof releases;
-export const ruleRevision = 1;
+export const ruleRevision = 2;
 export const generatorRevision = 1;
 
 export function supportedRelease(version: string): version is Release {

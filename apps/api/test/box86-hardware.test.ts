@@ -100,7 +100,7 @@ describe.each(versions)('source-based fixtures for 86Box %s', (version) => {
     expect(r.hardware.processor.value?.clockHz).toBe(8000000);
   });
 
-  it('distinguishes the Deskpro 386 machine from 5.3 machine-plus-BIOS migration', () => {
+  it('distinguishes the Deskpro 386 machine from 5.3 migration and BIOS fallback', () => {
     const r = inspect(version, fixture('deskpro'));
     expect(r.hardware.system.value?.id).toBe(newer ? 'deskpro386' : 'deskpro386_05_1988');
     expect(r.hardware.processor.value).toMatchObject({
@@ -108,11 +108,19 @@ describe.each(versions)('source-based fixtures for 86Box %s', (version) => {
       clockHz: 25000000,
       fpu: { value: { id: '387' } },
     });
-    if (newer)
+    if (newer) {
       expect(r.hardware.firmware.bios).toMatchObject({
-        value: 'deskpro386_05_1988',
+        value: 'deskpro386',
         resolution: 'derived',
       });
+      expect(r.hardware.firmware.candidates).toContainEqual(
+        expect.objectContaining({
+          id: 'deskpro386',
+          files: ['roms/machines/deskpro386/1988-05-10.json.bin'],
+        }),
+      );
+      expect(r.diagnostics.map(({ code }) => code)).toContain('bios_selector_fallback');
+    }
   });
 
   it('describes the MCA bus, legacy SCSI addressing and incompatible ISA audio without implying activation', () => {
@@ -211,10 +219,54 @@ describe.each(versions)('source-based fixtures for 86Box %s', (version) => {
     expect(defaults.hardware.devices[0]?.videoMemoryBytes?.value).toBe(4194304);
   });
 
+  it('resolves a Slot 1 system with a PCI NIC and ATAPI drive', () => {
+    const { hardware } = inspect(version, fixture('slot1'));
+    expect(hardware.system.value).toMatchObject({ id: 'p3bf', chipset: { label: 'Intel 440BX' } });
+    expect(hardware.processor.value).toMatchObject({
+      family: { id: 'pentium2_deschutes' },
+      clockHz: 350000000,
+    });
+    expect(hardware.devices).toContainEqual(
+      expect.objectContaining({
+        category: 'network',
+        device: expect.objectContaining({
+          value: { id: 'ne2kpci', label: 'Realtek RTL8029AS' },
+        }),
+      }),
+    );
+    expect(hardware.drives.find((drive) => drive.kind === 'optical')).toMatchObject({
+      bus: { value: 'atapi' },
+      address: { value: { kind: 'ide', channel: newer ? 0 : 1, device: 0 } },
+    });
+  });
+
+  it('uses the release-specific ASUS P/I-P55T2P4 CPU bus ceiling', () => {
+    const { hardware } = inspect(version, fixture('p55t2p4-cpu'));
+    expect(hardware.processor.value).toMatchObject({
+      family: { id: 'winchip2' },
+      clockHz: newer ? 240000000 : 250000000,
+      nominalBusHz: newer ? 60000000 : 83333333,
+    });
+  });
+
+  it('ignores the final unterminated assignment like the native Windows loader', () => {
+    const original = '[Machine]\r\nmachine = ibmpc\r\n[Video]\r\ngfxcard = cga';
+    const { hardware, diagnostics, declared } = inspect(version, original);
+    expect(hardware.devices[0]?.device.value?.id).toBe('none');
+    expect(declared.selectors.map(({ key }) => key)).not.toContain('gfxcard');
+    expect(diagnostics).toContainEqual(
+      expect.objectContaining({
+        code: 'unterminated_final_line_ignored',
+        line: 4,
+      }),
+    );
+    expect(inspect(version, `${original}\r\n`).hardware.devices[0]?.device.value?.id).toBe('cga');
+  });
+
   it('does not present malformed geometry, unknown IDs or absent data as initialized hardware', () => {
     const r = inspect(
       version,
-      `[Machine]\nmachine = invented_machine\nmem_size = nope\n[Video]\ngfxcard = invented_gpu\ngfxcard_2 = none\n[Hard disks]\nhdd_01_parameters = 63, 16, nonsense\nhdd_01_fn = C:\\private\\disk.img`,
+      `[Machine]\nmachine = invented_machine\nmem_size = nope\n[Video]\ngfxcard = invented_gpu\ngfxcard_2 = none\n[Hard disks]\nhdd_01_parameters = 63, 16, nonsense\nhdd_01_fn = C:\\private\\disk.img\n`,
     );
     expect(r.hardware.system).toMatchObject({ value: null, resolution: 'unknown' });
     expect(r.hardware.memory.configuredBytes.value).toBeNull();
@@ -230,6 +282,31 @@ describe.each(versions)('source-based fixtures for 86Box %s', (version) => {
       ]),
     );
     expect(JSON.stringify(r)).not.toContain('private');
+  });
+});
+
+it('reuses zero-valued 5.3 controller slots after unknown selectors without substituting a board', () => {
+  const r = inspect('5.3', fixture('controller-migration'));
+  expect(r.declared.selectors).toContainEqual(
+    expect.objectContaining({
+      key: 'hdc_1',
+      value: 'obsolete_controller',
+    }),
+  );
+  expect(
+    r.hardware.devices
+      .filter(({ category }) => category === 'hdc')
+      .map(({ device }) => device.value?.id),
+  ).toEqual(['ide_ter', 'ide_qua', 'none', 'none']);
+  expect(r.diagnostics.map(({ code }) => code)).toEqual(
+    expect.arrayContaining(['unknown_device_id', 'unknown_legacy_hdc_id']),
+  );
+  const modernOnly = inspect(
+    '5.3',
+    '[Machine]\nmachine = ibmpc\n[Storage controllers]\nhdc_1 = obsolete_controller\n',
+  );
+  expect(modernOnly.hardware.devices.find(({ category }) => category === 'hdc')).toMatchObject({
+    device: { value: null, resolution: 'unknown' },
   });
 });
 
@@ -278,7 +355,7 @@ it('preserves absent defaults, 5.3 native removable types, and ambiguous input d
   expect(missing.hardware.devices[0]?.state).toBe('disabled');
   const removable = inspect(
     '5.3',
-    '[Other removable devices]\nrdisk_01_parameters = 0, scsi\nrdisk_01_image_path = wp://X:/personal/mo.img',
+    '[Other removable devices]\nrdisk_01_parameters = 0, scsi\nrdisk_01_image_path = wp://X:/personal/mo.img\n',
   );
   expect(removable.hardware.drives.at(-1)).toMatchObject({
     kind: 'removable',
@@ -287,7 +364,7 @@ it('preserves absent defaults, 5.3 native removable types, and ambiguous input d
     writeProtected: true,
   });
   expect(
-    inspect('5.3', '[Machine]\ncpu_family = 8088\ncpu_speed = 4772728\ncpu_multi = 1,5')
+    inspect('5.3', '[Machine]\ncpu_family = 8088\ncpu_speed = 4772728\ncpu_multi = 1,5\n')
       .diagnostics,
   ).toContainEqual(expect.objectContaining({ code: 'numeric_prefix', subject: 'cpu_multi' }));
 });

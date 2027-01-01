@@ -80,12 +80,19 @@ export function biosSelection(
   const id = migrated ?? entry?.value ?? defaultId;
   const sets = schema?.firmware ?? [];
   const match = sets.find((set) => set.id === id);
-  if (!match && id && entry) cfg.note('unresolved_bios_selector', entry.line, d.id);
+  const fallback =
+    p.emulatorVersion === '5.3' && id !== undefined && !match
+      ? sets.find((set) => set.id === defaultId)
+      : undefined;
+  const line = migrated ? undefined : entry?.line;
+  if (fallback) cfg.note('bios_selector_fallback', line, d.id);
+  else if (!match && id && (entry || migrated)) cfg.note('unresolved_bios_selector', line, d.id);
   return {
-    bios:
-      id && (match || id === defaultId || !!migrated)
-        ? resolved(id, migrated ? 'derived' : entry ? 'explicit' : 'defaulted', entry?.line)
-        : { value: null, resolution: 'unknown', line: entry?.line },
+    bios: match
+      ? resolved(match.id, migrated ? 'derived' : entry ? 'explicit' : 'defaulted', line)
+      : fallback
+        ? resolved(fallback.id, 'derived', line)
+        : { value: null, resolution: 'unknown', line },
     firmware: sets.length ? sets : undefined,
   };
 }
@@ -362,6 +369,8 @@ export function resolveDevices(cfg: Config, p: Profile, machine?: Machine) {
         });
     }
   } else {
+    const knownHdcIds = new Set(p.devices.hdc?.map((controller) => controller.id));
+    const occupiesSlot = (id: string) => id !== 'none' && knownHdcIds.has(id);
     const hdc = Array.from(
       { length: p.limits.hdc },
       (_, i) => cfg.get(storage, `hdc_${i + 1}`)?.value ?? 'none',
@@ -380,12 +389,21 @@ export function resolveDevices(cfg: Config, p: Profile, machine?: Machine) {
     const migrated = new Map<number, NonNullable<(typeof legacy)[number]>>();
     for (const candidate of legacy) {
       if (!candidate) continue;
-      const index = hdc.indexOf('none');
+      const index = hdc.findIndex((id) => !occupiesSlot(id));
       if (index >= 0) {
         // A missing legacy primary can only auto-select the onboard controller in slot zero.
         if (!legacyHdc && candidate.id === 'internal' && index !== 0) continue;
         if (candidate.id === 'none') continue;
-        hdc[index] = candidate.id;
+        const key = `hdc_${index + 1}`;
+        if (hdc[index] !== 'none' && !migrated.has(index))
+          cfg.note('unknown_device_id', cfg.get(storage, key)?.line, `hdc:${index + 1}`);
+        if (!occupiesSlot(candidate.id))
+          cfg.note(
+            'unknown_legacy_hdc_id',
+            'line' in candidate ? candidate.line : undefined,
+            'hdc',
+          );
+        else hdc[index] = candidate.id;
         migrated.set(index, candidate);
       } else cfg.note('no_free_hdc_slot', 'line' in candidate ? candidate.line : undefined, 'hdc');
     }

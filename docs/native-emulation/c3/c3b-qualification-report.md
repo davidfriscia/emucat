@@ -2,6 +2,9 @@
 
 **Evidence class: pinned source plus synthetic executable tests of the TypeScript tools.** No real 86Box executable, guest run, ROM bytes, private VM CFG or live system was used. This is not package verification. The tests trace [C3a source tables and loader routines](c3a-configuration-semantics.md) and the [observed C3b release delta](c3b-cross-version-delta.md).
 
+The results, profile digests and CLI examples below are historical C3b evidence. See [C3c native
+qualification](c3c-native-qualification-report.md) for executable results, rule changes and current output.
+
 | Cases                                      | What is asserted against source                                                                                                                                                                                                                                                                               |
 | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `ibmpc` and `ibmat`, both releases         | Intel 8088 at 4,772,728 Hz with 8087 and 64 KiB cap; 80286 at 8,000,000 Hz; BIOS filename/pair; MFM geometry clamp and SCSI bus/target.                                                                                                                                                                       |
@@ -123,7 +126,7 @@ Diagnostics:
   rdisk_shadowed_by_legacy_zip [rdisk_02] at line 46
 ```
 
-## Proposed C3c executable qualification
+## Original proposal for C3c executable qualification
 
 After review, use a Windows x64 development machine with Git, pinned Node/pnpm and the official Windows x64 releases `b6130` (4.2.1) and `b8200` (5.3); obtain test ROM sets separately and record their provenance and availability. No MARS/MOON, Agent, MariaDB or EmuCat server is needed. Fetch the reviewed candidate and create a detached checkout (Git Bash; replace `<C3b-commit>` with the publication receipt SHA):
 

@@ -4,8 +4,11 @@ Use the repository-pinned Node.js (`.node-version`, `22.22.3`) and pnpm (`packag
 
 | Version | Upstream tag and commit                              | Canonical file under `apps/api/src/box86-hardware/profiles/` | SHA-256                                                            |
 | ------- | ---------------------------------------------------- | ------------------------------------------------------------ | ------------------------------------------------------------------ |
-| 4.2.1   | `v4.2.1`, `f6948478adddc31b768e9a1117402e7b56623166` | `4.2.1.json`                                                 | `6be8daed20e3057b4ec79aa3255cac528c79f193b75abea9510cf2aed60eb62b` |
-| 5.3     | `v5.3`, `69a7db1af627fd4b36ee08579429bfd08fdb8c1e`   | `5.3.json`                                                   | `77bff1c4dcf03840ab689b68a7e8346097b92438baf096a08cfc6b386c8f66ba` |
+| 4.2.1   | `v4.2.1`, `f6948478adddc31b768e9a1117402e7b56623166` | `4.2.1.json`                                                 | `5cb7c836e2fe8bc6faff93ff9edec44b75770c3a6a608277fb003a325f3e0d43` |
+| 5.3     | `v5.3`, `69a7db1af627fd4b36ee08579429bfd08fdb8c1e`   | `5.3.json`                                                   | `18f4db152f3f7132da6dfe0a194b21e01c3e89b429c708754424370af32192ac` |
+
+These are the current rule revision 2 digests from [C3c](c3c-native-qualification-report.md); the
+generator revision, format and source pins are unchanged from C3b.
 
 From the EmuCat root with Bash (Git Bash on Windows), use a directory outside the EmuCat worktree:
 

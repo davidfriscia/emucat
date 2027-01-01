@@ -35,6 +35,8 @@ export class Config {
     let active: Map<string, Entry> | undefined = new Map();
     this.sections.set('', active);
     const lines = text.split(/\r?\n/);
+    // Both qualified readers check feof immediately after fgetws and discard its final partial line.
+    const tail = lines.pop();
     for (let i = 0; i < lines.length; i++) {
       const line = i + 1;
       if (lines[i]!.length >= 1023) {
@@ -74,6 +76,7 @@ export class Config {
         active.set(name!, { line, value: value! });
       }
     }
+    if (tail) this.note('unterminated_final_line_ignored', lines.length + 1);
   }
 
   note(code: string, line?: number, subject?: string) {

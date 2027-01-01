@@ -14,6 +14,11 @@ The common interpreter consumes ordered source data and applies only reviewed ve
 
 Other distinctions are in the [coverage report](c3b-coverage-report.md). The profile doesn't infer that a similar ID denotes the same device across releases and does not resolve custom-build provenance. Unknown/ambiguous low-level quirks remain a C3c qualification concern rather than making 5.3 a fallback.
 
+The [C3c qualification](c3c-native-qualification-report.md) confirmed that both Windows loaders
+ignore a final unterminated line. In 5.3, unrecognized HDC IDs do not occupy migration slots, and
+the migrated Deskpro BIOS string is not a schema ID; the expected selection falls back to the
+May 1988 schema default while the writer preserves the migrated token.
+
 [ini4]: https://github.com/86Box/86Box/blob/f6948478adddc31b768e9a1117402e7b56623166/src/ini.c#L315-L617
 [ini5]: https://github.com/86Box/86Box/blob/69a7db1af627fd4b36ee08579429bfd08fdb8c1e/src/utils/ini.c#L722-L814
 [cfg4]: https://github.com/86Box/86Box/blob/f6948478adddc31b768e9a1117402e7b56623166/src/config.c#L248-L412
