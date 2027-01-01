@@ -1710,6 +1710,29 @@ owned_with_mode() {
   [[ -e $path && ! -L $path ]] || return 1
   [[ $(stat -c %u -- "$path") == "$uid" ]] && mode_at_most "$path" "$max"
 }
+installed_cli_is_owned() {
+  local path=$TOOLING/bin/emucatctl target revision dir
+  # Neither the selector nor any directory leading to it may be replaceable.
+  dir=$TOOLING/bin
+  while :; do
+    [[ -d $dir ]] && owned_with_mode "$dir" 0 755 || return 1
+    [[ $dir == / ]] && break
+    dir=$(dirname -- "$dir")
+  done
+  if [[ ! -L $path ]]; then
+    [[ -f $path && -x $path ]] && owned_with_mode "$path" 0 755
+    return
+  fi
+  [[ $(stat -c %u -- "$path") == 0 ]] || return 1
+  target=$(readlink -- "$path") || return 1
+  revision=${target#"$TOOLING/cli/"}
+  revision=${revision%/bin/emucatctl}
+  [[ $revision =~ $COMMIT_RE && $target == "$TOOLING/cli/$revision/bin/emucatctl" ]] || return 1
+  for dir in "$TOOLING/cli" "$TOOLING/cli/$revision" "$TOOLING/cli/$revision/bin"; do
+    [[ -d $dir ]] && owned_with_mode "$dir" 0 755 || return 1
+  done
+  [[ -f $target && -x $target ]] && owned_with_mode "$target" 0 755
+}
 not_in_group() {
   local user=$1 group=$2
   ! id -nG -- "$user" 2>/dev/null | tr ' ' '\n' | grep -qx -- "$group"
@@ -1749,7 +1772,7 @@ cmd_check() {
   say "Directories ($EMUCAT_ROOT)"
   check_item "$EMUCAT_ROOT is root-owned and writable by root only" owned_with_mode "$EMUCAT_ROOT" 0 755
   check_item "tooling $TOOLING is root-owned and writable by root only" owned_with_mode "$TOOLING" 0 755
-  check_item "the installed emucatctl is root-owned" owned_with_mode "$TOOLING/bin/emucatctl" 0 755
+  check_item "the installed emucatctl is root-owned" installed_cli_is_owned
   check_item "repository mirror $REPO" test -f "$REPO/HEAD"
   for dir in "$RELEASES" "$STATE" "$OPERATIONS" "$BUILDS" "$BACKUP_DIR"; do
     check_item "$dir is writable by the deployment account" test -d "$dir" -a -w "$dir"

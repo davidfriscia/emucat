@@ -10,6 +10,7 @@ import { fetchArchivedHardware, fetchVersionTree } from '../../../api';
 import { EmptyState, ErrorState, LoadingState } from '../../../components/States';
 import { useAsync } from '../../../useAsync';
 import { NotFoundPage } from '../../NotFoundPage';
+import { HardwareSummary } from './HardwareSummary';
 import { useVmManage } from './VmManageLayout';
 
 const issueText: Record<ArchivedHardwareIssue, string> = {
@@ -52,68 +53,29 @@ function HardwareReport({ report }: { report: ArchivedHardwareResponse }) {
           Showing declared information only. Choose an interpretation version to see a description.
         </p>
       )}
-      {description?.profile === 'versionMatched' && (
-        <nav aria-label="Hardware categories" className="d-flex flex-wrap gap-2 mb-4">
-          {description.sections.map((section) => (
-            <a
-              key={section.id}
-              className="btn btn-sm btn-outline-secondary"
-              href={`#hardware-${section.id}`}
-            >
-              {section.title}
-            </a>
-          ))}
-        </nav>
+      {description && (
+        <HardwareSummary
+          sections={description.sections}
+          declared={description.profile !== 'versionMatched'}
+        />
       )}
-      {description?.sections.map((section) => (
-        <section key={section.id} className="mb-4" aria-labelledby={`hardware-${section.id}`}>
-          <h3 id={`hardware-${section.id}`} className="h5">
-            {section.title}
-          </h3>
-          {section.groups.length === 0 ? (
-            <p className="small text-body-secondary mb-0">No information available.</p>
-          ) : (
-            <div className="row row-cols-1 row-cols-xl-2 g-3">
-              {section.groups.map((group, index) => (
-                <div className="col" key={`${group.title}-${index}`}>
-                  <div className="card">
-                    <div className="card-body p-3">
-                      <h4 className="h6">{group.title}</h4>
-                      {group.fields.length === 0 ? (
-                        <p className="small text-body-secondary mb-0">No information available.</p>
-                      ) : (
-                        <dl className="small mb-0">
-                          {group.fields.map((field, ordinal) => (
-                            <div
-                              className="row gx-2 py-1 border-top"
-                              key={`${field.label}-${ordinal}`}
-                            >
-                              <dt className="col-5 fw-normal text-body-secondary text-break">
-                                {field.label}
-                              </dt>
-                              <dd className="col-7 mb-0 text-break">
-                                {field.value}
-                                {field.resolution === 'defaulted' && (
-                                  <span className="text-body-secondary"> (default)</span>
-                                )}
-                              </dd>
-                            </div>
-                          ))}
-                        </dl>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
-      ))}
     </>
   );
 }
 
-function SelectedHardware({ identity, versionId }: { identity: VmIdentity; versionId: string }) {
+function SelectedHardware({
+  identity,
+  versionId,
+  versions,
+  onVersion,
+  versionControl,
+}: {
+  identity: VmIdentity;
+  versionId: string;
+  versions: VersionNode[];
+  onVersion: (id: string) => void;
+  versionControl: (element: HTMLSelectElement | null) => void;
+}) {
   const { emulatorType, vmName } = identity;
   const [release, setRelease] = useState('');
   const [refreshing, setRefreshing] = useState(false);
@@ -161,14 +123,32 @@ function SelectedHardware({ identity, versionId }: { identity: VmIdentity; versi
   };
   return (
     <>
-      <div className="d-flex flex-wrap align-items-end gap-3 mb-3">
+      <div className="hardware-toolbar mb-2">
         <div>
-          <label className="form-label" htmlFor="hardware-release">
+          <label className="form-label small mb-1" htmlFor="hardware-version">
+            Archived version
+          </label>
+          <select
+            id="hardware-version"
+            className="form-select form-select-sm"
+            ref={versionControl}
+            value={versionId}
+            onChange={(event) => onVersion(event.target.value)}
+          >
+            {versions.map((node) => (
+              <option key={node.id} value={node.id}>
+                {versionLabel(node)}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label className="form-label small mb-1" htmlFor="hardware-release">
             Interpretation version
           </label>
           <select
             id="hardware-release"
-            className="form-select"
+            className="form-select form-select-sm"
             value={release}
             disabled={!context || refreshing}
             onChange={(event) => {
@@ -194,7 +174,7 @@ function SelectedHardware({ identity, versionId }: { identity: VmIdentity; versi
         </div>
         <button
           type="button"
-          className="btn btn-outline-secondary"
+          className="btn btn-sm btn-outline-secondary"
           disabled={refreshing || selected.state.status === 'loading'}
           onClick={() => void refresh()}
         >
@@ -203,7 +183,7 @@ function SelectedHardware({ identity, versionId }: { identity: VmIdentity; versi
         </button>
       </div>
       {context && (
-        <p className="small text-body-secondary">
+        <p className="small text-body-secondary mb-3">
           {release ? 'Display override only. ' : ''}
           {sourceText[context.context.source]}.
           {report?.acquiredAt && (
@@ -234,6 +214,13 @@ export function VmHardwarePage() {
     identity: { emulatorType, vmName },
   } = useVmManage();
   const [versionId, setVersionId] = useState('');
+  const restoreVersionFocus = useRef(false);
+  const versionControl = useCallback((element: HTMLSelectElement | null) => {
+    if (element && restoreVersionFocus.current) {
+      element.focus();
+      restoreVersionFocus.current = false;
+    }
+  }, []);
   const load = useCallback(
     (signal: AbortSignal) =>
       emulatorType === '86box'
@@ -251,11 +238,10 @@ export function VmHardwarePage() {
   return (
     <>
       <title>{`${title} · Hardware · Manage · EmuCat`}</title>
-      <h2 className="h4">Hardware</h2>
-      <p className="text-body-secondary">
-        Read-only configuration from the selected archive. It describes the 86Box Setup, not running
-        hardware.
-      </p>
+      <div className="d-flex flex-wrap align-items-baseline gap-2 mb-2">
+        <h2 className="h4 mb-0">Hardware</h2>
+        <span className="small text-body-secondary">Archived configuration · read-only</span>
+      </div>
       {state.status === 'loading' && <LoadingState label="Loading archived versions" />}
       {state.status === 'error' && <ErrorState error={state.error} onRetry={reload} />}
       {state.status === 'success' && !selected && (
@@ -264,30 +250,17 @@ export function VmHardwarePage() {
         </EmptyState>
       )}
       {selected && (
-        <>
-          <div className="mb-3">
-            <label className="form-label" htmlFor="hardware-version">
-              Archived version
-            </label>
-            <select
-              id="hardware-version"
-              className="form-select"
-              value={selected.id}
-              onChange={(event) => setVersionId(event.target.value)}
-            >
-              {versions.map((node) => (
-                <option key={node.id} value={node.id}>
-                  {versionLabel(node)}
-                </option>
-              ))}
-            </select>
-          </div>
-          <SelectedHardware
-            key={selected.id}
-            identity={{ emulatorType, vmName }}
-            versionId={selected.id}
-          />
-        </>
+        <SelectedHardware
+          key={selected.id}
+          identity={{ emulatorType, vmName }}
+          versionId={selected.id}
+          versions={versions}
+          versionControl={versionControl}
+          onVersion={(id) => {
+            restoreVersionFocus.current = true;
+            setVersionId(id);
+          }}
+        />
       )}
     </>
   );
