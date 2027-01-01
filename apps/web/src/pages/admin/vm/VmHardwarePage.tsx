@@ -55,6 +55,7 @@ function HardwareReport({ report }: { report: ArchivedHardwareResponse }) {
       )}
       {description && (
         <HardwareSummary
+          key={`${report.versionId}:${description.release ?? ''}:${report.acquiredAt ?? ''}`}
           sections={description.sections}
           declared={description.profile !== 'versionMatched'}
         />

@@ -45,6 +45,8 @@ Windows x64 builds in disposable Settings runs, without claiming runtime parity.
 The [C3d review candidate](native-emulation/c3/c3d-implementation-report.md) adds an admin-only
 Hardware page for published 86Box versions, selective positioned archive reads, and migration
 `0056_archived_86box_cfg`. It preserves the Agent and launch/restore flows.
+The [C3d-R2 refinement](native-emulation/c3/c3d-r2-implementation-report.md) presents the same
+Hardware data in uniform cards and read-only dialogs without changing the backend or deployment tooling.
 
 The native implementation assessment below remains distinct from the [approved B0.5 browser architecture](browser-emulation/README.md).
 The browser closeout was checked against `develop` at `4a3e81ca26007e26cf95299eee73949fc8ba8c2f`;

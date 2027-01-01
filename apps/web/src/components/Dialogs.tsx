@@ -9,6 +9,7 @@ export function DialogFrame({
   initialFocus,
   onClose,
   centered = false,
+  panelClassName,
   children,
 }: {
   titleId: string;
@@ -16,6 +17,7 @@ export function DialogFrame({
   initialFocus: RefObject<HTMLElement | null>;
   onClose: () => void;
   centered?: boolean;
+  panelClassName?: string;
   children: ReactNode;
 }) {
   const dialog = useRef<HTMLDivElement>(null);
@@ -24,7 +26,7 @@ export function DialogFrame({
     <div className={`modal-backdrop-custom${centered ? ' align-items-center' : ''}`}>
       <div
         ref={dialog}
-        className={`card restore-dialog${centered ? ' mh-100 shadow' : ''}`}
+        className={`card restore-dialog${centered ? ' mh-100 shadow' : ''}${panelClassName ? ` ${panelClassName}` : ''}`}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}

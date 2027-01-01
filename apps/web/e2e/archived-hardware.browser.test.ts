@@ -23,6 +23,7 @@ let server: HarnessServer;
 let browser: Browser;
 
 const releases = ['4.2.1', '5.0', '5.1', '5.2', '5.3', '6.0', '7.0-beta'];
+const longAdapter = 'Sound Blaster AWE64 Gold with a particularly long synthetic device name';
 
 function descriptionFor(id: string, release: string): ArchivedHardwareResponse['description'] {
   if (id === SNAP_B) return null;
@@ -82,16 +83,24 @@ function descriptionFor(id: string, release: string): ArchivedHardwareResponse['
       ),
       section('display', 'Display', 'Graphics adapter 1', [
         ['Device', master ? 'S3 Trio64 PCI (Phoenix)' : 'Integrated VGA'],
-        ['Video memory', master ? '2 MiB' : 'Not known'],
+        ['Video memory', master ? '4 MiB' : 'Not known'],
+        ['Memory size', master ? '4 MB' : 'Not known'],
       ]),
       section('input', 'Input devices', 'Keyboard 1', [['Device', 'PS/2 Keyboard']]),
       ...(master
         ? [
+            section('display', 'Display', 'Graphics adapter 2', [
+              ['Device', 'Secondary PCI adapter'],
+              ['Video memory', '2 MiB'],
+              ['Memory size', '4 MB'],
+            ]),
             section('display', 'Display', 'Graphics add-on 1', [
               ['Device', '3Dfx Voodoo Graphics'],
             ]),
+            section('display', 'Display', 'Graphics add-on 2', [['Device', 'XGA']]),
             section('audio', 'Audio', 'Sound adapter 1', [
-              ['Device', 'Sound Blaster 16'],
+              ['Device', longAdapter],
+              ['Onboard RAM', '4 MB'],
               ['Address', '0x220'],
               ['IRQ', 'IRQ 5'],
               ['Low DMA', 'DMA 1'],
@@ -121,6 +130,7 @@ function descriptionFor(id: string, release: string): ArchivedHardwareResponse['
             section('drives', 'Floppy and optical drives', 'Floppy drive 1', [
               ['Configuration', 'configured'],
               ['Type', '3.5″ 1.44M'],
+              ['Media', 'Not referenced'],
               ['Turbo', 'No'],
             ]),
             section('drives', 'Floppy and optical drives', 'Optical drive 1', [
@@ -134,6 +144,15 @@ function descriptionFor(id: string, release: string): ArchivedHardwareResponse['
               ['Type', 'None'],
               ['Check BPB', 'Yes'],
             ]),
+            section('disks', 'Hard disks', 'Hard disk 2', [
+              ['Configuration', 'configured'],
+              ['Bus', 'SCSI'],
+              ['Nominal capacity', '128 MiB'],
+            ]),
+            section('removable', 'Other removable devices', 'ZIP drive 1', [
+              ['Configuration', 'configured'],
+              ['Type', 'IOMEGA ZIP 100'],
+            ]),
             section('firmware', 'Firmware information', 'System BIOS', [
               ['Configured BIOS', 'Not known'],
               ['ROM requirements', 'Expected, not verified'],
@@ -146,6 +165,16 @@ function descriptionFor(id: string, release: string): ArchivedHardwareResponse['
       section('controllers', 'Storage controllers', 'Hard disk controller 1', [
         ['Device', master ? 'Intel PIIX3 integrated IDE' : 'Integrated controller'],
       ]),
+      ...(master
+        ? Array.from({ length: 10 }, (_, index) =>
+            section('controllers', 'Storage controllers', `SCSI controller ${index + 1}`, [
+              ['Device', 'Adaptec AHA-1542CF'],
+              ['BIOS address', '0xDC000'],
+              ['DMA', '6'],
+              ['IRQ', '11'],
+            ]),
+          )
+        : []),
     ],
   };
 }
@@ -227,10 +256,43 @@ async function open(theme: 'light' | 'dark', width: number) {
 async function screenshot(page: Page, name: string) {
   if (!shots) return;
   await mkdir(shots, { recursive: true });
-  await page.screenshot({ path: join(shots, `c3d-r1-${name}.png`) });
+  await page.screenshot({
+    path: join(shots, `c3d-r2-${name}.png`),
+    fullPage: !name.includes('modal'),
+  });
 }
 
-it('shows the master and device settings in light theme, and allows read-only reinterpretation of an unsupported snapshot', async () => {
+const cards = (page: Page) => page.locator('.hardware-card');
+const card = (page: Page, name: string | RegExp) => page.getByRole('button', { name });
+
+async function layout(page: Page) {
+  return cards(page).evaluateAll((buttons) =>
+    buttons.map((button) => {
+      const { x, y, width, height } = button.getBoundingClientRect();
+      return { x, y, width, height };
+    }),
+  );
+}
+
+async function checkSurface(page: Page) {
+  expect(
+    await page.getByRole('dialog').evaluate((dialog) => {
+      const computed = getComputedStyle(dialog);
+      const bounds = dialog.getBoundingClientRect();
+      return {
+        opaque: /^rgb\(/.test(computed.backgroundColor),
+        themed: computed.backgroundColor === getComputedStyle(document.body).backgroundColor,
+        visible: !!document
+          .elementFromPoint(bounds.left + 20, bounds.top + 20)
+          ?.closest('[role=dialog]'),
+        insideViewport:
+          bounds.left >= 0 && bounds.right <= innerWidth && bounds.bottom <= innerHeight,
+      };
+    }),
+  ).toEqual({ opaque: true, themed: true, visible: true, insideViewport: true });
+}
+
+it('keeps desktop card geometry stable while all original parameters remain accessible', async () => {
   const page = await open('light', 1440);
   try {
     const version = page.getByLabel('Archived version');
@@ -247,24 +309,83 @@ it('shows the master and device settings in light theme, and allows read-only re
       ),
     );
     expect(top[0]).toBe(top[1]);
-    expect(await page.getByRole('navigation', { name: 'Hardware categories' }).count()).toBe(0);
     expect(await page.getByText(/^166[.,]67 MHz$/).isVisible()).toBe(true);
-    expect(await page.getByText('166.666666 MHz', { exact: true }).isVisible()).toBe(false);
-    const diskCapacity = page.getByText(/4[.,]3 GiB/);
-    expect(await diskCapacity.isVisible()).toBe(true);
+    expect(await page.getByText('166.666666 MHz', { exact: true }).count()).toBe(0);
+    const storage = page.getByRole('region', { name: 'Storage', exact: true });
+    expect(await storage.locator('.hardware-card-text > :first-child').allTextContents()).toEqual([
+      'Floppy drive 1',
+      'Hard disk 1',
+      'Hard disk 2',
+      'Optical drive 1',
+      'ZIP drive 1',
+    ]);
+    expect(await storage.getByText(/4[.,]30 GiB/).isVisible()).toBe(true);
+    expect(await storage.getByText('IDE · 7200 RPM preset').isVisible()).toBe(true);
+    expect(await storage.getByText('No media referenced').isVisible()).toBe(true);
+    expect(await storage.getByText('Floppy drive 2', { exact: true }).count()).toBe(0);
     expect(
-      await diskCapacity.evaluate((element) => element.getBoundingClientRect().bottom),
-    ).toBeLessThan(950);
-    expect(await page.getByText('Floppy drive 2', { exact: true }).isVisible()).toBe(false);
+      await card(page, /Phoenix/)
+        .locator('span.small')
+        .allTextContents(),
+    ).toEqual(['Graphics', '4 MiB']);
+    expect(
+      await card(page, /Secondary PCI adapter/)
+        .getByText('2 MiB · 4 MB')
+        .isVisible(),
+    ).toBe(true);
+    expect(await card(page, /XGA/).getByText('Graphics add-on').isVisible()).toBe(true);
+    expect(
+      await card(page, /Voodoo/)
+        .getByText('3D accelerator')
+        .isVisible(),
+    ).toBe(true);
+    expect(await card(page, /AWE64/).getByText('4 MB onboard RAM').isVisible()).toBe(true);
+    const initial = await layout(page);
+    expect(new Set(initial.map(({ height }) => height)).size).toBe(1);
+    expect(new Set(initial.map(({ width }) => width)).size).toBe(1);
+    expect(initial[0]?.y).toBe(initial[1]?.y);
+    expect(initial[0]?.x).toBeGreaterThan(0);
     await screenshot(page, 'master-light');
-    const sound = page.locator('summary').filter({ hasText: 'Sound Blaster 16' });
+    const sound = card(page, /AWE64/);
+    expect(await sound.locator('strong').evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(
+      true,
+    );
     await sound.focus();
     await page.keyboard.press('Enter');
-    await page.getByText('0x220', { exact: true }).waitFor();
-    await screenshot(page, 'device-parameters-light');
-    const allDetails = page.locator('.vm-admin details');
-    for (const detail of await allDetails.all()) {
-      if ((await detail.getAttribute('open')) === null) await detail.locator('summary').click();
+    const dialog = page.getByRole('dialog', { name: longAdapter, exact: true });
+    await dialog.getByText('0x220', { exact: true }).waitFor();
+    await checkSurface(page);
+    expect(await layout(page)).toEqual(initial);
+    const close = dialog.getByRole('button', { name: 'Close' });
+    await close.waitFor();
+    expect(await close.evaluate((el) => document.activeElement === el)).toBe(true);
+    await page.keyboard.press('Tab');
+    expect(await dialog.getByRole('region').evaluate((el) => document.activeElement === el)).toBe(
+      true,
+    );
+    await page.keyboard.press('Tab');
+    expect(await close.evaluate((el) => document.activeElement === el)).toBe(true);
+    await screenshot(page, 'audio-modal-light');
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'hidden' });
+    expect(await sound.evaluate((el) => document.activeElement === el)).toBe(true);
+    expect(await layout(page)).toEqual(initial);
+
+    const displayedFields: string[] = [];
+    for (const button of await cards(page).all()) {
+      await button.click();
+      displayedFields.push(
+        ...(await page
+          .getByRole('dialog')
+          .locator('.hardware-fields > div')
+          .evaluateAll((rows) =>
+            rows.map(
+              (row) =>
+                `${row.querySelector('dt')?.textContent}=${row.querySelector('dd')?.textContent}`,
+            ),
+          )),
+      );
+      await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
     }
     const previousFields = groupedDescription(MASTER, '5.3')!
       .sections.flatMap((section) =>
@@ -273,21 +394,13 @@ it('shows the master and device settings in light theme, and allows read-only re
         ),
       )
       .sort();
-    const displayedFields = await page
-      .locator('.hardware-fields > div')
-      .evaluateAll((rows) =>
-        rows
-          .map(
-            (row) =>
-              `${row.querySelector('dt')?.textContent}=${row.querySelector('dd')?.textContent}`,
-          )
-          .sort(),
-      );
-    expect(displayedFields).toEqual(previousFields);
-    expect(await page.getByText('Floppy drive 2', { exact: true }).isVisible()).toBe(true);
+    expect(displayedFields.sort()).toEqual(previousFields);
+    await card(page, /Firmware information/).click();
+    await page.getByRole('dialog').getByText('Expected, not verified').waitFor();
     await version.focus();
     await version.selectOption(SNAP_A);
     await page.getByText(/does not have a bundled profile/).waitFor();
+    expect(await page.getByRole('dialog').count()).toBe(0);
     expect(await version.evaluate((element) => document.activeElement === element)).toBe(true);
     await screenshot(page, 'snapshot-unsupported-light');
     await release.selectOption('5.3');
@@ -297,7 +410,14 @@ it('shows the master and device settings in light theme, and allows read-only re
       .waitFor();
     await page.getByText(/Display override only/).waitFor();
     expect(await version.inputValue()).toBe(SNAP_A);
+    expect(await page.getByRole('region', { name: 'Storage', exact: true }).count()).toBe(0);
+    expect(await card(page, /Firmware information/).count()).toBe(0);
     await screenshot(page, 'snapshot-ps2-light');
+    await card(page, /Integrated VGA/).click();
+    await page.getByRole('dialog', { name: 'Integrated VGA' }).waitFor();
+    await release.selectOption('4.2.1');
+    await page.getByRole('dialog').waitFor({ state: 'hidden' });
+    expect(await release.inputValue()).toBe('4.2.1');
     expect(
       server.requests.some(({ method, path }) => method === 'POST' && path.includes('/hardware')),
     ).toBe(false);
@@ -306,7 +426,7 @@ it('shows the master and device settings in light theme, and allows read-only re
   }
 });
 
-it('shows an unavailable CFG and refreshes the exact snapshot on a narrow dark viewport', async () => {
+it('keeps long details scrollable and themed on mobile and refreshes the exact snapshot', async () => {
   const page = await open('dark', 390);
   try {
     const version = page.getByLabel('Archived version');
@@ -319,6 +439,18 @@ it('shows an unavailable CFG and refreshes the exact snapshot on a narrow dark v
       390,
     );
     await screenshot(page, 'master-dark-mobile');
+    await card(page, /Storage controllers/).click();
+    const dialog = page.getByRole('dialog', { name: 'Storage controllers' });
+    await dialog.getByRole('heading', { name: 'SCSI controller 10', exact: true }).waitFor();
+    await checkSurface(page);
+    const parameters = dialog.getByRole('region', { name: 'Hardware parameters' });
+    expect(await parameters.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+    await parameters.evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+    });
+    expect(await parameters.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+    await screenshot(page, 'controllers-modal-dark-mobile');
+    await dialog.getByRole('button', { name: 'Close' }).click();
     await version.selectOption(SNAP_B);
     await page.getByText('This archive has no root 86box.cfg.').waitFor();
     await Promise.all([
@@ -332,6 +464,24 @@ it('shows an unavailable CFG and refreshes the exact snapshot on a narrow dark v
       390,
     );
     await screenshot(page, 'missing-cfg-dark-mobile');
+  } finally {
+    await page.close();
+  }
+});
+
+it('reflows to fewer aligned columns at an intermediate desktop width', async () => {
+  const page = await open('dark', 1060);
+  try {
+    await card(page, /AWE64/).waitFor();
+    const positions = await layout(page);
+    expect(new Set(positions.map(({ height }) => height)).size).toBe(1);
+    const firstRow = positions.filter(({ y }) => y === positions[0]?.y);
+    expect(firstRow.length).toBeGreaterThan(1);
+    expect(firstRow.length).toBeLessThan(4);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      1060,
+    );
+    await screenshot(page, 'master-dark-desktop');
   } finally {
     await page.close();
   }
