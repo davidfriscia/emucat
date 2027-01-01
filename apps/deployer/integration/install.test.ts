@@ -284,45 +284,6 @@ describe('fresh installation under /opt/emucat', { skip: !isRoot && 'needs root'
     checkLayout();
     assert.deepEqual(owner(`${ROOT}/tooling`), { uid: 0, gid: 0, mode: 0o755 });
     assert.deepEqual(owner(INSTALLED), { uid: 0, gid: 0, mode: 0o755 });
-    const installedTarget = readlinkSync(INSTALLED);
-    const checkSelector = (valid: boolean) => {
-      const checked = run(installedTarget, 'check');
-      assert.match(
-        checked.stdout,
-        valid
-          ? /ok {4}the installed emucatctl is root-owned/
-          : /FAIL +the installed emucatctl is root-owned/,
-      );
-      if (!valid) assert.notEqual(checked.status, 0);
-    };
-    const select = (target: string) => {
-      rmSync(INSTALLED);
-      symlinkSync(target, INSTALLED);
-    };
-    checkSelector(true);
-    try {
-      lchownSync(INSTALLED, deploy.uid, deploy.gid);
-      checkSelector(false);
-      lchownSync(INSTALLED, 0, 0);
-      chownSync(installedTarget, deploy.uid, deploy.gid);
-      checkSelector(false);
-      chownSync(installedTarget, 0, 0);
-      chmodSync(installedTarget, 0o775);
-      checkSelector(false);
-      chmodSync(installedTarget, 0o755);
-      chmodSync(join(installedTarget, '..'), 0o775);
-      checkSelector(false);
-      chmodSync(join(installedTarget, '..'), 0o755);
-      select(`${ROOT}/tooling/cli/${'0'.repeat(40)}/bin/emucatctl`);
-      checkSelector(false);
-      select(CTL);
-      checkSelector(false);
-    } finally {
-      chownSync(installedTarget, 0, 0);
-      chmodSync(installedTarget, 0o755);
-      chmodSync(join(installedTarget, '..'), 0o755);
-      select(installedTarget);
-    }
     const walk = (path: string): void => {
       const stat = statSync(path);
       assert.equal(stat.uid, 0, path);
@@ -449,6 +410,45 @@ describe('fresh installation under /opt/emucat', { skip: !isRoot && 'needs root'
     );
     assert.deepEqual(owner(INSTALLED), { uid: 0, gid: 0, mode: 0o755 });
     assert.equal(serviceProcess().pid, pidBeforeUpdate, 'CLI refresh does not restart the service');
+    const installedTarget = readlinkSync(INSTALLED);
+    const checkSelector = (valid: boolean) => {
+      const checked = run(installedTarget, 'check');
+      assert.match(
+        checked.stdout,
+        valid
+          ? /ok {4}the installed emucatctl is root-owned/
+          : /FAIL +the installed emucatctl is root-owned/,
+      );
+      if (!valid) assert.notEqual(checked.status, 0);
+    };
+    const select = (target: string) => {
+      rmSync(INSTALLED);
+      symlinkSync(target, INSTALLED);
+    };
+    checkSelector(true);
+    try {
+      lchownSync(INSTALLED, deploy.uid, deploy.gid);
+      checkSelector(false);
+      lchownSync(INSTALLED, 0, 0);
+      chownSync(installedTarget, deploy.uid, deploy.gid);
+      checkSelector(false);
+      chownSync(installedTarget, 0, 0);
+      chmodSync(installedTarget, 0o775);
+      checkSelector(false);
+      chmodSync(installedTarget, 0o755);
+      chmodSync(join(installedTarget, '..'), 0o775);
+      checkSelector(false);
+      chmodSync(join(installedTarget, '..'), 0o755);
+      select(`${ROOT}/tooling/cli/${'0'.repeat(40)}/bin/emucatctl`);
+      checkSelector(false);
+      select(CTL);
+      checkSelector(false);
+    } finally {
+      chownSync(installedTarget, 0, 0);
+      chmodSync(installedTarget, 0o755);
+      chmodSync(join(installedTarget, '..'), 0o755);
+      select(installedTarget);
+    }
     const current = () => JSON.parse(readFileSync(`${ROOT}/state/current-release.json`, 'utf8'));
     assert.equal(current().commit, first);
     assert.equal(statSync(`${ROOT}/state/current-release.json`).uid, deploy.uid);
